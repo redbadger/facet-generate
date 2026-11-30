@@ -182,10 +182,7 @@ impl Installer {
         for (m, module_registry) in &modules {
             if !self.is_external(m.config()) {
                 check_member_names(module_registry)?;
-                // The plugins see the config that `install_module` gives them.
-                let mut config = m.config().clone().with_parent(&self.package_name);
-                config.external_packages.clone_from(&self.external_packages);
-                check_json_tuple_sizes(module_registry, &self.plugins, &config)?;
+                check_json_tuple_sizes(module_registry, &self.plugins)?;
             }
         }
 

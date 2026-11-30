@@ -10,8 +10,10 @@ use std::fmt::Write as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnicodeEscape {
     /// Four hex digits, `\u0001` (C# and Kotlin).
+    #[cfg(any(feature = "csharp", feature = "kotlin", test))]
     FourDigits,
     /// Hex digits in braces, `\u{1}` (Swift).
+    #[cfg(any(feature = "swift", test))]
     Braced,
 }
 
@@ -37,7 +39,9 @@ pub(crate) fn string(value: &str, unicode: UnicodeEscape, also: &[char]) -> Stri
             }
             c if c.is_control() => {
                 let _ = match unicode {
+                    #[cfg(any(feature = "csharp", feature = "kotlin", test))]
                     UnicodeEscape::FourDigits => write!(out, "\\u{:04x}", u32::from(c)),
+                    #[cfg(any(feature = "swift", test))]
                     UnicodeEscape::Braced => write!(out, "\\u{{{:x}}}", u32::from(c)),
                 };
             }

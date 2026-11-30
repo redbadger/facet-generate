@@ -63,7 +63,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             .iter()
             .copied()
             .chain([
-                "Facet.Runtime.Json.FacetJson",
+                FACET_JSON,
                 "Facet.Runtime.Json.JsonEnum",
                 "Facet.Runtime.Json.JsonSerde",
             ])
@@ -119,7 +119,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
     /// adds `System` so that `Guid` resolves.
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let mut imports = vec![
-            JSON_RUNTIME_USING.to_string(),
+            "using Facet.Runtime.Json;".to_string(),
             "using System.Text.Json;".to_string(),
             "using System.Text.Json.Serialization;".to_string(),
         ];
@@ -294,8 +294,10 @@ fn is_unit_enum(variants: &BTreeMap<u32, Named<VariantFormat>>) -> bool {
         .all(|v| matches!(v.value, VariantFormat::Unit))
 }
 
-/// The `using` directive for the JSON runtime, which only the JSON plugin imports.
-pub(crate) const JSON_RUNTIME_USING: &str = "using Facet.Runtime.Json;";
+/// The full CLR name of the runtime class that holds the JSON converters, such as
+/// `FacetJson.Tuple`. Only the JSON plugin declares this class in its
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations).
+pub(crate) const FACET_JSON: &str = "Facet.Runtime.Json.FacetJson";
 
 /// The most elements a tuple can have with the JSON plugin: the runtime's
 /// `FacetJson.Tuple` converters stop at twelve elements.

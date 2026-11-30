@@ -88,10 +88,7 @@ pub(crate) mod doc_comment;
 pub(crate) mod collision;
 
 /// String literals in generated code, escaped for each language.
-#[cfg_attr(
-    not(any(feature = "swift", feature = "kotlin", feature = "csharp")),
-    allow(dead_code)
-)]
+#[cfg(any(feature = "swift", feature = "kotlin", feature = "csharp"))]
 pub(crate) mod literal;
 
 /// The check for a tuple that is too long for a language's runtime.

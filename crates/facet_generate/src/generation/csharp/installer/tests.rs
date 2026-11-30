@@ -1142,6 +1142,16 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
         ])
     }
 
+    /// A plugin that imports the JSON runtime's namespace, but is not the JSON plugin.
+    #[derive(Debug)]
+    struct ImportsJsonRuntime;
+
+    impl EmitterPlugin<CSharp> for ImportsJsonRuntime {
+        fn imports(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
+            vec!["using Facet.Runtime.Json;".to_string()]
+        }
+    }
+
     let message = "C#: type `Wide` in the root namespace holds a tuple of 13 elements, but the \
                    JSON runtime's `FacetJson.Tuple` converters stop at 12 elements; group some \
                    of its elements into a struct or a nested tuple";
@@ -1181,9 +1191,11 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
         installer.generate(&registry(12)).unwrap();
     }
 
-    // Without the JSON plugin, a tuple of any length generates.
+    // Without the JSON plugin, a tuple of any length generates. A plugin that only imports the
+    // JSON runtime's namespace is not the JSON plugin.
     for plugins in [
         vec![Arc::new(BincodePlugin) as Arc<dyn EmitterPlugin<CSharp>>],
+        vec![Arc::new(BincodePlugin), Arc::new(ImportsJsonRuntime)],
         vec![],
     ] {
         let dir = tempfile::tempdir().unwrap();

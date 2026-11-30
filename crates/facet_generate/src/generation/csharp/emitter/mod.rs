@@ -684,8 +684,8 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// The JSON converter of a tuple uses `FacetJson.Tuple`, which stops at
 /// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
 /// declarations and the Bincode methods have no limit, so without the JSON plugin a tuple can
-/// have any number of elements. A plugin is the JSON plugin if its imports for `config` include
-/// the `using` directive for the JSON runtime.
+/// have any number of elements. A plugin is the JSON plugin if its
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `FacetJson` class.
 ///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
@@ -696,15 +696,14 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
-    config: &CodeGeneratorConfig,
 ) -> Result<()> {
-    use crate::generation::json::csharp::{JSON_RUNTIME_USING, MAX_TUPLE_LEN};
+    use crate::generation::json::csharp::{FACET_JSON, MAX_TUPLE_LEN};
 
     let json = plugins.iter().any(|plugin| {
         plugin
-            .imports(config)
+            .runtime_declarations()
             .iter()
-            .any(|import| import == JSON_RUNTIME_USING)
+            .any(|declaration| declaration == FACET_JSON)
     });
     if !json {
         return Ok(());
