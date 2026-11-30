@@ -375,6 +375,15 @@ newtype `struct Value(u32)` has the property `Value_`, and the field `presence`
 of the variant `Presence` becomes `Presence_`. No other property changes, and
 the JSON keys keep the Rust names.
 
+Two fields of one struct or struct variant cannot become the same property,
+and generation fails before the installer writes anything. Both `keys` and
+`keys_` become `Keys`. In `struct Keys`, both become `Keys_`:
+
+**Error message**
+```text
+C#: fields `keys` and `keys_` of `Keys` would both become the property `Keys_`; rename one of them with #[facet(rename = "...")]
+```
+
 A variant named like its own enum, such as `Event` in
 `enum Event { Event(u32) }`, is not renamed. When the enum has data, the
 variant becomes a record nested in a record of the same name, and the build

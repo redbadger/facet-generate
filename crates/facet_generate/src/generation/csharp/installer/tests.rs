@@ -948,3 +948,91 @@ fn rename_starting_with_a_digit_is_rejected_before_writing() {
         .generate(&reflect!(Kit).unwrap())
         .unwrap();
 }
+
+/// Two fields of a struct or of a struct variant whose names become the same
+/// C# property would be declared twice (CS0102), so they are rejected before
+/// anything is written (#272). A module that an external package supplies is
+/// not generated, so its names are not checked.
+#[test]
+fn rejects_two_fields_with_the_same_property() {
+    use crate as fg;
+    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Foo {
+        keys: u32,
+        keys_: u32,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Keys {
+        keys: u32,
+        keys_: u32,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        Moved { keys: u32, keys_: u32 },
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    #[allow(dead_code)]
+    struct Kit {
+        keys: u32,
+        keys_: u32,
+    }
+
+    for (registry, owner, property) in [
+        (reflect!(Foo).unwrap(), "Foo", "Keys"),
+        (reflect!(Keys).unwrap(), "Keys", "Keys_"),
+        (reflect!(Event).unwrap(), "Event::Moved", "Keys"),
+        (reflect!(Kit).unwrap(), "Kit", "Keys"),
+    ] {
+        let message = format!(
+            "C#: fields `keys` and `keys_` of `{owner}` would both become the property \
+             `{property}`; rename one of them with #[facet(rename = \"...\")]"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("Example", dir.path())
+            .plugin(BincodePlugin)
+            .plugin(JsonPlugin)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        let mut out = Vec::new();
+        let error = CSharpCodeGenerator::new(&config)
+            .output(&mut out, &registry)
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(out.is_empty(), "nothing is written");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("Example", dir.path())
+        .external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../Kit".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Kit).unwrap())
+        .unwrap();
+}

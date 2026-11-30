@@ -55,10 +55,12 @@
 //! ```
 
 use super::naming::{
-    backing_field, builtin, format_qualified_type_name, global_name, variant_properties,
+    backing_field, builtin, format_qualified_type_name, global_name, struct_properties,
+    variant_properties,
 };
 use std::{
     borrow::Cow,
+    collections::BTreeMap,
     io::{Result, Write},
     sync::Arc,
 };
@@ -709,6 +711,72 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
                     type_name = TypeName(name),
                 ),
             ));
+        }
+    }
+    Ok(())
+}
+
+/// Reject a registry in which two fields of one struct, or of one struct
+/// variant, would get the same C# property name.
+///
+/// The property names come from [`struct_properties`] and
+/// [`variant_properties`], so this check sees each rename that they make. Both
+/// `keys` and `keys_` become `Keys`. In `struct Keys`, the field `keys` becomes
+/// `Keys_`, because it has the name of its struct, and `keys_` becomes `Keys_`
+/// too. C# rejects a class with two members of the same name (CS0102). The
+/// backing fields of the properties come from the same names, so this check
+/// covers them too.
+///
+/// Run before anything is written, so a failing registry produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
+/// naming the first two fields that collide.
+pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
+    fn check<'a>(
+        owner: &str,
+        fields: impl IntoIterator<Item = &'a str>,
+        properties: impl IntoIterator<Item = String>,
+    ) -> Result<()> {
+        let mut seen = BTreeMap::new();
+        for (field, property) in fields.into_iter().zip(properties) {
+            if let Some(first) = seen.insert(property.clone(), field) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    format!(
+                        "C#: fields `{first}` and `{field}` of `{owner}` would both become the \
+                         property `{property}`; rename one of them with \
+                         #[facet(rename = \"...\")]"
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    for (name, container) in registry {
+        let owner = &name.name;
+        match container {
+            ContainerFormat::Struct(fields, _) => check(
+                owner,
+                fields.iter().map(|f| f.name.as_str()),
+                struct_properties(owner, fields),
+            )?,
+            ContainerFormat::Enum(variants, _, _) => {
+                for variant in variants.values() {
+                    if let VariantFormat::Struct(fields) = &variant.value {
+                        check(
+                            &format!("{owner}::{}", variant.name),
+                            fields.iter().map(|f| f.name.as_str()),
+                            variant_properties(variant).into_iter().map(|(p, _)| p),
+                        )?;
+                    }
+                }
+            }
+            ContainerFormat::UnitStruct(_)
+            | ContainerFormat::NewTypeStruct(..)
+            | ContainerFormat::TupleStruct(..) => {}
         }
     }
     Ok(())

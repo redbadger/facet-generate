@@ -363,6 +363,8 @@ An installer's `generate` returns an [`std::io::Error`] of kind
   some other way.
 - C#, an `Option<Option<T>>`, including one inside a one-element tuple:
   ``C#: type `Nested` in the root namespace holds an `Option<Option<T>>`, which C# cannot declare (`T??`); wrap the inner option in a struct or an enum``.
+- C#, two fields of one struct or struct variant that would get the same property name:
+  ``C#: fields `keys` and `keys_` of `Foo` would both become the property `Keys`; rename one of them with #[facet(rename = "...")]``.
 - Kotlin, two variants of one enum, or two fields of one struct or struct variant, that would get
   the same identifier once renamed:
   ``Kotlin: variants `on-hold` and `on_hold` of `Status` would both become `ON_HOLD`; rename one of them with #[facet(rename = "...")]``.
