@@ -6,6 +6,10 @@ set windows-shell := ["pwsh", "-c"]
 version := `grep -m1 '^version' crates/facet_generate/Cargo.toml | sed 's/version = "\(.*\)"/\1/'`
 attrs-version := `grep -m1 '^version' crates/facet-generate-attrs/Cargo.toml | sed 's/version = "\(.*\)"/\1/'`
 
+# The test binaries that compile and run generated code with an external
+# toolchain. Windows skips them, and CI runs each one in its own job.
+toolchain-tests := "binary(~csharp) | binary(~swift) | binary(~kotlin)"
+
 # default target for local development
 default: dev
 
@@ -28,7 +32,7 @@ test:
 
 # Windows skips the tests that compile and run generated Kotlin, Swift and C#.
 # The generated code is byte-identical whichever host produced it, and the
-# Linux job compiles and runs it on every push. So the Windows job only checks
+# Linux jobs compile and run it on every push. So the Windows job only checks
 # the generator itself on Windows. The toolchains are also very slow there:
 # Gradle runs around twelve times slower than on Linux, and the Swift compile
 # tests took over half an hour in total, with single tests up to five minutes.
@@ -36,8 +40,19 @@ test:
 [windows]
 test:
     @echo '{{ style("command") }}test: (Kotlin, Swift and C# toolchain tests skipped on Windows){{ NORMAL }}'
-    cargo nextest run --all-features -E 'not (binary(~kotlin) | binary(~swift) | binary(~csharp))'
+    cargo nextest run --all-features -E 'not ({{ toolchain-tests }})'
     cargo test --doc --all-features
+
+# Each Linux CI job runs one part of the tests, so that each job needs only
+# one toolchain. `rest` is every test that needs no Kotlin, Swift or C#
+# toolchain, and it also runs the doc tests. The four parts together run each
+# test once.
+
+# runs one part of the tests: csharp, swift, kotlin or rest
+test-suite suite:
+    @echo '{{ style("command") }}test-suite {{ suite }}:{{ NORMAL }}'
+    cargo nextest run --all-features -E '{{ if suite == "csharp" { "binary(~csharp)" } else if suite == "swift" { "binary(~swift)" } else if suite == "kotlin" { "binary(~kotlin)" } else if suite == "rest" { "not (" + toolchain-tests + ")" } else { error("unknown suite `" + suite + "`: use csharp, swift, kotlin or rest") } }}'
+    {{ if suite == "rest" { "cargo test --doc --all-features" } else { "" } }}
 
 # runs Swift runtime tests (macOS and Linux only)
 [unix]
