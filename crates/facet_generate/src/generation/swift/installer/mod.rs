@@ -274,7 +274,10 @@ impl Installer {
         }
 
         // Decide conformance over the whole registry, since a module's types
-        // can hold types from other modules.
+        // can hold types from other modules. The generator does the Hashable
+        // check again. This is on purpose, because a caller can use the
+        // generator without the installer. The installer does the check here so
+        // that it writes nothing if the check fails.
         let conformance = Arc::new(Conformance::of(registry, &self.external_packages));
         for (m, module_registry) in &modules {
             if !self.is_external(m.config()) {
@@ -293,6 +296,9 @@ impl Installer {
             }
         }
         self.check_acyclic()?;
+        // The generator does these checks again. This is on purpose, because a
+        // caller can use the generator without the installer. The installer does
+        // them here so that it writes nothing if a check fails.
         check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         let mut config = CodeGeneratorConfig::new(self.package_name.clone());

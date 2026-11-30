@@ -183,6 +183,9 @@ impl Installer {
         self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
+        // The generator does these checks again. This is on purpose, because a
+        // caller can use the generator without the installer. The installer does
+        // them here so that it writes nothing if a check fails.
         check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         // Build a lang tag to get the active plugins, then use them to install

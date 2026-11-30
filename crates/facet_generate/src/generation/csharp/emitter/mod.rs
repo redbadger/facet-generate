@@ -72,7 +72,7 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter,
-        collision::TypeName,
+        collision::{TypeName, VariantName},
         indent::{IndentWrite, Newlines},
         module::Module,
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
@@ -802,10 +802,12 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two fields or variants that collide.
+/// naming the first two fields or variants that collide. The error also names
+/// the type or the struct variant that holds them, and the namespace of that
+/// type or of the enum.
 pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
     fn check<'a>(
-        owner: &str,
+        owner: impl std::fmt::Display,
         fields: impl IntoIterator<Item = &'a str>,
         properties: impl IntoIterator<Item = String>,
     ) -> Result<()> {
@@ -815,7 +817,7 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     format!(
-                        "C#: fields `{first}` and `{field}` of `{owner}` would both become the \
+                        "C#: fields `{first}` and `{field}` of {owner} would both become the \
                          property `{property}`; rename one of them with \
                          #[facet(rename = \"...\")]"
                     ),
@@ -829,7 +831,7 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
         let owner = &name.name;
         match container {
             ContainerFormat::Struct(fields, _) => check(
-                owner,
+                TypeName(name),
                 fields.iter().map(|f| f.name.as_str()),
                 struct_properties(owner, fields),
             )?,
@@ -848,16 +850,17 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::InvalidInput,
                             format!(
-                                "C#: variants `{first}` and `{second}` of `{owner}` would both \
+                                "C#: variants `{first}` and `{second}` of {owner} would both \
                                  become the record `{record}`; rename one of them with \
                                  #[facet(rename = \"...\")]",
                                 second = variant.name,
+                                owner = TypeName(name),
                             ),
                         ));
                     }
                     if let VariantFormat::Struct(fields) = &variant.value {
                         check(
-                            &format!("{owner}::{}", variant.name),
+                            VariantName(name, &variant.name),
                             fields.iter().map(|f| f.name.as_str()),
                             variant_properties(owner, variant)
                                 .into_iter()

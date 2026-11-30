@@ -381,7 +381,7 @@ and generation fails before the installer writes anything. Both `keys` and
 
 **Error message**
 ```text
-C#: fields `keys` and `keys_` of `Keys` would both become the property `Keys_`; rename one of them with #[facet(rename = "...")]
+C#: fields `keys` and `keys_` of type `Keys` in the root namespace would both become the property `Keys_`; rename one of them with #[facet(rename = "...")]
 ```
 
 For the same reason, when an enum has data, a variant named like the enum
@@ -400,7 +400,7 @@ generation fails before the installer writes anything. In `enum Event`, both
 
 **Error message**
 ```text
-C#: variants `Event` and `Event_` of `Event` would both become the record `Event_`; rename one of them with #[facet(rename = "...")]
+C#: variants `Event` and `Event_` of type `Event` in the root namespace would both become the record `Event_`; rename one of them with #[facet(rename = "...")]
 ```
 
 A variant or field renamed to a name that starts with a digit, such as
