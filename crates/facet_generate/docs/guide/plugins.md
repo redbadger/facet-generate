@@ -234,6 +234,10 @@ so the TypeScript installer ignores the hook, and a TypeScript plugin writes ext
 from `after_type` instead. Unlike runtime files, companion files are written even when the serde
 runtime is external.
 
+In Kotlin, the `import` lines at the top of a companion file's contents also go into the header.
+An import of a class from the file replaces a module import of a class with the same name,
+because Kotlin rejects two imports of one class name ([#135](https://github.com/redbadger/facet-generate/issues/135)).
+
 [`manifest_dependencies`](crate::generation::plugin::EmitterPlugin::manifest_dependencies)
 returns entries for the package manifest, each in the manifest's own syntax: a Gradle
 dependency line for Kotlin, an SPM `.package(...)` entry for Swift, a `<PackageReference ... />`

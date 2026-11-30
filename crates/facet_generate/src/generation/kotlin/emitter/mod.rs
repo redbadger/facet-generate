@@ -189,6 +189,16 @@ pub(crate) fn write_module_header<W: IndentWrite>(
         imports.extend(plugin.imports(config));
     }
 
+    // Kotlin rejects two imports of classes with the same name (#135), so an
+    // extra import of a class replaces a module import of that name. Two
+    // imported functions with one name are valid overloads, and a `*` import
+    // brings in no name, so these stay.
+    let extra_classes: Vec<&str> = extra_imports
+        .iter()
+        .map(|import| imported_name(import))
+        .filter(|name| name.starts_with(char::is_uppercase))
+        .collect();
+    imports.retain(|import| !extra_classes.contains(&imported_name(import)));
     imports.extend(extra_imports.iter().cloned());
 
     // An import outranks a declaration in the same package, so drop any
@@ -211,6 +221,31 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     }
 
     Ok(())
+}
+
+/// Split the `import` lines at the top of a companion file's `contents` from
+/// the rest. Blank lines and `//` comments can come before or between the
+/// imports, and stay in the rest. The first other line ends the imports.
+pub(crate) fn split_leading_imports(contents: &str) -> (Vec<String>, String) {
+    let mut imports = Vec::new();
+    let mut rest = String::new();
+    let mut end = 0;
+    for line in contents.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("import ") {
+            imports.push(trimmed.to_string());
+        } else if trimmed.is_empty() || trimmed.starts_with("//") {
+            rest.push_str(line);
+        } else {
+            break;
+        }
+        end += line.len();
+    }
+    if imports.is_empty() {
+        return (imports, contents.to_string());
+    }
+    rest.push_str(&contents[end..]);
+    (imports, rest)
 }
 
 /// The name an `import …` line brings into scope: its alias, or the last
