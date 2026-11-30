@@ -5,6 +5,7 @@ version = "0.18.1"
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
+keywords.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
