@@ -26,17 +26,17 @@ test:
     cargo nextest run --all-features
     cargo test --doc --all-features
 
-# Windows runs Gradle around twelve times slower than Linux: the same Kotlin
-# compile test that takes 86s on a Linux runner does not finish inside ten
-# minutes on a Windows one, and the suite as a whole went from four minutes to
-# over twenty-six. Nothing is lost by skipping it — the generated Kotlin is
-# byte-identical whichever host produced it, and the Linux job compiles and
-# runs it on every push. `kotlin_runtime` is excluded for the same reason it
-# already skipped itself here: `kotlinc` is not on a Windows runner's PATH.
+# Windows skips the tests that compile and run generated Kotlin, Swift and C#.
+# The generated code is byte-identical whichever host produced it, and the
+# Linux job compiles and runs it on every push. So the Windows job only checks
+# the generator itself on Windows. The toolchains are also very slow there:
+# Gradle runs around twelve times slower than on Linux, and the Swift compile
+# tests took over half an hour in total, with single tests up to five minutes.
+# `kotlin_runtime` also needs `kotlinc`, which is not on a Windows runner's PATH.
 [windows]
 test:
-    @echo '{{ style("command") }}test: (Kotlin toolchain tests skipped on Windows){{ NORMAL }}'
-    cargo nextest run --all-features -E 'not binary(~kotlin)'
+    @echo '{{ style("command") }}test: (Kotlin, Swift and C# toolchain tests skipped on Windows){{ NORMAL }}'
+    cargo nextest run --all-features -E 'not (binary(~kotlin) | binary(~swift) | binary(~csharp))'
     cargo test --doc --all-features
 
 # runs Swift runtime tests (macOS and Linux only)

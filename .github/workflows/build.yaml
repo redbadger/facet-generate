@@ -29,8 +29,6 @@ env:
   RUST_BACKTRACE: short
   NEXTEST_PROFILE: ci
   CI: 1
-  SCCACHE_GHA_ENABLED: "true"
-  RUSTC_WRAPPER: "sccache"
 
 jobs:
   build:
@@ -55,8 +53,18 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Run sccache-cache
-        uses: mozilla-actions/sccache-action@v0.0.11
+      # kache wraps rustc: the action sets RUSTC_WRAPPER. No remote store is
+      # configured, so the action keeps its local store in the GitHub Actions
+      # cache between runs. On Windows the store goes under runner.temp. The
+      # action's README says that on GitHub-hosted Windows runners the home and
+      # workspace directories are on different volumes, and kache needs them
+      # on one volume to link artifacts.
+      - uses: kunobi-ninja/kache-action@v1
+        with:
+          version: v2.4.0
+          manifest-key: ${{ github.workflow }}-${{ github.job }}-${{ matrix.os }}
+          pr-comment: false
+          cache-dir: ${{ runner.os == 'Windows' && format('{0}/kache', runner.temp) || '' }}
 
       - name: Install just
         uses: taiki-e/install-action@just
@@ -78,7 +86,10 @@ jobs:
       - name: Build
         run: just build
 
+      # Windows does not run the C#, Swift or Kotlin toolchain tests (see the
+      # `test` recipe in the justfile), so it skips the setup for them.
       - uses: actions/setup-dotnet@v5
+        if: runner.os != 'Windows'
         with:
           dotnet-version: "10.0.x"
 
@@ -86,13 +97,32 @@ jobs:
       # the old glob matched nothing, `hashFiles` returned the empty string, and
       # the key was a constant `<os>-nuget-` that could never invalidate.
       - uses: actions/cache@v6
+        if: runner.os != 'Windows'
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('crates/facet_generate/src/generation/csharp/installer/mod.rs') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
+      # The C# tests run `dotnet` in parallel. On a fresh runner the first
+      # `dotnet` calls set up the SDK and run the NuGet migrations, and
+      # parallel calls raced to create the same mutex. Build a throwaway
+      # project once here, so that setup is done before the tests start. The
+      # flags match the tests, so no MSBuild node or compiler server stays
+      # running into the Test step.
+      - name: Warm up dotnet
+        if: runner.os != 'Windows'
+        env:
+          DOTNET_NOLOGO: "1"
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+          DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+          MSBUILDDISABLENODEREUSE: "1"
+        run: |
+          dotnet new console --output "$RUNNER_TEMP/dotnet-warmup"
+          dotnet build "$RUNNER_TEMP/dotnet-warmup" -nodeReuse:false -p:UseSharedCompilation=false
+
       - uses: actions/setup-java@v5
+        if: runner.os != 'Windows'
         with:
           distribution: "temurin"
           java-version: "21"
@@ -109,7 +139,7 @@ jobs:
       # full compiler classpath. Keying the save on `run_id` guarantees a miss
       # and therefore a write; `restore-keys` picks the most recent entry.
       # Confining writes to `main` keeps this from filling the 10GB repository
-      # cache and evicting sccache.
+      # cache and evicting the kache store.
       #
       # Windows is excluded because it no longer runs Gradle at all.
       - name: Restore the Gradle cache
@@ -130,10 +160,20 @@ jobs:
           deno-version: v2.x
 
       - name: Setup Additional Languages for codegen tests (swift)
+        if: runner.os != 'Windows'
         uses: SwiftyLab/setup-swift@latest
 
       - name: Install nextest
         uses: taiki-e/install-action@nextest
+
+      # The Kotlin tests run Gradle in parallel. Against a cold
+      # `~/.gradle/caches`, parallel builds all try to fill the cache at once
+      # and queue on its locks. Run one real Kotlin test first, so Gradle
+      # fetches the Kotlin compiler and the project dependencies that the tests
+      # need before the parallel run starts.
+      - name: Warm up Gradle
+        if: runner.os != 'Windows'
+        run: cargo nextest run --all-features -E 'binary(=kotlin_generation) & test(=test_that_kotlin_code_compiles)'
 
       - name: Test
         run: just test
