@@ -1232,7 +1232,7 @@ fn type_to_format(shape: &Shape) -> Result<Option<Format>, Error> {
                     match shape.type_identifier {
                         "f32" => Format::F32,
                         "f64" => Format::F64,
-                        _ => unimplemented!("Unsupported float type: {}", shape.type_identifier),
+                        _ => return Err(unsupported_scalar(shape, "Float type")),
                     }
                 }
                 NumericType::Integer { signed } => {
@@ -1255,9 +1255,12 @@ fn type_to_format(shape: &Shape) -> Result<Option<Format>, Error> {
                         (true, 32) => Format::I32,
                         (true, 64) => Format::I64,
                         (true, 128) => Format::I128,
-                        _ => unimplemented!(
-                            "Unsupported integer type: {size_bits} bits, signed: {signed}"
-                        ),
+                        _ => {
+                            return Err(unsupported_scalar(
+                                shape,
+                                &format!("{size_bits}-bit integer type"),
+                            ));
+                        }
                     }
                 }
             },
@@ -1265,29 +1268,31 @@ fn type_to_format(shape: &Shape) -> Result<Option<Format>, Error> {
                 TextualType::Str => Format::Str,
                 TextualType::Char => Format::Char,
             },
-            PrimitiveType::Never => {
-                unimplemented!("Never type not supported: {}", shape.type_identifier)
-            }
+            PrimitiveType::Never => return Err(unsupported_scalar(shape, "Never type")),
         }),
         Type::User(UserType::Opaque) => match shape.type_identifier {
             "String" | "DateTime<Utc>" => Some(Format::Str),
             "Uuid" => Some(Format::Uuid),
             _ => None,
         },
-        // Handle () unit type which in facet 0.44.1 appears as User(Struct(Tuple, []))
+        // Handle () unit type which in facet 0.46.5 appears as User(Struct(Tuple, []))
         Type::User(UserType::Struct(st))
             if st.kind == StructKind::Tuple && st.fields.is_empty() =>
         {
             Some(Format::Unit)
         }
-        _ => unimplemented!(
-            "Unsupported type for scalar format: {}: {:?}",
-            shape.type_identifier,
-            shape.ty
-        ),
+        _ => return Err(unsupported_scalar(shape, "Scalar type")),
     };
 
     Ok(format)
+}
+
+/// The error for a scalar shape that has no format, such as a raw pointer.
+fn unsupported_scalar(shape: &Shape, kind: &str) -> Error {
+    Error::ReflectionError {
+        type_name: shape.to_string(),
+        message: format!("{kind} is not supported: {:?}", shape.ty),
+    }
 }
 
 /// Extract a rename value from shape attributes.
@@ -1412,9 +1417,7 @@ fn bytes_attribute_format(field: &Field) -> Option<Format> {
                         }
                         _ => false,
                     },
-                    UserType::Enum(_) => todo!(),
-                    UserType::Union(_) => todo!(),
-                    UserType::Opaque => false,
+                    UserType::Enum(_) | UserType::Union(_) | UserType::Opaque => false,
                 },
                 _ => false,
             }

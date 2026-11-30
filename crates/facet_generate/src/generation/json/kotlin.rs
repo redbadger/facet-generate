@@ -543,21 +543,11 @@ impl<'a> Names<'a> {
 
 /// A Kotlin string literal holding `value`.
 fn literal(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '$' => out.push_str("\\$"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    crate::generation::literal::string(
+        value,
+        crate::generation::literal::UnicodeEscape::FourDigits,
+        &['$'],
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -980,6 +970,7 @@ mod tests {
     #[test]
     fn literal_escapes_kotlin_templates() {
         assert_eq!(literal(r#"$ref "a\b""#), r#""\$ref \"a\\b\"""#);
+        assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
     }
 
     #[test]

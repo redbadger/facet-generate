@@ -42,7 +42,7 @@ use crate::{
         collision::{self, Fix, Origin, TypeName},
         csharp::{
             CSharp, CSharpCodeGenerator, CSharpConfig,
-            emitter::{check_member_names, check_nested_options},
+            emitter::{check_json_tuple_sizes, check_member_names, check_nested_options},
             naming,
         },
         module::{self, Module},
@@ -169,7 +169,10 @@ impl Installer {
     /// writing anything when a type holds an `Option<Option<T>>`, which C#
     /// cannot declare, or when a generated module has a name that the
     /// generated code cannot use, such as a field renamed to start with a
-    /// digit, or two fields that would get the same property name.
+    /// digit, or two fields that would get the same property name. With the
+    /// JSON plugin, it also fails before writing anything when a type holds a
+    /// tuple of more than twelve elements, for which the JSON runtime has no
+    /// converter.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         self.check_external_namespaces()?;
         let modules = module::split(&self.package_name, registry);
@@ -179,6 +182,7 @@ impl Installer {
         for (m, module_registry) in &modules {
             if !self.is_external(m.config()) {
                 check_member_names(module_registry)?;
+                check_json_tuple_sizes(module_registry, &self.plugins)?;
             }
         }
 

@@ -450,7 +450,10 @@ builtin through its `global::` name, such as
   with `[JsonConverter]`, and adds `JsonSerialize` / `JsonDeserialize`.
 - **Tuples.** A tuple becomes a `ValueTuple`, `(A, B)`, and a one-element
   tuple is declared as its element. With `JsonPlugin` a one-element tuple is
-  still written as a one-element array, `[x]`, as `serde_json` writes it.
+  still written as a one-element array, `[x]`, as `serde_json` writes it. The
+  JSON converters of the runtime (`FacetJson.Tuple`) stop at twelve elements.
+  With `JsonPlugin`, a type that holds a longer tuple is rejected before
+  anything is written. Only a hand-built registry can hold such a tuple.
 - **Nested options.** C# cannot declare an `Option<Option<T>>`: `T??` is not a
   type, and `Nullable<T>` cannot nest. Generation fails before anything is
   written:

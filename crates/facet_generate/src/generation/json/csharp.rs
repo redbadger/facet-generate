@@ -39,7 +39,6 @@
 //! converter its own attribute names.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::io;
 
 use heck::ToUpperCamelCase;
@@ -64,7 +63,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             .iter()
             .copied()
             .chain([
-                "Facet.Runtime.Json.FacetJson",
+                FACET_JSON,
                 "Facet.Runtime.Json.JsonEnum",
                 "Facet.Runtime.Json.JsonSerde",
             ])
@@ -295,25 +294,22 @@ fn is_unit_enum(variants: &BTreeMap<u32, Named<VariantFormat>>) -> bool {
         .all(|v| matches!(v.value, VariantFormat::Unit))
 }
 
+/// The full CLR name of the runtime class that holds the JSON converters, such as
+/// `FacetJson.Tuple`. Only the JSON plugin declares this class in its
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations).
+pub(crate) const FACET_JSON: &str = "Facet.Runtime.Json.FacetJson";
+
+/// The most elements a tuple can have with the JSON plugin: the runtime's
+/// `FacetJson.Tuple` converters stop at twelve elements.
+pub(crate) const MAX_TUPLE_LEN: usize = 12;
+
 /// A C# string literal holding `value`.
 fn literal(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    crate::generation::literal::string(
+        value,
+        crate::generation::literal::UnicodeEscape::FourDigits,
+        &[],
+    )
 }
 
 /// The members every converter inherits from `JsonConverter<T>`, which hide a

@@ -64,15 +64,12 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter, Feature,
-        collision::TypeName,
         indent::{IndentWrite, Newlines},
         module::Module,
         naming::{qualify_helper, sanitize_identifier},
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
     },
-    reflection::format::{
-        ContainerFormat, Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
-    },
+    reflection::format::{ContainerFormat, Doc, Format, Named, QualifiedTypeName, VariantFormat},
 };
 
 const FEATURE_TUPLE_ARRAY: &str = r"/**
@@ -639,29 +636,12 @@ pub(crate) const MAX_TUPLE_LEN: usize = 12;
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
 /// naming the first type that holds such a tuple.
 pub(crate) fn check_tuple_sizes(registry: &Registry) -> Result<()> {
-    for (name, container) in registry {
-        let mut longest = 0;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
-            if let Format::Tuple(formats) = format {
-                longest = longest.max(formats.len());
-            }
-            Ok(())
-        });
-        if longest > MAX_TUPLE_LEN {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!(
-                    "Kotlin: {type_name} holds a tuple of {longest} elements, but the serde \
-                     runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`; group some of its \
-                     elements into a struct or a nested tuple",
-                    type_name = TypeName(name),
-                ),
-            ));
-        }
-    }
-    Ok(())
+    crate::generation::tuple_size::check_tuple_sizes(
+        registry,
+        "Kotlin",
+        MAX_TUPLE_LEN,
+        &format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`"),
+    )
 }
 
 /// Reject a registry in which two variants of one enum, or two fields of one

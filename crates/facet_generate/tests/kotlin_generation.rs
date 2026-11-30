@@ -266,6 +266,14 @@ fn test_that_kotlin_code_with_renames_that_are_not_identifiers_compiles() {
     }
 }
 
+/// Wire names with control characters compile with the JSON plugin (#223).
+/// `@SerialName` writes each control character as a `\uXXXX` escape.
+#[test]
+fn test_that_kotlin_code_with_control_characters_in_renames_compiles() {
+    let registry = common::renames::get_control_character_registry();
+    assert_generated_code_compiles(&registry, Encoding::Json);
+}
+
 /// One-element tuples, bare and inside a list, an option, a tuple, a map and
 /// enum variants, compile with each plugin and with both (#236). Bincode read
 /// one into a stray `val value` and assigned the property the result of
