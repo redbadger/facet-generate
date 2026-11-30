@@ -38,11 +38,13 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
+        kotlin::naming,
         kotlin::{
             Kotlin, KotlinCodeGenerator,
             emitter::{check_identifiers, check_tuple_sizes},
         },
         module::{self, Module},
+        naming::check_reserved_module_names,
         plugin::EmitterPlugin,
         registry_references,
     },
@@ -134,11 +136,15 @@ impl Installer {
     /// writing anything when a type holds a tuple of more than twelve
     /// elements, for which the serde runtime has no type, or when two variants
     /// of an enum or two fields of a struct would get the same identifier.
+    /// It also fails before writing anything when a generated module has a
+    /// name that the generated code cannot use, such as a type named like an
+    /// import of the generated code.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
         check_tuple_sizes(registry)?;
         check_identifiers(registry)?;
+        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         // Build a lang tag to get the active plugins, then use them to install
         // runtime files.
@@ -458,6 +464,18 @@ impl Installer {
             "#
         )
     }
+
+    /// Returns `true` if an external package supplies the module split from
+    /// the registry as `config`, so that the installer does not generate it.
+    fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
+        // Decide from the module's namespace, not the last segment of its
+        // name: the root module's name is the package name, whose last
+        // segment can be spelled like an external namespace.
+        match &config.namespace {
+            Namespace::Root => false,
+            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
+        }
+    }
 }
 
 impl SourceInstaller for Installer {
@@ -473,15 +491,7 @@ impl SourceInstaller for Installer {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> std::result::Result<(), Error> {
-        // Decide from the module's namespace, not the last segment of its
-        // name: the root module's name is the package name, whose last
-        // segment can be spelled like an external namespace.
-        let skip_module = match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        };
-
-        if skip_module {
+        if self.is_external(config) {
             return Ok(());
         }
 

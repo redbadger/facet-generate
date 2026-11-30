@@ -382,8 +382,11 @@ pub(crate) fn global_name(
 /// named like its type takes a trailing underscore. `struct Keys { keys }`
 /// becomes `Keys.Keys_` (redbadger/facet-generate#268), and the variant
 /// `Presence { presence }` becomes `Presence(uint Presence_)`
-/// (redbadger/facet-generate#193). No `UpperCamelCase` name ends in an
-/// underscore, so the new name can't clash with another property.
+/// (redbadger/facet-generate#193). The new name can be the same as the
+/// name of another property: in `struct Keys { keys, keys_ }`, both fields
+/// become `Keys_`. The generator rejects such a struct with
+/// [`check_member_names`](super::emitter::check_member_names)
+/// (redbadger/facet-generate#272).
 pub(crate) fn property_name(owner: &str, member: &str) -> String {
     let property = member_case(member);
     if property == type_case(owner) {

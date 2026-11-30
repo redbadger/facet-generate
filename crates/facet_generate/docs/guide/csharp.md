@@ -375,6 +375,15 @@ newtype `struct Value(u32)` has the property `Value_`, and the field `presence`
 of the variant `Presence` becomes `Presence_`. No other property changes, and
 the JSON keys keep the Rust names.
 
+Two fields of one struct or struct variant cannot become the same property,
+and generation fails before the installer writes anything. Both `keys` and
+`keys_` become `Keys`. In `struct Keys`, both become `Keys_`:
+
+**Error message**
+```text
+C#: fields `keys` and `keys_` of `Keys` would both become the property `Keys_`; rename one of them with #[facet(rename = "...")]
+```
+
 A variant named like its own enum, such as `Event` in
 `enum Event { Event(u32) }`, is not renamed. When the enum has data, the
 variant becomes a record nested in a record of the same name, and the build
@@ -389,10 +398,9 @@ generation fails:
 C#: field `2nd` of `Person` would become `2nd`, which is not a valid identifier because it starts with a digit; rename it with #[facet(rename = "...")] to a name that starts with a letter
 ```
 
-This check runs as each module is generated, so the runtime may already be on
-disk ([#250](https://github.com/redbadger/facet-generate/issues/250)). A hyphen
-or a space in a rename is dropped by the casing: `on-hold` becomes the record
-`OnHold`, and `first-name` the property `FirstName`.
+The installer does this check before it writes anything. A hyphen or a space
+in a rename is dropped by the casing: `on-hold` becomes the record `OnHold`,
+and `first-name` the property `FirstName`.
 
 A local or parameter named like a C# keyword is escaped as a verbatim
 identifier: the deserializer's local for a field `class` is `var @class`.

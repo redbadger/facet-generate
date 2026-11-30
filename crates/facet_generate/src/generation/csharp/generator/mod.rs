@@ -15,7 +15,7 @@ use crate::{
         CodeGenerator, CodeGeneratorConfig, Container, Emitter,
         csharp::{
             CSharpConfig,
-            emitter::{CSharp, check_nested_options, write_module_header},
+            emitter::{CSharp, check_member_names, check_nested_options, write_module_header},
             naming,
         },
         indent::IndentedWriter,
@@ -113,8 +113,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     ///
     /// Returns an error if writing to `out` fails, or an
     /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) one, before writing
-    /// anything, if the registry has a name the generated code cannot use or
-    /// an `Option<Option<T>>`, or a plugin declares a reference to a type that
+    /// anything, if the registry has a name the generated code cannot use, two
+    /// fields that would get the same property name, or an
+    /// `Option<Option<T>>`, or a plugin declares a reference to a type that
     /// is not in the registry. It also returns such an error if an external
     /// namespace mapping is not valid, or maps a namespace that the registry
     /// declares.
@@ -124,6 +125,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         let config = self.module_config(registry)?;
         check_reserved_names(registry, &naming::RULES)?;
         check_nested_options(registry)?;
+        check_member_names(registry)?;
 
         let updated_registry = self.update_qualified_names(&config, registry);
         let mut lang = CSharp::new(&config, &updated_registry);

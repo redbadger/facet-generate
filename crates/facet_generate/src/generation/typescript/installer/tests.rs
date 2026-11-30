@@ -616,3 +616,60 @@ fn package_manifest_can_be_left_out() {
         .collect();
     assert_eq!(without_manifest, expected);
 }
+
+/// A type named like an import of the generated code is rejected before
+/// anything is written, not even the runtime, in the root module or in a
+/// namespace (#250). A module that an external package supplies is not
+/// generated, so its names are not checked.
+#[test]
+fn reserved_name_is_rejected_before_writing() {
+    use crate::generation::{Error, bincode::BincodePlugin};
+
+    #[derive(Facet)]
+    #[facet(rename = "Serializer")]
+    #[allow(dead_code)]
+    struct Root {
+        name: String,
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit", rename = "Serializer")]
+    #[allow(dead_code)]
+    struct Kit {
+        name: String,
+    }
+
+    for registry in [reflect!(Root).unwrap(), reflect!(Kit).unwrap()] {
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("example", dir.path())
+            .plugin(BincodePlugin)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            "TypeScript: type `Serializer` collides with the `Serializer` import used by the \
+             generated code; rename it with #[facet(rename = \"...\")]"
+        );
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("example", dir.path())
+        .external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../kit".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Kit).unwrap())
+        .unwrap();
+}

@@ -45,10 +45,15 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Origin, TypeName},
         module::{self, Module},
+        naming::check_reserved_module_names,
         plugin::EmitterPlugin,
         swift::{
-            Swift, conformance::Conformance, emitter::base_imports,
-            foundation_types::FOUNDATION_TYPES, generator::SwiftCodeGenerator, naming,
+            Swift,
+            conformance::{Conformance, check_hashable},
+            emitter::base_imports,
+            foundation_types::FOUNDATION_TYPES,
+            generator::SwiftCodeGenerator,
+            naming,
         },
     },
     reflection::format::QualifiedTypeName,
@@ -252,6 +257,10 @@ impl Installer {
     /// check applies only when [`package_manifest`](Self::package_manifest)
     /// is `true`.
     ///
+    /// Also fails before writing anything when a generated module has a name
+    /// that the generated code cannot use, such as a field renamed to start
+    /// with a digit, or a map key or set element that is not `Hashable`.
+    ///
     /// Two packages generated with a plugin can't both be in one app, as each
     /// declares a `Serde` target; see [sharing the runtime between
     /// packages](Self#sharing-the-runtime-between-packages).
@@ -265,7 +274,13 @@ impl Installer {
 
         // Decide conformance over the whole registry, since a module's types
         // can hold types from other modules.
-        self.conformance = Some(Arc::new(Conformance::of(registry, &self.external_packages)));
+        let conformance = Arc::new(Conformance::of(registry, &self.external_packages));
+        for (m, module_registry) in &modules {
+            if !self.is_external(m.config()) {
+                check_hashable(module_registry, &conformance)?;
+            }
+        }
+        self.conformance = Some(conformance);
 
         // Record every target's dependencies before writing anything, so that
         // a cycle between them fails with the output directory untouched.
@@ -277,6 +292,7 @@ impl Installer {
             }
         }
         self.check_acyclic()?;
+        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         let mut config = CodeGeneratorConfig::new(self.package_name.clone());
         config.update_from(registry);
@@ -579,7 +595,7 @@ impl Installer {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> Result<Option<(String, CodeGeneratorConfig)>, Error> {
-        if self.external_packages.contains_key(config.module_name()) {
+        if self.is_external(config) {
             return Ok(None);
         }
         let module_config = self
@@ -973,6 +989,12 @@ impl Installer {
             format!("\n    platforms: [{}],", self.platforms.join(", "))
         }
     }
+
+    /// Returns `true` if an external package supplies the module split from
+    /// the registry as `config`, so that the installer does not generate it.
+    fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
+        self.external_packages.contains_key(config.module_name())
+    }
 }
 
 /// The clause naming the type that hides a module qualified as `qualifier`
@@ -1021,9 +1043,7 @@ impl SourceInstaller for Installer {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> std::result::Result<(), Error> {
-        let skip_module = self.external_packages.contains_key(config.module_name());
-
-        if skip_module {
+        if self.is_external(config) {
             return Ok(());
         }
 

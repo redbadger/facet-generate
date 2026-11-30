@@ -47,6 +47,7 @@ use crate::{
         collision::{self, Origin, TypeName},
         json::JsonPlugin,
         module::{self, Module},
+        naming::check_reserved_module_names,
         plugin::EmitterPlugin,
         typescript::{TypeScript, TypeScriptCodeGenerator, emitter, naming},
     },
@@ -137,10 +138,14 @@ impl Installer {
     /// and fails before writing anything when two modules would share a file,
     /// or when a module would import another under a name that it also
     /// declares or imports. Such output would not type-check, or would lose a
-    /// module; the error names the namespace and what it collides with.
+    /// module; the error names the namespace and what it collides with. It
+    /// also fails before writing anything when a generated module has a name
+    /// that the generated code cannot use, such as a type named like an import
+    /// of the generated code.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
+        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         // Build a lang tag to get the active plugins, then use them to install
         // runtime files (replacing the old encoding-based install_serde/bincode calls).
@@ -497,6 +502,12 @@ impl Installer {
 
         manifest
     }
+
+    /// Returns `true` if an external package supplies the module split from
+    /// the registry as `config`, so that the installer does not generate it.
+    fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
+        self.external_packages.contains_key(config.module_name())
+    }
 }
 
 impl SourceInstaller for Installer {
@@ -510,8 +521,7 @@ impl SourceInstaller for Installer {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> Result<(), Error> {
-        let skip_module = self.external_packages.contains_key(config.module_name());
-        if skip_module {
+        if self.is_external(config) {
             return Ok(());
         }
         create_dir_all(&self.install_dir)?;

@@ -11,13 +11,20 @@
 //! type's conformance with the same ones, looking up the types it holds in
 //! the sets computed here, so the declaration and the sets cannot disagree.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, io};
 
 use crate::{
     Registry,
-    generation::ExternalPackages,
-    reflection::format::{ContainerFormat, Format, Namespace, QualifiedTypeName, VariantFormat},
+    generation::{ExternalPackages, collision::TypeName},
+    reflection::format::{
+        ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName, VariantFormat,
+    },
 };
+
+/// Why a type that is not `Hashable` cannot be a map key or a set element,
+/// for the error that rejects one.
+pub(crate) const NOT_HASHABLE: &str =
+    "native tuples, `()`, and types that contain them are not Hashable";
 
 /// Whether a type, by name, conforms to the protocol being asked about.
 pub(crate) type Conforms<'a> = &'a dyn Fn(&QualifiedTypeName) -> bool;
@@ -65,6 +72,51 @@ impl Conformance {
             equatable,
         }
     }
+}
+
+/// Fails when a type in `registry` holds a map whose key type, or a set whose
+/// element type, does not conform to `Hashable`, which Swift requires.
+///
+/// The installer and the generator call this function before they write
+/// anything, so a registry that fails produces no output (#238). `registry`
+/// and `conformance` use the registry spelling. The emitter does the same
+/// check as it writes each type, as a backstop.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the first type that holds
+/// such a map or set.
+pub(crate) fn check_hashable(registry: &Registry, conformance: &Conformance) -> io::Result<()> {
+    let hashable = |name: &QualifiedTypeName| {
+        !conformance.decided.contains(name) || conformance.hashable.contains(name)
+    };
+    for (name, container) in registry {
+        let mut what = None;
+        // The visitor only fails on an unresolved variable, which a finished
+        // registry never contains.
+        let _ = container.visit(&mut |format| {
+            match format {
+                Format::Map { key, .. } if !is_hashable(key, &hashable) => {
+                    what.get_or_insert("a map whose key type");
+                }
+                Format::Set(element) if !is_hashable(element, &hashable) => {
+                    what.get_or_insert("a set whose element type");
+                }
+                _ => {}
+            }
+            Ok(())
+        });
+        if let Some(what) = what {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "Swift: {type_name} holds {what} is not Hashable; {NOT_HASHABLE}",
+                    type_name = TypeName(name),
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The largest subset of `decided` whose every type satisfies `holds`, given

@@ -19,7 +19,7 @@ use crate::{
         plugin::{self, CompanionFile, EmitterPlugin, render_companion_files},
         registry_references,
         swift::{
-            conformance::Conformance,
+            conformance::{Conformance, check_hashable},
             emitter::{Swift, write_module_header},
             naming,
         },
@@ -107,7 +107,10 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// # Errors
     ///
     /// Returns an error if writing to `out` fails, or if a plugin declares a
-    /// reference to a type that is not in the registry.
+    /// reference to a type that is not in the registry. Returns an
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error, before it
+    /// writes anything, if the registry has a name that the generated code
+    /// cannot use, or a map key or set element that is not `Hashable`.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let config = self.module_config(registry)?;
         self.write_module(out, &config, registry)
@@ -169,6 +172,13 @@ impl<'a> SwiftCodeGenerator<'a> {
         let w = &mut IndentedWriter::new(out, self.config.indent);
 
         check_reserved_names(registry, &naming::RULES)?;
+        match &self.conformance {
+            Some(conformance) => check_hashable(registry, conformance)?,
+            None => check_hashable(
+                registry,
+                &Conformance::of(registry, &config.external_packages),
+            )?,
+        }
 
         let registry = &Self::update_qualified_names(config, registry);
         let lang = self.lang(config, registry);

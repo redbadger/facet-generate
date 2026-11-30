@@ -350,10 +350,8 @@ generation fails:
 Swift: variant `2fa` of `Status` would become `2fa`, which is not a valid identifier because it starts with a digit; rename it with #[facet(rename = "...")] to a name that starts with a letter
 ```
 
-This check runs as each module is generated, so the runtime may already be on
-disk ([#250](https://github.com/redbadger/facet-generate/issues/250)). A hyphen
-or a space in a rename is dropped by the casing: `on-hold` becomes
-`case onHold`.
+The installer does this check before it writes anything. A hyphen or a space
+in a rename is dropped by the casing: `on-hold` becomes `case onHold`.
 
 A name that is a Swift keyword is escaped with backticks: a field `default`
 becomes ``public var `default`: Bool`` and a variant `Class` becomes
@@ -382,7 +380,7 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
   holds another module's type agrees with it. Native tuples and `Void` are not
   hashable. A type from an external package is assumed to conform to both.
   Using a type that is not hashable as a `Set` element or a dictionary key is
-  an error at generation time.
+  an error at generation time, before the installer writes anything.
 - **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable` and `Equatable`,
   with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
   JSON needs.

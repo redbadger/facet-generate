@@ -10,10 +10,11 @@
 //! `Default` becomes the Swift case `default` and only then is escaped to
 //! `` `default` ``.
 
-use std::{borrow::Cow, io};
+use std::{borrow::Cow, collections::BTreeMap, io};
 
 use crate::{
     Registry,
+    generation::{CodeGeneratorConfig, module::Module},
     reflection::format::{ContainerFormat, Format, FormatHolder, Named, VariantFormat},
 };
 
@@ -258,6 +259,31 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
         }
     }
 
+    Ok(())
+}
+
+/// Run [`check_reserved_names`] on each module that an installer generates.
+///
+/// An installer calls this function before it writes anything, so a registry
+/// that fails produces no output (#250). `modules` are the modules from
+/// [`module::split`](super::module::split). The check runs on each module
+/// separately, because a type name competes only with the imports of its own
+/// module. The check skips each module for which `is_external` returns
+/// `true`, because the installer does not generate that module.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the offending type or field.
+pub(crate) fn check_reserved_module_names(
+    modules: &BTreeMap<Module, Registry>,
+    rules: &NamingRules,
+    is_external: impl Fn(&CodeGeneratorConfig) -> bool,
+) -> io::Result<()> {
+    for (module, registry) in modules {
+        if !is_external(module.config()) {
+            check_reserved_names(registry, rules)?;
+        }
+    }
     Ok(())
 }
 

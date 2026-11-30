@@ -354,16 +354,17 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 
 - Swift, a map key or set element that is not `Hashable` (`()`, a tuple of two or more elements,
   or a struct or enum that holds one):
-  `Map key type is not Hashable in Swift; native tuples and dictionaries do not conform to Hashable`,
-  or the same message beginning `Set element type`. A dictionary whose keys and values are
-  hashable is in fact accepted, whatever the message says
-  ([#238](https://github.com/redbadger/facet-generate/issues/238)).
+  ``Swift: type `Pairs` in the root namespace holds a map whose key type is not Hashable; native tuples, `()`, and types that contain them are not Hashable``,
+  or the same message with `a set whose element type`. A dictionary is `Hashable` when its keys
+  and values are, so `[[UInt32: UInt32]: UInt32]` is accepted.
 - Kotlin, a tuple of more than 12 elements:
   ``Kotlin: type `Wide` in the root namespace holds a tuple of 13 elements, but the serde runtime's tuple types stop at `Tuple12`; group some of its elements into a struct or a nested tuple``.
   Types derived with facet cannot hold such a tuple, so this only applies to a registry built
   some other way.
 - C#, an `Option<Option<T>>`, including one inside a one-element tuple:
   ``C#: type `Nested` in the root namespace holds an `Option<Option<T>>`, which C# cannot declare (`T??`); wrap the inner option in a struct or an enum``.
+- C#, two fields of one struct or struct variant that would get the same property name:
+  ``C#: fields `keys` and `keys_` of `Foo` would both become the property `Keys`; rename one of them with #[facet(rename = "...")]``.
 - Kotlin, two variants of one enum, or two fields of one struct or struct variant, that would get
   the same identifier once renamed:
   ``Kotlin: variants `on-hold` and `on_hold` of `Status` would both become `ON_HOLD`; rename one of them with #[facet(rename = "...")]``.
@@ -379,12 +380,7 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - Swift namespaces whose targets would depend on each other in a cycle, and a Swift external
   package at a URL with no version (see the [Swift guide](crate::guide::swift)).
 
-Namespace collisions, Kotlin's tuple sizes and identifier collisions, C#'s `Option<Option<T>>`,
-and Swift's target cycles and external package versions are checked before anything is written.
-The other checks run as each module is generated, so the runtime and the modules before it may
-already be on disk, and the failing module's file may be left empty or partly written
-([#238](https://github.com/redbadger/facet-generate/issues/238),
-[#250](https://github.com/redbadger/facet-generate/issues/250)).
+The installer does all of these checks before it writes anything.
 
 ## Output that does not compile
 
