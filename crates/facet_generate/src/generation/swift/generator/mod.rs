@@ -171,6 +171,14 @@ impl<'a> SwiftCodeGenerator<'a> {
     ) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent);
 
+        // The installer does these checks before it writes anything, so they run
+        // twice when the installer calls the generator. This is on purpose,
+        // because a caller can use the generator without the installer.
+        //
+        // Without a conformance from the installer, `lang` decides the
+        // conformance again, over the requalified registry. This result is not
+        // given to `lang`, because the two results can differ when the config
+        // has a parent, and the generated output must not change.
         check_reserved_names(registry, &naming::RULES)?;
         match &self.conformance {
             Some(conformance) => check_hashable(registry, conformance)?,

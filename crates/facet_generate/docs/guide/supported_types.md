@@ -364,7 +364,7 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - C#, an `Option<Option<T>>`, including one inside a one-element tuple:
   ``C#: type `Nested` in the root namespace holds an `Option<Option<T>>`, which C# cannot declare (`T??`); wrap the inner option in a struct or an enum``.
 - C#, two fields of one struct or struct variant that would get the same property name:
-  ``C#: fields `keys` and `keys_` of `Foo` would both become the property `Keys`; rename one of them with #[facet(rename = "...")]``.
+  ``C#: fields `keys` and `keys_` of type `Foo` in the root namespace would both become the property `Keys`; rename one of them with #[facet(rename = "...")]``.
 - Kotlin, two variants of one enum, or two fields of one struct or struct variant, that would get
   the same identifier once renamed:
   ``Kotlin: variants `on-hold` and `on_hold` of `Status` would both become `ON_HOLD`; rename one of them with #[facet(rename = "...")]``.
@@ -380,7 +380,14 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - Swift namespaces whose targets would depend on each other in a cycle, and a Swift external
   package at a URL with no version (see the [Swift guide](crate::guide::swift)).
 
-The installer does all of these checks before it writes anything.
+The installer does each of these checks before it writes anything, with one exception. The Swift
+installer checks for a URL package with no version only when
+[`package_manifest`](crate::generation::swift::Installer::package_manifest) is `true`, because
+only the manifest uses the version (see the
+[Swift guide](crate::guide::swift#external-packages)). Some checks skip the types of a namespace
+that an external package supplies, because the installer does not generate those types. These are
+the checks of reserved names and of names that start with a digit, the Swift `Hashable` check,
+and the C# checks of property and record names.
 
 ## Output that does not compile
 

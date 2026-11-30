@@ -104,12 +104,26 @@ pub(crate) struct TypeName<'a>(pub &'a QualifiedTypeName);
 
 impl fmt::Display for TypeName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0.namespace {
-            Namespace::Root => write!(f, "type `{}` in the root namespace", self.0.name),
-            Namespace::Named(namespace) => {
-                write!(f, "type `{}` in namespace \"{namespace}\"", self.0.name)
-            }
-        }
+        write!(f, "type `{}` ", self.0.name)?;
+        write_namespace(f, &self.0.namespace)
+    }
+}
+
+/// A variant as the error names it: `Enum::Variant` and the namespace of the
+/// enum, in the same form as [`TypeName`].
+pub(crate) struct VariantName<'a>(pub &'a QualifiedTypeName, pub &'a str);
+
+impl fmt::Display for VariantName<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "variant `{}::{}` ", self.0.name, self.1)?;
+        write_namespace(f, &self.0.namespace)
+    }
+}
+
+fn write_namespace(f: &mut fmt::Formatter<'_>, namespace: &Namespace) -> fmt::Result {
+    match namespace {
+        Namespace::Root => write!(f, "in the root namespace"),
+        Namespace::Named(namespace) => write!(f, "in namespace \"{namespace}\""),
     }
 }
 

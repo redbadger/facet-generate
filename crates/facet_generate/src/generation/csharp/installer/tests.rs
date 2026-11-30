@@ -988,13 +988,29 @@ fn rejects_two_fields_with_the_same_property() {
     }
 
     for (registry, owner, property) in [
-        (reflect!(Foo).unwrap(), "Foo", "Keys"),
-        (reflect!(Keys).unwrap(), "Keys", "Keys_"),
-        (reflect!(Event).unwrap(), "Event::Moved", "Keys"),
-        (reflect!(Kit).unwrap(), "Kit", "Keys"),
+        (
+            reflect!(Foo).unwrap(),
+            "type `Foo` in the root namespace",
+            "Keys",
+        ),
+        (
+            reflect!(Keys).unwrap(),
+            "type `Keys` in the root namespace",
+            "Keys_",
+        ),
+        (
+            reflect!(Event).unwrap(),
+            "variant `Event::Moved` in the root namespace",
+            "Keys",
+        ),
+        (
+            reflect!(Kit).unwrap(),
+            "type `Kit` in namespace \"kit\"",
+            "Keys",
+        ),
     ] {
         let message = format!(
-            "C#: fields `keys` and `keys_` of `{owner}` would both become the property \
+            "C#: fields `keys` and `keys_` of {owner} would both become the property \
              `{property}`; rename one of them with #[facet(rename = \"...\")]"
         );
 
@@ -1043,6 +1059,7 @@ fn rejects_two_fields_with_the_same_property() {
 /// it collides with a variant `Event_`.
 #[test]
 fn rejects_two_variants_with_the_same_record() {
+    use crate as fg;
     use crate::generation::{Error, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
@@ -1061,24 +1078,40 @@ fn rejects_two_variants_with_the_same_record() {
         Other_ { x: u32 },
     }
 
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum Signal {
+        Signal(u32),
+        Signal_(u32),
+    }
+
     for (registry, owner, first, second, record) in [
         (
             reflect!(Event).unwrap(),
-            "Event",
+            "type `Event` in the root namespace",
             "Event",
             "Event_",
             "Event_",
         ),
         (
             reflect!(Shape).unwrap(),
-            "Shape",
+            "type `Shape` in the root namespace",
             "Other",
             "Other_",
             "Other",
         ),
+        (
+            reflect!(Signal).unwrap(),
+            "type `Signal` in namespace \"kit\"",
+            "Signal",
+            "Signal_",
+            "Signal_",
+        ),
     ] {
         let message = format!(
-            "C#: variants `{first}` and `{second}` of `{owner}` would both become the record \
+            "C#: variants `{first}` and `{second}` of {owner} would both become the record \
              `{record}`; rename one of them with #[facet(rename = \"...\")]"
         );
 

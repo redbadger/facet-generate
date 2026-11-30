@@ -125,6 +125,9 @@ impl<'a> CSharpCodeGenerator<'a> {
         let w = &mut IndentedWriter::new(out, self.config.indent);
 
         let config = self.module_config(registry)?;
+        // The installer does these checks before it writes anything, so they run
+        // twice when the installer calls the generator. This is on purpose,
+        // because a caller can use the generator without the installer.
         check_reserved_names(registry, &naming::RULES)?;
         check_nested_options(registry)?;
         check_member_names(registry)?;
