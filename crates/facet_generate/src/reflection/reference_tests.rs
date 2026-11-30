@@ -1060,3 +1060,71 @@ fn a_transparent_wrappers_namespace_applies_in_every_position() {
         Format::Seq(Box::new(Format::TypeName(expected)))
     );
 }
+
+/// A field of a scalar shape that reflection doesn't support, such as a raw pointer, is an error
+/// rather than a panic (#225).
+#[test]
+fn an_unsupported_scalar_shape_is_an_error_not_a_panic() {
+    #[derive(Facet)]
+    pub struct Const {
+        pub p: *const u8,
+    }
+
+    #[derive(Facet)]
+    pub struct Mut {
+        pub p: *mut u32,
+    }
+
+    assert_eq!(
+        unsupported_field::<Const>(),
+        strings(["Const", "p", "*const T", "*const T"]),
+    );
+    assert_eq!(
+        unsupported_field::<Mut>(),
+        strings(["Mut", "p", "*mut T", "*mut T"]),
+    );
+}
+
+/// A field whose type is a `#[facet(transparent)]` enum reflects as it does without the attribute,
+/// rather than panicking (#225).
+#[test]
+fn a_field_of_a_transparent_enum_is_not_a_panic() {
+    mod transparent {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        #[repr(u8)]
+        #[allow(dead_code)]
+        pub enum Event {
+            Click(u8),
+        }
+
+        #[derive(Facet)]
+        pub struct Holder {
+            pub event: Event,
+        }
+    }
+
+    mod plain {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        #[repr(u8)]
+        #[allow(dead_code)]
+        pub enum Event {
+            Click(u8),
+        }
+
+        #[derive(Facet)]
+        pub struct Holder {
+            pub event: Event,
+        }
+    }
+
+    let reflect = |builder: Result<RegistryBuilder, Error>| builder.unwrap().build().unwrap();
+    assert_eq!(
+        reflect(RegistryBuilder::new().add_type::<transparent::Holder>()),
+        reflect(RegistryBuilder::new().add_type::<plain::Holder>()),
+    );
+}
