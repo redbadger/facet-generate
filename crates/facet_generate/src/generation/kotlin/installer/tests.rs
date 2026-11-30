@@ -14,7 +14,9 @@
 use facet::Facet;
 use indoc::indoc;
 
+use crate as fg;
 use crate::{
+    Registry,
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
@@ -128,6 +130,183 @@ fn companion_file_is_written_in_the_package_directory() {
     import com.novi.serde.Serializer
 
     class FfiBridge(private val ffi: CoreFfi = CoreFfi())
+    ");
+}
+
+/// A plugin whose companion file brings its own imports at the top of its
+/// contents.
+#[derive(Debug)]
+struct ImportingPlugin {
+    contents: &'static str,
+}
+
+impl EmitterPlugin<Kotlin> for ImportingPlugin {
+    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
+        vec![CompanionFile {
+            file_name: "Handler.kt".to_string(),
+            imports: vec![],
+            contents: self.contents.to_string(),
+        }]
+    }
+}
+
+/// Install `registry` with `BincodePlugin` and `plugin`, and return the
+/// companion file `Handler.kt`.
+fn handler_companion(registry: &Registry, plugin: ImportingPlugin) -> String {
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("com.example", install_dir.path())
+        .plugin(BincodePlugin)
+        .plugin(plugin)
+        .generate(registry)
+        .unwrap();
+    std::fs::read_to_string(install_dir.path().join("com/example/Handler.kt")).unwrap()
+}
+
+/// The imports at the top of a companion file's contents go into the header,
+/// so an import that the module also has occurs once (#135).
+#[test]
+fn companion_file_imports_in_its_contents_are_not_repeated() {
+    #[derive(Facet)]
+    struct Payload {
+        #[facet(fg::bytes)]
+        data: Vec<u8>,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.novi.serde.Bytes
+            import kotlinx.coroutines.CoroutineScope
+
+            // Runs on the scope it is given.
+            class Handler(val scope: CoroutineScope, val data: Bytes)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @r"
+    package com.example
+
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.Bytes
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import com.novi.serde.Serializer
+    import kotlinx.coroutines.CoroutineScope
+
+    // Runs on the scope it is given.
+    class Handler(val scope: CoroutineScope, val data: Bytes)
+    ");
+}
+
+/// A companion file's import of a class wins over the module's import of a
+/// different class with the same name, because Kotlin rejects two imports
+/// of one name (#135).
+#[test]
+fn companion_file_import_replaces_a_module_import_of_the_same_name() {
+    #[derive(Facet)]
+    struct Payload {
+        id: u32,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.example.json.Serializer
+            import kotlinx.serialization.builtins.*
+
+            class Handler(val serializer: Serializer)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @r"
+    package com.example
+
+    import com.example.json.Serializer
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import kotlinx.serialization.builtins.*
+
+    class Handler(val serializer: Serializer)
+    ");
+}
+
+/// A companion file's import with a trailing `;` or a `//` comment is the
+/// same import as the module's, so it occurs once, and a class import with
+/// a `;` still replaces a module import of the same name (#135).
+#[test]
+fn companion_file_imports_with_semicolons_and_comments_are_not_repeated() {
+    #[derive(Facet)]
+    struct Payload {
+        #[facet(fg::bytes)]
+        data: Vec<u8>,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.novi.serde.Bytes;
+            import com.example.json.Serializer // not the serde one
+            import kotlinx.coroutines.CoroutineScope ; // a comment; with a semicolon
+
+            class Handler(val scope: CoroutineScope, val data: Bytes, val s: Serializer)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @"
+    package com.example
+
+    import com.example.json.Serializer
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.Bytes
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import kotlinx.coroutines.CoroutineScope
+
+    class Handler(val scope: CoroutineScope, val data: Bytes, val s: Serializer)
+    ");
+}
+
+/// A companion file can import an upper-case function under an alias, so
+/// that it keeps a module import of a class with the same name.
+#[test]
+fn companion_file_import_with_an_alias_keeps_a_module_import() {
+    #[derive(Facet)]
+    struct Payload {
+        id: u32,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.example.ui.Serializer as SerializerView
+
+            fun view(serializer: Serializer) = SerializerView(serializer)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @"
+    package com.example
+
+    import com.example.ui.Serializer as SerializerView
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import com.novi.serde.Serializer
+
+    fun view(serializer: Serializer) = SerializerView(serializer)
     ");
 }
 

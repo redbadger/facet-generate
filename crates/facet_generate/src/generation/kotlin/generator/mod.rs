@@ -15,12 +15,15 @@ use crate::{
         config::PackageLocation,
         indent::IndentedWriter,
         kotlin::{
-            emitter::{Kotlin, check_identifiers, check_tuple_sizes, write_module_header},
+            emitter::{
+                Kotlin, check_identifiers, check_tuple_sizes, split_leading_imports,
+                write_module_header,
+            },
             naming,
         },
         module::Module,
         naming::check_reserved_names,
-        plugin::{self, CompanionFile, EmitterPlugin, render_companion_files},
+        plugin::{self, CompanionFile, EmitterPlugin, render_companion_files_with},
     },
     reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
 };
@@ -137,6 +140,11 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// helpers), merged with the file's own imports, followed by the plugin's
     /// body. The installer writes them into the module's package directory.
     ///
+    /// The `import` lines at the top of the body also go into the header,
+    /// so that an import occurs only once. Only blank lines and `//` comments
+    /// can come before them. If the file imports a class with the same name as
+    /// a module import, the header keeps only the import of the file.
+    ///
     /// # Errors
     ///
     /// Returns an error if rendering a header fails, or if a plugin declares a
@@ -149,15 +157,18 @@ impl<'a> KotlinCodeGenerator<'a> {
             lang = lang.with_plugin(p.clone());
         }
 
-        render_companion_files(lang.plugins(), &config, |imports| {
+        render_companion_files_with(lang.plugins(), &config, |file| {
+            let (body_imports, body) = split_leading_imports(&file.contents);
+            let imports: Vec<String> = file.imports.iter().cloned().chain(body_imports).collect();
             let mut header = Vec::new();
             write_module_header(
                 &mut IndentedWriter::new(&mut header, config.indent),
                 &config,
                 &lang,
-                imports,
+                &imports,
             )?;
-            String::from_utf8(header).map_err(std::io::Error::other)
+            let header = String::from_utf8(header).map_err(std::io::Error::other)?;
+            Ok(plugin::join_header(&header, &body))
         })
     }
 

@@ -25,9 +25,17 @@
 
 use std::{path::Path, process::Command};
 
+use facet::Facet;
 use facet_generate::{
-    Registry,
-    generation::{bincode::BincodePlugin, json::JsonPlugin, kotlin},
+    self as fg, Registry,
+    generation::{
+        CodeGeneratorConfig,
+        bincode::BincodePlugin,
+        json::JsonPlugin,
+        kotlin::{self, Kotlin},
+        plugin::{CompanionFile, EmitterPlugin},
+    },
+    reflect,
 };
 use tempfile::tempdir;
 
@@ -111,12 +119,19 @@ fn assert_generated_code_compiles_in(package: &str, registry: &Registry, encodin
     };
     installer.generate(registry).unwrap();
 
-    move_sources_into_gradle_source_set(&dir);
-    pin_jvm_target(&dir);
+    assert_gradle_project_compiles(&dir, &format!("{encoding:?}"));
+}
+
+/// Rearrange the project that an installer wrote into `dir` and compile it
+/// with Gradle, asserting that `compileKotlin` ran and succeeded. `what`
+/// names the project in a failure message.
+fn assert_gradle_project_compiles(dir: &Path, what: &str) {
+    move_sources_into_gradle_source_set(dir);
+    pin_jvm_target(dir);
 
     let output = gradle_command()
         .args(["--configuration-cache", "build"])
-        .current_dir(&dir)
+        .current_dir(dir)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -124,7 +139,7 @@ fn assert_generated_code_compiles_in(package: &str, registry: &Registry, encodin
 
     assert!(
         output.status.success(),
-        "gradle build failed for {encoding:?}\n{stdout}\n{stderr}"
+        "gradle build failed for {what}\n{stdout}\n{stderr}"
     );
     // A bare `> Task :compileKotlin` line means the task ran with sources;
     // `NO-SOURCE` (or no line at all) means the generated code was never
@@ -135,7 +150,7 @@ fn assert_generated_code_compiles_in(package: &str, registry: &Registry, encodin
         stdout
             .lines()
             .any(|line| line.trim_end() == "> Task :compileKotlin"),
-        "gradle did not compile any Kotlin sources for {encoding:?}\n{stdout}"
+        "gradle did not compile any Kotlin sources for {what}\n{stdout}"
     );
 }
 
@@ -285,4 +300,42 @@ fn test_that_kotlin_code_with_one_element_tuples_compiles() {
     for encoding in [Encoding::Bincode, Encoding::Json, Encoding::Both] {
         assert_generated_code_compiles(&registry, encoding);
     }
+}
+
+/// A plugin whose companion file imports `Bytes` at the top of its contents,
+/// as the module does.
+#[derive(Debug)]
+struct BytesHandlerPlugin;
+
+impl EmitterPlugin<Kotlin> for BytesHandlerPlugin {
+    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
+        vec![CompanionFile {
+            file_name: "Handler.kt".to_string(),
+            imports: vec![],
+            contents: "import com.novi.serde.Bytes\n\nclass Handler(val data: Bytes)\n".to_string(),
+        }]
+    }
+}
+
+/// A companion file that imports a name the module also imports compiles:
+/// the header has one import of `Bytes`, not two (#135).
+#[test]
+fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
+    #[derive(Facet)]
+    struct Payload {
+        #[facet(fg::bytes)]
+        data: Vec<u8>,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .plugin(BytesHandlerPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    assert_gradle_project_compiles(&dir, "a companion file with its own imports");
 }

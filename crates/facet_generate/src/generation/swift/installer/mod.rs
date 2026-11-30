@@ -64,10 +64,11 @@ use crate::{
 ///
 /// # Sharing the runtime between packages
 ///
-/// With a plugin, a generated package declares a `Serde` target for the
-/// runtime its code imports. So two such packages each declare one, and an
-/// app that depends on both fails to resolve, as `SwiftPM` refuses two targets
-/// with the same name in one graph.
+/// With a plugin that writes the runtime (`BincodePlugin` or `JsonPlugin`),
+/// a generated package declares a `Serde` target for the runtime that its
+/// code imports. So two such packages each declare one. An app that depends
+/// on both does not resolve, because `SwiftPM` refuses two targets with the
+/// same name in one graph.
 ///
 /// Instead, generate the runtime on its own, as a package named `Serde` from
 /// an empty registry, and give each package an external package for the
@@ -261,9 +262,9 @@ impl Installer {
     /// that the generated code cannot use, such as a field renamed to start
     /// with a digit, or a map key or set element that is not `Hashable`.
     ///
-    /// Two packages generated with a plugin can't both be in one app, as each
-    /// declares a `Serde` target; see [sharing the runtime between
-    /// packages](Self#sharing-the-runtime-between-packages).
+    /// Two packages generated with `BincodePlugin` or `JsonPlugin` cannot both
+    /// be in one app, because each declares a `Serde` target. See [sharing
+    /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
@@ -609,8 +610,8 @@ impl Installer {
 
     /// Records the dependencies of the target `module_name`, split from the
     /// registry as `config` and generated with `module_config`: the targets
-    /// whose types it references, the `Serde` runtime when there are plugins,
-    /// and the edges the plugins add.
+    /// whose types it references, the `Serde` runtime when a plugin imports
+    /// it, and the edges the plugins add.
     fn record_dependencies(
         &mut self,
         module_name: &str,
@@ -630,9 +631,13 @@ impl Installer {
                 .extend(types.iter().cloned());
         }
 
-        // Depend on the Serde target when the installer has plugins
-        // (i.e. serialization code will be generated).
-        if !self.plugins.is_empty() {
+        // Depend on the Serde target only when a plugin imports it. A plugin
+        // that imports no `Serde` writes no `Serde` target either (#231).
+        if self
+            .plugins
+            .iter()
+            .any(|p| p.imports(module_config).iter().any(|i| i == "Serde"))
+        {
             targets.insert("Serde".to_string());
         }
 

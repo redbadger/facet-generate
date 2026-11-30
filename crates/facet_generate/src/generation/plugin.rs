@@ -258,6 +258,17 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// strings are merged with the language's built-in imports and
     /// deduplicated.
     ///
+    /// # Swift
+    ///
+    /// In Swift, each string is a bare module name, such as `"Foundation"`.
+    /// The Swift installer makes the target of a module depend on the `Serde`
+    /// target only in one case. A plugin must return exactly `"Serde"` from
+    /// this method for that module. If the code of a plugin uses a `Serde` type, the
+    /// plugin must return `"Serde"` here. This applies to code from
+    /// [`after_type`](Self::after_type), from a companion file and from all
+    /// other hooks. A `"Serde"` in [`CompanionFile::imports`] alone does not
+    /// add the dependency.
+    ///
     /// # Examples
     ///
     /// ```text
@@ -647,9 +658,21 @@ pub struct CompanionFile {
     /// language: a bare module name in Swift (`"Foundation"`), a whole
     /// `import` line in Kotlin (`"import com.example.CoreFfi"`), and a whole
     /// `using` directive in C# (`"using Example.Shared;"`).
+    ///
+    /// In Kotlin, the import of a class replaces a module import of a class
+    /// with the same name, because Kotlin rejects two such imports. The
+    /// generator takes a name that starts with an upper-case letter as the
+    /// name of a class. So an upper-case function also replaces a module
+    /// import of a class with the same name. To keep the module import,
+    /// import the function with an alias (`as`).
     pub imports: Vec<String>,
 
     /// The body of the file, written after the header.
+    ///
+    /// In Kotlin, the `import` lines at the top of the body go into the
+    /// header with [`imports`](Self::imports). Only blank lines and `//`
+    /// comments can come before them. The header writes each import without
+    /// its trailing `;` and its `//` comment.
     pub contents: String,
 }
 
@@ -717,6 +740,27 @@ pub(crate) fn render_companion_files<L, F>(
 where
     F: FnMut(&[String]) -> io::Result<String>,
 {
+    render_companion_files_with(plugins, config, |file| {
+        let header = write_header(&file.imports)?;
+        Ok(join_header(&header, &file.contents))
+    })
+}
+
+/// Collect the companion files of every plugin, as
+/// [`render_companion_files`] does, but let `render` make each file's final
+/// contents from the file that the plugin returns.
+///
+/// # Errors
+///
+/// Returns an error if `render` fails.
+pub(crate) fn render_companion_files_with<L, F>(
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    config: &CodeGeneratorConfig,
+    mut render: F,
+) -> io::Result<Vec<CompanionFile>>
+where
+    F: FnMut(&CompanionFile) -> io::Result<String>,
+{
     let mut seen = std::collections::BTreeSet::new();
     let mut files = Vec::new();
 
@@ -725,8 +769,7 @@ where
             if !seen.insert(file.file_name.clone()) {
                 continue;
             }
-            let header = write_header(&file.imports)?;
-            let contents = join_header(&header, &file.contents);
+            let contents = render(&file)?;
             files.push(CompanionFile {
                 file_name: file.file_name,
                 imports: file.imports,
@@ -740,7 +783,7 @@ where
 
 /// Join a rendered module header and a companion file's body, separated by a
 /// single blank line and terminated by a newline.
-fn join_header(header: &str, body: &str) -> String {
+pub(crate) fn join_header(header: &str, body: &str) -> String {
     let header = header.trim_end();
     let body = body.trim_start_matches('\n');
 

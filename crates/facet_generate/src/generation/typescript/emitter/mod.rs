@@ -54,7 +54,7 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use super::naming::{self, builtin};
 use crate::{
     generation::{
-        CodeGeneratorConfig, Container, Emitter, PackageLocation, doc_comment,
+        CodeGeneratorConfig, Container, Emitter, doc_comment,
         indent::{IndentConfig, IndentWrite, IndentedWriter, Newlines},
         module::Module,
         naming::qualify_helper,
@@ -112,18 +112,10 @@ impl TypeScript {
 
 impl Module {
     fn ts_namespace_import_path(&self, namespace: &str) -> String {
-        self.config().external_packages.get(namespace).map_or_else(
-            || format!("./{namespace}"),
-            |path| match &path.location {
-                PackageLocation::Path(_) => {
-                    let name = &path.for_namespace;
-                    path.module_name
-                        .as_ref()
-                        .map_or_else(|| name.clone(), |mod_name| format!("{name}/{mod_name}"))
-                }
-                PackageLocation::Url(_) => path.for_namespace.clone(),
-            },
-        )
+        self.config()
+            .external_packages
+            .get(namespace)
+            .map_or_else(|| format!("./{namespace}"), super::import_path)
     }
 }
 

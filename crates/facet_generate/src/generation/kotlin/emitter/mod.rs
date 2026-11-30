@@ -189,6 +189,31 @@ pub(crate) fn write_module_header<W: IndentWrite>(
         imports.extend(plugin.imports(config));
     }
 
+    // Compare imports without a `;` or a `//` comment, so that
+    // `import a.B;` and `import a.B` are one import.
+    for import in &mut imports {
+        *import = normalize_import(import);
+    }
+    let extra_imports: Vec<String> = extra_imports.iter().map(|i| normalize_import(i)).collect();
+
+    // Kotlin rejects two imports of classes with the same name (#135), so an
+    // extra import of a class replaces a module import of that name. Two
+    // imported functions with one name are valid overloads, and a `*` import
+    // brings in no name, so these stay.
+    //
+    // An import line does not show if it names a class or a function. This
+    // code takes a name that starts with an upper-case letter as a class.
+    // Both imports have the same name, so both names start with the same
+    // letter, and a check of the module import adds nothing. So an
+    // upper-case function, such as Compose's `androidx.compose.material.Text`,
+    // also replaces a module import of a class `Text`. To keep the module
+    // import, import the function with an alias (`import … as MaterialText`).
+    let extra_classes: Vec<&str> = extra_imports
+        .iter()
+        .map(|import| imported_name(import))
+        .filter(|name| name.starts_with(char::is_uppercase))
+        .collect();
+    imports.retain(|import| !extra_classes.contains(&imported_name(import)));
     imports.extend(extra_imports.iter().cloned());
 
     // An import outranks a declaration in the same package, so drop any
@@ -211,6 +236,39 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     }
 
     Ok(())
+}
+
+/// Split the `import` lines at the top of a companion file's `contents` from
+/// the rest. Blank lines and `//` comments can come before or between the
+/// imports, and stay in the rest. The first other line ends the imports.
+/// Each import loses its trailing `;` and its `//` comment.
+pub(crate) fn split_leading_imports(contents: &str) -> (Vec<String>, String) {
+    let mut imports = Vec::new();
+    let mut rest = String::new();
+    let mut end = 0;
+    for line in contents.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("import ") {
+            imports.push(normalize_import(trimmed));
+        } else if trimmed.is_empty() || trimmed.starts_with("//") {
+            rest.push_str(line);
+        } else {
+            break;
+        }
+        end += line.len();
+    }
+    if imports.is_empty() {
+        return (imports, contents.to_string());
+    }
+    rest.push_str(&contents[end..]);
+    (imports, rest)
+}
+
+/// An `import …` line without a `//` comment, a trailing `;` or the
+/// whitespace around them.
+fn normalize_import(line: &str) -> String {
+    let code = line.split_once("//").map_or(line, |(code, _)| code);
+    code.trim().trim_end_matches(';').trim_end().to_string()
 }
 
 /// The name an `import …` line brings into scope: its alias, or the last

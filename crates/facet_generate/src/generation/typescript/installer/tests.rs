@@ -19,8 +19,9 @@ use facet::Facet;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation, SourceInstaller as _, module::split,
-        plugin::EmitterPlugin, typescript::TypeScript,
+        CodeGeneratorConfig, ExternalPackage, PackageLocation, SourceInstaller as _,
+        bincode::BincodePlugin, json::JsonPlugin, module::split, plugin::EmitterPlugin,
+        typescript::TypeScript,
     },
     reflect,
     reflection::format::QualifiedTypeName,
@@ -306,6 +307,67 @@ fn manifest_with_scoped_package() {
       "name": "my-package",
       "version": "0.1.0"
     }
+    "#);
+}
+
+/// Each import of a `Url` package names the package that `package.json`
+/// depends on, also when the namespace has a different name. This includes
+/// the `serde` runtime that `BincodePlugin` and `JsonPlugin` import. The
+/// import does not use the `module_name` of a `Url` package (#242).
+#[test]
+fn a_url_package_is_imported_by_its_dependency_name() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "geometry")]
+    struct Point {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    struct Shape {
+        origin: Point,
+    }
+
+    let registry = reflect!(Shape).unwrap();
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("my-package", install_dir.path())
+        .external_packages(&[
+            ExternalPackage {
+                for_namespace: "geometry".to_string(),
+                location: PackageLocation::Url(
+                    "https://registry.npmjs.org/@example/geometry-types".to_string(),
+                ),
+                module_name: None,
+                version: Some("^1.0.0".to_string()),
+            },
+            ExternalPackage {
+                for_namespace: "serde".to_string(),
+                location: PackageLocation::Url(
+                    "https://registry.npmjs.org/@example/runtime".to_string(),
+                ),
+                module_name: Some("serde".to_string()),
+                version: Some("^2.0.0".to_string()),
+            },
+        ])
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    let manifest = std::fs::read_to_string(install_dir.path().join("package.json")).unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    insta::assert_json_snapshot!(manifest["dependencies"], @r#"
+    {
+      "@example/geometry-types": "^1.0.0",
+      "@example/runtime": "^2.0.0"
+    }
+    "#);
+
+    let root = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
+    let imports: Vec<&str> = root.lines().filter(|l| l.starts_with("import ")).collect();
+    insta::assert_snapshot!(imports.join("\n"), @r#"
+    import type { Serializer, Deserializer } from "@example/runtime";
+    import * as $json from "@example/runtime/json";
+    import * as Geometry from "@example/geometry-types";
     "#);
 }
 

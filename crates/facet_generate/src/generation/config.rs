@@ -663,11 +663,19 @@ pub struct ExternalPackage {
     pub for_namespace: String,
     /// The location of the package.
     pub location: PackageLocation,
-    /// The name of the module, if you are importing one from a package.
-    /// e.g. in TypeScript: `import { Foo } from 'package_name/module_name';`
+    /// An optional name. Its meaning depends on the language and on the
+    /// [`location`](Self::location):
     ///
-    /// For C#, the `NuGet` package ID of a [`PackageLocation::Url`] package;
-    /// when it is `None`, the ID is read from the URL.
+    /// | Language | [`PackageLocation::Path`] | [`PackageLocation::Url`] |
+    /// | --- | --- | --- |
+    /// | TypeScript | The module in the package. The import path is `for_namespace/module_name`. | Not used. The import path is the package name from the URL. |
+    /// | C# | Not used. | The `NuGet` package ID. If it is `None`, the installer reads the ID from the URL. |
+    /// | Kotlin | Not used. | Not used. |
+    /// | Swift | Not used. | Not used. |
+    ///
+    /// One `ExternalPackage` can go to the TypeScript and the C# installers.
+    /// For a `Url` package, TypeScript ignores this field, so that the `NuGet`
+    /// package ID does not change the TypeScript import.
     pub module_name: Option<String>,
     /// An optional string to specify the version of a published package.
     pub version: Option<String>,
