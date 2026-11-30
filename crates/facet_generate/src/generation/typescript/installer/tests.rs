@@ -716,6 +716,44 @@ fn typescript_version_sets_the_dev_dependency() {
     );
 }
 
+/// An empty or whitespace-only `typescript_version` is rejected before
+/// anything is written, also when `package.json` is not written.
+#[test]
+fn empty_typescript_version_is_rejected_before_writing() {
+    use crate::generation::{Error, bincode::BincodePlugin};
+
+    #[derive(Facet)]
+    struct MyStruct {
+        id: u32,
+    }
+
+    let registry = reflect!(MyStruct).unwrap();
+
+    for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("example", dir.path())
+            .plugin(BincodePlugin)
+            .package_manifest(package_manifest)
+            .typescript_version(version)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            "TypeScript: the version of the `typescript` dev dependency is empty or has only \
+             whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\""
+        );
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+    }
+}
+
 #[test]
 fn manifest_with_typescript_version() {
     let package_name = "my-package";

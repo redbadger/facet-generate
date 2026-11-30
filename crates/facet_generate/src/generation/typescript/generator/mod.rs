@@ -16,7 +16,7 @@ use crate::{
         indent::IndentedWriter,
         module::Module,
         naming::check_reserved_names,
-        plugin::{self, EmitterPlugin},
+        plugin::{self, EmitterPlugin, Requalify},
         registry_references,
         typescript::{emitter::TypeScript, naming},
     },
@@ -78,7 +78,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     pub(crate) fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
-        config.requalify_enums(registry, Self::requalify);
+        <TypeScript as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_namespaces(&mut config, registry_references(registry).iter());
         let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
         config.reference_types(&plugin_references);

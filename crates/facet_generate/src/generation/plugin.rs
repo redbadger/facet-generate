@@ -707,11 +707,16 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 /// [`EmitterPlugin<L>`](EmitterPlugin) for each language with one generic
 /// function.
 ///
-/// The C# implementation uses the root-package rules without external
-/// namespace mappings, as the free C# functions do. If the generator has
-/// mappings, use the methods of a
+/// If the C# generator has external namespace mappings, do not use the C#
+/// implementation of this trait. Use these methods of a
 /// [`CSharpConfig`](crate::generation::csharp::CSharpConfig) with the same
-/// mappings.
+/// mappings instead:
+/// [`requalify`](crate::generation::csharp::CSharpConfig::requalify),
+/// [`requalify_format`](crate::generation::csharp::CSharpConfig::requalify_format)
+/// and [`requalify_enums`](crate::generation::csharp::CSharpConfig::requalify_enums).
+/// The C# implementation uses the root-package rules without mappings, as the
+/// free C# functions do. So for a name in a mapped namespace, it gives a
+/// different spelling from the generator.
 ///
 /// # Testing a single hook
 ///
@@ -725,6 +730,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 ///
 /// **Rust**
 /// ```rust
+/// # #[cfg(feature = "swift")]
+/// # {
 /// use facet_generate::{
 ///     Registry,
 ///     generation::{
@@ -805,6 +812,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 /// };
 /// assert_eq!(fields[0].value, Format::TypeName(respelled.clone()));
 /// assert!(ctx.config.is_unit_enum(&respelled));
+/// # }
 /// ```
 pub trait Requalify {
     /// The spelling that the emitter gives a reference to `name`, a type name

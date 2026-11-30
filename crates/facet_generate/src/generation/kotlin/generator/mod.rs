@@ -23,7 +23,7 @@ use crate::{
         },
         module::Module,
         naming::check_reserved_names,
-        plugin::{self, CompanionFile, EmitterPlugin, render_companion_files_with},
+        plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files_with},
     },
     reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
 };
@@ -86,7 +86,7 @@ impl<'a> KotlinCodeGenerator<'a> {
     fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
-        config.requalify_enums(registry, Self::requalify);
+        <Kotlin as Requalify>::requalify_enums(&mut config, registry);
         plugin::referenced_types(&self.plugins, &config)?;
         Ok(config)
     }

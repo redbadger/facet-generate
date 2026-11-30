@@ -16,7 +16,7 @@ use crate::{
         indent::IndentedWriter,
         module::Module,
         naming::check_reserved_names,
-        plugin::{self, CompanionFile, EmitterPlugin, render_companion_files},
+        plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files},
         registry_references,
         swift::{
             conformance::{Conformance, check_hashable},
@@ -151,7 +151,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     pub(crate) fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
-        config.requalify_enums(registry, Self::requalify);
+        <Swift as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_root_types(&mut config, &registry_references(registry));
 
         let plugin_references = plugin::referenced_types(&self.plugins, &config)?;

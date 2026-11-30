@@ -643,5 +643,5 @@ layered.
   [plugins](https://github.com/redbadger/crux/tree/master/crux_core/src/type_generation/facet/plugins),
   which generate the shell side of a Crux app in all four languages. They write mostly through
   `after_type` (C# uses `type_body` for a property that has to be inside a record), add
-  companion files, use `referenced_types` and `target_dependencies`, and respell names generically over the
-  language.
+  companion files, use `referenced_types` and `target_dependencies`, and respell names
+  generically over the language.

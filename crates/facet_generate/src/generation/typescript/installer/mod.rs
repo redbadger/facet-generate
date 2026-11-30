@@ -138,6 +138,11 @@ impl Installer {
     /// the project around the generated package uses. Then a TypeScript
     /// upgrade needs no new release of this crate.
     ///
+    /// Do not give an empty version. If `version` is empty or has only
+    /// whitespace, [`generate`](Self::generate) fails before it writes
+    /// anything. `generate` does this check also when
+    /// [`package_manifest`](Self::package_manifest) is `false`.
+    ///
     /// **Rust**
     /// ```rust
     /// use facet_generate::generation::typescript;
@@ -171,8 +176,11 @@ impl Installer {
     /// module; the error names the namespace and what it collides with. It
     /// also fails before writing anything when a generated module has a name
     /// that the generated code cannot use, such as a type named like an import
-    /// of the generated code.
+    /// of the generated code. It also fails before writing anything when the
+    /// [`typescript_version`](Self::typescript_version) is empty or has only
+    /// whitespace.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+        self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
         check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
@@ -216,6 +224,20 @@ impl Installer {
             self.install_manifest(&package_name)?;
         }
 
+        Ok(())
+    }
+
+    /// Fails when the [`typescript_version`](Self::typescript_version) is
+    /// empty or has only whitespace.
+    fn check_typescript_version(&self) -> Result<(), Error> {
+        if self.typescript_version.trim().is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "TypeScript: the version of the `typescript` dev dependency is empty or has \
+                 only whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\"",
+            )
+            .into());
+        }
         Ok(())
     }
 
