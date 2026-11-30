@@ -32,18 +32,32 @@ env:
 
 jobs:
   build:
+    name: build (${{ matrix.os }}${{ matrix.suite && format(', {0}', matrix.suite) || '' }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Linux splits the tests into four jobs, one for each slow toolchain
+        # and one for everything else, so that the jobs run side by side. The
+        # `test-suite` recipe in the justfile defines each suite. Windows runs
+        # no toolchain tests, so one job is fast enough there.
+        include:
+          - os: windows-latest
+          - os: ubuntu-latest
+            suite: csharp
+          - os: ubuntu-latest
+            suite: swift
+          - os: ubuntu-latest
+            suite: kotlin
+          - os: ubuntu-latest
+            suite: rest
     runs-on: ${{ matrix.os }}
     # Do not build a draft PR. This lets a stack of PRs stay open without
-    # each push starting a build on both runners.
+    # each push starting a build on every runner.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    # A backstop, not a target: the job takes well under ten minutes. Without
-    # it a wedged test inherits GitHub's six-hour default, which is how #126
-    # once sat burning a Windows runner for six hours before being cancelled
-    # by hand.
+    # A backstop, not a target: each job takes a few minutes. Without it a
+    # wedged test inherits GitHub's six-hour default, which is how #126 once
+    # sat burning a Windows runner for six hours before being cancelled by
+    # hand.
     timeout-minutes: 30
 
     steps:
@@ -58,38 +72,42 @@ jobs:
       # cache between runs. On Windows the store goes under runner.temp. The
       # action's README says that on GitHub-hosted Windows runners the home and
       # workspace directories are on different volumes, and kache needs them
-      # on one volume to link artifacts.
+      # on one volume to link artifacts. The key includes the suite, so that
+      # the Linux jobs do not write over each other's store.
       - uses: kunobi-ninja/kache-action@v1
         with:
           version: v2.4.0
-          manifest-key: ${{ github.workflow }}-${{ github.job }}-${{ matrix.os }}
+          manifest-key: ${{ github.workflow }}-${{ github.job }}-${{ matrix.os }}-${{ matrix.suite || 'all' }}
           pr-comment: false
           cache-dir: ${{ runner.os == 'Windows' && format('{0}/kache', runner.temp) || '' }}
 
       - name: Install just
         uses: taiki-e/install-action@just
 
+      # The lints and docs give the same result in every Linux job, so only
+      # the `rest` job runs them. Windows runs them too.
       - name: Check (fmt + clippy)
+        if: runner.os == 'Windows' || matrix.suite == 'rest'
         run: just check
 
       - name: Docs
+        if: runner.os == 'Windows' || matrix.suite == 'rest'
         run: just docs
 
       # `facet-generate-attrs` builds for no_std, so a firmware crate can use
       # `#[facet(fg::...)]`. If a facet update enables `std` again, or needs
       # more than `alloc`, this step fails.
       - name: Check no_std (facet-generate-attrs)
+        if: runner.os == 'Windows' || matrix.suite == 'rest'
         run: |
           rustup target add thumbv7em-none-eabihf
           cargo check -p facet-generate-attrs --target thumbv7em-none-eabihf
 
-      - name: Build
-        run: just build
-
+      # Each Linux job sets up only the toolchain that its suite needs.
       # Windows does not run the C#, Swift or Kotlin toolchain tests (see the
       # `test` recipe in the justfile), so it skips the setup for them.
       - uses: actions/setup-dotnet@v5
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'csharp'
         with:
           dotnet-version: "10.0.x"
 
@@ -97,7 +115,7 @@ jobs:
       # the old glob matched nothing, `hashFiles` returned the empty string, and
       # the key was a constant `<os>-nuget-` that could never invalidate.
       - uses: actions/cache@v6
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'csharp'
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('crates/facet_generate/src/generation/csharp/installer/mod.rs') }}
@@ -111,7 +129,7 @@ jobs:
       # flags match the tests, so no MSBuild node or compiler server stays
       # running into the Test step.
       - name: Warm up dotnet
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'csharp'
         env:
           DOTNET_NOLOGO: "1"
           DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -122,7 +140,7 @@ jobs:
           dotnet build "$RUNNER_TEMP/dotnet-warmup" -nodeReuse:false -p:UseSharedCompilation=false
 
       - uses: actions/setup-java@v5
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'kotlin'
         with:
           distribution: "temurin"
           java-version: "21"
@@ -135,15 +153,15 @@ jobs:
       # it holds no compiler jars at all, and nothing would ever replace it.
       #
       # Instead: restore on every run, and write a fresh entry on each push to
-      # `main`, where the Linux job does compile Kotlin and so populates the
+      # `main`, where the `kotlin` job does compile Kotlin and so populates the
       # full compiler classpath. Keying the save on `run_id` guarantees a miss
       # and therefore a write; `restore-keys` picks the most recent entry.
       # Confining writes to `main` keeps this from filling the 10GB repository
       # cache and evicting the kache store.
       #
-      # Windows is excluded because it no longer runs Gradle at all.
+      # Only the `kotlin` job runs Gradle, so the other jobs skip the cache.
       - name: Restore the Gradle cache
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'kotlin'
         uses: actions/cache/restore@v6
         with:
           path: |
@@ -154,13 +172,16 @@ jobs:
             ${{ runner.os }}-gradle-${{ hashFiles('crates/facet_generate/src/generation/kotlin/installer/mod.rs') }}-
             ${{ runner.os }}-gradle-
 
+      # The TypeScript tests run in the `rest` suite on Linux, and in `just
+      # test` on Windows.
       - name: Setup Additional Languages for codegen tests (deno — TypeScript test runner)
+        if: runner.os == 'Windows' || matrix.suite == 'rest'
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
 
       - name: Setup Additional Languages for codegen tests (swift)
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'swift'
         uses: SwiftyLab/setup-swift@latest
 
       - name: Install nextest
@@ -172,14 +193,22 @@ jobs:
       # fetches the Kotlin compiler and the project dependencies that the tests
       # need before the parallel run starts.
       - name: Warm up Gradle
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'kotlin'
         run: cargo nextest run --all-features -E 'binary(=kotlin_generation) & test(=test_that_kotlin_code_compiles)'
 
+      # There is no separate `just build` step. nextest builds the library
+      # with all features for the integration tests, and it builds every test
+      # binary whatever the filter, so a build step would compile nothing new.
       - name: Test
+        if: runner.os == 'Windows'
         run: just test
 
+      - name: Test
+        if: matrix.suite
+        run: just test-suite ${{ matrix.suite }}
+
       - name: Swift runtime tests
-        if: runner.os != 'Windows'
+        if: matrix.suite == 'swift'
         run: just swift-test
 
       # The Kotlin tests leave a Gradle daemon running, which holds
@@ -190,12 +219,12 @@ jobs:
       # toolchain. Linux tolerates reading open files, but stopping the daemon
       # before the save is still the correct order.
       - name: Stop the Gradle daemon so its caches can be saved
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && matrix.suite == 'kotlin' }}
         continue-on-error: true
         run: gradle --stop
 
       - name: Save the Gradle cache
-        if: ${{ !cancelled() && runner.os != 'Windows' && github.ref == 'refs/heads/main' }}
+        if: ${{ !cancelled() && matrix.suite == 'kotlin' && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@v6
         with:
           path: |
