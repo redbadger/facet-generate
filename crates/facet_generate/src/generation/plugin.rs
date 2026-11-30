@@ -258,6 +258,17 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// strings are merged with the language's built-in imports and
     /// deduplicated.
     ///
+    /// # Swift
+    ///
+    /// In Swift, each string is a bare module name, such as `"Foundation"`.
+    /// The Swift installer makes the target of a module depend on the `Serde`
+    /// target only in one case. A plugin must return exactly `"Serde"` from
+    /// this method for that module. If the code of a plugin uses a `Serde` type, the
+    /// plugin must return `"Serde"` here. This applies to code from
+    /// [`after_type`](Self::after_type), from a companion file and from all
+    /// other hooks. A `"Serde"` in [`CompanionFile::imports`] alone does not
+    /// add the dependency.
+    ///
     /// # Examples
     ///
     /// ```text
@@ -649,14 +660,19 @@ pub struct CompanionFile {
     /// `using` directive in C# (`"using Example.Shared;"`).
     ///
     /// In Kotlin, the import of a class replaces a module import of a class
-    /// with the same name, because Kotlin rejects two such imports.
+    /// with the same name, because Kotlin rejects two such imports. The
+    /// generator takes a name that starts with an upper-case letter as the
+    /// name of a class. So an upper-case function also replaces a module
+    /// import of a class with the same name. To keep the module import,
+    /// import the function with an alias (`as`).
     pub imports: Vec<String>,
 
     /// The body of the file, written after the header.
     ///
     /// In Kotlin, the `import` lines at the top of the body go into the
     /// header with [`imports`](Self::imports). Only blank lines and `//`
-    /// comments can come before them.
+    /// comments can come before them. The header writes each import without
+    /// its trailing `;` and its `//` comment.
     pub contents: String,
 }
 

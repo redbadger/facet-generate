@@ -197,16 +197,22 @@ a sibling file, and adds the package to `dependencies`:
 | `Path("../geometry")` | `import * as Geometry from "geometry"` | `"geometry": "file:../geometry"` |
 | `Path("../geometry")`, `module_name: Some("geometry")` | `import * as Geometry from "geometry/geometry"` | `"geometry": "file:../geometry"` |
 | `Url("https://registry.npmjs.org/geometry")`, `version: Some("^1.0.0")` | `import * as Geometry from "geometry"` | `"geometry": "^1.0.0"` |
-| `Url("https://registry.npmjs.org/@example/shapes")`, `module_name: Some("geometry")` | `import * as Geometry from "@example/shapes/geometry"` | `"@example/shapes": "*"` |
+| `Url("https://registry.npmjs.org/@example/shapes")`, `module_name: Some("Example.Shapes")` | `import * as Geometry from "@example/shapes"` | `"@example/shapes": "*"` |
 
-The import names the package by its `dependencies` key, and
+The import names the package by its `dependencies` key. For a `Path`, the key
+is the namespace, and
 [`module_name`](crate::generation::ExternalPackage::module_name) picks the
-module inside it. For a `Path`, the key is the namespace. For a `Url`, the key
-is the last segment of the URL, or the last two segments for a scoped
-`@scope/name` package. The version of a `Url` package is
-[`version`](crate::generation::ExternalPackage::version), or `*` when it has
-none. The generated package has no `main` or `exports`, so point `module_name`
-at the namespace's file, as in the second row.
+module inside the package. The generated package has no `main` or `exports`,
+so point `module_name` at the namespace's file, as in the second row.
+
+For a `Url`, the key is the last segment of the URL, or the last two segments
+for a scoped `@scope/name` package. The installer removes a `?` query, a `#`
+fragment, trailing slashes and a `.git` suffix before it reads the segments.
+The version is [`version`](crate::generation::ExternalPackage::version), or
+`*` when it has none. The import does not use the `module_name` of a `Url`
+package, because C# reads that field as the `NuGet` package ID. So one
+`ExternalPackage` can go to the TypeScript and the C# installers, as in the
+fourth row.
 
 ## Using the generated code
 

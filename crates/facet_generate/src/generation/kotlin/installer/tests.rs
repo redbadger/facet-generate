@@ -237,6 +237,79 @@ fn companion_file_import_replaces_a_module_import_of_the_same_name() {
     ");
 }
 
+/// A companion file's import with a trailing `;` or a `//` comment is the
+/// same import as the module's, so it occurs once, and a class import with
+/// a `;` still replaces a module import of the same name (#135).
+#[test]
+fn companion_file_imports_with_semicolons_and_comments_are_not_repeated() {
+    #[derive(Facet)]
+    struct Payload {
+        #[facet(fg::bytes)]
+        data: Vec<u8>,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.novi.serde.Bytes;
+            import com.example.json.Serializer // not the serde one
+            import kotlinx.coroutines.CoroutineScope ; // a comment; with a semicolon
+
+            class Handler(val scope: CoroutineScope, val data: Bytes, val s: Serializer)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @"
+    package com.example
+
+    import com.example.json.Serializer
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.Bytes
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import kotlinx.coroutines.CoroutineScope
+
+    class Handler(val scope: CoroutineScope, val data: Bytes, val s: Serializer)
+    ");
+}
+
+/// A companion file can import an upper-case function under an alias, so
+/// that it keeps a module import of a class with the same name.
+#[test]
+fn companion_file_import_with_an_alias_keeps_a_module_import() {
+    #[derive(Facet)]
+    struct Payload {
+        id: u32,
+    }
+
+    let registry = reflect!(Payload).unwrap();
+    let companion = handler_companion(
+        &registry,
+        ImportingPlugin {
+            contents: indoc! {r"
+            import com.example.ui.Serializer as SerializerView
+
+            fun view(serializer: Serializer) = SerializerView(serializer)"},
+        },
+    );
+
+    insta::assert_snapshot!(companion, @"
+    package com.example
+
+    import com.example.ui.Serializer as SerializerView
+    import com.novi.bincode.BincodeDeserializer
+    import com.novi.bincode.BincodeSerializer
+    import com.novi.serde.DeserializationError
+    import com.novi.serde.Deserializer
+    import com.novi.serde.Serializer
+
+    fun view(serializer: Serializer) = SerializerView(serializer)
+    ");
+}
+
 /// The root package `com.kv` ends in the name of namespace `kv`, which is
 /// still its own package, `com.kv.kv`: the root module refers to it there, and
 /// the `kv` module refers to its own types and to ROOT ones as before (#164).

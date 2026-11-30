@@ -312,7 +312,8 @@ fn manifest_with_scoped_package() {
 
 /// Each import of a `Url` package names the package that `package.json`
 /// depends on, also when the namespace has a different name. This includes
-/// the `serde` runtime that `BincodePlugin` and `JsonPlugin` import (#242).
+/// the `serde` runtime that `BincodePlugin` and `JsonPlugin` import. The
+/// import does not use the `module_name` of a `Url` package (#242).
 #[test]
 fn a_url_package_is_imported_by_its_dependency_name() {
     #[derive(Facet)]
@@ -364,8 +365,8 @@ fn a_url_package_is_imported_by_its_dependency_name() {
     let root = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
     let imports: Vec<&str> = root.lines().filter(|l| l.starts_with("import ")).collect();
     insta::assert_snapshot!(imports.join("\n"), @r#"
-    import type { Serializer, Deserializer } from "@example/runtime/serde";
-    import * as $json from "@example/runtime/serde/json";
+    import type { Serializer, Deserializer } from "@example/runtime";
+    import * as $json from "@example/runtime/json";
     import * as Geometry from "@example/geometry-types";
     "#);
 }

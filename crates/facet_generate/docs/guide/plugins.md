@@ -235,8 +235,13 @@ from `after_type` instead. Unlike runtime files, companion files are written eve
 runtime is external.
 
 In Kotlin, the `import` lines at the top of a companion file's contents also go into the header.
+The header writes each import without its trailing `;` and its `//` comment.
 An import of a class from the file replaces a module import of a class with the same name,
 because Kotlin rejects two imports of one class name ([#135](https://github.com/redbadger/facet-generate/issues/135)).
+The generator takes a name that starts with an upper-case letter as the name of a class.
+So an upper-case function, such as Compose's `androidx.compose.material.Text`, also replaces
+a module import of a class `Text`. To keep the module import, import the function with an alias:
+`import androidx.compose.material.Text as MaterialText`.
 
 [`manifest_dependencies`](crate::generation::plugin::EmitterPlugin::manifest_dependencies)
 returns entries for the package manifest, each in the manifest's own syntax: a Gradle
@@ -247,8 +252,11 @@ only: entries for the generated module's SPM target `dependencies:` array, such 
 `.product(name: "Shared", package: "Shared")`.
 
 The Swift installer makes a generated target depend on the `Serde` target only when a plugin
-imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. If your plugin is the only
-plugin, it does not need runtime files. With a plugin attached, the Swift emitter also derives
+imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. The installer reads only
+[`imports`](crate::generation::plugin::EmitterPlugin::imports). If the code of your plugin uses a
+`Serde` type, in `after_type`, in a companion file or anywhere else, return `"Serde"` from
+`imports`. A `"Serde"` in a companion file's `imports` alone does not add the dependency. If your
+plugin is the only plugin, it does not need runtime files. With a plugin attached, the Swift emitter also derives
 `Hashable` and `Equatable` where it can, even if the plugin adds nothing ([#231](https://github.com/redbadger/facet-generate/issues/231)).
 
 ## Naming references correctly

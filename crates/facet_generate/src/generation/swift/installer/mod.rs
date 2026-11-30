@@ -64,10 +64,11 @@ use crate::{
 ///
 /// # Sharing the runtime between packages
 ///
-/// With a plugin, a generated package declares a `Serde` target for the
-/// runtime its code imports. So two such packages each declare one, and an
-/// app that depends on both fails to resolve, as `SwiftPM` refuses two targets
-/// with the same name in one graph.
+/// With a plugin that writes the runtime (`BincodePlugin` or `JsonPlugin`),
+/// a generated package declares a `Serde` target for the runtime that its
+/// code imports. So two such packages each declare one. An app that depends
+/// on both does not resolve, because `SwiftPM` refuses two targets with the
+/// same name in one graph.
 ///
 /// Instead, generate the runtime on its own, as a package named `Serde` from
 /// an empty registry, and give each package an external package for the
@@ -261,9 +262,9 @@ impl Installer {
     /// that the generated code cannot use, such as a field renamed to start
     /// with a digit, or a map key or set element that is not `Hashable`.
     ///
-    /// Two packages generated with a plugin can't both be in one app, as each
-    /// declares a `Serde` target; see [sharing the runtime between
-    /// packages](Self#sharing-the-runtime-between-packages).
+    /// Two packages generated with `BincodePlugin` or `JsonPlugin` cannot both
+    /// be in one app, because each declares a `Serde` target. See [sharing
+    /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;

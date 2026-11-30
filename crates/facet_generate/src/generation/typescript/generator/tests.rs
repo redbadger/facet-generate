@@ -477,17 +477,17 @@ fn output_uses_the_url_package_name_when_the_namespace_differs() {
     );
 }
 
-/// A `Url` package's `module_name` picks the module inside the package, as
-/// it does for a `Path` package (#242).
+/// The import of a `Url` package does not use its `module_name`, because C#
+/// reads that field as the `NuGet` package ID of a `Url` package (#242).
 #[test]
-fn output_uses_external_package_module_name_for_url_packages() {
+fn output_ignores_external_package_module_name_for_url_packages() {
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
         "geometry".to_string(),
         ExternalPackage {
             for_namespace: "geometry".to_string(),
             location: PackageLocation::Url("https://registry.npmjs.org/shapes".to_string()),
-            module_name: Some("geometry".to_string()),
+            module_name: Some("Example.Geometry".to_string()),
             version: Some("^1.0.0".to_string()),
         },
     );
@@ -499,7 +499,7 @@ fn output_uses_external_package_module_name_for_url_packages() {
 
     let output = render_output(&config, vec![], &registry);
     assert!(
-        output.contains(r#"import * as Geometry from "shapes/geometry";"#),
+        output.contains(r#"import * as Geometry from "shapes";"#),
         "{output}"
     );
 }
