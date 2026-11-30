@@ -609,8 +609,8 @@ impl Installer {
 
     /// Records the dependencies of the target `module_name`, split from the
     /// registry as `config` and generated with `module_config`: the targets
-    /// whose types it references, the `Serde` runtime when there are plugins,
-    /// and the edges the plugins add.
+    /// whose types it references, the `Serde` runtime when a plugin imports
+    /// it, and the edges the plugins add.
     fn record_dependencies(
         &mut self,
         module_name: &str,
@@ -630,9 +630,13 @@ impl Installer {
                 .extend(types.iter().cloned());
         }
 
-        // Depend on the Serde target when the installer has plugins
-        // (i.e. serialization code will be generated).
-        if !self.plugins.is_empty() {
+        // Depend on the Serde target only when a plugin imports it. A plugin
+        // that imports no `Serde` writes no `Serde` target either (#231).
+        if self
+            .plugins
+            .iter()
+            .any(|p| p.imports(module_config).iter().any(|i| i == "Serde"))
+        {
             targets.insert("Serde".to_string());
         }
 

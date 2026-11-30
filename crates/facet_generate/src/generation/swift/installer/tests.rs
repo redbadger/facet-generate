@@ -812,6 +812,55 @@ fn manifest_with_plugin_and_external_dependencies() {
     "#);
 }
 
+/// A plugin that does not import `Serde` does not make a target depend on
+/// it, because nothing writes a `Serde` target (#231).
+#[test]
+fn manifest_with_a_plugin_that_does_not_import_serde() {
+    #[derive(Facet)]
+    struct MyStruct {
+        id: u32,
+    }
+
+    let registry = reflect!(MyStruct).unwrap();
+
+    let package_name = "App";
+    let install_dir = tempfile::tempdir().unwrap();
+
+    let mut installer = Installer::new(package_name, install_dir.path()).plugin(FfiPlugin);
+
+    for (module, registry) in split(package_name, &registry) {
+        let config = module.config().clone();
+        installer.install_module(&config, &registry).unwrap();
+    }
+
+    let manifest = installer.make_manifest(package_name);
+    insta::assert_snapshot!(manifest, @r#"
+    // swift-tools-version: 5.8
+    import PackageDescription
+
+    let package = Package(
+        name: "App",
+        products: [
+            .library(
+                name: "App",
+                targets: ["App"]
+            )
+        ],
+        dependencies: [
+            .package(
+                path: "../Shared"
+            )
+        ],
+        targets: [
+            .target(
+                name: "App",
+                dependencies: [.product(name: "Shared", package: "Shared")]
+            ),
+        ]
+    )
+    "#);
+}
+
 #[test]
 fn manifest_with_platforms() {
     let package_name = "App";
@@ -1259,11 +1308,11 @@ fn a_plugin_s_reference_imports_and_depends_on_its_namespace() {
         targets: [
             .target(
                 name: "Example",
-                dependencies: ["Kit", "Serde"]
+                dependencies: ["Kit"]
             ),
             .target(
                 name: "Kit",
-                dependencies: ["Serde"]
+                dependencies: []
             ),
         ]
     )
@@ -1299,7 +1348,7 @@ fn a_plugin_s_reference_to_a_namespace_the_registry_references_is_not_repeated()
             r#"name: "Example","#,
             "\n",
             "            ",
-            r#"dependencies: ["Kit", "Serde"]"#
+            r#"dependencies: ["Kit"]"#
         )),
         "{manifest}"
     );
@@ -1362,7 +1411,7 @@ fn a_plugin_s_reference_to_a_root_type_depends_on_the_root_target() {
             r#"name: "Kit","#,
             "\n",
             "            ",
-            r#"dependencies: ["Example", "Serde"]"#
+            r#"dependencies: ["Example"]"#
         )),
         "{manifest}"
     );

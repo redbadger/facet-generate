@@ -812,8 +812,10 @@ fn test_that_swift_code_naming_a_plugin_s_referenced_type_compiles() {
 
     let registry = reflect!(App, Presence).unwrap();
 
-    // With `BincodePlugin` too: the installer makes every target depend on
-    // `Serde` once it has a plugin, and only a runtime plugin writes `Serde`.
+    // Alone, the plugin imports no `Serde`, so no target depends on it (#231).
+    assert_installed_package_compiles(&registry, NamesPresencePlugin);
+
+    // With `BincodePlugin` too, which imports `Serde` and writes its target.
     let dir = tempdir().unwrap();
     SwiftInstaller::new("Example", dir.path())
         .plugin(BincodePlugin)
