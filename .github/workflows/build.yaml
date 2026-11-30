@@ -18,7 +18,11 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A run for a draft PR is skipped, but it still joins its concurrency group.
+  # So a draft run must not share a group with a real run. Otherwise a push to
+  # a draft and "ready for review" at the same moment can cancel the real run
+  # (this happened to #275).
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
   # A new push to a PR supersedes its earlier run, so cancel that. Let every
   # run on main finish: a cancelled run there shows as "failing" on the
   # README's build badge.
