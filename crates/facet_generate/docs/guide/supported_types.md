@@ -379,12 +379,10 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - Swift namespaces whose targets would depend on each other in a cycle, and a Swift external
   package at a URL with no version (see the [Swift guide](crate::guide::swift)).
 
-Namespace collisions, Kotlin's tuple sizes and identifier collisions, C#'s `Option<Option<T>>`,
-and Swift's target cycles and external package versions are checked before anything is written.
-The other checks run as each module is generated, so the runtime and the modules before it may
-already be on disk, and the failing module's file may be left empty or partly written
-([#238](https://github.com/redbadger/facet-generate/issues/238),
-[#250](https://github.com/redbadger/facet-generate/issues/250)).
+The installer does all of these checks before it writes anything, except the Swift `Hashable`
+check. That check runs as each module is generated, so the runtime and the modules before it can
+already be on disk, and the file of the module that fails can be empty or partly written
+([#238](https://github.com/redbadger/facet-generate/issues/238)).
 
 ## Output that does not compile
 

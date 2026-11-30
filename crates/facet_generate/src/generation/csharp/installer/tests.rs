@@ -885,3 +885,66 @@ fn package_manifest_can_be_left_out() {
         .collect();
     assert_eq!(without_manifest, expected);
 }
+
+/// A field renamed to a name that starts with a digit is rejected before
+/// anything is written, not even the runtime, in the root module or in a
+/// namespace (#250). A module that an external package supplies is not
+/// generated, so its names are not checked.
+#[test]
+fn rename_starting_with_a_digit_is_rejected_before_writing() {
+    use crate as fg;
+    use crate::generation::Error;
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Probe {
+        #[facet(rename = "2nd")]
+        second: u8,
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    #[allow(dead_code)]
+    struct Kit {
+        #[facet(rename = "2nd")]
+        second: u8,
+    }
+
+    for registry in [reflect!(Probe).unwrap(), reflect!(Kit).unwrap()] {
+        let owner = registry.keys().next().unwrap().name.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("Example", dir.path())
+            .plugin(BincodePlugin)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "C#: field `2nd` of `{owner}` would become `2nd`, which is not a valid \
+                 identifier because it starts with a digit; rename it with \
+                 #[facet(rename = \"...\")] to a name that starts with a letter"
+            )
+        );
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("Example", dir.path())
+        .external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../Kit".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Kit).unwrap())
+        .unwrap();
+}

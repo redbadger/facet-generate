@@ -44,7 +44,7 @@ use crate::{
             CSharp, CSharpCodeGenerator, CSharpConfig, emitter::check_nested_options, naming,
         },
         module::{self, Module},
-        naming::mentions,
+        naming::{check_reserved_module_names, mentions},
         plugin::EmitterPlugin,
         registry_references,
     },
@@ -165,12 +165,15 @@ impl Installer {
     /// output would not build, or would lose a module; the error names the
     /// namespace or package and what it collides with. It also fails before
     /// writing anything when a type holds an `Option<Option<T>>`, which C#
-    /// cannot declare.
+    /// cannot declare, or when a generated module has a name that the
+    /// generated code cannot use, such as a field renamed to start with a
+    /// digit.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         self.check_external_namespaces()?;
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
         check_nested_options(registry)?;
+        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
 
         // An external serde package supplies the whole runtime, Unit.cs
         // included. Otherwise Unit.cs is required even with no plugins,
@@ -674,6 +677,18 @@ impl Installer {
         file.write_all(content.as_bytes())?;
         Ok(())
     }
+
+    /// Returns `true` if an external package supplies the module split from
+    /// the registry as `config`, so that the installer does not generate it.
+    fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
+        // Decide from the module's namespace, not the last segment of its
+        // name: the root module's name is the package name, whose last
+        // segment can be spelled like an external namespace.
+        match &config.namespace {
+            Namespace::Root => false,
+            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
+        }
+    }
 }
 
 impl SourceInstaller for Installer {
@@ -687,14 +702,7 @@ impl SourceInstaller for Installer {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> std::result::Result<(), Error> {
-        // Decide from the module's namespace, not the last segment of its
-        // name: the root module's name is the package name, whose last
-        // segment can be spelled like an external namespace.
-        let skip_module = match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        };
-        if skip_module {
+        if self.is_external(config) {
             return Ok(());
         }
 

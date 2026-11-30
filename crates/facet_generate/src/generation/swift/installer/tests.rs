@@ -1847,3 +1847,56 @@ fn package_manifest_false_accepts_a_url_package_with_no_version() {
     assert!(error.to_string().contains("has no version"), "{error}");
     assert_nothing_written(with_manifest.path());
 }
+
+/// A field renamed to a name that starts with a digit is rejected before
+/// anything is written, not even the runtime, in the root module or in a
+/// namespace (#250). A module that an external package supplies is not
+/// generated, so its names are not checked.
+#[test]
+fn rename_starting_with_a_digit_is_rejected_before_writing() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Probe {
+        #[facet(rename = "2nd")]
+        second: u8,
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    #[allow(dead_code)]
+    struct Kit {
+        #[facet(rename = "2nd")]
+        second: u8,
+    }
+
+    for registry in [reflect!(Probe).unwrap(), reflect!(Kit).unwrap()] {
+        let owner = registry.keys().next().unwrap().name.clone();
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("Example", install_dir.path())
+            .plugin(BincodePlugin)
+            .generate(&registry)
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Swift: field `2nd` of `{owner}` would become `2nd`, which is not a valid \
+                 identifier because it starts with a digit; rename it with \
+                 #[facet(rename = \"...\")] to a name that starts with a letter"
+            )
+        );
+        assert_nothing_written(install_dir.path());
+    }
+
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("Example", install_dir.path())
+        .external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../Kit".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Kit).unwrap())
+        .unwrap();
+}

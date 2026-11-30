@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+### 🐛 Bug Fixes
+
+- **Installers check reserved names before they write anything.** An installer rejects a type, variant or field name that the generated code cannot use, such as a Swift or C# field renamed to `"2nd"`. This check ran only when the installer generated each module, so the runtime files and some modules were already on disk when generation failed. The Kotlin, Swift, TypeScript and C# installers now check each module that they generate before they write anything. The error message does not change [#250](https://github.com/redbadger/facet-generate/issues/250)
+
 ## [0.22.5] - 2026-11-27
 
 This release lets a caller tell an installer not to write the package manifest. It also lets generated C# use types from the CLR namespace of a different project. C# generation now accepts a struct field named like its struct. The new API items are additions only, and the output for input that worked before does not change. `facet` stays pinned at `=0.46.5`. This release works with `facet-generate-attrs` 0.18.0 and 0.18.1.
