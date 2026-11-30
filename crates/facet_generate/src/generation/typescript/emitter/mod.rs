@@ -412,6 +412,16 @@ pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::TypeScriptCodeGenerator::requalify_type_names(config, format);
 }
 
+impl crate::generation::plugin::Requalify for TypeScript {
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName {
+        requalify(config, name)
+    }
+
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
+        requalify_format(config, format);
+    }
+}
+
 /// The TypeScript binding name the emitter gives to a constructor parameter
 /// or a `const` local derived from `name`.
 ///

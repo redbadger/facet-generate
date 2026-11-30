@@ -437,6 +437,16 @@ pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::SwiftCodeGenerator::requalify_type_names(config, format);
 }
 
+impl crate::generation::plugin::Requalify for Swift {
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName {
+        requalify(config, name)
+    }
+
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
+        requalify_format(config, format);
+    }
+}
+
 /// The Swift `case` name the emitter gives to an enum variant.
 ///
 /// Variant names are lower-camel-cased (`NotFound` → `notFound`) and Swift

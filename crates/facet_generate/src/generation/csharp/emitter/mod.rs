@@ -639,6 +639,16 @@ pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::CSharpCodeGenerator::requalify_type_names(config, format);
 }
 
+impl crate::generation::plugin::Requalify for CSharp {
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName {
+        requalify(config, name)
+    }
+
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
+        requalify_format(config, format);
+    }
+}
+
 /// Escapes an identifier when it is a reserved C# keyword.
 ///
 /// C# verbatim identifiers preserve the identifier's spelling while allowing a

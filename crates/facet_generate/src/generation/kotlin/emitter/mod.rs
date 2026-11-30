@@ -622,6 +622,16 @@ pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::KotlinCodeGenerator::requalify_type_names(config, format);
 }
 
+impl crate::generation::plugin::Requalify for Kotlin {
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName {
+        requalify(config, name)
+    }
+
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
+        requalify_format(config, format);
+    }
+}
+
 /// The name of the nested `data class` / `data object` the emitter generates
 /// for a variant of a `sealed interface` (an enum with at least one variant
 /// that carries data).
