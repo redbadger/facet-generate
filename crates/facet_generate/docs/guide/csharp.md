@@ -384,10 +384,24 @@ and generation fails before the installer writes anything. Both `keys` and
 C#: fields `keys` and `keys_` of `Keys` would both become the property `Keys_`; rename one of them with #[facet(rename = "...")]
 ```
 
-A variant named like its own enum, such as `Event` in
-`enum Event { Event(u32) }`, is not renamed. When the enum has data, the
-variant becomes a record nested in a record of the same name, and the build
-fails (CS0542).
+For the same reason, when an enum has data, a variant named like the enum
+gets a trailing underscore. The variant `Event` of
+`enum Event { Event(u32), Other }` becomes the record `Event.Event_`. The
+Bincode variant index does not change, and the JSON tag is still `"Event"`. A
+property of the record is compared with the new name of the record. Thus the
+field `holder` of the variant `Holder` in `enum Holder` becomes the property
+`Holder` of the record `Holder.Holder_`. An enum whose variants are all unit
+variants is a C# `enum`, which can have a member named like the enum, so
+`Color` in `enum Color { Color, Red }` keeps its name.
+
+Two variants of one enum with data cannot become the same record, and
+generation fails before the installer writes anything. In `enum Event`, both
+`Event` and `Event_` become `Event_`:
+
+**Error message**
+```text
+C#: variants `Event` and `Event_` of `Event` would both become the record `Event_`; rename one of them with #[facet(rename = "...")]
+```
 
 A variant or field renamed to a name that starts with a digit, such as
 `#[facet(rename = "2fa")]`, cannot be written as a C# identifier, and

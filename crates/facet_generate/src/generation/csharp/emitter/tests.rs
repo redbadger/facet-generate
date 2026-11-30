@@ -1165,3 +1165,79 @@ fn doc_comments_with_links() {
     }
     "#);
 }
+
+/// A data enum's variant named like the enum becomes a record with a trailing
+/// underscore, because C# forbids a nested type named like its enclosing type
+/// (CS0542, #270). A field named like the enum keeps its name, because the
+/// record that holds it has a different name. A unit enum's member named
+/// like the enum is legal C#, so it keeps its name.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Event(u32),
+        Other,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Holder {
+        Holder { holder: u32 },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Signal {
+        Signal,
+        Level(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Color {
+        Color,
+        Red,
+    }
+
+    let actual = emit!(Event as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Event {
+        public sealed record Event_(uint Value) : Event;
+
+        public sealed record Other() : Event;
+
+    }
+    ");
+    let actual = emit!(Holder as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Holder {
+        public sealed record Holder_(uint Holder) : Holder;
+
+    }
+    ");
+    let actual = emit!(Signal as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Signal {
+        public sealed record Signal_() : Signal;
+
+        public sealed record Level(byte Value) : Signal;
+
+    }
+    ");
+    let actual = emit!(Color as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public enum Color {
+        Color,
+        Red
+    }
+    ");
+}

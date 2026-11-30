@@ -56,7 +56,7 @@
 
 use super::naming::{
     backing_field, builtin, format_qualified_type_name, global_name, struct_properties,
-    variant_properties,
+    variant_properties, variant_record_name,
 };
 use std::{
     borrow::Cow,
@@ -454,7 +454,7 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
     write!(w, "public abstract record {base_name}{conforms} ")?;
     {
         let mut w = w.block(Newlines::BOTH)?;
-        write_variant_records(&mut w, base_name.as_str(), variants, partial, lang)?;
+        write_variant_records(&mut w, name, variants, partial, lang)?;
 
         // Plugin type bodies (JSON helpers or Bincode abstract method +
         // partial record overrides).
@@ -474,25 +474,26 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
 /// (redbadger/facet-generate#174). A type named like a variant is written
 /// through its `global::` name, and a positional property named like one is
 /// declared again with `new`: otherwise the record would take the inherited
-/// nested type for the property (CS8866). A property named like its own
-/// variant is renamed instead, by [`variant_properties`]. None of these
-/// changes a record that doesn't clash.
+/// nested type for the property (CS8866). A record named like the enum is
+/// renamed, by [`variant_record_name`], and a property named like its own
+/// record is renamed, by [`variant_properties`]. None of these changes a
+/// record that doesn't clash.
 fn write_variant_records<W: IndentWrite>(
     w: &mut W,
-    base_name: &str,
+    name: &str,
     variants: &[Named<VariantFormat>],
     partial: &str,
     lang: &CSharp,
 ) -> Result<()> {
+    let base_name = name.to_upper_camel_case();
     let nested: Vec<String> = variants
         .iter()
-        .map(|variant| variant.name.to_upper_camel_case())
+        .map(|variant| variant_record_name(name, &variant.name))
         .collect();
     let render = |format: &Format| csharp_type_in(format, &lang.config, &nested);
 
-    for variant in variants {
-        let variant_name = variant.name.to_upper_camel_case();
-        let properties: Vec<(String, String)> = variant_properties(variant)
+    for (variant, variant_name) in variants.iter().zip(&nested) {
+        let properties: Vec<(String, String)> = variant_properties(name, variant)
             .into_iter()
             .map(|(name, format)| (render(format), name))
             .collect();
@@ -717,7 +718,8 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 }
 
 /// Reject a registry in which two fields of one struct, or of one struct
-/// variant, would get the same C# property name.
+/// variant, would get the same C# property name, or in which two variants of
+/// one data enum would get the same C# record name.
 ///
 /// The property names come from [`struct_properties`] and
 /// [`variant_properties`], so this check sees each rename that they make. Both
@@ -727,12 +729,18 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// backing fields of the properties come from the same names, so this check
 /// covers them too.
 ///
-/// Run before anything is written, so a failing registry produces no output.
+/// The record names come from [`variant_record_name`]. In `enum Event`, the
+/// variant `Event` becomes the record `Event_`, and a variant `Event_` becomes
+/// `Event_` too. A unit enum is a C# `enum`, so this check does not examine
+/// its members.
+///
+/// Run before anything is written, so a registry that fails produces no
+/// output.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two fields that collide.
+/// naming the first two fields or variants that collide.
 pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
     fn check<'a>(
         owner: &str,
@@ -764,12 +772,34 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
                 struct_properties(owner, fields),
             )?,
             ContainerFormat::Enum(variants, _, _) => {
+                if variants
+                    .values()
+                    .all(|variant| matches!(variant.value, VariantFormat::Unit))
+                {
+                    // A unit enum is a C# `enum`, not a record hierarchy.
+                    continue;
+                }
+                let mut records = BTreeMap::new();
                 for variant in variants.values() {
+                    let record = variant_record_name(owner, &variant.name);
+                    if let Some(first) = records.insert(record.clone(), &variant.name) {
+                        return Err(std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            format!(
+                                "C#: variants `{first}` and `{second}` of `{owner}` would both \
+                                 become the record `{record}`; rename one of them with \
+                                 #[facet(rename = \"...\")]",
+                                second = variant.name,
+                            ),
+                        ));
+                    }
                     if let VariantFormat::Struct(fields) = &variant.value {
                         check(
                             &format!("{owner}::{}", variant.name),
                             fields.iter().map(|f| f.name.as_str()),
-                            variant_properties(variant).into_iter().map(|(p, _)| p),
+                            variant_properties(owner, variant)
+                                .into_iter()
+                                .map(|(p, _)| p),
                         )?;
                     }
                 }

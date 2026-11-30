@@ -801,6 +801,149 @@ Console.WriteLine("Variants named like their own properties roundtrip: PASSED");
     dotnet_run(&dir);
 }
 
+/// Data enums with a variant named like the enum round trip (#270): the
+/// variant's record takes a trailing underscore, and its variant index does
+/// not change.
+#[test]
+fn test_csharp_bincode_runtime_on_variants_named_like_their_data_enum() {
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        Other,
+        Event(u32),
+    }
+
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Holder {
+        Holder { holder: u32 },
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Event, Holder).unwrap())
+        .unwrap();
+
+    let event = bincode::serialize(&Event::Event(6)).unwrap();
+    let holder = bincode::serialize(&Holder::Holder { holder: 7 }).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Linq;
+using Example;
+
+static void Assert(bool condition, string message)
+{{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}}
+
+byte[] eventBytes = {event};
+var @event = Event.BincodeDeserialize(eventBytes);
+Assert(@event is Event.Event_ {{ Value: 6 }}, "Event(6)");
+Assert(eventBytes.SequenceEqual(@event.BincodeSerialize()), "Event did not roundtrip");
+
+byte[] holderBytes = {holder};
+var holder = Holder.BincodeDeserialize(holderBytes);
+Assert(holder is Holder.Holder_ {{ Holder: 7 }}, "Holder {{ holder: 7 }}");
+Assert(holderBytes.SequenceEqual(holder.BincodeSerialize()), "Holder did not roundtrip");
+
+Console.WriteLine("Variants named like their data enum roundtrip: PASSED");
+"#,
+            event = quote_bytes(&event),
+            holder = quote_bytes(&holder),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// Data enums with a variant named like the enum round trip through JSON
+/// (#270). The C# record is `Event_`, but the JSON tag is still the Rust
+/// name `"Event"`.
+#[test]
+#[allow(clippy::unsafe_derive_deserialize)]
+fn test_csharp_json_runtime_on_variants_named_like_their_data_enum() {
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        Other,
+        Event(u32),
+    }
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Holder {
+        Holder { holder: u32 },
+    }
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct Both {
+        event: Event,
+        holder: Holder,
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Both).unwrap())
+        .unwrap();
+
+    let sample = Both {
+        event: Event::Event(6),
+        holder: Holder::Holder { holder: 7 },
+    };
+    let reference = serde_json::to_vec(&sample).unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.IO;
+using Example;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}
+
+var value = Both.JsonDeserialize(File.ReadAllText("input.json"));
+Assert(value.Event is Event.Event_ { Value: 6 }, "Event(6)");
+Assert(value.Holder is Holder.Holder_ { Holder: 7 }, "Holder { holder: 7 }");
+
+var built = new Both { Event = new Event.Event_(6), Holder = new Holder.Holder_(7) };
+Console.WriteLine("JSON:" + value.JsonSerialize());
+Console.WriteLine("JSON:" + built.JsonSerialize());
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    assert_eq!(
+        expected,
+        serde_json::json!({"event": {"Event": 6}, "holder": {"Holder": {"holder": 7}}})
+    );
+    for output in &outputs {
+        let value: Both = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
+        assert_eq!(value, sample, "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
 /// Structs with a property named like the struct round trip (#268): the
 /// class renames the property with a trailing underscore.
 #[test]

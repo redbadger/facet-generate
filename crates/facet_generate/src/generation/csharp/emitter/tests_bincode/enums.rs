@@ -1689,3 +1689,246 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
     }
     "#);
 }
+
+/// A data enum's variant named like the enum becomes the record `Event_`
+/// (CS0542, #270). Its `Deserialize` method and its `partial record` take the
+/// new name too, and the variant index does not change.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Event(u32),
+        Other,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Holder {
+        Holder { holder: u32 },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Signal {
+        Signal,
+        Level(u8),
+    }
+
+    let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+        public sealed partial record Event_(uint Value) : Event;
+
+        public sealed partial record Other() : Event;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static Event DeserializeEvent_(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeU32();
+            return new Event_(value);
+        }
+
+        public sealed partial record Event_
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.SerializeU32(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static Event DeserializeOther(IDeserializer deserializer)
+        {
+            return new Other();
+        }
+
+        public sealed partial record Other
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(1);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static Event Deserialize(IDeserializer deserializer)
+        {
+            var index = deserializer.DeserializeVariantIndex();
+            return index switch
+            {
+                0 => DeserializeEvent_(deserializer),
+                1 => DeserializeOther(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for Event: " + index),
+            }
+            ;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Event BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+    let actual = emit!(Holder as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record Holder : IFacetSerializable, IFacetDeserializable<Holder> {
+        public sealed partial record Holder_(uint Holder) : Holder;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static Holder DeserializeHolder_(IDeserializer deserializer)
+        {
+            var holder = deserializer.DeserializeU32();
+            return new Holder_(holder);
+        }
+
+        public sealed partial record Holder_
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.SerializeU32(Holder);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static Holder Deserialize(IDeserializer deserializer)
+        {
+            var index = deserializer.DeserializeVariantIndex();
+            return index switch
+            {
+                0 => DeserializeHolder_(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for Holder: " + index),
+            }
+            ;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Holder BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+    let actual = emit!(Signal as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal> {
+        public sealed partial record Signal_() : Signal;
+
+        public sealed partial record Level(byte Value) : Signal;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static Signal DeserializeSignal_(IDeserializer deserializer)
+        {
+            return new Signal_();
+        }
+
+        public sealed partial record Signal_
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static Signal DeserializeLevel(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeU8();
+            return new Level(value);
+        }
+
+        public sealed partial record Level
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(1);
+                serializer.SerializeU8(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static Signal Deserialize(IDeserializer deserializer)
+        {
+            var index = deserializer.DeserializeVariantIndex();
+            return index switch
+            {
+                0 => DeserializeSignal_(deserializer),
+                1 => DeserializeLevel(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for Signal: " + index),
+            }
+            ;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Signal BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}
