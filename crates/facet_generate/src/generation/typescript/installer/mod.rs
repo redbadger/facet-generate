@@ -70,7 +70,12 @@ pub struct Installer {
     plugins: Vec<Arc<dyn EmitterPlugin<TypeScript>>>,
     /// Whether [`generate`](Self::generate) writes `package.json`.
     package_manifest: bool,
+    /// The version range of the `typescript` dev dependency in `package.json`.
+    typescript_version: String,
 }
+
+/// The default version range of the `typescript` dev dependency.
+const DEFAULT_TYPESCRIPT_VERSION: &str = "^5.8.3";
 
 impl Installer {
     /// Create a new installer for the given package name and output directory.
@@ -86,6 +91,7 @@ impl Installer {
             external_packages: ExternalPackages::new(),
             plugins: vec![],
             package_manifest: true,
+            typescript_version: DEFAULT_TYPESCRIPT_VERSION.to_string(),
         }
     }
 
@@ -124,6 +130,35 @@ impl Installer {
         self
     }
 
+    /// Set the version range of the `typescript` dev dependency in
+    /// `package.json`.
+    ///
+    /// The default is `^5.8.3`. The installer writes `version` as it is, so
+    /// give an npm version range, for example `^7.0.2`. Set the version that
+    /// the project around the generated package uses. Then a TypeScript
+    /// upgrade needs no new release of this crate.
+    ///
+    /// Do not give an empty version. If `version` is empty or has only
+    /// whitespace, [`generate`](Self::generate) fails before it writes
+    /// anything. `generate` does this check also when
+    /// [`package_manifest`](Self::package_manifest) is `false`.
+    ///
+    /// **Rust**
+    /// ```rust
+    /// use facet_generate::generation::typescript;
+    ///
+    /// let installer = typescript::Installer::new("my-package", "output")
+    ///     .typescript_version("^7.0.2");
+    /// let manifest = installer.make_manifest("my-package");
+    ///
+    /// assert_eq!(manifest["devDependencies"]["typescript"], "^7.0.2");
+    /// ```
+    #[must_use]
+    pub fn typescript_version(mut self, version: impl Into<String>) -> Self {
+        self.typescript_version = version.into();
+        self
+    }
+
     /// Generate all code for the given registry.
     ///
     /// This method:
@@ -141,8 +176,11 @@ impl Installer {
     /// module; the error names the namespace and what it collides with. It
     /// also fails before writing anything when a generated module has a name
     /// that the generated code cannot use, such as a type named like an import
-    /// of the generated code.
+    /// of the generated code. It also fails before writing anything when the
+    /// [`typescript_version`](Self::typescript_version) is empty or has only
+    /// whitespace.
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+        self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
         self.check_namespaces(&modules)?;
         check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
@@ -186,6 +224,20 @@ impl Installer {
             self.install_manifest(&package_name)?;
         }
 
+        Ok(())
+    }
+
+    /// Fails when the [`typescript_version`](Self::typescript_version) is
+    /// empty or has only whitespace.
+    fn check_typescript_version(&self) -> Result<(), Error> {
+        if self.typescript_version.trim().is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "TypeScript: the version of the `typescript` dev dependency is empty or has \
+                 only whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\"",
+            )
+            .into());
+        }
         Ok(())
     }
 
@@ -437,7 +489,8 @@ impl Installer {
     /// dependencies through
     /// [`manifest_dependencies`](crate::generation::plugin::EmitterPlugin::manifest_dependencies),
     /// each entry a `package.json` pair such as `"shared": "file:../pkg"`.
-    /// `typescript` is always added as a devDependency.
+    /// `typescript` is always added as a devDependency, with the range that
+    /// [`typescript_version`](Self::typescript_version) sets.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> Value {
         let mut manifest = json!({
@@ -479,7 +532,7 @@ impl Installer {
 
         // Always add devDependencies
         manifest["devDependencies"] = json!({
-            "typescript": "^5.8.3"
+            "typescript": self.typescript_version
         });
 
         manifest

@@ -75,6 +75,7 @@ use std::sync::Arc;
 use std::collections::BTreeMap;
 
 use super::{CodeGeneratorConfig, Container, indent::IndentWrite};
+use crate::Registry;
 use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat};
 
 // ---------------------------------------------------------------------------
@@ -406,10 +407,29 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Whether this plugin needs a type body block `{ … }` for the given
     /// context.
     ///
-    /// Emitters call this (across all plugins) to decide whether to open a
-    /// `{ }` block after a type declaration. If **any** plugin returns
-    /// `true`, the block is opened and [`type_body_preamble`](Self::type_body_preamble) /
-    /// [`type_body`](Self::type_body) will be called inside it.
+    /// Only the Kotlin and C# emitters call this hook, and only for a
+    /// declaration that can have no body. If **any** plugin returns `true`,
+    /// the emitter opens the block and calls [`type_body`](Self::type_body)
+    /// inside it:
+    ///
+    /// | Language | Declarations that ask `has_type_body` | `type_body` is then called on |
+    /// |---|---|---|
+    /// | Kotlin | `data class`, `data object` (also a sealed interface's variants) | every plugin |
+    /// | C# | `partial class` | each plugin that returned `true` |
+    /// | C# | unit `sealed record` | every plugin |
+    ///
+    /// The other declarations always have a body, so the emitter calls
+    /// `type_body` without this hook. This applies to a Kotlin `enum class`
+    /// and `sealed interface`, and to the C# `abstract record` of an enum
+    /// with data. Swift and TypeScript never call `has_type_body`. They call
+    /// `type_body` for every `struct` and `enum` (Swift) and every `class`
+    /// (TypeScript).
+    ///
+    /// So a plugin that writes into a struct in Kotlin or C# must also
+    /// return `true` here for that struct. If it does not, the emitter does
+    /// not call its `type_body` for that struct. The
+    /// [plugin guide](crate::guide::plugins) has the full table
+    /// ([#239](https://github.com/redbadger/facet-generate/issues/239)).
     ///
     /// The default returns `false`.
     fn has_type_body(&self, _ctx: &EmitContext) -> bool {
@@ -423,8 +443,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// declarations (e.g. `fun serialize(serializer: Serializer)`) and
     /// convenience wrappers (e.g. `bincodeSerialize()`) go.
     ///
-    /// Only called when [`has_type_body`](Self::has_type_body) returned
-    /// `true` for at least one plugin.
+    /// Only the Kotlin emitter calls this hook. It calls it for every
+    /// `sealed interface`, and does not ask
+    /// [`has_type_body`](Self::has_type_body) first.
     ///
     /// # Errors
     ///
@@ -440,6 +461,14 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// The writer is already indented to the correct level inside the type
     /// body.
+    ///
+    /// The emitters do not call this hook the same way in each language. For
+    /// a Kotlin `data class` or `data object`, and for a C# `partial class` or
+    /// unit `sealed record`, the emitter calls it only if a plugin's
+    /// [`has_type_body`](Self::has_type_body) returns `true`. Swift and
+    /// TypeScript call it for each type with a body, and do not ask
+    /// `has_type_body`. The [`has_type_body`](Self::has_type_body) docs give
+    /// the table.
     ///
     /// # Errors
     ///
@@ -512,6 +541,15 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Called by the installer after code generation. Each [`RuntimeFile`]
     /// describes a file to write into the output directory.
+    ///
+    /// # External `serde` package
+    ///
+    /// If the installer has an external package for the `serde` namespace, it
+    /// writes the runtime files of no plugin. This applies to every plugin,
+    /// including a third-party plugin, and to every language. The external
+    /// package must then supply each runtime that the attached plugins need.
+    /// The installer does not check this. If a runtime is missing, the
+    /// generated project does not build.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
         vec![]
     }
@@ -601,7 +639,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// module's own registry references.
     ///
     /// Each name is in **registry spelling** — the key the type has in the
-    /// [`Registry`](crate::Registry), as passed to `format_of`, not the
+    /// [`Registry`], as passed to `format_of`, not the
     /// language's requalified spelling — and must name a type in the
     /// registry: generation fails with an
     /// [`InvalidInput`](io::ErrorKind::InvalidInput) error naming the plugin
@@ -643,6 +681,188 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// ```
     fn referenced_types(&self, _config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
         vec![]
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Requalify
+// ---------------------------------------------------------------------------
+
+/// How a language's emitter spells a reference to a type.
+///
+/// The emitter writes each type reference in its *emitter spelling*, which
+/// can differ from the registry spelling. The formats in [`EmitContext`] are
+/// already in emitter spelling. A name that the plugin gets from a different
+/// place is in registry spelling, and the plugin must respell it exactly once.
+/// The [plugin guide](crate::guide::plugins) tells when.
+///
+/// Each language has two free functions for this, for example
+/// [`csharp::requalify`](crate::generation::csharp::requalify) and
+/// [`csharp::requalify_format`](crate::generation::csharp::requalify_format).
+/// This trait gives the same functions on the language tag (`Swift`, `Kotlin`,
+/// `TypeScript`, `CSharp`), and adds
+/// [`requalify_enums`](Self::requalify_enums), which respells the enum sets of
+/// a config. Use the trait when code that is generic over the language
+/// must respell a name, for example a plugin that implements
+/// [`EmitterPlugin<L>`](EmitterPlugin) for each language with one generic
+/// function.
+///
+/// If the C# generator has external namespace mappings, do not use the C#
+/// implementation of this trait. Use these methods of a
+/// [`CSharpConfig`](crate::generation::csharp::CSharpConfig) with the same
+/// mappings instead:
+/// [`requalify`](crate::generation::csharp::CSharpConfig::requalify),
+/// [`requalify_format`](crate::generation::csharp::CSharpConfig::requalify_format)
+/// and [`requalify_enums`](crate::generation::csharp::CSharpConfig::requalify_enums).
+/// The C# implementation uses the root-package rules without mappings, as the
+/// free C# functions do. So for a name in a mapped namespace, it gives a
+/// different spelling from the generator.
+///
+/// # Testing a single hook
+///
+/// To test one hook without the generator, give it what the generator gives
+/// it. Respell the enum sets of the config with
+/// [`requalify_enums`](Self::requalify_enums), and each type reference in the
+/// registry with [`requalify`](Self::requalify). Then build the context with
+/// [`EmitContext::top_level`]. Take the config of the module from
+/// [`module::split`](crate::generation::module::split), so that its enum sets
+/// also hold the enums of the other modules.
+///
+/// **Rust**
+/// ```rust
+/// # #[cfg(feature = "swift")]
+/// # {
+/// use facet_generate::{
+///     Registry,
+///     generation::{
+///         CodeGeneratorConfig, Container, module,
+///         plugin::{EmitContext, Requalify},
+///         swift::Swift,
+///     },
+///     reflection::format::{
+///         ContainerFormat, Doc, EnumTagging, Format, FormatHolder as _, Named,
+///         QualifiedTypeName, VariantFormat,
+///     },
+/// };
+///
+/// /// The config and registry for one hook call, respelled for `L` as the
+/// /// generator respells them.
+/// fn respell<L: Requalify>(
+///     config: &CodeGeneratorConfig,
+///     registry: &Registry,
+/// ) -> (CodeGeneratorConfig, Registry) {
+///     let mut config = config.clone();
+///     config.update_from(registry);
+///     L::requalify_enums(&mut config, registry);
+///
+///     let mut registry = registry.clone();
+///     for format in registry.values_mut() {
+///         format
+///             .visit_mut(&mut |format| {
+///                 if let Format::TypeName(name) = format {
+///                     *name = L::requalify(&config, name);
+///                 }
+///                 Ok(())
+///             })
+///             .expect("respelling does not fail");
+///     }
+///     (config, registry)
+/// }
+///
+/// // The module `kit` of the package `SharedTypes` has a struct `Row`, with a
+/// // field of the ROOT enum `Event`.
+/// let event = QualifiedTypeName::root("Event".to_string());
+/// let row = QualifiedTypeName::namespaced("kit".to_string(), "Row".to_string());
+/// let unit = Named {
+///     name: "Increment".to_string(),
+///     doc: Doc::new(),
+///     value: VariantFormat::Unit,
+/// };
+/// let field = Named {
+///     name: "event".to_string(),
+///     doc: Doc::new(),
+///     value: Format::TypeName(event.clone()),
+/// };
+/// let registry = Registry::from([
+///     (
+///         event.clone(),
+///         ContainerFormat::Enum([(0, unit)].into(), EnumTagging::External, Doc::new()),
+///     ),
+///     (row.clone(), ContainerFormat::Struct(vec![field], Doc::new())),
+/// ]);
+///
+/// // Split the registry into modules, and configure `kit` as the Swift
+/// // installer does.
+/// let modules = module::split("SharedTypes", &registry);
+/// let (kit, module) = modules
+///     .iter()
+///     .find(|(module, _)| module.config().module_name() == "kit")
+///     .expect("the registry has the module `kit`");
+/// let mut config = kit.config().clone();
+/// config.parent = Some("SharedTypes".to_string());
+///
+/// let (config, module) = respell::<Swift>(&config, module);
+/// let container = Container::from((&row, &module[&row]));
+/// let ctx = EmitContext::top_level(&container, &config);
+///
+/// // The field type and the enum set use the emitter spelling.
+/// let respelled = QualifiedTypeName::namespaced("SharedTypes".to_string(), "Event".to_string());
+/// let ContainerFormat::Struct(fields, _) = ctx.container.format else {
+///     unreachable!()
+/// };
+/// assert_eq!(fields[0].value, Format::TypeName(respelled.clone()));
+/// assert!(ctx.config.is_unit_enum(&respelled));
+/// # }
+/// ```
+pub trait Requalify {
+    /// The spelling that the emitter gives a reference to `name`, a type name
+    /// in registry spelling, from the module that `config` describes.
+    ///
+    /// The language's free `requalify` function does the same, for example
+    /// [`swift::requalify`](crate::generation::swift::requalify). Apply it
+    /// exactly once to each name.
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName;
+
+    /// Respells every type name in `format` with
+    /// [`requalify`](Self::requalify).
+    ///
+    /// The language's free `requalify_format` function does the same, for
+    /// example [`swift::requalify_format`](crate::generation::swift::requalify_format).
+    /// Apply it exactly once, to a format in registry spelling.
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format);
+
+    /// Respells the enum sets of `config` with [`requalify`](Self::requalify),
+    /// as the generator does before it emits the module whose registry is
+    /// `registry`.
+    ///
+    /// [`CodeGeneratorConfig::is_enum`] and
+    /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum) take a name in
+    /// emitter spelling. When the generator calls a plugin, the config in
+    /// [`EmitContext`] is already respelled. Use this function only when you
+    /// call a hook without the generator, for example to test one hook with an
+    /// [`EmitContext`] that you build yourself. Then respell each type
+    /// reference in the registry with [`requalify`](Self::requalify) too.
+    ///
+    /// Call it exactly once, after [`CodeGeneratorConfig::update_from`], with
+    /// the module's registry in registry spelling. In Swift, a second call
+    /// changes nothing. In Kotlin, TypeScript and C#, a second call gives
+    /// wrong names.
+    ///
+    /// Take `config` from [`module::split`](crate::generation::module::split).
+    /// Then the enum sets also hold the enums of the other modules. A config
+    /// from [`CodeGeneratorConfig::new`] holds only the enums of the registry
+    /// that you give to `update_from`.
+    ///
+    /// A type that `registry` declares keeps the spelling of a local type. Thus
+    /// the enum sets agree with the module's own declarations, also where
+    /// another module has a type with the same emitter spelling.
+    ///
+    /// For C# with external namespace mappings, use
+    /// [`CSharpConfig::requalify_enums`](crate::generation::csharp::CSharpConfig::requalify_enums)
+    /// with the same mappings. This trait method uses the root-package rules
+    /// without mappings.
+    fn requalify_enums(config: &mut CodeGeneratorConfig, registry: &Registry) {
+        config.requalify_enums(registry, Self::requalify);
     }
 }
 

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### 🚀 Features
+
+- **TypeScript: the installer can set the TypeScript version.** The TypeScript `Installer` writes `typescript` as the one dev dependency in `package.json`, with the fixed range `^5.8.3`. The new builder method `typescript_version` sets a different range, for example `.typescript_version("^7.0.2")`. If the range is empty or has only whitespace, `generate` fails before it writes anything. A project can then build the generated package with its own TypeScript version, and a TypeScript upgrade needs no new release of facet-generate. The default stays `^5.8.3`, so the output does not change [#273](https://github.com/redbadger/facet-generate/issues/273)
+- **Plugins can respell the enum sets, and respell names generically over the language.** To test one plugin hook without the generator, a test must respell the enum sets of the config, as the generator does. The function for this was not public, so Crux had a copy of it. The new trait `plugin::Requalify` has the functions `requalify`, `requalify_format` and `requalify_enums`. The language tags `Swift`, `Kotlin`, `TypeScript` and `CSharp` implement it, so code that is generic over the language can call `L::requalify`. Crux had its own trait for this too. `Swift::requalify_enums` respells the enum sets of a config, and `CSharpConfig::requalify_enums` does the same with the external namespace mappings of the `CSharpConfig`. The free `requalify` and `requalify_format` functions do not change. The docs of `EmitterPlugin::has_type_body`, `type_body` and `type_body_preamble` now tell which declarations each emitter asks `has_type_body` for. Kotlin and C# ask it for some declarations. Swift and TypeScript never ask it. The output does not change [#239](https://github.com/redbadger/facet-generate/issues/239)
+
 ### 🐛 Bug Fixes
 
 - **Installers check reserved names before they write anything.** An installer rejects a type, variant or field name that the generated code cannot use, such as a Swift or C# field renamed to `"2nd"`. This check ran only when the installer generated each module, so the runtime files and some modules were already on disk when generation failed. The Kotlin, Swift, TypeScript and C# installers now check each module that they generate before they write anything. The error message does not change [#250](https://github.com/redbadger/facet-generate/issues/250)
@@ -20,6 +25,7 @@ All notable changes to this project will be documented in this file.
 ### 📝 Documentation
 
 - **The plugin docs say when a plugin must requalify a name.** This makes the 0.22.0 highlight about `requalify` exact. The formats in `EmitContext` are already requalified. A name or format that a plugin gets from anywhere else is in registry spelling. Examples are the name of `ctx.container`, a `QualifiedTypeName` that the plugin built and a format from `RegistryBuilder::format_of`. The guide section "Naming references correctly" now says that a plugin must requalify such a name exactly once. The plugin must do this before it writes the name as a type reference or gives it to a helper such as `is_enum`. The container's own name stays bare where it is the name of the declaration. The section also tells what a second `requalify` does in each language. The docs of `EmitterPlugin` and `EmitContext` give a summary and link to the section [#261](https://github.com/redbadger/facet-generate/issues/261)
+- **The `runtime_files` docs say what an external `serde` package does.** If the installer has an external package for the `serde` namespace, it writes the runtime files of no plugin, a third-party plugin included. The external package must supply each runtime that the plugins need [#257](https://github.com/redbadger/facet-generate/issues/257)
 
 ## [0.22.5] - 2026-11-27
 

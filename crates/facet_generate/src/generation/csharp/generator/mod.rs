@@ -103,9 +103,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         self.csharp_config.check(self.config, registry)?;
         let mut config = self.config.clone();
         config.update_from(registry);
-        config.requalify_enums(registry, |config, name| {
-            self.csharp_config.requalify(config, name)
-        });
+        self.csharp_config.requalify_enums(&mut config, registry);
         plugin::referenced_types(&self.plugins, &config)?;
         Ok(config)
     }

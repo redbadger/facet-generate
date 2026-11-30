@@ -639,6 +639,28 @@ pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::CSharpCodeGenerator::requalify_type_names(config, format);
 }
 
+/// Gives the free functions [`requalify`] and [`requalify_format`] on the
+/// language tag `CSharp`.
+///
+/// If the generator has external namespace mappings, do not use this
+/// implementation. Use
+/// [`CSharpConfig::requalify`](crate::generation::csharp::CSharpConfig::requalify),
+/// [`CSharpConfig::requalify_format`](crate::generation::csharp::CSharpConfig::requalify_format)
+/// and
+/// [`CSharpConfig::requalify_enums`](crate::generation::csharp::CSharpConfig::requalify_enums)
+/// instead, on a `CSharpConfig` with the same mappings. This implementation
+/// uses the root-package rules without mappings. So for a name in a mapped
+/// namespace, it gives a different spelling from the generator.
+impl crate::generation::plugin::Requalify for CSharp {
+    fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> QualifiedTypeName {
+        requalify(config, name)
+    }
+
+    fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
+        requalify_format(config, format);
+    }
+}
+
 /// Escapes an identifier when it is a reserved C# keyword.
 ///
 /// C# verbatim identifiers preserve the identifier's spelling while allowing a

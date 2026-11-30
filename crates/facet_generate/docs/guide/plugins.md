@@ -316,6 +316,11 @@ that the plugin reflects itself, use the `requalify` and `requalify_format` meth
 `CSharpConfig`. The free C# helpers use the default root-package rules. The shared
 `CodeGeneratorConfig` has no C# settings.
 
+Code that is generic over the language can use the
+[`Requalify`](crate::generation::plugin::Requalify) trait instead. Its functions are the free
+functions of each language, on the language tag: `L::requalify(config, name)` for
+`L: Requalify`.
+
 Respell a name exactly once. Do not respell a format that came from `EmitContext`. The result
 of a second pass is different in each language:
 
@@ -609,10 +614,13 @@ generated code with the real compiler.
   `EmitContext` are respelled exactly as in real use. To snapshot one hook on its own, build an
   `EmitContext` with [`EmitContext::top_level`](crate::generation::plugin::EmitContext::top_level)
   and an [`IndentedWriter`](crate::generation::indent::IndentedWriter) over a `Vec<u8>` and call
-  the hook directly; the registry and config's enum sets must then be respelled by hand first,
-  as the generator would — Crux's
-  [`tests.rs`](https://github.com/redbadger/crux/blob/master/crux_core/src/type_generation/facet/plugins/tests.rs)
-  shows how.
+  the hook directly. First respell the config and the registry as the generator does: the
+  config's enum sets with
+  [`Requalify::requalify_enums`](crate::generation::plugin::Requalify::requalify_enums)
+  (for example `Swift::requalify_enums`), and each type
+  reference in the registry with `requalify`. The
+  [`Requalify`](crate::generation::plugin::Requalify) trait has an example that does both,
+  generically over the language.
 - **Build what you generate.** Install into a temporary directory with the language's
   installer, then run the compiler over it: `swift build`, `gradle build`, `dotnet build` or
   `deno check`. This crate's own compilation tests do it, in `tests/swift_generation.rs`,
@@ -635,6 +643,5 @@ layered.
   [plugins](https://github.com/redbadger/crux/tree/master/crux_core/src/type_generation/facet/plugins),
   which generate the shell side of a Crux app in all four languages. They write mostly through
   `after_type` (C# uses `type_body` for a property that has to be inside a record), add
-  companion files, use `referenced_types` and `target_dependencies`, and define a small
-  `Requalify` trait over the four languages' `requalify` functions so that code shared across
-  languages can respell names generically.
+  companion files, use `referenced_types` and `target_dependencies`, and respell names
+  generically over the language.

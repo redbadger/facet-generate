@@ -124,6 +124,17 @@ impl CSharpConfig {
         self.requalify_type_names(config, format);
     }
 
+    /// Respell the enum sets of `config` with [`Self::requalify`], as the
+    /// generator does before it emits the module whose registry is
+    /// `registry`.
+    ///
+    /// This is [`Requalify::requalify_enums`](crate::generation::plugin::Requalify::requalify_enums)
+    /// with these mappings. The generator calls it with the mappings that it
+    /// has. Call it exactly once, as with the trait method.
+    pub fn requalify_enums(&self, config: &mut CodeGeneratorConfig, registry: &Registry) {
+        config.requalify_enums(registry, |config, name| self.requalify(config, name));
+    }
+
     pub(super) fn requalify_type_names(
         &self,
         config: &CodeGeneratorConfig,
