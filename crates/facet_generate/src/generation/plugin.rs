@@ -86,6 +86,18 @@ use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat}
 /// Wraps the [`Container`] (the top-level type being emitted) together with
 /// optional [`VariantInfo`] when the call site is inside a sealed-interface /
 /// enum variant rather than a top-level type.
+///
+/// # Registry spelling and emitter spelling
+///
+/// The formats in an `EmitContext` (field types and variant payloads) are
+/// already in emitter spelling. Do not requalify them again. The name of the
+/// [`container`](Self::container) is in registry spelling. Write that name
+/// bare where it is the name of the declaration. Requalify it once before you
+/// write it as a type reference somewhere else. Also requalify it before you
+/// give it to a helper such as
+/// [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum). For
+/// the full rule, see the guide section
+/// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 #[derive(Debug, Clone)]
 pub struct EmitContext<'a> {
     /// The top-level container (struct or enum) being emitted.
@@ -249,6 +261,27 @@ pub struct VariantInfo<'a> {
 /// [`with_block()`](super::indent::with_block) (the RAII
 /// [`block()`](IndentWrite::block) helper requires `Self: Sized` and is
 /// therefore unavailable on `dyn IndentWrite`).
+///
+/// # Names and formats from outside `EmitContext`
+///
+/// The formats in [`EmitContext`] are already in emitter spelling. Do not
+/// requalify them again. A name or format that a plugin gets from anywhere
+/// else is in registry spelling. Examples are:
+///
+/// - the name of the container, `ctx.container.name`
+/// - a [`QualifiedTypeName`] that the plugin built
+/// - a format from
+///   [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
+///
+/// Pass such a name or format through the language's `requalify` or
+/// `requalify_format` exactly once. Do this before the plugin writes the name
+/// or format as a type reference. Also do it before the plugin gives the name
+/// or format to a helper such as
+/// [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum).
+/// Write the container's own name bare where it is the name of the
+/// declaration. For the full rule, the functions of each language and the
+/// result of a second call, see the guide section
+/// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 pub trait EmitterPlugin<L>: std::fmt::Debug {
     // ----- module-level hooks -----
 
