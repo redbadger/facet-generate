@@ -541,6 +541,15 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Called by the installer after code generation. Each [`RuntimeFile`]
     /// describes a file to write into the output directory.
+    ///
+    /// # External `serde` package
+    ///
+    /// If the installer has an external package for the `serde` namespace, it
+    /// writes the runtime files of no plugin. This applies to every plugin,
+    /// including a third-party plugin, and to every language. The external
+    /// package must then supply each runtime that the attached plugins need.
+    /// The installer does not check this. If a runtime is missing, the
+    /// generated project does not build.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
         vec![]
     }

@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 ### 📝 Documentation
 
 - **The plugin docs say when a plugin must requalify a name.** This makes the 0.22.0 highlight about `requalify` exact. The formats in `EmitContext` are already requalified. A name or format that a plugin gets from anywhere else is in registry spelling. Examples are the name of `ctx.container`, a `QualifiedTypeName` that the plugin built and a format from `RegistryBuilder::format_of`. The guide section "Naming references correctly" now says that a plugin must requalify such a name exactly once. The plugin must do this before it writes the name as a type reference or gives it to a helper such as `is_enum`. The container's own name stays bare where it is the name of the declaration. The section also tells what a second `requalify` does in each language. The docs of `EmitterPlugin` and `EmitContext` give a summary and link to the section [#261](https://github.com/redbadger/facet-generate/issues/261)
+- **The `runtime_files` docs say what an external `serde` package does.** If the installer has an external package for the `serde` namespace, it writes the runtime files of no plugin, a third-party plugin included. The external package must supply each runtime that the plugins need [#257](https://github.com/redbadger/facet-generate/issues/257)
 
 ## [0.22.5] - 2026-11-27
 
