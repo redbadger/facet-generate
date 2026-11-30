@@ -197,16 +197,16 @@ a sibling file, and adds the package to `dependencies`:
 | `Path("../geometry")` | `import * as Geometry from "geometry"` | `"geometry": "file:../geometry"` |
 | `Path("../geometry")`, `module_name: Some("geometry")` | `import * as Geometry from "geometry/geometry"` | `"geometry": "file:../geometry"` |
 | `Url("https://registry.npmjs.org/geometry")`, `version: Some("^1.0.0")` | `import * as Geometry from "geometry"` | `"geometry": "^1.0.0"` |
+| `Url("https://registry.npmjs.org/@example/shapes")`, `module_name: Some("geometry")` | `import * as Geometry from "@example/shapes/geometry"` | `"@example/shapes": "*"` |
 
-The import names the package after the namespace, and
-[`module_name`](crate::generation::ExternalPackage::module_name), for a `Path`,
-picks the module inside it. The generated package has no `main` or `exports`,
-so point `module_name` at the namespace's file, as in the second row. For a
-`Url`, the dependency is named by the URL's last segment, or the last two for a
-scoped `@scope/name` package, at [`version`](crate::generation::ExternalPackage::version)
-or `*`; `module_name` is not used, and the import still names the namespace,
-so the two agree only when the package is named like the namespace
-([#242](https://github.com/redbadger/facet-generate/issues/242)).
+The import names the package by its `dependencies` key, and
+[`module_name`](crate::generation::ExternalPackage::module_name) picks the
+module inside it. For a `Path`, the key is the namespace. For a `Url`, the key
+is the last segment of the URL, or the last two segments for a scoped
+`@scope/name` package. The version of a `Url` package is
+[`version`](crate::generation::ExternalPackage::version), or `*` when it has
+none. The generated package has no `main` or `exports`, so point `module_name`
+at the namespace's file, as in the second row.
 
 ## Using the generated code
 

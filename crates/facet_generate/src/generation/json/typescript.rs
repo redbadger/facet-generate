@@ -42,7 +42,7 @@ use std::io;
 use heck::ToUpperCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, PackageLocation, SERDE_NAMESPACE,
+    CodeGeneratorConfig, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     typescript::{TypeScript, naming, render_type},
@@ -64,15 +64,7 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let serde = config.external_packages.get(SERDE_NAMESPACE).map_or_else(
             || "./serde".to_string(),
-            |path| match &path.location {
-                PackageLocation::Path(_) => {
-                    let name = &path.for_namespace;
-                    path.module_name
-                        .as_ref()
-                        .map_or_else(|| name.clone(), |mod_name| format!("{name}/{mod_name}"))
-                }
-                PackageLocation::Url(_) => path.for_namespace.clone(),
-            },
+            crate::generation::typescript::import_path,
         );
         vec![format!(r#"import * as {JSON} from "{serde}/json";"#)]
     }

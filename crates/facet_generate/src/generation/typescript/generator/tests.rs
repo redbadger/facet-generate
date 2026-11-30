@@ -442,9 +442,66 @@ fn output_uses_for_namespace_for_url_packages() {
         "RemoteType".to_string(),
     )));
 
-    // TS imports use the package namespace identifier; URL metadata is used by installer logic.
+    // The import names the package that `package.json` depends on, which the
+    // URL gives.
     let output = render_output(&config, vec![], &registry);
     assert!(output.contains(r#"import * as Remote from "@org/remote";"#));
+}
+
+/// The import of a `Url` package names the package from the URL, which is
+/// the `package.json` dependency, not the namespace (#242).
+#[test]
+fn output_uses_the_url_package_name_when_the_namespace_differs() {
+    let mut external_packages = BTreeMap::new();
+    external_packages.insert(
+        "geometry".to_string(),
+        ExternalPackage {
+            for_namespace: "geometry".to_string(),
+            location: PackageLocation::Url(
+                "https://registry.npmjs.org/@example/geometry-types".to_string(),
+            ),
+            module_name: None,
+            version: Some("^1.0.0".to_string()),
+        },
+    );
+    let config = create_test_config_with_external_packages("root", external_packages);
+    let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
+        "geometry".to_string(),
+        "Point".to_string(),
+    )));
+
+    let output = render_output(&config, vec![], &registry);
+    assert!(
+        output.contains(r#"import * as Geometry from "@example/geometry-types";"#),
+        "{output}"
+    );
+}
+
+/// A `Url` package's `module_name` picks the module inside the package, as
+/// it does for a `Path` package (#242).
+#[test]
+fn output_uses_external_package_module_name_for_url_packages() {
+    let mut external_packages = BTreeMap::new();
+    external_packages.insert(
+        "geometry".to_string(),
+        ExternalPackage {
+            for_namespace: "geometry".to_string(),
+            location: PackageLocation::Url("https://registry.npmjs.org/shapes".to_string()),
+            module_name: Some("geometry".to_string()),
+            version: Some("^1.0.0".to_string()),
+        },
+    );
+    let config = create_test_config_with_external_packages("root", external_packages);
+    let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
+        "geometry".to_string(),
+        "Point".to_string(),
+    )));
+
+    let output = render_output(&config, vec![], &registry);
+    assert!(
+        output.contains(r#"import * as Geometry from "shapes/geometry";"#),
+        "{output}"
+    );
 }
 
 #[test]

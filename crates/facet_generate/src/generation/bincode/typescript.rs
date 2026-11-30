@@ -23,7 +23,7 @@ use std::io;
 use heck::ToUpperCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
+    CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
@@ -287,15 +287,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let import_path = config.external_packages.get(SERDE_NAMESPACE).map_or_else(
             || "./serde".to_string(),
-            |path| match &path.location {
-                PackageLocation::Path(_) => {
-                    let name = &path.for_namespace;
-                    path.module_name
-                        .as_ref()
-                        .map_or_else(|| name.clone(), |mod_name| format!("{name}/{mod_name}"))
-                }
-                PackageLocation::Url(_) => path.for_namespace.clone(),
-            },
+            crate::generation::typescript::import_path,
         );
         vec![format!(
             r#"import type {{ Serializer, Deserializer }} from "{import_path}";"#

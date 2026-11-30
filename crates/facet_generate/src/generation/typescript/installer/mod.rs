@@ -448,32 +448,14 @@ impl Installer {
         let mut dependencies = BTreeMap::new();
 
         for external_package in self.external_packages.values() {
-            let (name, version) = match &external_package.location {
-                PackageLocation::Path(path) => (
-                    external_package.for_namespace.clone(),
-                    format!("file:{path}"),
-                ),
-                PackageLocation::Url(url) => (
-                    {
-                        // Extract package name from URL
-                        let parts: Vec<&str> = url.split('/').collect();
-                        if parts.len() >= 2 && parts[parts.len() - 2].starts_with('@') {
-                            // Scoped package: @scope/package-name
-                            format!("{}/{}", parts[parts.len() - 2], parts[parts.len() - 1])
-                        } else if let Some(last_segment) = parts.last() {
-                            // Regular package: package-name
-                            (*last_segment).to_string()
-                        } else {
-                            url.clone()
-                        }
-                    },
-                    external_package
-                        .version
-                        .clone()
-                        .unwrap_or_else(|| "*".to_string()),
-                ),
+            let version = match &external_package.location {
+                PackageLocation::Path(path) => format!("file:{path}"),
+                PackageLocation::Url(_) => external_package
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "*".to_string()),
             };
-            dependencies.insert(name, version);
+            dependencies.insert(super::package_name(external_package), version);
         }
 
         // Plugin dependencies are `package.json` pairs — parse each as a
