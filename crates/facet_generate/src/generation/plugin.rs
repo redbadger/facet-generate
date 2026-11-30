@@ -86,6 +86,15 @@ use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat}
 /// Wraps the [`Container`] (the top-level type being emitted) together with
 /// optional [`VariantInfo`] when the call site is inside a sealed-interface /
 /// enum variant rather than a top-level type.
+///
+/// # Registry spelling and emitter spelling
+///
+/// The formats in an `EmitContext` (field types and variant payloads) are
+/// already requalified. The generator respells each type name in them for the
+/// target language before it emits the module. Do not requalify these formats
+/// again. The name of the [`container`](Self::container) is in registry
+/// spelling, and so is a name or format that a plugin gets itself. For what to
+/// do with such a name, see [`EmitterPlugin`].
 #[derive(Debug, Clone)]
 pub struct EmitContext<'a> {
     /// The top-level container (struct or enum) being emitted.
@@ -249,6 +258,42 @@ pub struct VariantInfo<'a> {
 /// [`with_block()`](super::indent::with_block) (the RAII
 /// [`block()`](IndentWrite::block) helper requires `Self: Sized` and is
 /// therefore unavailable on `dyn IndentWrite`).
+///
+/// # Names and formats from outside `EmitContext`
+///
+/// The formats in [`EmitContext`] are already requalified (respelled for the
+/// target language). A name or format that a plugin gets itself is in registry
+/// spelling. Examples are the name of `ctx.container`, a name from the registry
+/// that the caller passes in, and a format from
+/// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of).
+/// Before a plugin renders such a name or format, it must pass it through the
+/// language's `requalify` or `requalify_format` exactly once. This also applies
+/// before the plugin gives it to a helper such as
+/// [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum),
+/// [`is_unit_enum`](super::CodeGeneratorConfig::is_unit_enum) or a
+/// `write_serialize_value` function (for example
+/// [`bincode::csharp::write_serialize_value`](super::bincode::csharp::write_serialize_value)).
+/// If the plugin does not requalify the name, the generated code can be wrong,
+/// and no error occurs.
+///
+/// Do not requalify a name or format twice. In C#, Kotlin and TypeScript,
+/// `requalify` is not idempotent, so a second call gives a wrong name.
+///
+/// - Swift: [`swift::requalify`](super::swift::requalify),
+///   [`swift::requalify_format`](super::swift::requalify_format)
+/// - Kotlin: [`kotlin::requalify`](super::kotlin::requalify),
+///   [`kotlin::requalify_format`](super::kotlin::requalify_format)
+/// - C#: [`csharp::requalify`](super::csharp::requalify),
+///   [`csharp::requalify_format`](super::csharp::requalify_format), or
+///   [`CSharpConfig::requalify`](super::csharp::CSharpConfig::requalify) and
+///   [`CSharpConfig::requalify_format`](super::csharp::CSharpConfig::requalify_format)
+///   when the generator has external namespace mappings
+/// - TypeScript: [`typescript::requalify`](super::typescript::requalify),
+///   [`typescript::requalify_format`](super::typescript::requalify_format)
+///
+/// The spelling rules are different for each language. For the rules and an
+/// example, see the guide section
+/// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 pub trait EmitterPlugin<L>: std::fmt::Debug {
     // ----- module-level hooks -----
 
