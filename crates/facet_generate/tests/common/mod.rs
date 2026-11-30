@@ -1358,7 +1358,7 @@ pub mod single_tuples {
 
 pub mod renames {
     use facet::Facet;
-    use facet_generate::{Registry, reflect};
+    use facet_generate::{Registry, reflect, reflection::format::ContainerFormat};
     use serde::{Deserialize, Serialize};
 
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -1406,6 +1406,35 @@ pub mod renames {
 
     pub fn get_registry() -> Registry {
         reflect!(Ticket).unwrap()
+    }
+
+    /// [`get_registry`] with control characters in the wire names: `first-name` becomes
+    /// `first\u{1}name` and `on-hold` becomes `on\u{7f}hold`. The names are changed in the
+    /// registry, because the reflected name of a `rename` keeps an escape such as `\u{1}` as
+    /// text.
+    pub fn get_control_character_registry() -> Registry {
+        let rename = |name: &mut String| match name.as_str() {
+            "first-name" => *name = "first\u{1}name".to_string(),
+            "on-hold" => *name = "on\u{7f}hold".to_string(),
+            _ => {}
+        };
+        let mut registry = get_registry();
+        for container in registry.values_mut() {
+            match container {
+                ContainerFormat::Struct(fields, _) => {
+                    for field in fields {
+                        rename(&mut field.name);
+                    }
+                }
+                ContainerFormat::Enum(variants, ..) => {
+                    for variant in variants.values_mut() {
+                        rename(&mut variant.name);
+                    }
+                }
+                _ => {}
+            }
+        }
+        registry
     }
 
     pub fn sample() -> Ticket {

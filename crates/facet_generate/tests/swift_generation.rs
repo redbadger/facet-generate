@@ -1185,6 +1185,15 @@ fn test_that_swift_code_with_renames_that_are_not_identifiers_compiles() {
     assert_installed_package_compiles(&registry, JsonPlugin);
 }
 
+/// Wire names with control characters compile with the JSON plugin (#223).
+/// The coding keys held the control characters as they were, and `swift`
+/// rejected them: "unprintable ASCII character found in source file".
+#[test]
+fn test_that_swift_code_with_control_characters_in_renames_compiles() {
+    let registry = common::renames::get_control_character_registry();
+    assert_installed_package_compiles(&registry, JsonPlugin);
+}
+
 /// One-element tuples, bare and inside a list, an option, a tuple, a map and
 /// enum variants, compile with each plugin (#236). Bincode wrote one declared
 /// as its element as `self.number.0`: "value of type `UInt8` has no member

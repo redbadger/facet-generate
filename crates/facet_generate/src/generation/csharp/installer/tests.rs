@@ -1108,3 +1108,94 @@ fn rejects_two_variants_with_the_same_record() {
         assert!(out.is_empty(), "nothing is written");
     }
 }
+
+/// The JSON runtime's `FacetJson.Tuple` converters stop at twelve elements, so with the JSON
+/// plugin a longer tuple is rejected before anything is written (#223). Bincode and the type
+/// declarations have no limit, so without the JSON plugin such a tuple generates.
+#[test]
+fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
+    use std::sync::Arc;
+
+    use crate::{
+        generation::{Error, csharp::CSharpCodeGenerator},
+        reflection::format::{ContainerFormat, Doc, Format, Named},
+    };
+
+    fn registry(len: usize) -> Registry {
+        let tuple = Format::Tuple(vec![Format::U8; len]);
+        Registry::from([
+            (
+                QualifiedTypeName::root("Wide".to_string()),
+                ContainerFormat::Struct(
+                    vec![Named {
+                        name: "list".to_string(),
+                        doc: Doc::new(),
+                        value: Format::Seq(Box::new(tuple)),
+                    }],
+                    Doc::new(),
+                ),
+            ),
+            (
+                QualifiedTypeName::root("Long".to_string()),
+                ContainerFormat::TupleStruct(vec![Format::U8; 13], Doc::new()),
+            ),
+        ])
+    }
+
+    let message = "C#: type `Wide` in the root namespace holds a tuple of 13 elements, but the \
+                   JSON runtime's `FacetJson.Tuple` converters stop at 12 elements; group some \
+                   of its elements into a struct or a nested tuple";
+
+    for plugins in [
+        vec![Arc::new(JsonPlugin) as Arc<dyn EmitterPlugin<CSharp>>],
+        vec![Arc::new(BincodePlugin), Arc::new(JsonPlugin)],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut installer = Installer::new("Example", dir.path());
+        installer.plugins.clone_from(&plugins);
+        let Error::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+
+        // The generator on its own rejects it too, having written nothing.
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        let mut out = Vec::new();
+        let error = CSharpCodeGenerator::new(&config)
+            .with_plugins(plugins.clone())
+            .output(&mut out, &registry(13))
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(out.is_empty(), "nothing is written");
+
+        // Twelve is the most there is a `FacetJson.Tuple` for.
+        let dir = tempfile::tempdir().unwrap();
+        let mut installer = Installer::new("Example", dir.path());
+        installer.plugins = plugins;
+        installer.generate(&registry(12)).unwrap();
+    }
+
+    // Without the JSON plugin, a tuple of any length generates.
+    for plugins in [
+        vec![Arc::new(BincodePlugin) as Arc<dyn EmitterPlugin<CSharp>>],
+        vec![],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut installer = Installer::new("Example", dir.path());
+        installer.plugins.clone_from(&plugins);
+        installer.generate(&registry(13)).unwrap();
+
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        let mut out = Vec::new();
+        CSharpCodeGenerator::new(&config)
+            .with_plugins(plugins)
+            .output(&mut out, &registry(13))
+            .unwrap();
+    }
+}

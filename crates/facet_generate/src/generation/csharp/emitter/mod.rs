@@ -678,6 +678,47 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
     }
 }
 
+/// Reject a registry that holds a tuple too long for the JSON converters, if one of `plugins` is
+/// the JSON plugin.
+///
+/// The JSON converter of a tuple uses `FacetJson.Tuple`, which stops at
+/// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
+/// declarations and the Bincode methods have no limit, so without the JSON plugin a tuple can
+/// have any number of elements. A plugin is the JSON plugin if its imports for `config` include
+/// the `using` directive for the JSON runtime.
+///
+/// Run this check before anything is written, so that a registry that fails produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput) that names the
+/// first type that holds such a tuple.
+pub(crate) fn check_json_tuple_sizes(
+    registry: &Registry,
+    plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
+    config: &CodeGeneratorConfig,
+) -> Result<()> {
+    use crate::generation::json::csharp::{JSON_RUNTIME_USING, MAX_TUPLE_LEN};
+
+    let json = plugins.iter().any(|plugin| {
+        plugin
+            .imports(config)
+            .iter()
+            .any(|import| import == JSON_RUNTIME_USING)
+    });
+    if !json {
+        return Ok(());
+    }
+    crate::generation::tuple_size::check_tuple_sizes(
+        registry,
+        "C#",
+        MAX_TUPLE_LEN,
+        &format!(
+            "the JSON runtime's `FacetJson.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
+        ),
+    )
+}
+
 /// Reject a registry holding an `Option<Option<T>>`, which C# cannot declare:
 /// `T??` is not a type (CS1519), and `Nullable<T>` cannot nest.
 ///
