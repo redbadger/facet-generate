@@ -380,7 +380,7 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
   holds another module's type agrees with it. Native tuples and `Void` are not
   hashable. A type from an external package is assumed to conform to both.
   Using a type that is not hashable as a `Set` element or a dictionary key is
-  an error at generation time.
+  an error at generation time, before the installer writes anything.
 - **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable` and `Equatable`,
   with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
   JSON needs.

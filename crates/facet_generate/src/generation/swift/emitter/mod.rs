@@ -45,11 +45,13 @@
 //!
 //! # Hashable / Equatable
 //!
-//! Types whose fields are all [`Hashable`](https://developer.apple.com/documentation/swift/hashable)
-//! will declare `: Hashable` conformance so they can serve as `Set` elements
-//! or `Dictionary` keys. A generation-time error is raised if a non-`Hashable`
-//! type (native tuple or `[K:V]` dictionary) is used directly as a `Set`
-//! element or `Map` key.
+//! A type whose fields are all [`Hashable`](https://developer.apple.com/documentation/swift/hashable)
+//! declares `: Hashable` conformance, so it can be a `Set` element or a
+//! `Dictionary` key. A native tuple of two or more elements, `()`, and a type
+//! that holds one of them are not `Hashable`. A dictionary is `Hashable` when
+//! its keys and values are. Generation fails if a `Set` element or a `Map` key
+//! is not `Hashable`. The installer and the generator check this before they
+//! write anything, and the emitter checks it again as it writes each type.
 
 #![allow(clippy::too_many_lines)]
 use super::naming::builtin;
@@ -61,7 +63,6 @@ use std::{
 };
 
 use heck::ToLowerCamelCase as _;
-use indoc::formatdoc;
 
 use heck::ToUpperCamelCase as _;
 
@@ -74,7 +75,7 @@ use crate::{
         module::Module,
         plugin::{EmitContext, EmitterPlugin},
         swift::{
-            conformance::{self, Conformance},
+            conformance::{self, Conformance, NOT_HASHABLE},
             generator::SwiftCodeGenerator,
         },
     },
@@ -345,9 +346,9 @@ impl Emitter<Swift> for Container<'_> {
 /// # Panics
 ///
 /// Panics if `format` is one Swift cannot express: a `Set` whose element type,
-/// or a `Map` whose key type, is a native tuple or a dictionary (neither
-/// conforms to `Hashable`). The emitter rejects the same formats with an
-/// error, so such a registry never reaches code generation.
+/// or a `Map` whose key type, does not conform to `Hashable`, such as a native
+/// tuple or `()`. The installer and the generator reject the same formats with
+/// an error, so such a registry never reaches code generation.
 #[must_use]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
     let lang = Swift {
@@ -529,10 +530,7 @@ impl Emitter<Swift> for Format {
                 if !is_hashable(format, lang) {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        formatdoc!(
-                            "Set element type is not Hashable in Swift; \
-                             native tuples and dictionaries do not conform to Hashable"
-                        ),
+                        format!("Set element type is not Hashable in Swift; {NOT_HASHABLE}"),
                     ));
                 }
                 write!(w, "{}<", builtin("Set", &lang.config))?;
@@ -543,10 +541,7 @@ impl Emitter<Swift> for Format {
                 if !is_hashable(key, lang) {
                     return Err(io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        formatdoc!(
-                            "Map key type is not Hashable in Swift; \
-                             native tuples and dictionaries do not conform to Hashable"
-                        ),
+                        format!("Map key type is not Hashable in Swift; {NOT_HASHABLE}"),
                     ));
                 }
                 // Swift requires K: Hashable for [K: V] to compile, but V need not be Hashable.

@@ -789,11 +789,56 @@ fn test_non_hashable_local_named_map_key_is_rejected() {
 
     let generator = SwiftCodeGenerator::new(&config);
     let mut output = Vec::new();
-    let result = generator.output(&mut output, &registry);
+    let error = generator.output(&mut output, &registry).unwrap_err();
 
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        "Swift: type `Child` in namespace \"other\" holds a map whose key type is not \
+         Hashable; native tuples, `()`, and types that contain them are not Hashable"
+    );
+    assert!(output.is_empty(), "nothing is written");
+}
+
+/// A dictionary is `Hashable` when its keys and values are, so it can be a
+/// map key or a set element (#238).
+#[test]
+fn map_of_hashables_is_a_valid_map_key() {
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let map = Format::Map {
+        key: Box::new(Format::U32),
+        value: Box::new(Format::U32),
+    };
+    let registry = Registry::from([(
+        QualifiedTypeName::root("Nested".to_string()),
+        ContainerFormat::Struct(
+            vec![
+                Named {
+                    name: "by_map".to_string(),
+                    doc: Doc::new(),
+                    value: Format::Map {
+                        key: Box::new(map.clone()),
+                        value: Box::new(Format::U32),
+                    },
+                },
+                Named {
+                    name: "maps".to_string(),
+                    doc: Doc::new(),
+                    value: Format::Set(Box::new(map)),
+                },
+            ],
+            Doc::new(),
+        ),
+    )]);
+
+    let output = generate(&config, vec![], &registry);
     assert!(
-        result.is_err(),
-        "a local Named map key that is not Hashable must be rejected"
+        output.contains("public var byMap: [[UInt32: UInt32]: UInt32]\n"),
+        "{output}"
+    );
+    assert!(
+        output.contains("public var maps: Set<[UInt32: UInt32]>\n"),
+        "{output}"
     );
 }
 

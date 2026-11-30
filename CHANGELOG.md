@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### 🐛 Bug Fixes
 
 - **Installers check reserved names before they write anything.** An installer rejects a type, variant or field name that the generated code cannot use, such as a Swift or C# field renamed to `"2nd"`. This check ran only when the installer generated each module, so the runtime files and some modules were already on disk when generation failed. The Kotlin, Swift, TypeScript and C# installers now check each module that they generate before they write anything. The error message does not change [#250](https://github.com/redbadger/facet-generate/issues/250)
+- **Swift: a map key or set element that is not `Hashable` is rejected before anything is written.** This check ran while the generator wrote the module, so the runtime files and a partly written module file stayed on disk. The installer and the generator now do the check before they write anything. The error now names the type that holds the map or set. The old message also said that dictionaries are not `Hashable`, which is not correct. A dictionary is `Hashable` when its keys and values are, and the generator accepts it, for example `[[UInt32: UInt32]: UInt32]`. The new message gives the correct rule [#238](https://github.com/redbadger/facet-generate/issues/238)
 
 ## [0.22.5] - 2026-11-27
 

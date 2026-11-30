@@ -48,8 +48,12 @@ use crate::{
         naming::check_reserved_module_names,
         plugin::EmitterPlugin,
         swift::{
-            Swift, conformance::Conformance, emitter::base_imports,
-            foundation_types::FOUNDATION_TYPES, generator::SwiftCodeGenerator, naming,
+            Swift,
+            conformance::{Conformance, check_hashable},
+            emitter::base_imports,
+            foundation_types::FOUNDATION_TYPES,
+            generator::SwiftCodeGenerator,
+            naming,
         },
     },
     reflection::format::QualifiedTypeName,
@@ -255,7 +259,7 @@ impl Installer {
     ///
     /// Also fails before writing anything when a generated module has a name
     /// that the generated code cannot use, such as a field renamed to start
-    /// with a digit.
+    /// with a digit, or a map key or set element that is not `Hashable`.
     ///
     /// Two packages generated with a plugin can't both be in one app, as each
     /// declares a `Serde` target; see [sharing the runtime between
@@ -270,7 +274,13 @@ impl Installer {
 
         // Decide conformance over the whole registry, since a module's types
         // can hold types from other modules.
-        self.conformance = Some(Arc::new(Conformance::of(registry, &self.external_packages)));
+        let conformance = Arc::new(Conformance::of(registry, &self.external_packages));
+        for (m, module_registry) in &modules {
+            if !self.is_external(m.config()) {
+                check_hashable(module_registry, &conformance)?;
+            }
+        }
+        self.conformance = Some(conformance);
 
         // Record every target's dependencies before writing anything, so that
         // a cycle between them fails with the output directory untouched.

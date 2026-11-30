@@ -1900,3 +1900,79 @@ fn rename_starting_with_a_digit_is_rejected_before_writing() {
         .generate(&reflect!(Kit).unwrap())
         .unwrap();
 }
+
+/// A map key or set element that is not `Hashable` is rejected before
+/// anything is written, not even the runtime (#238).
+#[test]
+fn non_hashable_map_key_or_set_element_is_rejected_before_writing() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Pairs {
+        by_pair: std::collections::BTreeMap<(u32, u32), String>,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Units {
+        units: std::collections::BTreeSet<()>,
+    }
+
+    for (registry, message) in [
+        (
+            reflect!(Pairs).unwrap(),
+            "Swift: type `Pairs` in the root namespace holds a map whose key type is not \
+             Hashable; native tuples, `()`, and types that contain them are not Hashable",
+        ),
+        (
+            reflect!(Units).unwrap(),
+            "Swift: type `Units` in the root namespace holds a set whose element type is not \
+             Hashable; native tuples, `()`, and types that contain them are not Hashable",
+        ),
+    ] {
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("Example", install_dir.path())
+            .plugin(BincodePlugin)
+            .generate(&registry)
+            .unwrap_err();
+
+        assert_eq!(error.to_string(), message);
+        assert_nothing_written(install_dir.path());
+    }
+}
+
+/// A map keyed by a dictionary of hashables, or by a hashable struct from
+/// another namespace, is accepted (#238).
+#[test]
+fn hashable_map_keys_are_accepted() {
+    #[derive(Facet, PartialEq, Eq, PartialOrd, Ord)]
+    #[facet(fg::namespace = "kv")]
+    #[allow(dead_code)]
+    struct Key {
+        id: u32,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Lookup {
+        by_key: std::collections::BTreeMap<Key, u32>,
+        by_map: std::collections::BTreeMap<std::collections::BTreeMap<u32, u32>, u32>,
+    }
+
+    let registry = reflect!(Lookup).unwrap();
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("Example", install_dir.path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap();
+
+    let example =
+        std::fs::read_to_string(install_dir.path().join("Sources/Example/Example.swift")).unwrap();
+    assert!(
+        example.contains("public var byKey: [Kv.Key: UInt32]\n"),
+        "{example}"
+    );
+    assert!(
+        example.contains("public var byMap: [[UInt32: UInt32]: UInt32]\n"),
+        "{example}"
+    );
+}
