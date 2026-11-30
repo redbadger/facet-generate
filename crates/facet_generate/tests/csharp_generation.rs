@@ -649,6 +649,80 @@ fn test_that_csharp_code_with_structs_named_like_their_own_properties_compiles()
     dotnet_build(&dir);
 }
 
+/// Data enums with a variant named like the enum (redbadger/facet-generate#270).
+///
+/// C# forbids a nested type named like its enclosing type (CS0542), so each
+/// such variant record takes a trailing underscore: `Event.Event_`.
+#[allow(dead_code)]
+mod variants_named_like_their_data_enum {
+    use facet::Facet;
+
+    /// The issue's repro: a newtype variant.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Event {
+        Event(u32),
+        Other,
+    }
+
+    /// A struct variant with a field named like the enum, which holds the
+    /// enum itself.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Holder {
+        Holder {
+            holder: u32,
+            next: Option<Box<Holder>>,
+        },
+        Empty,
+    }
+
+    /// A unit variant and a tuple variant.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Signal {
+        Signal,
+        Pair(Box<Signal>, u8),
+    }
+
+    /// A unit enum is a plain C# enum, whose member can have the enum's name.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Color {
+        Color,
+        Red,
+    }
+}
+
+#[test]
+fn test_that_csharp_code_with_variants_named_like_their_data_enum_compiles() {
+    use variants_named_like_their_data_enum::{Color, Event, Holder, Signal};
+
+    let registry = reflect!(Event, Holder, Signal, Color).unwrap();
+
+    let dir = tempdir().unwrap();
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap();
+    dotnet_build(&dir);
+
+    let dir = tempdir().unwrap();
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&registry)
+        .unwrap();
+    dotnet_build(&dir);
+
+    let dir = tempdir().unwrap();
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&registry)
+        .unwrap();
+    dotnet_build(&dir);
+}
+
 /// A tuple nested in a tuple, two tuples in one type, and a tuple inside a
 /// list, an option, a map, a `[T; N]` and an enum variant, compile with each
 /// plugin and with both. Bincode read a tuple inside a list, an option, a map

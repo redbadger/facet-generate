@@ -301,7 +301,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             let scope = Scope::new(ctx.config).with_members(
                 variants
                     .iter()
-                    .map(|v| (v.name.to_upper_camel_case(), None)),
+                    .map(|v| (naming::variant_record_name(ctx.name(), &v.name), None)),
             );
             write_record_bincode_helpers(w, ctx.name(), &variants, &scope)
         } else {
@@ -585,22 +585,23 @@ fn write_class_bincode_methods(
 /// - `BincodeSerialize` / `BincodeDeserialize` wrappers
 fn write_record_bincode_helpers(
     w: &mut dyn IndentWrite,
-    base_name: &str,
+    enum_name: &str,
     variants: &[Named<VariantFormat>],
     scope: &Scope<'_>,
 ) -> io::Result<()> {
+    let base_name = enum_name;
     writeln!(w, "public abstract void Serialize(ISerializer serializer);")?;
     writeln!(w)?;
 
     for (index, variant) in variants.iter().enumerate() {
-        let variant_name = variant.name.to_upper_camel_case();
+        let variant_name = naming::variant_record_name(enum_name, &variant.name);
 
         writeln!(
             w,
             "private static {base_name} Deserialize{variant_name}(IDeserializer deserializer)"
         )?;
         with_block(w, Newlines::BOTH, |w| {
-            deserializer_variant_body(w, variant, scope)
+            deserializer_variant_body(w, &variant_name, variant, scope)
         })?;
         writeln!(w)?;
 
@@ -610,7 +611,12 @@ fn write_record_bincode_helpers(
             with_block(w, Newlines::BOTH, |w| {
                 writeln!(w, "serializer.IncreaseContainerDepth();")?;
                 writeln!(w, "serializer.SerializeVariantIndex({index});")?;
-                serializer_variant_body_write(w, variant, &variant_scope(scope, variant))?;
+                serializer_variant_body_write(
+                    w,
+                    enum_name,
+                    variant,
+                    &variant_scope(scope, enum_name, variant),
+                )?;
                 writeln!(w, "serializer.DecreaseContainerDepth();")?;
                 Ok(())
             })?;
@@ -628,7 +634,7 @@ fn write_record_bincode_helpers(
         writeln!(w, "return index switch")?;
         with_block(w, Newlines::BOTH, |w| {
             for (index, variant) in variants.iter().enumerate() {
-                let variant_name = variant.name.to_upper_camel_case();
+                let variant_name = naming::variant_record_name(enum_name, &variant.name);
                 writeln!(w, "{index} => Deserialize{variant_name}(deserializer),")?;
             }
             writeln!(
@@ -791,9 +797,13 @@ fn write_enum_bincode_helpers(
 // ---------------------------------------------------------------------------
 
 /// The scope inside a variant's nested record: its own properties, on top of
-/// the base record's members (every variant's name).
-fn variant_scope<'a>(scope: &Scope<'a>, variant: &Named<VariantFormat>) -> Scope<'a> {
-    let properties = naming::variant_properties(variant)
+/// the base record's members (every variant's record).
+fn variant_scope<'a>(
+    scope: &Scope<'a>,
+    enum_name: &str,
+    variant: &Named<VariantFormat>,
+) -> Scope<'a> {
+    let properties = naming::variant_properties(enum_name, variant)
         .into_iter()
         .map(|(name, format)| (name, Some(format)));
     scope.with_members(properties)
@@ -804,33 +814,30 @@ fn variant_scope<'a>(scope: &Scope<'a>, variant: &Named<VariantFormat>) -> Scope
 /// `SerializeVariantIndex` have already been written).
 fn serializer_variant_body_write(
     w: &mut dyn IndentWrite,
+    enum_name: &str,
     variant: &Named<VariantFormat>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
-    for (name, format) in naming::variant_properties(variant) {
+    for (name, format) in naming::variant_properties(enum_name, variant) {
         write_serialize_statement(w, &name, format, scope)?;
     }
     Ok(())
 }
 
 /// Dispatches on the variant format to write the full body of a
-/// `private static Deserialize{Variant}` method (including the `return` statement).
+/// `private static Deserialize{Variant}` method (including the `return` statement),
+/// where `record` is the C# name of the variant's record.
 fn deserializer_variant_body(
     w: &mut dyn IndentWrite,
+    record: &str,
     variant: &Named<VariantFormat>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     match &variant.value {
-        VariantFormat::Unit => {
-            writeln!(w, "return new {}();", variant.name.to_upper_camel_case())
-        }
+        VariantFormat::Unit => writeln!(w, "return new {record}();"),
         VariantFormat::NewType(format) => {
             write_deserialize_binding(w, "value", format, scope)?;
-            writeln!(
-                w,
-                "return new {}(value);",
-                variant.name.to_upper_camel_case()
-            )
+            writeln!(w, "return new {record}(value);")
         }
         VariantFormat::Tuple(formats) => {
             for (index, format) in formats.iter().enumerate() {
@@ -840,12 +847,7 @@ fn deserializer_variant_body(
                 .map(|i| format!("field{i}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            writeln!(
-                w,
-                "return new {}({});",
-                variant.name.to_upper_camel_case(),
-                args
-            )
+            writeln!(w, "return new {record}({args});")
         }
         VariantFormat::Struct(fields) => {
             for field in fields {
@@ -858,12 +860,7 @@ fn deserializer_variant_body(
                 .map(|field| escape_identifier(&field.name.to_lower_camel_case()).into_owned())
                 .collect::<Vec<_>>()
                 .join(", ");
-            writeln!(
-                w,
-                "return new {}({});",
-                variant.name.to_upper_camel_case(),
-                args
-            )
+            writeln!(w, "return new {record}({args});")
         }
         VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     }

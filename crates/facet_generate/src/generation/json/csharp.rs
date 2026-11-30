@@ -202,7 +202,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         let hides_json_serde = match ctx.container.format {
             ContainerFormat::Enum(variants, _, _) => variants
                 .values()
-                .any(|v| v.name.to_upper_camel_case() == JSON_SERDE),
+                .any(|v| naming::variant_record_name(ctx.name(), &v.name) == JSON_SERDE),
             _ => naming::struct_properties(ctx.name(), &ctx.fields())
                 .iter()
                 .any(|property| property == JSON_SERDE),
@@ -867,6 +867,17 @@ impl<'a> Converter<'a> {
         })
     }
 
+    /// The C# name of `variant`: a member of a unit enum, which keeps the
+    /// variant's name, or else a nested record, named by
+    /// [`naming::variant_record_name`].
+    fn variant_name(&self, variant: &Named<VariantFormat>, unit_enum: bool) -> String {
+        if unit_enum {
+            variant.name.to_upper_camel_case()
+        } else {
+            naming::variant_record_name(self.name, &variant.name)
+        }
+    }
+
     /// The `case` of `Write` that writes `variant`.
     fn write_variant(
         &self,
@@ -876,9 +887,9 @@ impl<'a> Converter<'a> {
         unit_enum: bool,
     ) -> io::Result<()> {
         let ty = &self.type_name;
-        let csharp = variant.name.to_upper_camel_case();
+        let csharp = self.variant_name(variant, unit_enum);
         let wire = literal(&variant.name);
-        let properties = naming::variant_properties(variant)
+        let properties = naming::variant_properties(self.name, variant)
             .into_iter()
             .map(|(name, _)| name)
             .collect::<Vec<_>>();
@@ -934,7 +945,7 @@ impl<'a> Converter<'a> {
     ) -> io::Result<()> {
         let json = self.facet_json();
         let ty = &self.type_name;
-        let csharp = variant.name.to_upper_camel_case();
+        let csharp = self.variant_name(variant, unit_enum);
         let wire = literal(&variant.name);
         let label = format!("{}.{}", self.name, variant.name);
         writeln!(w, "case {wire}:")?;

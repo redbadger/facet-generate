@@ -388,11 +388,40 @@ pub(crate) fn global_name(
 /// [`check_member_names`](super::emitter::check_member_names)
 /// (redbadger/facet-generate#272).
 pub(crate) fn property_name(owner: &str, member: &str) -> String {
+    property_in(&type_case(owner), member)
+}
+
+/// The C# name of the property for the member `member` in the C# type
+/// `type_name`: `member` in `UpperCamelCase`, with a trailing underscore when
+/// that is `type_name`.
+fn property_in(type_name: &str, member: &str) -> String {
     let property = member_case(member);
-    if property == type_case(owner) {
+    if property == type_name {
         format!("{property}_")
     } else {
         property
+    }
+}
+
+/// The C# name of the nested record for the variant `variant` of the data enum
+/// `enum_name`, where both are Rust names: `variant` in `UpperCamelCase`.
+///
+/// C# forbids a nested type named like its enclosing type (CS0542), so a
+/// variant named like its enum takes a trailing underscore. The variant
+/// `Event(u32)` of `enum Event` becomes the record `Event.Event_`
+/// (redbadger/facet-generate#270). The new name can be the same as the name
+/// of another variant: in `enum Event { Event, Event_ }`, both variants become
+/// `Event_`. The generator rejects such an enum with
+/// [`check_member_names`](super::emitter::check_member_names).
+///
+/// A unit enum is a C# `enum`, which can have a member named like the enum.
+/// Do not use this function for its members.
+pub(crate) fn variant_record_name(enum_name: &str, variant: &str) -> String {
+    let record = type_case(variant);
+    if record == type_case(enum_name) {
+        format!("{record}_")
+    } else {
+        record
     }
 }
 
@@ -439,10 +468,19 @@ pub(crate) fn format_qualified_type_name(name: &QualifiedTypeName) -> String {
     }
 }
 
-/// The positional properties of the record for `variant`, each with its C#
-/// name by [`property_name`]: `Value` for a newtype, `Field0`, `Field1`, … for
-/// a tuple, and the fields for a struct.
-pub(crate) fn variant_properties(variant: &Named<VariantFormat>) -> Vec<(String, &Format)> {
+/// The positional properties of the record for `variant` of the data enum
+/// `enum_name`: `Value` for a newtype, `Field0`, `Field1`, … for a tuple, and
+/// the fields for a struct.
+///
+/// A property named like its record takes a trailing underscore, as with
+/// [`property_name`]. The record is named by [`variant_record_name`], so in
+/// `enum Holder { Holder { holder: u32 } }` the record is `Holder_` and the
+/// property is `Holder`.
+pub(crate) fn variant_properties<'a>(
+    enum_name: &str,
+    variant: &'a Named<VariantFormat>,
+) -> Vec<(String, &'a Format)> {
+    let record = variant_record_name(enum_name, &variant.name);
     let members: Vec<(String, &Format)> = match &variant.value {
         VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => vec![],
@@ -459,7 +497,7 @@ pub(crate) fn variant_properties(variant: &Named<VariantFormat>) -> Vec<(String,
     };
     members
         .into_iter()
-        .map(|(member, format)| (property_name(&variant.name, &member), format))
+        .map(|(member, format)| (property_in(&record, &member), format))
         .collect()
 }
 
@@ -544,7 +582,7 @@ mod tests {
     #[test]
     fn renames_only_a_variant_property_named_like_the_variant() {
         let names = |name: &str, value: VariantFormat| -> Vec<String> {
-            variant_properties(&Named::new(&value, name.to_string()))
+            variant_properties("Event", &Named::new(&value, name.to_string()))
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect()
@@ -560,6 +598,31 @@ mod tests {
         assert_eq!(names("Wrap", value), ["Value"]);
         let tuple = VariantFormat::Tuple(vec![Format::U32, Format::U32]);
         assert_eq!(names("Field1", tuple), ["Field0", "Field1_"]);
+    }
+
+    #[test]
+    fn renames_only_a_data_variant_record_named_like_its_enum() {
+        assert_eq!(variant_record_name("Event", "Event"), "Event_");
+        assert_eq!(variant_record_name("event", "Event"), "Event_");
+        assert_eq!(variant_record_name("Event", "Other"), "Other");
+        // `Event_` is `Event` in UpperCamelCase, so it is renamed too.
+        assert_eq!(variant_record_name("Event", "Event_"), "Event_");
+        assert_eq!(variant_record_name("Other", "Event"), "Event");
+    }
+
+    #[test]
+    fn compares_a_variant_property_with_the_renamed_record() {
+        let fields = VariantFormat::Struct(vec![Named::new(&Format::U32, "holder".to_string())]);
+        let variant = Named::new(&fields, "Holder".to_string());
+        let names = |enum_name: &str| -> Vec<String> {
+            variant_properties(enum_name, &variant)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        // The record is `Holder_`, so the property `Holder` does not clash.
+        assert_eq!(names("Holder"), ["Holder"]);
+        assert_eq!(names("Event"), ["Holder_"]);
     }
 
     #[test]

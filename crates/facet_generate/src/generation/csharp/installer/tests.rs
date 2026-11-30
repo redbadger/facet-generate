@@ -1036,3 +1036,75 @@ fn rejects_two_fields_with_the_same_property() {
         .generate(&reflect!(Kit).unwrap())
         .unwrap();
 }
+
+/// Two variants of a data enum whose names become the same C# record would be
+/// declared twice (CS0102), so they are rejected before anything is written.
+/// The variant `Event` of `enum Event` becomes the record `Event_` (#270), so
+/// it collides with a variant `Event_`.
+#[test]
+fn rejects_two_variants_with_the_same_record() {
+    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum Event {
+        Event(u32),
+        Event_(u32),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum Shape {
+        Other(u32),
+        Other_ { x: u32 },
+    }
+
+    for (registry, owner, first, second, record) in [
+        (
+            reflect!(Event).unwrap(),
+            "Event",
+            "Event",
+            "Event_",
+            "Event_",
+        ),
+        (
+            reflect!(Shape).unwrap(),
+            "Shape",
+            "Other",
+            "Other_",
+            "Other",
+        ),
+    ] {
+        let message = format!(
+            "C#: variants `{first}` and `{second}` of `{owner}` would both become the record \
+             `{record}`; rename one of them with #[facet(rename = \"...\")]"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("Example", dir.path())
+            .plugin(BincodePlugin)
+            .plugin(JsonPlugin)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        let mut out = Vec::new();
+        let error = CSharpCodeGenerator::new(&config)
+            .output(&mut out, &registry)
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(out.is_empty(), "nothing is written");
+    }
+}

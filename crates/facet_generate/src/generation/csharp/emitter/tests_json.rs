@@ -4461,3 +4461,320 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
     "#);
 }
+
+/// A data enum's variant named like the enum becomes the record `Event_`
+/// (CS0542, #270), but its JSON tag stays the Rust name `"Event"`. A unit
+/// enum's member named like the enum keeps its name.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Event(u32),
+        Other,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Holder {
+        Holder { holder: u32 },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Color {
+        Color,
+        Red,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Signal {
+        Signal,
+        Level(u8),
+    }
+
+    let actual = emit!(Event as CSharp with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(EventJsonConverter))]
+    public abstract record Event {
+        public sealed record Event_(uint Value) : Event;
+
+        public sealed record Other() : Event;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static Event JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<Event>(input);
+        }
+    }
+
+    public sealed class EventJsonConverter : JsonConverter<Event> {
+        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonEnum _enum = new("Event");
+
+        public override bool HandleNull => true;
+
+        public override Event Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Event value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Event.Event_ v:
+                    _enum.WriteVariant(writer, "Event", w => _0.Write(w, v.Value, options));
+                    break;
+                case Event.Other:
+                    _enum.WriteVariant(writer, "Other");
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static Event _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "Event":
+                    _enum.Payload(hasPayload, "Event");
+                    return new Event.Event_(FacetJson.Read(_0, ref reader, options));
+                case "Other":
+                    _enum.Unit(hasPayload, ref reader, "Other");
+                    return new Event.Other();
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+    "#);
+    let actual = emit!(Holder as CSharp with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(HolderJsonConverter))]
+    public abstract record Holder {
+        public sealed record Holder_(uint Holder) : Holder;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static Holder JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<Holder>(input);
+        }
+    }
+
+    public sealed class HolderJsonConverter : JsonConverter<Holder> {
+        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonEnum _enum = new("Holder");
+
+        public override bool HandleNull => true;
+
+        public override Holder Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Holder value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Holder.Holder_ v:
+                    _enum.WriteStructVariant(writer, "Holder", w =>
+                    {
+                        FacetJson.WriteField(w, "holder", _0, v.Holder, options);
+                    });
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static Holder _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "Holder":
+                {
+                    _enum.Payload(hasPayload, "Holder");
+                    FacetJson.StartObject(ref reader, "Holder.Holder");
+                    uint f0 = default!;
+                    var has0 = false;
+                    while (FacetJson.NextField(ref reader, out var key))
+                    {
+                        switch (key)
+                        {
+                            case "holder":
+                                f0 = FacetJson.Read(_0, ref reader, options);
+                                has0 = true;
+                                break;
+                            default:
+                                reader.Skip();
+                                break;
+                        }
+                    }
+                    return new Holder.Holder_(
+                        FacetJson.Required(has0, f0, "holder", "Holder.Holder"));
+                }
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+    "#);
+    let actual = emit!(Signal as CSharp with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(SignalJsonConverter))]
+    public abstract record Signal {
+        public sealed record Signal_() : Signal;
+
+        public sealed record Level(byte Value) : Signal;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static Signal JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<Signal>(input);
+        }
+    }
+
+    public sealed class SignalJsonConverter : JsonConverter<Signal> {
+        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
+        private static readonly JsonEnum _enum = new("Signal");
+
+        public override bool HandleNull => true;
+
+        public override Signal Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Signal value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Signal.Signal_:
+                    _enum.WriteVariant(writer, "Signal");
+                    break;
+                case Signal.Level v:
+                    _enum.WriteVariant(writer, "Level", w => _0.Write(w, v.Value, options));
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static Signal _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "Signal":
+                    _enum.Unit(hasPayload, ref reader, "Signal");
+                    return new Signal.Signal_();
+                case "Level":
+                    _enum.Payload(hasPayload, "Level");
+                    return new Signal.Level(FacetJson.Read(_0, ref reader, options));
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+    "#);
+    let actual = emit!(Color as CSharp with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(ColorJsonConverter))]
+    public enum Color {
+        Color,
+        Red
+    }
+
+    public sealed class ColorJsonConverter : JsonConverter<Color> {
+        private static readonly JsonEnum _enum = new("Color");
+
+        public override bool HandleNull => true;
+
+        public override Color Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Color value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Color.Color:
+                    _enum.WriteVariant(writer, "Color");
+                    break;
+                case Color.Red:
+                    _enum.WriteVariant(writer, "Red");
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        public override Color ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            var variant = reader.GetString()!;
+            switch (variant)
+            {
+                case "Color":
+                    return Color.Color;
+                case "Red":
+                    return Color.Red;
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, Color value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Color.Color:
+                    writer.WritePropertyName("Color");
+                    break;
+                case Color.Red:
+                    writer.WritePropertyName("Red");
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static Color _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "Color":
+                    _enum.Unit(hasPayload, ref reader, "Color");
+                    return Color.Color;
+                case "Red":
+                    _enum.Unit(hasPayload, ref reader, "Red");
+                    return Color.Red;
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+    "#);
+}
