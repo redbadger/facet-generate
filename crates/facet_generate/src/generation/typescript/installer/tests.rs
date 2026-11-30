@@ -679,6 +679,63 @@ fn package_manifest_can_be_left_out() {
     assert_eq!(without_manifest, expected);
 }
 
+/// `typescript_version` sets the range of the `typescript` dev dependency in
+/// the `package.json` that `generate` writes. Without it, the range is
+/// `^5.8.3`.
+#[test]
+fn typescript_version_sets_the_dev_dependency() {
+    #[derive(Facet)]
+    struct MyStruct {
+        id: u32,
+    }
+
+    let registry = reflect!(MyStruct).unwrap();
+
+    let read_manifest = |dir: &std::path::Path| -> serde_json::Value {
+        let text = std::fs::read_to_string(dir.join("package.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+
+    let default_dir = tempfile::tempdir().unwrap();
+    Installer::new("example", default_dir.path())
+        .generate(&registry)
+        .unwrap();
+    assert_eq!(
+        read_manifest(default_dir.path())["devDependencies"],
+        serde_json::json!({ "typescript": "^5.8.3" })
+    );
+
+    let custom_dir = tempfile::tempdir().unwrap();
+    Installer::new("example", custom_dir.path())
+        .typescript_version("^7.0.2")
+        .generate(&registry)
+        .unwrap();
+    assert_eq!(
+        read_manifest(custom_dir.path())["devDependencies"],
+        serde_json::json!({ "typescript": "^7.0.2" })
+    );
+}
+
+#[test]
+fn manifest_with_typescript_version() {
+    let package_name = "my-package";
+    let install_dir = tempfile::tempdir().unwrap();
+
+    let installer = Installer::new(package_name, install_dir.path()).typescript_version("~6.0.0");
+
+    let manifest = installer.make_manifest(package_name);
+
+    insta::assert_json_snapshot!(manifest, @r#"
+    {
+      "devDependencies": {
+        "typescript": "~6.0.0"
+      },
+      "name": "my-package",
+      "version": "0.1.0"
+    }
+    "#);
+}
+
 /// A type named like an import of the generated code is rejected before
 /// anything is written, not even the runtime, in the root module or in a
 /// namespace (#250). A module that an external package supplies is not

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### 🚀 Features
+
+- **TypeScript: the installer can set the TypeScript version.** The TypeScript `Installer` writes `typescript` as the one dev dependency in `package.json`, with the fixed range `^5.8.3`. The new builder method `typescript_version` sets a different range, for example `.typescript_version("^7.0.2")`. A project can then build the generated package with its own TypeScript version, and a TypeScript upgrade needs no new release of facet-generate. The default stays `^5.8.3`, so the output does not change [#273](https://github.com/redbadger/facet-generate/issues/273)
+
 ### 🐛 Bug Fixes
 
 - **Installers check reserved names before they write anything.** An installer rejects a type, variant or field name that the generated code cannot use, such as a Swift or C# field renamed to `"2nd"`. This check ran only when the installer generated each module, so the runtime files and some modules were already on disk when generation failed. The Kotlin, Swift, TypeScript and C# installers now check each module that they generate before they write anything. The error message does not change [#250](https://github.com/redbadger/facet-generate/issues/250)

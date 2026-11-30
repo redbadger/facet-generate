@@ -70,7 +70,12 @@ pub struct Installer {
     plugins: Vec<Arc<dyn EmitterPlugin<TypeScript>>>,
     /// Whether [`generate`](Self::generate) writes `package.json`.
     package_manifest: bool,
+    /// The version range of the `typescript` dev dependency in `package.json`.
+    typescript_version: String,
 }
+
+/// The default version range of the `typescript` dev dependency.
+const DEFAULT_TYPESCRIPT_VERSION: &str = "^5.8.3";
 
 impl Installer {
     /// Create a new installer for the given package name and output directory.
@@ -86,6 +91,7 @@ impl Installer {
             external_packages: ExternalPackages::new(),
             plugins: vec![],
             package_manifest: true,
+            typescript_version: DEFAULT_TYPESCRIPT_VERSION.to_string(),
         }
     }
 
@@ -121,6 +127,30 @@ impl Installer {
     #[must_use]
     pub fn package_manifest(mut self, package_manifest: bool) -> Self {
         self.package_manifest = package_manifest;
+        self
+    }
+
+    /// Set the version range of the `typescript` dev dependency in
+    /// `package.json`.
+    ///
+    /// The default is `^5.8.3`. The installer writes `version` as it is, so
+    /// give an npm version range, for example `^7.0.2`. Set the version that
+    /// the project around the generated package uses. Then a TypeScript
+    /// upgrade needs no new release of this crate.
+    ///
+    /// **Rust**
+    /// ```rust
+    /// use facet_generate::generation::typescript;
+    ///
+    /// let installer = typescript::Installer::new("my-package", "output")
+    ///     .typescript_version("^7.0.2");
+    /// let manifest = installer.make_manifest("my-package");
+    ///
+    /// assert_eq!(manifest["devDependencies"]["typescript"], "^7.0.2");
+    /// ```
+    #[must_use]
+    pub fn typescript_version(mut self, version: impl Into<String>) -> Self {
+        self.typescript_version = version.into();
         self
     }
 
@@ -437,7 +467,8 @@ impl Installer {
     /// dependencies through
     /// [`manifest_dependencies`](crate::generation::plugin::EmitterPlugin::manifest_dependencies),
     /// each entry a `package.json` pair such as `"shared": "file:../pkg"`.
-    /// `typescript` is always added as a devDependency.
+    /// `typescript` is always added as a devDependency, with the range that
+    /// [`typescript_version`](Self::typescript_version) sets.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> Value {
         let mut manifest = json!({
@@ -479,7 +510,7 @@ impl Installer {
 
         // Always add devDependencies
         manifest["devDependencies"] = json!({
-            "typescript": "^5.8.3"
+            "typescript": self.typescript_version
         });
 
         manifest

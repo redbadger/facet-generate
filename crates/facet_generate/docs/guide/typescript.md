@@ -68,6 +68,7 @@ arguments to [`new`](crate::generation::typescript::Installer::new):
 | [`plugin`](crate::generation::typescript::Installer::plugin) | Adds an [`EmitterPlugin`](crate::generation::plugin::EmitterPlugin), such as [`BincodePlugin`](crate::generation::bincode::BincodePlugin) or [`JsonPlugin`](crate::generation::json::JsonPlugin). Call it once per plugin; they run in the order added. Without one, only the type declarations are written. |
 | [`external_packages`](crate::generation::typescript::Installer::external_packages) | Takes namespaces from packages generated separately; see [External packages](#external-packages). |
 | [`package_manifest`](crate::generation::typescript::Installer::package_manifest) | If the project around the sources has its own manifest, pass `false` to leave out `package.json`. The default is `true`. The installer does not delete a `package.json` that an earlier run wrote, so the caller must delete it. |
+| [`typescript_version`](crate::generation::typescript::Installer::typescript_version) | Sets the version range of the `typescript` dev dependency in `package.json`, for example `"^7.0.2"`. The default is `"^5.8.3"`. Set the version that your project uses, so that the generated package builds with the same compiler. |
 | [`generate`](crate::generation::typescript::Installer::generate) | Checks the namespaces, then writes the runtime, the modules and `package.json`. |
 
 [`make_manifest`](crate::generation::typescript::Installer::make_manifest)
@@ -111,7 +112,8 @@ and this `package.json`:
 ```
 
 The manifest names the package, gives it version `0.1.0`, and lists
-`typescript` `^5.8.3` as its one dev dependency. External packages, and any
+`typescript` `^5.8.3` as its one dev dependency. To set a different range, call
+[`typescript_version`](crate::generation::typescript::Installer::typescript_version). External packages, and any
 dependency a plugin declares, go in `dependencies`. There is no `tsconfig.json`,
 no `"type"`, and no `main` or `exports` entry: the package is source to compile
 or bundle as part of your own project.
