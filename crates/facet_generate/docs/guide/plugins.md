@@ -269,14 +269,32 @@ TypeScript it becomes `Example.Event`, reached through a namespace import; in C#
 type of another namespace is rooted at the package. The rules are on each language's
 `requalify`.
 
-The formats in [`EmitContext`](crate::generation::plugin::EmitContext) (field types, variant
-payloads) are already in emitter spelling. A name the plugin knows from anywhere else is in
-registry spelling: the key of `ctx.container`, a
-[`QualifiedTypeName`](crate::reflection::format::QualifiedTypeName) the plugin built, or a
-format from
-[`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of). Before writing
-such a name, or passing it to a helper that expects the emitter's spelling, respell it with the
-language's `requalify` (a whole format with `requalify_format`):
+The formats in [`EmitContext`](crate::generation::plugin::EmitContext) (field types and variant
+payloads) are already in emitter spelling. Do not respell them again. A name or format that the
+plugin gets from anywhere else is in registry spelling. Examples are:
+
+- the name of the container, `ctx.container.name`
+- a [`QualifiedTypeName`](crate::reflection::format::QualifiedTypeName) that the plugin built
+- a format from [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
+
+Respell such a name with the language's `requalify`, and a whole format with
+`requalify_format`. Do this before the plugin writes the name or format as a type reference.
+Also do it before the plugin gives the name or format to a helper that expects the emitter's
+spelling, such as `render_type`, `is_enum`, `is_unit_enum` or a `write_serialize_value`
+function. If the plugin does not respell it, the generated code can be wrong, and no error
+occurs.
+
+The container's own name is an exception. In the code that the plugin writes for the
+container, write that name bare where it is the name of the declaration, as the emitter does.
+This also applies to a name made from it, such as the name of a converter. Do not respell the
+name of the declaration. In Kotlin, the respelled name of `Foo` in the module `com.example.kv`
+is `com.example.kv.Foo`, and `class com.example.kv.Foo` does not compile.
+
+A reference to the type from its own code can also be bare, because it is in the same module.
+An example is the return type of a TypeScript `deserialize` method. The built-in plugins write
+the container's name bare in these places.
+
+These are the functions of each language:
 
 | Language | Respell | Render |
 |---|---|---|
@@ -298,11 +316,18 @@ that the plugin reflects itself, use the `requalify` and `requalify_format` meth
 `CSharpConfig`. The free C# helpers use the default root-package rules. The shared
 `CodeGeneratorConfig` has no C# settings.
 
-Respell a name exactly once. `requalify` is not idempotent in C#, Kotlin and TypeScript: a
-second pass qualifies an already-qualified name again (`com.example.com.example.Event` in
-Kotlin), and in a TypeScript namespaced module it qualifies the module's own types, which the
-first pass left bare. Swift's happens to leave a respelled name alone, but is meant to be
-applied once too. So never respell a format that came from `EmitContext`.
+Respell a name exactly once. Do not respell a format that came from `EmitContext`. The result
+of a second pass is different in each language:
+
+- Kotlin: a second pass roots an already-qualified name at the root package again
+  (`com.example.com.example.Event`).
+- C#: a second pass roots an already-rooted name at the root package again
+  (`Example.Shared.Example.Shared.Event`).
+- TypeScript: in a namespaced module, a second pass qualifies the module's own types with the
+  root package. The first pass left these types bare. In a root module, a second pass changes
+  nothing.
+- Swift: a second pass changes nothing. Apply `requalify` only once, as in the other
+  languages.
 
 **Rust**
 ```rust

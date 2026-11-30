@@ -19,7 +19,7 @@ All notable changes to this project will be documented in this file.
 
 ### 📝 Documentation
 
-- **The plugin docs say when a plugin must requalify a name.** The formats in `EmitContext` are already requalified. A name or format that a plugin gets itself, for example from `RegistryBuilder::format_of`, is not. The docs of `EmitterPlugin` and `EmitContext` now say that a plugin must pass such a name or format through the language's `requalify` or `requalify_format` exactly once. They link these functions and the guide section "Naming references correctly". The 0.22.0 highlight now says "must" [#261](https://github.com/redbadger/facet-generate/issues/261)
+- **The plugin docs say when a plugin must requalify a name.** This makes the 0.22.0 highlight about `requalify` exact. The formats in `EmitContext` are already requalified. A name or format that a plugin gets from anywhere else is in registry spelling. Examples are the name of `ctx.container`, a `QualifiedTypeName` that the plugin built and a format from `RegistryBuilder::format_of`. The guide section "Naming references correctly" now says that a plugin must requalify such a name exactly once. The plugin must do this before it writes the name as a type reference or gives it to a helper such as `is_enum`. The container's own name stays bare where it is the name of the declaration. The section also tells what a second `requalify` does in each language. The docs of `EmitterPlugin` and `EmitContext` give a summary and link to the section [#261](https://github.com/redbadger/facet-generate/issues/261)
 
 ## [0.22.5] - 2026-11-27
 
@@ -98,7 +98,7 @@ This release makes generated code compile across namespaces, makes JSON match Ru
 - **References across namespaces compile in every language**: from the root namespace into a named one, from a named namespace back to the root, and between two named namespaces. Reflection names every reference the way its type is registered, whatever wraps it, and rejects a reference to a type that isn't registered.
 - **JSON matches Rust.** The `JsonPlugin` in Kotlin, C# and TypeScript reads and writes the JSON that Rust's `serde_json` does, and Swift JSON now builds and does the same.
 - **Errors instead of code that doesn't compile.** Generation checks namespaces before writing anything, and rejects one that collides with a type, the root package, another namespace or a builtin. Swift rejects a cycle between targets, which SwiftPM can't build. Reflection rejects a field whose type it can't generate, which it used to leave out, and an `#[facet(untagged)]` enum, which it generated as externally tagged. Generation also rejects a few shapes a language can't express: a rename starting with a digit in Swift and C#, an `Option<Option<T>>` in C#, and a Swift external package at a URL with no version.
-- **Plugins** must pass a name or format that does not come from `EmitContext` through the generator's `requalify` or `requalify_format` exactly once, so that they name a type the way the emitter does. Plugins can also declare the types they name, so the module imports them.
+- **Plugins** get each generator's `requalify` and `requalify_format`, so they can name a type the way the emitter does, and can declare the types they name, so the module imports them.
 - **Kotlin** tuples of four to twelve elements are now the runtime's `Tuple4` to `Tuple12`, and **bincode** writes a `char` as Rust does in C#, Swift and TypeScript.
 
 Some output that already compiled changes:
