@@ -1142,6 +1142,97 @@ fn rejects_two_variants_with_the_same_record() {
     }
 }
 
+/// An enum whose variants are all unit variants is a C# `enum`. Two variants
+/// whose names become the same member would be declared twice (CS0102), so
+/// they are rejected before anything is written (#282). A member can have the
+/// name of its enum, so in `enum Color`, the variants `Color` and `Color_`
+/// both become the member `Color`.
+#[test]
+fn rejects_two_unit_variants_with_the_same_member() {
+    use crate as fg;
+    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum Color {
+        Color,
+        Color_,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum E {
+        Foo,
+        Bar,
+        Foo_,
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    #[repr(C)]
+    #[allow(dead_code, non_camel_case_types)]
+    enum Level {
+        High,
+        high,
+    }
+
+    for (registry, owner, first, second, member) in [
+        (
+            reflect!(Color).unwrap(),
+            "type `Color` in the root namespace",
+            "Color",
+            "Color_",
+            "Color",
+        ),
+        (
+            reflect!(E).unwrap(),
+            "type `E` in the root namespace",
+            "Foo",
+            "Foo_",
+            "Foo",
+        ),
+        (
+            reflect!(Level).unwrap(),
+            "type `Level` in namespace \"kit\"",
+            "High",
+            "high",
+            "High",
+        ),
+    ] {
+        let message = format!(
+            "C#: variants `{first}` and `{second}` of {owner} would both become the enum \
+             member `{member}`; rename one of them with #[facet(rename = \"...\")]"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("Example", dir.path())
+            .plugin(BincodePlugin)
+            .plugin(JsonPlugin)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        let mut out = Vec::new();
+        let error = CSharpCodeGenerator::new(&config)
+            .output(&mut out, &registry)
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), message);
+        assert!(out.is_empty(), "nothing is written");
+    }
+}
+
 /// The JSON runtime's `FacetJson.Tuple` converters stop at twelve elements, so with the JSON
 /// plugin a longer tuple is rejected before anything is written (#223). Bincode and the type
 /// declarations have no limit, so without the JSON plugin such a tuple generates.

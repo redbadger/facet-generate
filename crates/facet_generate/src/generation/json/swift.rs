@@ -235,6 +235,7 @@ fn literal(value: &str) -> String {
         value,
         crate::generation::literal::UnicodeEscape::Braced,
         &[],
+        &[],
     )
 }
 
@@ -1641,5 +1642,7 @@ mod tests {
     fn literals_are_escaped() {
         assert_eq!(literal(r#"a"b\c"#), r#""a\"b\\c""#);
         assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u{1}b\u{7f}""#);
+        // A Swift string literal can contain LINE SEPARATOR and PARAGRAPH SEPARATOR.
+        assert_eq!(literal("a\u{2028}b\u{2029}"), "\"a\u{2028}b\u{2029}\"");
     }
 }
