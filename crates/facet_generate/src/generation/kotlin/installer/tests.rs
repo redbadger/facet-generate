@@ -64,6 +64,88 @@ fn test_make_manifest_with_external_packages() {
     assert!(manifest.contains("kotlinx-serialization-json"));
 }
 
+/// The `implementation` line that the manifest writes for a `Url` package at
+/// `url`.
+fn url_dependency(url: &str) -> String {
+    let installer = Installer::new("test-package", "/tmp").external_packages(&[ExternalPackage {
+        for_namespace: "geometry".to_string(),
+        module_name: None,
+        location: PackageLocation::Url(url.to_string()),
+        version: Some("2.0.0".to_string()),
+    }]);
+    let manifest = installer.make_manifest("test-package");
+    manifest
+        .lines()
+        .find(|line| line.contains("implementation(") && line.contains("2.0.0"))
+        .unwrap_or_else(|| panic!("no dependency on {url} in {manifest}"))
+        .trim()
+        .to_string()
+}
+
+#[test]
+fn artifact_name_of_a_plain_url() {
+    assert_eq!(
+        url_dependency("https://example.com/shapes"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+/// The artifact name of a `Url` package ignores trailing slashes, a `.git`
+/// suffix, a `?` query and a `#` fragment (#292).
+#[test]
+fn artifact_name_ignores_trailing_slashes() {
+    assert_eq!(
+        url_dependency("https://example.com/shapes/"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+    assert_eq!(
+        url_dependency("https://example.com/shapes//"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+#[test]
+fn artifact_name_ignores_a_git_suffix() {
+    assert_eq!(
+        url_dependency("https://github.com/example/shapes.git"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+#[test]
+fn artifact_name_ignores_a_query() {
+    assert_eq!(
+        url_dependency("https://example.com/shapes?v=1"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+#[test]
+fn artifact_name_ignores_a_fragment() {
+    assert_eq!(
+        url_dependency("https://github.com/example/shapes#main"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+    assert_eq!(
+        url_dependency("https://example.com/shapes#a?b"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+#[test]
+fn artifact_name_ignores_all_suffixes_together() {
+    assert_eq!(
+        url_dependency("https://github.com/example/shapes.git/?ref=v1#readme"),
+        r#"implementation("shapes:2.0.0")"#
+    );
+}
+
+/// If the URL gives no artifact name, the artifact name is the namespace.
+#[test]
+fn artifact_name_of_a_url_without_a_name_is_the_namespace() {
+    assert_eq!(url_dependency("/"), r#"implementation("geometry:2.0.0")"#);
+}
+
 #[test]
 fn test_make_manifest_with_path_dependency() {
     let external_packages = vec![ExternalPackage {

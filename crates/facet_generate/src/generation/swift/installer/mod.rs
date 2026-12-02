@@ -56,7 +56,7 @@ use crate::{
             naming,
         },
     },
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Namespace, QualifiedTypeName},
 };
 
 /// Writes a complete Swift package — runtime sources, per-module generated
@@ -1004,7 +1004,13 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        self.external_packages.contains_key(config.module_name())
+        // Decide from the module's namespace, not its name, as the Kotlin and
+        // C# installers do: the root module's name is the package name, which
+        // can be spelled like an external namespace.
+        match &config.namespace {
+            Namespace::Root => false,
+            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
+        }
     }
 }
 
