@@ -80,6 +80,19 @@ check:
     cargo fmt --all -- --check
     cargo clippy --all-targets -- --no-deps '-Dclippy::pedantic' -Dwarnings
 
+# The `check` recipe builds with every feature, so it does not see an item
+# that only some languages use. This recipe runs clippy with each language
+# feature alone, and with no feature, to find such an item.
+
+# lint with each language feature alone, and with no features
+check-features:
+    @echo '{{ style("command") }}check-features:{{ NORMAL }}'
+    cargo clippy -p facet_generate --all-targets --no-default-features -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features kotlin -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features swift -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features typescript -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features csharp -- --no-deps '-Dclippy::pedantic' -Dwarnings
+
 check-nursery:
     @echo '{{ style("command") }}check-nursery:{{ NORMAL }}'
     cargo clippy --all-targets -- --no-deps '-Dclippy::nursery' -Dwarnings
@@ -94,7 +107,7 @@ docs:
     cargo rustdoc --all-features -p facet_generate -- -D warnings
 
 # CI pipeline: check, build, test (matches .github/workflows/build.yaml)
-ci: check docs build test swift-test
+ci: check check-features docs build test swift-test
 
 update-rust-deps:
     @echo '{{ style("command") }}update-rust-deps:{{ NORMAL }}'

@@ -167,7 +167,7 @@ pub mod reflection;
 #[doc(hidden)]
 pub use anyhow as __anyhow;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "generate"))]
 mod tests;
 
 use std::collections::BTreeMap;

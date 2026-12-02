@@ -94,6 +94,12 @@ jobs:
         if: runner.os == 'Windows' || matrix.suite == 'rest'
         run: just check
 
+      # Clippy with each language feature alone. The result does not depend
+      # on the OS, so only the `rest` job runs this step.
+      - name: Check each feature alone (clippy)
+        if: matrix.suite == 'rest'
+        run: just check-features
+
       - name: Docs
         if: runner.os == 'Windows' || matrix.suite == 'rest'
         run: just docs

@@ -23,11 +23,14 @@ use crate::{
 pub(crate) enum EscapeStyle {
     /// Wrap in backticks — Swift and Kotlin. Pure quoting: the identifier's
     /// spelling (and therefore any wire name derived from it) is unchanged.
+    #[cfg(any(feature = "kotlin", feature = "swift", test))]
     Backticks,
     /// Prefix with `@` — C# verbatim identifiers. Also pure quoting.
+    #[cfg(any(feature = "csharp", test))]
     AtPrefix,
     /// Append an underscore — TypeScript, where reserved words are illegal in
     /// binding positions and cannot be quoted, so the identifier is renamed.
+    #[cfg(any(feature = "typescript", test))]
     UnderscoreSuffix,
 }
 
@@ -101,8 +104,11 @@ impl NamingRules {
     pub(crate) fn escape<'a>(&self, identifier: &'a str) -> Cow<'a, str> {
         if self.is_reserved(identifier) {
             Cow::Owned(match self.escape_style {
+                #[cfg(any(feature = "kotlin", feature = "swift", test))]
                 EscapeStyle::Backticks => format!("`{identifier}`"),
+                #[cfg(any(feature = "csharp", test))]
                 EscapeStyle::AtPrefix => format!("@{identifier}"),
+                #[cfg(any(feature = "typescript", test))]
                 EscapeStyle::UnderscoreSuffix => format!("{identifier}_"),
             })
         } else {
