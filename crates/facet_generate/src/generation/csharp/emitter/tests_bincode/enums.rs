@@ -1932,3 +1932,96 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
     "#);
 }
+
+/// The record of a data enum is declared with its name in `UpperCamelCase`, so
+/// the Bincode methods return that name, not the Rust name (#289). The enum
+/// `my_event` is the record `MyEvent`.
+#[test]
+fn data_enum_with_a_snake_case_name_returns_the_record_name() {
+    #[derive(Facet)]
+    #[facet(rename = "my_event")]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Started(u32),
+        Stopped,
+    }
+
+    let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record MyEvent : IFacetSerializable, IFacetDeserializable<MyEvent> {
+        public sealed partial record Started(uint Value) : MyEvent;
+
+        public sealed partial record Stopped() : MyEvent;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static MyEvent DeserializeStarted(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeU32();
+            return new Started(value);
+        }
+
+        public sealed partial record Started
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.SerializeU32(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static MyEvent DeserializeStopped(IDeserializer deserializer)
+        {
+            return new Stopped();
+        }
+
+        public sealed partial record Stopped
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(1);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static MyEvent Deserialize(IDeserializer deserializer)
+        {
+            var index = deserializer.DeserializeVariantIndex();
+            return index switch
+            {
+                0 => DeserializeStarted(deserializer),
+                1 => DeserializeStopped(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for MyEvent: " + index),
+            }
+            ;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static MyEvent BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}

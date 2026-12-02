@@ -2237,3 +2237,141 @@ Console.WriteLine("JSON:" + value.JsonSerialize());
     let actual: serde_json::Value = serde_json::from_str(output).unwrap();
     assert_eq!(actual, expected, "{output}");
 }
+
+/// A data enum whose Rust name is not in `UpperCamelCase` round trips through
+/// Bincode (#289). The record is `MyEvent`, and its Bincode methods return
+/// `MyEvent` too.
+#[test]
+fn test_csharp_bincode_runtime_on_a_data_enum_with_a_snake_case_name() {
+    #[derive(Facet, Serialize)]
+    #[facet(rename = "my_event")]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        Started(u32),
+        Stopped,
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Event).unwrap())
+        .unwrap();
+
+    let started = bincode::serialize(&Event::Started(6)).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Linq;
+using Example;
+
+static void Assert(bool condition, string message)
+{{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}}
+
+byte[] startedBytes = {started};
+MyEvent started = MyEvent.BincodeDeserialize(startedBytes);
+Assert(started is MyEvent.Started {{ Value: 6 }}, "Started(6)");
+Assert(startedBytes.SequenceEqual(started.BincodeSerialize()), "Started did not roundtrip");
+
+Console.WriteLine("Data enum with a snake case name roundtrips: PASSED");
+"#,
+            started = quote_bytes(&started),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// Wire names that hold LINE SEPARATOR (U+2028) or PARAGRAPH SEPARATOR
+/// (U+2029) build and round trip through JSON (#290). C# reads both
+/// characters as new lines, so the generated literals write them as Unicode
+/// escapes. A `#[facet(rename)]` can hold these characters only as raw
+/// characters in the source, so the test puts them in the registry.
+#[test]
+#[allow(clippy::unsafe_derive_deserialize)]
+fn test_csharp_json_runtime_on_wire_names_with_line_and_paragraph_separators() {
+    use facet_generate::reflection::format::{ContainerFormat, QualifiedTypeName};
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Mark {
+        #[serde(rename = "End\u{2029}")]
+        End,
+    }
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct Text {
+        #[serde(rename = "a\u{2028}b")]
+        line: u8,
+        mark: Mark,
+    }
+
+    let mut registry = reflect!(Text).unwrap();
+    let Some(ContainerFormat::Struct(fields, _)) =
+        registry.get_mut(&QualifiedTypeName::root("Text".to_string()))
+    else {
+        panic!("expected the struct `Text`");
+    };
+    fields[0].name = "a\u{2028}b".to_string();
+    let Some(ContainerFormat::Enum(variants, _, _)) =
+        registry.get_mut(&QualifiedTypeName::root("Mark".to_string()))
+    else {
+        panic!("expected the enum `Mark`");
+    };
+    variants.get_mut(&0).unwrap().name = "End\u{2029}".to_string();
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    let sample = Text {
+        line: 5,
+        mark: Mark::End,
+    };
+    let reference = serde_json::to_vec(&sample).unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.IO;
+using Example;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}
+
+var value = Text.JsonDeserialize(File.ReadAllText("input.json"));
+Assert(value.AB == 5, "line");
+Assert(value.Mark == Mark.End, "mark");
+
+var built = new Text { AB = 5, Mark = Mark.End };
+Console.WriteLine("JSON:" + value.JsonSerialize());
+Console.WriteLine("JSON:" + built.JsonSerialize());
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Text = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
+        assert_eq!(value, sample, "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}

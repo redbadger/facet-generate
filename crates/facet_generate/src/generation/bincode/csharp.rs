@@ -589,7 +589,9 @@ fn write_record_bincode_helpers(
     variants: &[Named<VariantFormat>],
     scope: &Scope<'_>,
 ) -> io::Result<()> {
-    let base_name = enum_name;
+    // The record is declared with this name. `enum_name` stays the Rust name,
+    // because the `naming` functions take Rust names.
+    let base_name = enum_name.to_upper_camel_case();
     writeln!(w, "public abstract void Serialize(ISerializer serializer);")?;
     writeln!(w)?;
 

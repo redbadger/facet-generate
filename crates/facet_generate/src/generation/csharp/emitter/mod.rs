@@ -55,8 +55,8 @@
 //! ```
 
 use super::naming::{
-    backing_field, builtin, format_qualified_type_name, global_name, struct_properties,
-    variant_properties, variant_record_name,
+    backing_field, builtin, enum_member_name, format_qualified_type_name, global_name,
+    struct_properties, variant_properties, variant_record_name,
 };
 use std::{
     borrow::Cow,
@@ -408,7 +408,7 @@ fn write_enum<W: IndentWrite>(
         let len = variants.len();
         for (index, variant) in variants.values().enumerate() {
             variant.doc.write(&mut w, lang)?;
-            write!(w, "{}", variant.name.to_upper_camel_case())?;
+            write!(w, "{}", enum_member_name(&variant.name))?;
             if index + 1 < len {
                 writeln!(w, ",")?;
             } else {
@@ -779,9 +779,13 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
     Ok(())
 }
 
-/// Reject a registry in which two fields of one struct, or of one struct
-/// variant, would get the same C# property name, or in which two variants of
-/// one data enum would get the same C# record name.
+/// Reject a registry in which two members of one C# type would get the same
+/// name. This check rejects these cases:
+///
+/// - Two fields of one struct, or of one struct variant, that get the same
+///   C# property name.
+/// - Two variants of one data enum that get the same C# record name.
+/// - Two variants of one unit enum that get the same C# `enum` member name.
 ///
 /// The property names come from [`struct_properties`] and
 /// [`variant_properties`], so this check sees each rename that they make. Both
@@ -793,8 +797,12 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 ///
 /// The record names come from [`variant_record_name`]. In `enum Event`, the
 /// variant `Event` becomes the record `Event_`, and a variant `Event_` becomes
-/// `Event_` too. A unit enum is a C# `enum`, so this check does not examine
-/// its members.
+/// `Event_` too.
+///
+/// A unit enum is a C# `enum`, and its member names come from
+/// [`enum_member_name`]. A member can have the name of its enum, so in
+/// `enum Color`, the variants `Color` and `Color_` both become the member
+/// `Color`.
 ///
 /// Run before anything is written, so a registry that fails produces no
 /// output.
@@ -841,6 +849,22 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
                     .all(|variant| matches!(variant.value, VariantFormat::Unit))
                 {
                     // A unit enum is a C# `enum`, not a record hierarchy.
+                    let mut members = BTreeMap::new();
+                    for variant in variants.values() {
+                        let member = enum_member_name(&variant.name);
+                        if let Some(first) = members.insert(member.clone(), &variant.name) {
+                            return Err(std::io::Error::new(
+                                std::io::ErrorKind::InvalidInput,
+                                format!(
+                                    "C#: variants `{first}` and `{second}` of {owner} would \
+                                     both become the enum member `{member}`; rename one of \
+                                     them with #[facet(rename = \"...\")]",
+                                    second = variant.name,
+                                    owner = TypeName(name),
+                                ),
+                            ));
+                        }
+                    }
                     continue;
                 }
                 let mut records = BTreeMap::new();

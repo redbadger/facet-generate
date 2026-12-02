@@ -309,6 +309,9 @@ fn literal(value: &str) -> String {
         value,
         crate::generation::literal::UnicodeEscape::FourDigits,
         &[],
+        // C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, which a string
+        // literal cannot contain (CS1010).
+        &['\u{2028}', '\u{2029}'],
     )
 }
 
@@ -1081,6 +1084,15 @@ mod tests {
         let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
         f(&mut w).unwrap();
         String::from_utf8(buf).unwrap()
+    }
+
+    /// C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, so a
+    /// literal writes them as Unicode escapes (#290).
+    #[test]
+    fn literals_escape_line_and_paragraph_separators() {
+        assert_eq!(literal(r#"a"b\c"#), r#""a\"b\\c""#);
+        assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
+        assert_eq!(literal("a\u{2028}b\u{2029}"), r#""a\u2028b\u2029""#);
     }
 
     // -------------------------------------------------------------------------

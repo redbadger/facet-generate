@@ -415,7 +415,7 @@ fn property_in(type_name: &str, member: &str) -> String {
 /// [`check_member_names`](super::emitter::check_member_names).
 ///
 /// A unit enum is a C# `enum`, which can have a member named like the enum.
-/// Do not use this function for its members.
+/// Use [`enum_member_name`] for its members.
 pub(crate) fn variant_record_name(enum_name: &str, variant: &str) -> String {
     let record = type_case(variant);
     if record == type_case(enum_name) {
@@ -423,6 +423,19 @@ pub(crate) fn variant_record_name(enum_name: &str, variant: &str) -> String {
     } else {
         record
     }
+}
+
+/// The C# name of the member for the variant `variant` of a unit enum, where
+/// `variant` is a Rust name: `variant` in `UpperCamelCase`.
+///
+/// A unit enum is a C# `enum`, which can have a member named like the enum, so
+/// the name gets no trailing underscore. Two variants can get the same name:
+/// in `enum Color { Color, Color_ }`, both variants become `Color`. The
+/// generator rejects such an enum with
+/// [`check_member_names`](super::emitter::check_member_names)
+/// (redbadger/facet-generate#282).
+pub(crate) fn enum_member_name(variant: &str) -> String {
+    member_case(variant)
 }
 
 /// The field that backs the `[ObservableProperty]` for the member `member` of

@@ -547,6 +547,7 @@ fn literal(value: &str) -> String {
         value,
         crate::generation::literal::UnicodeEscape::FourDigits,
         &['$'],
+        &[],
     )
 }
 
@@ -971,6 +972,8 @@ mod tests {
     fn literal_escapes_kotlin_templates() {
         assert_eq!(literal(r#"$ref "a\b""#), r#""\$ref \"a\\b\"""#);
         assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
+        // A Kotlin string literal can contain LINE SEPARATOR and PARAGRAPH SEPARATOR.
+        assert_eq!(literal("a\u{2028}b\u{2029}"), "\"a\u{2028}b\u{2029}\"");
     }
 
     #[test]

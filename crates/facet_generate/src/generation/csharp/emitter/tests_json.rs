@@ -4778,3 +4778,188 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
     "#);
 }
+
+/// C# reads LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029) as new
+/// lines, so a wire name that holds one is written with a Unicode escape
+/// (#290). Without the escape, the string literal does not build (CS1010).
+/// A `rename` can hold these characters only as raw characters in the
+/// source, so the test puts them in the registry.
+#[test]
+fn wire_names_with_line_and_paragraph_separators_are_escaped() {
+    use crate::generation::{CodeGeneratorConfig, Container, Emitter as _, indent::IndentedWriter};
+    use crate::reflection::format::{ContainerFormat, QualifiedTypeName};
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mark {
+        End,
+    }
+
+    #[derive(Facet)]
+    struct Text {
+        line: u8,
+        mark: Mark,
+    }
+
+    let mut registry = crate::reflect!(Text).unwrap();
+    let Some(ContainerFormat::Struct(fields, _)) =
+        registry.get_mut(&QualifiedTypeName::root("Text".to_string()))
+    else {
+        panic!("expected the struct `Text`");
+    };
+    fields[0].name = "a\u{2028}b".to_string();
+    let Some(ContainerFormat::Enum(variants, _, _)) =
+        registry.get_mut(&QualifiedTypeName::root("Mark".to_string()))
+    else {
+        panic!("expected the enum `Mark`");
+    };
+    variants.get_mut(&0).unwrap().name = "End\u{2029}".to_string();
+
+    let mut cfg = CodeGeneratorConfig::new("test".to_string());
+    cfg.update_from(&registry);
+    let lang = CSharp::new(&cfg, &registry).with_plugin(Arc::new(JsonPlugin));
+    let mut out = Vec::new();
+    let mut w = IndentedWriter::new(&mut out, cfg.indent);
+    for container in registry.iter().map(Container::from) {
+        writeln!(&mut w).unwrap();
+        container.write(&mut w, &lang).unwrap();
+    }
+    let actual = String::from_utf8(out).unwrap();
+    assert!(
+        !actual.contains(['\u{2028}', '\u{2029}']),
+        "no raw separator: {actual}"
+    );
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(MarkJsonConverter))]
+    public enum Mark {
+        End
+    }
+
+    public sealed class MarkJsonConverter : JsonConverter<Mark> {
+        private static readonly JsonEnum _enum = new("Mark");
+
+        public override bool HandleNull => true;
+
+        public override Mark Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, Mark value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Mark.End:
+                    _enum.WriteVariant(writer, "End\u2029");
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        public override Mark ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            var variant = reader.GetString()!;
+            switch (variant)
+            {
+                case "End\u2029":
+                    return Mark.End;
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, Mark value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case Mark.End:
+                    writer.WritePropertyName("End\u2029");
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static Mark _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "End\u2029":
+                    _enum.Unit(hasPayload, ref reader, "End\u2029");
+                    return Mark.End;
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+
+    [JsonConverter(typeof(TextJsonConverter))]
+    public partial class Text : ObservableObject {
+        [property: JsonPropertyName("a\u2028b")]
+        [ObservableProperty]
+        private byte _aB;
+        [property: JsonPropertyName("mark")]
+        [ObservableProperty]
+        private Mark _mark;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static Text JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<Text>(input);
+        }
+    }
+
+    public sealed class TextJsonConverter : JsonConverter<Text> {
+        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
+        private static readonly JsonConverter<Mark> _1 = FacetJson.Of<Mark>();
+
+        public override bool HandleNull => true;
+
+        public override Text Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            FacetJson.StartObject(ref reader, "Text");
+            byte f0 = default!;
+            var has0 = false;
+            Mark f1 = default!;
+            var has1 = false;
+            while (FacetJson.NextField(ref reader, out var key))
+            {
+                switch (key)
+                {
+                    case "a\u2028b":
+                        f0 = FacetJson.Read(_0, ref reader, options);
+                        has0 = true;
+                        break;
+                    case "mark":
+                        f1 = FacetJson.Read(_1, ref reader, options);
+                        has1 = true;
+                        break;
+                    default:
+                        reader.Skip();
+                        break;
+                }
+            }
+            return new Text
+            {
+                AB = FacetJson.Required(has0, f0, "a\u2028b", "Text"),
+                Mark = FacetJson.Required(has1, f1, "mark", "Text"),
+            };
+        }
+
+        public override void Write(Utf8JsonWriter writer, Text value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            FacetJson.WriteField(writer, "a\u2028b", _0, value.AB, options);
+            FacetJson.WriteField(writer, "mark", _1, value.Mark, options);
+            writer.WriteEndObject();
+        }
+    }
+    "#);
+}
