@@ -89,13 +89,23 @@ impl<'a> SwiftCodeGenerator<'a> {
         self
     }
 
-    /// The language tag the module for `registry` is written with, carrying
-    /// this generator's plugins.
-    fn lang(&self, config: &CodeGeneratorConfig, registry: &Registry) -> Swift {
-        let mut lang = match &self.conformance {
-            Some(conformance) => Swift::decided_by(config, conformance),
-            None => Swift::new(config, registry),
-        };
+    /// The conformance the module for `registry` is written with: the one
+    /// from the installer, or else the one decided over `registry`.
+    ///
+    /// `registry` must be in registry spelling, not requalified. A requalified
+    /// reference to a ROOT type (`Example.Shared`) is not in the registry, so
+    /// the conformance code takes that type to conform.
+    fn conformance(&self, config: &CodeGeneratorConfig, registry: &Registry) -> Arc<Conformance> {
+        match &self.conformance {
+            Some(conformance) => conformance.clone(),
+            None => Arc::new(Conformance::of(registry, &config.external_packages)),
+        }
+    }
+
+    /// The language tag the module is written with, carrying this
+    /// generator's plugins, with the type sets of `conformance`.
+    fn lang(&self, config: &CodeGeneratorConfig, conformance: &Conformance) -> Swift {
+        let mut lang = Swift::decided_by(config, conformance);
         for p in &self.plugins {
             lang = lang.with_plugin(p.clone());
         }
@@ -175,21 +185,14 @@ impl<'a> SwiftCodeGenerator<'a> {
         // twice when the installer calls the generator. This is on purpose,
         // because a caller can use the generator without the installer.
         //
-        // Without a conformance from the installer, `lang` decides the
-        // conformance again, over the requalified registry. This result is not
-        // given to `lang`, because the two results can differ when the config
-        // has a parent, and the generated output must not change.
+        // The check and the declarations use the same conformance, decided
+        // before the registry is requalified (#293).
         check_reserved_names(registry, &naming::RULES)?;
-        match &self.conformance {
-            Some(conformance) => check_hashable(registry, conformance)?,
-            None => check_hashable(
-                registry,
-                &Conformance::of(registry, &config.external_packages),
-            )?,
-        }
+        let conformance = self.conformance(config, registry);
+        check_hashable(registry, &conformance)?;
+        let lang = self.lang(config, &conformance);
 
         let registry = &Self::update_qualified_names(config, registry);
-        let lang = self.lang(config, registry);
 
         Module::new(config).write(w, &lang)?;
 
@@ -213,7 +216,7 @@ impl<'a> SwiftCodeGenerator<'a> {
         config: &CodeGeneratorConfig,
         registry: &Registry,
     ) -> Result<Vec<CompanionFile>> {
-        let lang = self.lang(config, registry);
+        let lang = self.lang(config, &self.conformance(config, registry));
 
         render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();
