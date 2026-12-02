@@ -2025,3 +2025,76 @@ fn hashable_map_keys_are_accepted() {
         "{example}"
     );
 }
+
+/// The root module of package `App.Kit` is generated, so its names and its
+/// `Hashable` conformance are checked, although an external package
+/// provides namespace `Kit` (#284).
+#[test]
+fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
+    #[derive(Facet)]
+    #[facet(rename = "Serializer")]
+    #[allow(dead_code)]
+    struct Root {
+        name: String,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Pairs {
+        by_pair: std::collections::BTreeMap<(u32, u32), String>,
+    }
+
+    for (registry, message) in [
+        (
+            reflect!(Root).unwrap(),
+            "Swift: type `Serializer` collides with the runtime protocol `Serde.Serializer` \
+             used by the generated code; rename it with #[facet(rename = \"...\")]",
+        ),
+        (
+            reflect!(Pairs).unwrap(),
+            "Swift: type `Pairs` in the root namespace holds a map whose key type is not \
+             Hashable; native tuples, `()`, and types that contain them are not Hashable",
+        ),
+    ] {
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("App.Kit", install_dir.path())
+            .external_packages(&[ExternalPackage {
+                for_namespace: "Kit".to_string(),
+                location: PackageLocation::Path("../Kit".to_string()),
+                module_name: None,
+                version: None,
+            }])
+            .plugin(BincodePlugin)
+            .generate(&registry)
+            .unwrap_err();
+
+        assert_eq!(error.to_string(), message);
+        assert_nothing_written(install_dir.path());
+    }
+}
+
+/// The installer skips a module when an external package provides its
+/// namespace, not when its name is spelled like an external namespace. A
+/// ROOT config named `Kit` is generated (#284).
+#[test]
+fn root_config_named_like_an_external_namespace_is_generated() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct App {
+        name: String,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let install_dir = tempfile::tempdir().unwrap();
+    let mut installer =
+        Installer::new("App.Kit", install_dir.path()).external_packages(&[ExternalPackage {
+            for_namespace: "Kit".to_string(),
+            location: PackageLocation::Path("../Kit".to_string()),
+            module_name: None,
+            version: None,
+        }]);
+
+    let root = CodeGeneratorConfig::new("Kit".to_string());
+    installer.install_module(&root, &registry).unwrap();
+    assert!(install_dir.path().join("Sources/Kit/Kit.swift").exists());
+}

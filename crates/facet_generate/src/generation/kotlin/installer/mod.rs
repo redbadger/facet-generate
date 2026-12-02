@@ -38,6 +38,7 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
+        config::package_url_path,
         kotlin::naming,
         kotlin::{
             Kotlin, KotlinCodeGenerator,
@@ -417,11 +418,13 @@ impl Installer {
                         .as_ref()
                         .unwrap_or(&default_version);
 
-                    // Extract artifact name from URL or use namespace
-                    let artifact_name = url.split('/').next_back().map_or_else(
-                        || external_package.for_namespace.clone(),
-                        ToString::to_string,
-                    );
+                    // The artifact name is the last segment of the URL. If
+                    // that segment is empty, the name is the namespace.
+                    let artifact_name = package_url_path(url)
+                        .rsplit('/')
+                        .next()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or(&external_package.for_namespace);
 
                     dependencies.push(format!(
                         r#"    implementation("{artifact_name}:{version}")"#

@@ -655,6 +655,19 @@ pub enum PackageLocation {
     Url(String),
 }
 
+/// The path of the package that `url` names, without a suffix that is not
+/// part of the name.
+///
+/// This function removes a `?` query and a `#` fragment, then trailing
+/// slashes, then a `.git` suffix, in that order. The last segment of the
+/// result is the name of the package.
+#[cfg(any(feature = "kotlin", feature = "typescript"))]
+pub(crate) fn package_url_path(url: &str) -> &str {
+    let url = url.split(['?', '#']).next().unwrap_or_default();
+    let url = url.trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url)
+}
+
 /// A reference to a package that provides types from another namespace,
 /// so the generator can emit the correct import statements.
 #[derive(Debug, Clone, Serialize, Hash, PartialEq, Eq, PartialOrd, Ord)]

@@ -830,3 +830,70 @@ fn reserved_name_is_rejected_before_writing() {
         .generate(&reflect!(Kit).unwrap())
         .unwrap();
 }
+
+/// The root module of package `app.kit` is generated, so its names are
+/// checked, although an external package provides namespace `kit` (#284).
+#[test]
+fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
+    use crate::generation::{Error, bincode::BincodePlugin};
+
+    #[derive(Facet)]
+    #[facet(rename = "Serializer")]
+    #[allow(dead_code)]
+    struct Root {
+        name: String,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("app.kit", dir.path())
+        .external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../kit".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Root).unwrap())
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "TypeScript: type `Serializer` collides with the `Serializer` import used by the \
+         generated code; rename it with #[facet(rename = \"...\")]"
+    );
+    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+}
+
+/// The installer skips a module when an external package provides its
+/// namespace, not when its name is spelled like an external namespace. A
+/// ROOT config named `kit` is generated (#284).
+#[test]
+fn root_config_named_like_an_external_namespace_is_generated() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct App {
+        name: String,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut installer =
+        Installer::new("app.kit", dir.path()).external_packages(&[ExternalPackage {
+            for_namespace: "kit".to_string(),
+            location: PackageLocation::Path("../kit".to_string()),
+            module_name: None,
+            version: None,
+        }]);
+
+    let root = CodeGeneratorConfig::new("kit".to_string());
+    installer.install_module(&root, &registry).unwrap();
+    assert!(dir.path().join("kit.ts").exists());
+
+    for (module, registry) in &split("app.kit", &registry) {
+        installer.install_module(module.config(), registry).unwrap();
+    }
+    assert!(dir.path().join("app.kit.ts").exists());
+}

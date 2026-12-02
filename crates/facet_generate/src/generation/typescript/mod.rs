@@ -39,7 +39,7 @@ mod generator;
 mod installer;
 pub(crate) mod naming;
 
-use crate::generation::{ExternalPackage, PackageLocation};
+use crate::generation::{ExternalPackage, PackageLocation, config::package_url_path};
 
 /// The npm name of `package`, which is its key in `package.json`.
 ///
@@ -52,9 +52,7 @@ pub(crate) fn package_name(package: &ExternalPackage) -> String {
     match &package.location {
         PackageLocation::Path(_) => package.for_namespace.clone(),
         PackageLocation::Url(url) => {
-            let url = url.split(['?', '#']).next().unwrap_or_default();
-            let url = url.trim_end_matches('/');
-            let url = url.strip_suffix(".git").unwrap_or(url);
+            let url = package_url_path(url);
             let parts: Vec<&str> = url.split('/').collect();
             if parts.len() >= 2 && parts[parts.len() - 2].starts_with('@') {
                 format!("{}/{}", parts[parts.len() - 2], parts[parts.len() - 1])
