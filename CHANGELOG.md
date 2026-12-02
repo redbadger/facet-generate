@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## [0.22.6] - 2026-12-02
+
+This release lets a caller set the TypeScript version that the installer writes. It also makes the respelling of names public for plugins, through the new `Requalify` trait. Many inputs gave Kotlin, Swift, TypeScript or C# code that did not build. They now give code that builds, or generation fails before the installer writes anything. Reflection now returns an error for some types that caused a panic. The new API items are additions only, and for input that worked before, the output of `generate` does not change. `facet` stays pinned at `=0.46.5`, and this release works with `facet-generate-attrs` 0.18.0 and 0.18.1.
 
 ### 🚀 Features
 
