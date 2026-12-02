@@ -19,6 +19,7 @@ use facet_generate::{
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
     },
     reflect,
+    reflection::format::{ContainerFormat, Doc, Format, Named, Namespace, QualifiedTypeName},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs::File, io::Write, process::Command, sync::Arc};
@@ -872,6 +873,99 @@ fn test_that_swift_code_holding_a_non_hashable_type_from_another_module_compiles
     let registry = reflect!(SwHash).unwrap();
 
     assert_installed_package_compiles(&registry, BincodePlugin);
+}
+
+/// Without the installer, a generator for a namespaced module whose config has
+/// a parent declares a type `Hashable` only when every type it holds is, and
+/// the package builds (#293). The ROOT `Shared` has a native tuple field, so
+/// it is not `Hashable`, and neither are `Geo.Point`, which holds it, and
+/// `Geo.Holder`, which holds a `Point`. The `Geo` target is generated from the
+/// whole registry, so it also declares a `Shared` of its own, which nothing
+/// uses.
+#[test]
+fn test_that_swift_code_holding_a_non_hashable_root_type_with_a_parent_compiles() {
+    // By hand, because a reflected type with no namespace attribute takes
+    // the namespace of the type that holds it, so `Shared` would be in `geo`.
+    let field = |name: &str, value: Format| Named {
+        name: name.to_string(),
+        doc: Doc::new(),
+        value,
+    };
+    let shared = QualifiedTypeName::root("Shared".to_string());
+    let point = QualifiedTypeName::namespaced("geo".to_string(), "Point".to_string());
+    let holder = QualifiedTypeName::namespaced("geo".to_string(), "Holder".to_string());
+
+    let mut registry = Registry::new();
+    registry.insert(
+        shared.clone(),
+        ContainerFormat::Struct(
+            vec![field("t", Format::Tuple(vec![Format::U32, Format::U32]))],
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        point.clone(),
+        ContainerFormat::Struct(vec![field("s", Format::TypeName(shared))], Doc::new()),
+    );
+    registry.insert(
+        holder,
+        ContainerFormat::Struct(vec![field("p", Format::TypeName(point))], Doc::new()),
+    );
+
+    let mut root_registry = registry.clone();
+    root_registry.retain(|name, _| name.namespace == Namespace::Root);
+
+    let dir = tempdir().unwrap();
+    let generate = |config: &CodeGeneratorConfig, registry: &Registry, target: &str| {
+        let sources = dir.path().join("Sources").join(target);
+        std::fs::create_dir_all(&sources).unwrap();
+        let mut source = File::create(sources.join(format!("{target}.swift"))).unwrap();
+        SwiftCodeGenerator::new(config)
+            .with_plugins(vec![Arc::new(BincodePlugin)])
+            .output(&mut source, registry)
+            .unwrap();
+    };
+    generate(
+        &CodeGeneratorConfig::new("Example".to_string()),
+        &root_registry,
+        "Example",
+    );
+    let mut geo_config = CodeGeneratorConfig::new("geo".to_string());
+    geo_config.parent = Some("Example".to_string());
+    generate(&geo_config, &registry, "Geo");
+
+    let serde_package_path = std::env::current_dir().unwrap().join("runtime/swift");
+    std::fs::write(
+        dir.path().join("Package.swift"),
+        format!(
+            r#"// swift-tools-version:6.0
+
+import PackageDescription
+
+let package = Package(
+    name: "Testing",
+    platforms: [.macOS(.v15)],
+    dependencies: [
+        .package(name: "Serde", path: "{}"),
+    ],
+    targets: [
+        .target(name: "Example", dependencies: ["Serde"]),
+        .target(name: "Geo", dependencies: ["Example", "Serde"]),
+    ]
+)
+"#,
+            // Swift reads a backslash in a string literal as an escape.
+            serde_package_path.to_str().unwrap().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+
+    let status = Command::new("swift")
+        .current_dir(dir.path())
+        .args(["build", "--disable-index-store"])
+        .status()
+        .unwrap();
+    assert!(status.success());
 }
 
 /// A type holding a type from another module that is neither `Equatable` nor

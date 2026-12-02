@@ -1245,3 +1245,67 @@ fn module_footer_default_changes_nothing() {
         with_default,
     );
 }
+
+/// The ROOT `Shared`, which holds a native tuple and so is not `Hashable`,
+/// the `geo` `Point`, which holds a `Shared`, and the `geo` `Holder`, which
+/// holds a `Point`.
+fn non_hashable_root_registry() -> Registry {
+    let field = |name: &str, value: Format| Named {
+        name: name.to_string(),
+        doc: Doc::new(),
+        value,
+    };
+    let geo = |name: &str| QualifiedTypeName::namespaced("geo".to_string(), name.to_string());
+
+    let mut registry = Registry::new();
+    registry.insert(
+        QualifiedTypeName::root("Shared".to_string()),
+        ContainerFormat::Struct(
+            vec![field("t", Format::Tuple(vec![Format::U32, Format::U32]))],
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        geo("Point"),
+        ContainerFormat::Struct(
+            vec![field(
+                "s",
+                Format::TypeName(QualifiedTypeName::root("Shared".to_string())),
+            )],
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        geo("Holder"),
+        ContainerFormat::Struct(vec![field("p", Format::TypeName(geo("Point")))], Doc::new()),
+    );
+    registry
+}
+
+/// A type is not `Hashable` when it holds a type that holds a ROOT type that
+/// is not `Hashable`, also in a namespaced module whose config has a parent
+/// (#293).
+#[test]
+fn holder_of_a_type_holding_a_non_hashable_root_type_is_not_hashable() {
+    let mut config = CodeGeneratorConfig::new("geo".to_string());
+    config.parent = Some("Example".to_string());
+
+    let output = generate(
+        &config,
+        vec![Arc::new(BincodePlugin)],
+        &non_hashable_root_registry(),
+    );
+
+    assert!(
+        output.contains("public var s: Example.Shared\n"),
+        "{output}"
+    );
+    assert!(
+        output.contains("public struct Point: Equatable {"),
+        "{output}"
+    );
+    assert!(
+        output.contains("public struct Holder: Equatable {"),
+        "{output}"
+    );
+}
