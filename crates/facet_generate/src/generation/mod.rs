@@ -60,6 +60,12 @@ mod config;
 
 /// Shared machinery for keeping generated identifiers out of the target
 /// language's reserved words.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 pub(crate) mod naming;
 
 /// Doc-comment text rules that every language module shares.
@@ -105,7 +111,14 @@ use crate::{
     reflection::format::{ContainerFormat, QualifiedTypeName},
 };
 
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 pub(crate) const SERDE_NAMESPACE: &str = "serde";
+#[cfg(feature = "kotlin")]
 pub(crate) const BINCODE_NAMESPACE: &str = "bincode";
 
 /// Transforms a [`Registry`] into a complete source file. Each target language provides

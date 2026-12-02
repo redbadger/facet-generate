@@ -952,6 +952,12 @@ where
 ///
 /// Returns an [`InvalidInput`](io::ErrorKind::InvalidInput) error for the
 /// first name that is not a registered type.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 pub(crate) fn referenced_types<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
@@ -985,6 +991,7 @@ pub(crate) fn referenced_types<L>(
 /// # Errors
 ///
 /// Returns an error if rendering a header fails.
+#[cfg(any(feature = "swift", feature = "csharp"))]
 pub(crate) fn render_companion_files<L, F>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
@@ -1006,6 +1013,7 @@ where
 /// # Errors
 ///
 /// Returns an error if `render` fails.
+#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
 pub(crate) fn render_companion_files_with<L, F>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
@@ -1036,6 +1044,7 @@ where
 
 /// Join a rendered module header and a companion file's body, separated by a
 /// single blank line and terminated by a newline.
+#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
 pub(crate) fn join_header(header: &str, body: &str) -> String {
     let header = header.trim_end();
     let body = body.trim_start_matches('\n');

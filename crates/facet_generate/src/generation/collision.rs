@@ -111,8 +111,10 @@ impl fmt::Display for TypeName<'_> {
 
 /// A variant as the error names it: `Enum::Variant` and the namespace of the
 /// enum, in the same form as [`TypeName`].
+#[cfg(feature = "csharp")]
 pub(crate) struct VariantName<'a>(pub &'a QualifiedTypeName, pub &'a str);
 
+#[cfg(feature = "csharp")]
 impl fmt::Display for VariantName<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "variant `{}::{}` ", self.0.name, self.1)?;

@@ -303,6 +303,7 @@ impl CodeGeneratorConfig {
     /// [`module::split`](super::module::split): it says it is namespaced
     /// while its `namespace` still says ROOT. Its namespace is the rest of
     /// its name after the parent.
+    #[cfg(any(feature = "kotlin", feature = "csharp"))]
     pub(crate) fn is_own_namespace(&self, namespace: &str) -> bool {
         if let (Namespace::Root, Some(parent)) = (&self.namespace, &self.parent) {
             return self
@@ -473,6 +474,7 @@ impl CodeGeneratorConfig {
     /// in effect, so a namespace the registry references already is not added
     /// twice. A ROOT type is left to the language, since whether it lives in
     /// another module depends on how the language lays modules out.
+    #[cfg(any(feature = "swift", feature = "typescript"))]
     pub(crate) fn reference_types(&mut self, names: &[QualifiedTypeName]) {
         for name in names {
             if let Namespace::Named(ns) = &name.namespace
@@ -568,6 +570,12 @@ impl CodeGeneratorConfig {
 }
 
 /// Every type the formats of `registry` reference, in registry spelling.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 pub(crate) fn registry_references(registry: &Registry) -> BTreeSet<QualifiedTypeName> {
     let mut names = BTreeSet::new();
     for format in registry.values() {

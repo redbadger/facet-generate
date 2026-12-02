@@ -720,6 +720,7 @@ impl Format {
 
     /// Whether this format is a native/primitive type (not a container or
     /// reference).
+    #[cfg(feature = "kotlin")]
     #[must_use]
     pub(crate) const fn is_native(&self) -> bool {
         matches!(
@@ -747,6 +748,7 @@ impl Format {
 
     /// Whether this format is a leaf type — either a native primitive or a
     /// named type reference.
+    #[cfg(feature = "kotlin")]
     #[must_use]
     pub(crate) const fn is_leaf(&self) -> bool {
         self.is_native() || matches!(self, Self::TypeName(..))
