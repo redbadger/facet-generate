@@ -317,6 +317,15 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   field, so either attribute keeps a field of an unsupported type out of the way. The field of a
   newtype struct is the exception for `skip`. The one field of a newtype struct cannot be opaque,
   because serde always writes that field. Reflection rejects such a struct (see below).
+- **`#[facet(fg::namespace = "...")]` on a field.** The type that the field refers to goes in
+  that namespace, not in the namespace of the container. The attribute applies on a field of a
+  struct with named fields, on a field of a struct variant, and on the payload of a newtype
+  variant. It has no effect in these positions, and reflection does not read its value there:
+  - a field of a struct with named fields, if the field type is an `Option`, an anonymous tuple
+    or a transparent wrapper
+  - a field of a tuple struct or a newtype struct
+  - a field of a tuple variant
+  - a variant
 - **Standard types that are structs.** A type facet describes as a plain struct is generated as
   one, under its Rust name: `Range<u32>` becomes a struct `Range` with `start` and `end`,
   `PhantomData<T>` a unit struct `PhantomData`, and `NonZeroU32` a newtype struct `NonZero`.

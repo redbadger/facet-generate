@@ -148,6 +148,33 @@ impl FieldPosition {
     const fn obeys_skip(self) -> bool {
         !matches!(self, Self::NewTypeStruct)
     }
+
+    /// Whether the own `#[facet(fg::namespace)]` of `field`, a field at this position, applies.
+    ///
+    /// If it does not apply, the field is made under the namespace context of its container.
+    fn obeys_field_namespace(self, field: &Field) -> bool {
+        match self {
+            // A named struct field obeys it, except when the field type is an `Option`, an
+            // anonymous tuple or a transparent wrapper.
+            Self::Struct => {
+                let field_shape = field.shape();
+                let wrapped = match &field_shape.ty {
+                    Type::User(UserType::Struct(struct_type)) => {
+                        struct_type.kind == StructKind::Tuple || is_transparent_shape(field_shape)
+                    }
+                    _ => matches!(field_shape.def, Def::Option(_)),
+                };
+                !wrapped
+            }
+            // A struct variant field and a newtype variant payload always obey it.
+            Self::StructVariant | Self::NewTypeVariant => true,
+            // A tuple struct field, a newtype struct field and a tuple variant field ignore it.
+            // A tuple variant field is made under the context that `format_enum` pushed for the
+            // enum. The walk reads only the top of the stack, so a second push of the namespace
+            // of the enum has no effect.
+            Self::TupleStruct | Self::NewTypeStruct | Self::TupleVariant => false,
+        }
+    }
 }
 
 /// The message of the [`Error::ReflectionError`] for a newtype struct whose one field is
@@ -286,7 +313,9 @@ impl RegistryBuilder {
     ///
     /// # Errors
     /// Will return an error if:
-    /// * the registry is invalid, usually due to incomplete reflection, or
+    /// * a format in the registry is unknown ([`Error::ReflectionError`]). Reflection itself
+    ///   leaves no unknown format, so this check is for a registry that a caller changed through
+    ///   the [`registry`](Self::registry) field, or
     /// * a type reference names no registered container
     ///   ([`Error::DanglingTypeReference`]), which is a reflection bug.
     pub fn build(self) -> Result<Registry, Error> {
@@ -368,6 +397,7 @@ impl RegistryBuilder {
         reference_format(shape, None, &mut |shape, wrapper| {
             self.mapped_name(shape, wrapper)
         })
+        .map_err(Error::from)
     }
 
     /// Read-only counterpart of [`Self::get_name_with_mappings`].
@@ -651,52 +681,10 @@ impl RegistryBuilder {
         if position == FieldPosition::NewTypeVariant && is_unit_field(field) {
             return Ok(Some(Format::Unit));
         }
-        match position {
-            // Unlike a struct variant's, a struct field's own `fg::namespace` has never applied
-            // to an `Option`, an anonymous tuple or a transparent wrapper, and still doesn't, so
-            // that the output for those fields is unchanged.
-            FieldPosition::Struct => {
-                let field_shape = field.shape();
-                let ignores_field_namespace = match &field_shape.ty {
-                    Type::User(UserType::Struct(struct_type)) => {
-                        struct_type.kind == StructKind::Tuple || is_transparent_shape(field_shape)
-                    }
-                    _ => matches!(field_shape.def, Def::Option(_)),
-                };
-                if ignores_field_namespace {
-                    self.field_format(owner, field)
-                } else {
-                    self.named_field_format(owner, field)
-                }
-            }
-            // A struct variant field and a newtype variant payload always obey their own
-            // `fg::namespace`.
-            FieldPosition::StructVariant | FieldPosition::NewTypeVariant => {
-                self.named_field_format(owner, field)
-            }
-            // A tuple variant field ignores its own `fg::namespace`. It pushes the namespace of
-            // the enum again.
-            FieldPosition::TupleVariant => {
-                let enum_namespace = extract_namespace_from_shape(owner.shape)?;
-                self.push_namespace(enum_namespace);
-                let format = self.field_format(owner, field);
-                self.pop_namespace();
-                format
-            }
-            // A tuple struct field and a newtype struct field ignore their own `fg::namespace`.
-            FieldPosition::TupleStruct | FieldPosition::NewTypeStruct => {
-                self.field_format(owner, field)
-            }
+        // An ignored `fg::namespace` is never parsed, so a malformed one gives no error.
+        if !position.obeys_field_namespace(field) {
+            return self.field_format(owner, field);
         }
-    }
-
-    /// The format of a named field, of a struct or a struct variant, made under the field's own
-    /// `fg::namespace` if it has one. See [`Self::field_format`].
-    fn named_field_format(
-        &mut self,
-        owner: FieldOwner,
-        field: &Field,
-    ) -> Result<Option<Format>, Error> {
         let field_namespace = extract_namespace_from_field_attributes(field)?;
         self.push_namespace(field_namespace);
         let format = self.field_format(owner, field);
@@ -718,9 +706,7 @@ impl RegistryBuilder {
         let format = match self.get_user_type_format(field_shape) {
             Ok(Some(format)) => format,
             Ok(None) => return Ok(None),
-            // `reference_format` reports an unsupported type, and nothing else, as a
-            // `ReflectionError`; naming a container fails with other errors, which propagate.
-            Err(Error::ReflectionError { type_name, .. }) => {
+            Err(ReferenceError::Unsupported { type_name, .. }) => {
                 return Err(Error::UnsupportedFieldType {
                     container: owner.to_string(),
                     field: field.name.to_string(),
@@ -728,7 +714,7 @@ impl RegistryBuilder {
                     unsupported: type_name,
                 });
             }
-            Err(err) => return Err(err),
+            Err(ReferenceError::Other(err)) => return Err(err),
         };
         // Register every container that the reference reaches, under the namespace context in
         // force: the one that `reference_to` named them under.
@@ -917,7 +903,7 @@ impl RegistryBuilder {
     /// named when it is registered, by [`Self::register_reachable`] under the same context, so the
     /// reference names what is registered: an explicit namespace or ROOT pin is the container's
     /// own, and an unannotated container takes the context's namespace.
-    fn reference_to(&mut self, shape: &Shape) -> Result<Format, Error> {
+    fn reference_to(&mut self, shape: &Shape) -> Result<Format, ReferenceError> {
         reference_format(shape, None, &mut |shape, wrapper| {
             let Some(context) = wrapper else {
                 return self.get_name_with_mappings(shape);
@@ -933,9 +919,12 @@ impl RegistryBuilder {
     /// and so left out.
     ///
     /// # Errors
-    /// A [`Error::ReflectionError`] naming the unsupported type if there is one (such as `Result`)
-    /// anywhere within `field_shape`, or any error from naming a container it reaches.
-    fn get_user_type_format(&mut self, field_shape: &Shape) -> Result<Option<Format>, Error> {
+    /// [`ReferenceError::Unsupported`] naming the unsupported type if there is one (such as
+    /// `Result`) anywhere within `field_shape`, or any error from naming a container it reaches.
+    fn get_user_type_format(
+        &mut self,
+        field_shape: &Shape,
+    ) -> Result<Option<Format>, ReferenceError> {
         let shape = generated_shape(field_shape);
         // `#[facet(opaque)]` fields use `Def::Undefined`, as user types and pointers also do.
         let opaque = matches!(shape.def, Def::Undefined)
@@ -1211,7 +1200,7 @@ fn get_name(shape: &Shape) -> Result<QualifiedTypeName, Error> {
     })
 }
 
-fn type_to_format(shape: &Shape) -> Result<Option<Format>, Error> {
+fn type_to_format(shape: &Shape) -> Result<Option<Format>, ReferenceError> {
     let format = match &shape.ty {
         Type::Primitive(primitive) => Some(match primitive {
             PrimitiveType::Boolean => Format::Bool,
@@ -1277,8 +1266,8 @@ fn type_to_format(shape: &Shape) -> Result<Option<Format>, Error> {
 }
 
 /// The error for a scalar shape that has no format, such as a raw pointer.
-fn unsupported_scalar(shape: &Shape, kind: &str) -> Error {
-    Error::ReflectionError {
+fn unsupported_scalar(shape: &Shape, kind: &str) -> ReferenceError {
+    ReferenceError::Unsupported {
         type_name: shape.to_string(),
         message: format!("{kind} is not supported: {:?}", shape.ty),
     }
@@ -1474,6 +1463,37 @@ fn bytes_attribute_format(field: &Field) -> Option<Format> {
     None
 }
 
+/// Why [`reference_format`] gives no format for a reference.
+///
+/// An unsupported type has its own case. [`RegistryBuilder::field_format`] reports it with the
+/// field that holds it, and no other error can take that path by mistake.
+#[derive(Debug)]
+enum ReferenceError {
+    /// A type within the reference that can't be generated, such as `Result`.
+    Unsupported { type_name: String, message: String },
+    /// Any other error, such as an error from naming a container.
+    Other(Error),
+}
+
+impl From<Error> for ReferenceError {
+    fn from(err: Error) -> Self {
+        Self::Other(err)
+    }
+}
+
+impl From<ReferenceError> for Error {
+    /// The public form of the error, for a caller that has no field to name, such as
+    /// [`RegistryBuilder::format_of`]. An unsupported type is a [`Error::ReflectionError`].
+    fn from(err: ReferenceError) -> Self {
+        match err {
+            ReferenceError::Unsupported { type_name, message } => {
+                Self::ReflectionError { type_name, message }
+            }
+            ReferenceError::Other(err) => err,
+        }
+    }
+}
+
 /// Names a container, given the namespace context of a transparent wrapper around it, if any.
 type NameOf<'a> =
     dyn FnMut(&Shape, Option<&NamespaceContext>) -> Result<QualifiedTypeName, Error> + 'a;
@@ -1492,7 +1512,7 @@ fn reference_format(
     shape: &Shape,
     wrapper: Option<&NamespaceContext>,
     name_of: &mut NameOf,
-) -> Result<Format, Error> {
+) -> Result<Format, ReferenceError> {
     let (shape, inner_wrapper) = strip_transparent(shape)?;
     let wrapper = inner_wrapper.as_ref().or(wrapper);
 
@@ -1513,7 +1533,7 @@ fn reference_format(
         Def::Scalar => match type_to_format(shape)? {
             Some(format) => format,
             None => {
-                return Err(Error::ReflectionError {
+                return Err(ReferenceError::Unsupported {
                     type_name: shape.to_string(),
                     message: "Scalar type is not supported".to_string(),
                 });
@@ -1577,7 +1597,7 @@ fn reference_format(
         }
         _ => {
             // For example `Result`, which is not supported
-            return Err(Error::ReflectionError {
+            return Err(ReferenceError::Unsupported {
                 type_name: shape.to_string(),
                 message: "Type is not supported".to_string(),
             });
