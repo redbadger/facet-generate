@@ -32,6 +32,7 @@ mod doc;
 pub(crate) mod emitter;
 mod foundation_types;
 mod generator;
+mod indirect;
 mod installer;
 pub(crate) mod naming;
 mod package;

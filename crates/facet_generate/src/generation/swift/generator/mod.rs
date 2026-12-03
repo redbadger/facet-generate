@@ -21,6 +21,7 @@ use crate::{
         swift::{
             conformance::{Conformance, check_hashable},
             emitter::{Swift, write_module_header},
+            indirect::Indirection,
             naming,
         },
     },
@@ -57,6 +58,9 @@ pub(crate) struct ModulePlan<'r> {
     requalified: Registry,
     /// Which types conform to `Hashable` and `Equatable`.
     conformance: Arc<Conformance>,
+    /// The members of the module's structs that need `@Indirect`, found in
+    /// `original`.
+    indirection: Arc<Indirection>,
 }
 
 impl ModulePlan<'_> {
@@ -122,9 +126,11 @@ impl<'a> SwiftCodeGenerator<'a> {
     }
 
     /// The language tag the module of `plan` is written with. It carries
-    /// this generator's plugins and the type sets of the plan's conformance.
+    /// this generator's plugins, the type sets of the plan's conformance, and
+    /// the plan's members that need `@Indirect`.
     fn lang(&self, plan: &ModulePlan) -> Swift {
-        Swift::decided_by(&plan.config, &plan.conformance).with_plugins(&self.plugins)
+        Swift::decided_by(&plan.config, &plan.conformance, plan.indirection.clone())
+            .with_plugins(&self.plugins)
     }
 
     /// Produce a complete Swift source file for `registry`.
@@ -160,7 +166,8 @@ impl<'a> SwiftCodeGenerator<'a> {
 
     /// The plan of the module for `registry`. It holds the module's config
     /// (see [`module_config`](Self::module_config)), the registry in its two
-    /// spellings, and the conformance that the module is written with.
+    /// spellings, the conformance that the module is written with, and the
+    /// members that need `@Indirect`.
     ///
     /// This function writes nothing. It does not run the checks of
     /// [`validate`](Self::validate), because the installer runs its own
@@ -175,6 +182,9 @@ impl<'a> SwiftCodeGenerator<'a> {
         // The checks and the declarations use the same conformance, decided
         // before the registry is requalified (#293).
         let conformance = self.conformance(&config, registry);
+        // The emitter asks by the name of a struct and of a member, which
+        // requalification does not change.
+        let indirection = Arc::new(Indirection::of(registry));
         let requalified =
             plugin::requalify_registry(registry, |name| Self::requalify(&config, name));
         Ok(ModulePlan {
@@ -182,6 +192,7 @@ impl<'a> SwiftCodeGenerator<'a> {
             original: registry,
             requalified,
             conformance,
+            indirection,
         })
     }
 

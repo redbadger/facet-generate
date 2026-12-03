@@ -56,7 +56,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_name, emitter::needs_indirect, field_name, naming, render_type},
+    swift::{Swift, case_name, field_name, naming, render_type},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -812,6 +812,29 @@ fn write_coding_key_case(w: &mut dyn IndentWrite, case: &str, wire: &str) -> io:
         writeln!(w, "case {case}")
     } else {
         writeln!(w, "case {case} = {}", literal(wire))
+    }
+}
+
+/// Whether the emitter writes the field `format` of the struct `struct_name`
+/// with `@Indirect`, as this plugin sees it. `Indirect` is not `Codable`, so
+/// a struct with such a field gets hand-written coding.
+///
+/// This rule is the 0.22.x approximation of the emitter's own rule
+/// (`swift::indirect`). It finds a type with the simple name `struct_name`,
+/// directly or through an `Option` or a tuple. So it says "needs" for each
+/// field that the first step of the emitter's rule marks, and for a field of
+/// a type with the same name in another namespace. Hand-written coding is
+/// correct in both cases. The rule does not know the fields of the second
+/// step, on a cycle that no field holding its own struct breaks, because
+/// [`EmitContext`] does not give the emitter's result to a plugin. Thus with
+/// this plugin such a cycle can still fail to build, until the plugin context
+/// carries that result (0.23, #309).
+fn needs_indirect(format: &Format, struct_name: &str) -> bool {
+    match format {
+        Format::TypeName(qtn) => qtn.name == struct_name,
+        Format::Option(inner) => needs_indirect(inner, struct_name),
+        Format::Tuple(formats) => formats.iter().any(|f| needs_indirect(f, struct_name)),
+        _ => false,
     }
 }
 
