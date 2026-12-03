@@ -254,11 +254,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins. It reads the requalified registry.
     fn lang(&self, plan: &ModulePlan) -> CSharp {
-        let mut lang = CSharp::new(&plan.config, &plan.requalified);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        CSharp::new(&plan.config, &plan.requalified).with_plugins(&self.plugins)
     }
 
     /// Update [`QualifiedTypeName`] instances for C#'s dotted-namespace rules.

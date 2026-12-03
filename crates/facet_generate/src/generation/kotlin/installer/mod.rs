@@ -22,7 +22,6 @@
 //!    encoding, or external package references), and JAR manifest metadata.
 
 use std::{
-    collections::BTreeMap,
     io::Write as _,
     path::{Path, PathBuf},
     sync::Arc,
@@ -419,16 +418,8 @@ impl Installer {
 
         // Collect manifest dependencies from active plugins. For example,
         // JsonPlugin contributes the kotlinx-serialization-json dependency.
-        let plugin_config = CodeGeneratorConfig::new(package_name.to_string());
-        let lang = {
-            let mut base = Kotlin::new(&plugin_config, &BTreeMap::default());
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-        let mut dependencies: Vec<String> = lang
-            .plugins()
+        let mut dependencies: Vec<String> = self
+            .plugins
             .iter()
             .flat_map(|p| p.manifest_dependencies())
             .collect();

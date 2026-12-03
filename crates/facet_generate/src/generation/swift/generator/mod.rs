@@ -124,11 +124,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins and the type sets of the plan's conformance.
     fn lang(&self, plan: &ModulePlan) -> Swift {
-        let mut lang = Swift::decided_by(&plan.config, &plan.conformance);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        Swift::decided_by(&plan.config, &plan.conformance).with_plugins(&self.plugins)
     }
 
     /// Produce a complete Swift source file for `registry`.

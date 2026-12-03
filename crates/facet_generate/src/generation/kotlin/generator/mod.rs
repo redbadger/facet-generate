@@ -232,11 +232,7 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins. It reads the registry in registry spelling.
     fn lang(&self, plan: &ModulePlan) -> Kotlin {
-        let mut lang = Kotlin::new(&plan.config, plan.original);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        Kotlin::new(&plan.config, plan.original).with_plugins(&self.plugins)
     }
 
     /// Rewrites every [`QualifiedTypeName`] in the registry to a fully-qualified

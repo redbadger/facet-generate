@@ -179,11 +179,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins. It reads the registry in registry spelling.
     fn lang(&self, plan: &ModulePlan) -> TypeScript {
-        let mut lang = TypeScript::new(&plan.config, plan.original);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        TypeScript::new(&plan.config, plan.original).with_plugins(&self.plugins)
     }
 
     /// Updates [`QualifiedTypeName`] instances for TypeScript's ES-module
