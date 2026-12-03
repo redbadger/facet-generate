@@ -831,3 +831,111 @@ fn reserved_name_is_rejected_before_writing() {
         .generate(&reflect!(Kit).unwrap())
         .unwrap();
 }
+
+/// A plugin that references a type that is not in the registry makes
+/// `generate` fail. The installer writes no file, not even the runtime or an
+/// empty source file (#320).
+#[test]
+fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
+    use crate::generation::Error;
+
+    #[derive(Facet)]
+    struct App {
+        id: u32,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("com.example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(ReferencesPlugin {
+            module: "com.example",
+            types: vec![QualifiedTypeName::namespaced(
+                "kit".to_string(),
+                "Presence".to_string(),
+            )],
+        })
+        .generate(&registry)
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        error
+            .to_string()
+            .ends_with("references `kit::Presence`, which is not a type in the registry"),
+        "{error}"
+    );
+    assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}
+
+/// The installer does not generate a namespace that an external package
+/// provides, so it does not check that namespace. A tuple of 13 elements there
+/// does not stop `generate`. The same tuple in a generated namespace fails
+/// (#321).
+#[test]
+fn a_long_tuple_in_an_external_namespace_is_not_checked() {
+    use crate::{
+        generation::Error,
+        reflection::format::{ContainerFormat, Doc, Format, Named},
+    };
+
+    let wide = QualifiedTypeName::namespaced("shared".to_string(), "Wide".to_string());
+    let registry = Registry::from([
+        (
+            wide.clone(),
+            ContainerFormat::Struct(
+                vec![Named {
+                    name: "list".to_string(),
+                    doc: Doc::new(),
+                    value: Format::Seq(Box::new(Format::Tuple(vec![Format::U8; 13]))),
+                }],
+                Doc::new(),
+            ),
+        ),
+        (
+            QualifiedTypeName::root("App".to_string()),
+            ContainerFormat::Struct(
+                vec![Named {
+                    name: "wide".to_string(),
+                    doc: Doc::new(),
+                    value: Format::TypeName(wide),
+                }],
+                Doc::new(),
+            ),
+        ),
+    ]);
+
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("com.example", dir.path())
+        .plugin(BincodePlugin)
+        .external_packages(&[ExternalPackage {
+            for_namespace: "shared".to_string(),
+            module_name: None,
+            location: PackageLocation::Path("../shared".to_string()),
+            version: None,
+        }])
+        .generate(&registry)
+        .unwrap();
+    assert!(dir.path().join("com/example/Example.kt").exists());
+    assert!(!dir.path().join("com/example/shared").exists());
+
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("com.example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        error.to_string().starts_with(
+            "Kotlin: type `Wide` in namespace \"shared\" holds a tuple of 13 elements"
+        ),
+        "{error}"
+    );
+    assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}

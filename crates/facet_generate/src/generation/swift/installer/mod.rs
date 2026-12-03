@@ -45,14 +45,13 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Origin, TypeName},
         module::{self, Module},
-        naming::check_reserved_module_names,
         plugin::EmitterPlugin,
         swift::{
             Swift,
-            conformance::{Conformance, check_hashable},
+            conformance::Conformance,
             emitter::base_imports,
             foundation_types::FOUNDATION_TYPES,
-            generator::SwiftCodeGenerator,
+            generator::{ModulePlan, SwiftCodeGenerator},
             naming,
         },
     },
@@ -154,6 +153,19 @@ pub struct Installer {
     /// module's generator, so that a module holding a type from another one
     /// agrees with it on its conformance.
     conformance: Option<Arc<Conformance>>,
+}
+
+/// A module that [`Installer::generate`] generates, with its plan.
+struct Planned<'m> {
+    /// The module's config as [`module::split`] gives it.
+    split: &'m CodeGeneratorConfig,
+    /// The module's registry.
+    registry: &'m Registry,
+    /// The config that the module's generator borrows, as
+    /// [`Installer::module_config`] returns it.
+    config: CodeGeneratorConfig,
+    /// The module's plan.
+    plan: ModulePlan<'m>,
 }
 
 impl Installer {
@@ -267,39 +279,47 @@ impl Installer {
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
-        self.check_namespaces(&modules)?;
+        self.check_targets(&modules)?;
+
+        // Decide conformance over the whole registry, because a module's types
+        // can hold types from other modules.
+        self.conformance = Some(Arc::new(Conformance::of(registry, &self.external_packages)));
+
+        // Plan each module that the installer generates. A plan asks each
+        // plugin for its referenced types, one time for each module.
+        let mut planned = Vec::new();
+        for (m, module_registry) in &modules {
+            if self.is_external(m.config()) {
+                continue;
+            }
+            let config = self.module_config(m.config());
+            let plan = self.generator(&config).plan(module_registry)?;
+            planned.push(Planned {
+                split: m.config(),
+                registry: module_registry,
+                config,
+                plan,
+            });
+        }
+
+        self.check_namespaces(&modules, &planned)?;
         // Only the manifest uses an external package's version.
         if self.package_manifest {
             self.check_external_packages()?;
         }
 
-        // Decide conformance over the whole registry, since a module's types
-        // can hold types from other modules. The generator does the Hashable
-        // check again. This is on purpose, because a caller can use the
-        // generator without the installer. The installer does the check here so
-        // that it writes nothing if the check fails.
-        let conformance = Arc::new(Conformance::of(registry, &self.external_packages));
-        for (m, module_registry) in &modules {
-            if !self.is_external(m.config()) {
-                check_hashable(module_registry, &conformance)?;
-            }
-        }
-        self.conformance = Some(conformance);
-
         // Record every target's dependencies before writing anything, so that
         // a cycle between them fails with the output directory untouched.
-        for (m, module_registry) in &modules {
-            if let Some((module_name, module_config)) =
-                self.plan_module(m.config(), module_registry)?
-            {
-                self.record_dependencies(&module_name, m.config(), &module_config);
-            }
+        for p in &planned {
+            let module_name = p.split.module_name().to_upper_camel_case();
+            self.record_dependencies(&module_name, p.split, p.plan.config());
         }
         self.check_acyclic()?;
-        // The generator does these checks again. This is on purpose, because a
-        // caller can use the generator without the installer. The installer does
-        // them here so that it writes nothing if a check fails.
-        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
+
+        // The checks of each module, before anything is written.
+        for p in &planned {
+            SwiftCodeGenerator::validate(&p.plan)?;
+        }
 
         let mut config = CodeGeneratorConfig::new(self.package_name.clone());
         config.update_from(registry);
@@ -331,10 +351,11 @@ impl Installer {
             }
         }
 
-        // Install each namespace's module
-        for (m, module_registry) in &modules {
-            let config = m.config().clone();
-            self.install_module(&config, module_registry)?;
+        // Write each module from its plan.
+        for p in &planned {
+            let module_name = p.split.module_name().to_upper_camel_case();
+            self.modules.insert(module_name.clone());
+            self.write_module(&module_name, &p.config, &p.plan)?;
         }
 
         // Write the package manifest
@@ -346,35 +367,16 @@ impl Installer {
         Ok(())
     }
 
-    /// Fails when a namespace's module cannot be generated as it is named.
+    /// Fails when two modules become the same target, or when the root
+    /// package is named like an external namespace.
     ///
     /// A module is an SPM target named after its namespace in
-    /// `UpperCamelCase`, and its types are referred to from other modules as
-    /// `Module.Type`. So this fails when:
-    ///
-    /// - two modules become the same target — two namespaces that differ only
-    ///   in case or in word separators (`kv` and `Kv`), or a namespace and the
-    ///   root package (`app` in package `App`) — as both would be written to
-    ///   `Sources/<Target>/`, and one would be lost. Targets that differ only
-    ///   in case are rejected too, whatever the file system, as they would
-    ///   share a directory on a case-insensitive one.
-    /// - a module refers to another by a name that a type in scope there also
-    ///   has: one it declares, or one declared by any module it imports. Swift
-    ///   finds the type before the module, so `Kv.Get` would look for `Get`
-    ///   inside the type `Kv`. This covers a ROOT type named like a namespace,
-    ///   a type named like its own namespace's module, and a type named like
-    ///   the root package's module, which namespaced modules qualify ROOT
-    ///   types with. A type of the `Swift` or `_Concurrency` module
-    ///   (`string` for `String`, `error` for `Error`) is always in scope, so
-    ///   it hides the module the same way. So does a type of the `Serde`
-    ///   runtime (`serializer`) in a module that imports it, and a type that
-    ///   `Foundation` brings into scope (`data` for `Data`) in a module that
-    ///   imports `Foundation` itself.
-    /// - a module is named like one the package imports: `Swift`, the
-    ///   `Serde` runtime, `Foundation` when any module imports it, or one of
-    ///   the SDK modules `Foundation` loads (`system` for `System`) when that
-    ///   module imports `Foundation`, directly, through the runtime or through
-    ///   another module, as it would then depend on itself.
+    /// `UpperCamelCase`. Two namespaces that differ only in case or in word
+    /// separators (`kv` and `Kv`), or a namespace and the root package (`app`
+    /// in package `App`), become the same target. Both would be written to
+    /// `Sources/<Target>/`, and one would be lost. Targets that differ only in
+    /// case are rejected too, whatever the file system, as they would share a
+    /// directory on a case-insensitive one.
     ///
     /// Namespaces provided by external packages are not generated, so they
     /// are not checked for targets.
@@ -382,7 +384,7 @@ impl Installer {
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_namespaces(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_targets(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
         const LANGUAGE: &str = "Swift";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
@@ -401,21 +403,43 @@ impl Installer {
                 }),
         )?;
 
-        let mut generated = Vec::new();
-        for (m, registry) in modules {
-            if self
-                .external_packages
-                .contains_key(m.config().module_name())
-            {
-                continue;
-            }
-            let module_config = SwiftCodeGenerator::new(&self.module_config(m.config()))
-                .with_plugins(self.plugins.clone())
-                .module_config(registry)?;
-            generated.push((m.config(), registry, module_config));
-        }
+        Ok(())
+    }
 
-        self.check_module_names(&generated)?;
+    /// Fails when a module's name cannot be used as it is. `modules` are the
+    /// modules split from the registry, and `planned` holds the plan of each
+    /// module that the installer generates.
+    ///
+    /// A module's types are referred to from other modules as `Module.Type`.
+    /// So this fails when:
+    ///
+    /// - a module refers to another by a name that a type in scope there also
+    ///   has: one it declares, or one declared by any module it imports. Swift
+    ///   finds the type before the module, so `Kv.Get` would look for `Get`
+    ///   inside the type `Kv`. This covers a ROOT type named like a namespace,
+    ///   a type named like its own namespace's module, and a type named like
+    ///   the root package's module, which namespaced modules qualify ROOT
+    ///   types with. A type of the `Swift` or `_Concurrency` module
+    ///   (`string` for `String`, `error` for `Error`) is always in scope, so
+    ///   it hides the module the same way. So does a type of the `Serde`
+    ///   runtime (`serializer`) in a module that imports it, and a type that
+    ///   `Foundation` brings into scope (`data` for `Data`) in a module that
+    ///   imports `Foundation` itself.
+    /// - a module is named like one the package imports: `Swift`, the
+    ///   `Serde` runtime, `Foundation` when any module imports it, or one of
+    ///   the SDK modules `Foundation` loads (`system` for `System`) when that
+    ///   module imports `Foundation`, directly, through the runtime or through
+    ///   another module, as it would then depend on itself.
+    ///
+    /// [`check_targets`](Self::check_targets) runs before this check.
+    fn check_namespaces(
+        &self,
+        modules: &BTreeMap<Module, Registry>,
+        planned: &[Planned],
+    ) -> Result<(), Error> {
+        const LANGUAGE: &str = "Swift";
+
+        self.check_module_names(planned)?;
 
         let types: BTreeMap<&str, Vec<&QualifiedTypeName>> = modules
             .iter()
@@ -428,7 +452,14 @@ impl Installer {
                 .flat_map(|p| p.runtime_files())
                 .collect::<Vec<_>>(),
         );
-        for (config, registry, module_config) in &generated {
+        for Planned {
+            split: config,
+            registry,
+            plan,
+            ..
+        } in planned
+        {
+            let module_config = plan.config();
             // What the module imports itself: a module's names are not in
             // scope in the modules that import it.
             let imports: Vec<String> = base_imports(module_config)
@@ -482,22 +513,19 @@ impl Installer {
     }
 
     /// Fails when a module is named like one the package imports (see
-    /// [`check_namespaces`](Self::check_namespaces)). `generated` holds each
-    /// generated module's config, registry and generator config.
-    fn check_module_names(
-        &self,
-        generated: &[(&CodeGeneratorConfig, &Registry, CodeGeneratorConfig)],
-    ) -> Result<(), Error> {
+    /// [`check_namespaces`](Self::check_namespaces)). `planned` holds the
+    /// plan of each module that the installer generates.
+    fn check_module_names(&self, planned: &[Planned]) -> Result<(), Error> {
         const LANGUAGE: &str = "Swift";
 
-        let imports_serde = generated.iter().any(|(_, _, config)| {
+        let imports_serde = planned.iter().any(|p| {
             self.plugins
                 .iter()
-                .any(|p| p.imports(config).iter().any(|i| i == "Serde"))
+                .any(|plugin| plugin.imports(p.plan.config()).iter().any(|i| i == "Serde"))
         });
-        let imports_foundation = self.modules_importing_foundation(generated);
-        for (config, _, _) in generated {
-            let name = config.module_name();
+        let imports_foundation = Self::modules_importing_foundation(&self.plugins, planned);
+        for p in planned {
+            let name = p.split.module_name();
             let target = name.to_upper_camel_case();
             // Every module finds a target named `Foundation` in its place, but
             // another SDK module's name only breaks a module that imports
@@ -542,28 +570,30 @@ impl Installer {
     /// The generated modules that import `Foundation`, directly, through the
     /// Serde runtime, or through a module they import.
     fn modules_importing_foundation<'a>(
-        &self,
-        generated: &[(&'a CodeGeneratorConfig, &Registry, CodeGeneratorConfig)],
+        plugins: &[Arc<dyn EmitterPlugin<Swift>>],
+        planned: &[Planned<'a>],
     ) -> BTreeSet<&'a str> {
-        let mut importing: BTreeSet<&str> = generated
+        let mut importing: BTreeSet<&str> = planned
             .iter()
-            .filter(|(_, _, config)| {
+            .filter(|p| {
+                let config = p.plan.config();
                 base_imports(config)
                     .into_iter()
-                    .chain(self.plugins.iter().flat_map(|p| p.imports(config)))
+                    .chain(plugins.iter().flat_map(|plugin| plugin.imports(config)))
                     .any(|i| i == "Foundation" || i == "Serde")
             })
-            .map(|(config, _, _)| config.module_name())
+            .map(|p| p.split.module_name())
             .collect();
         loop {
             let before = importing.len();
-            for (config, _, module_config) in generated {
-                if module_config
+            for p in planned {
+                if p.plan
+                    .config()
                     .external_definitions
                     .keys()
                     .any(|name| importing.contains(name.as_str()))
                 {
-                    importing.insert(config.module_name());
+                    importing.insert(p.split.module_name());
                 }
             }
             if importing.len() == before {
@@ -595,23 +625,33 @@ impl Installer {
         generator
     }
 
-    /// The target name and generator config of the module split from the
-    /// registry as `config`, or `None` when an external package provides it.
-    fn plan_module(
+    /// Writes the source file and the companion files of the target
+    /// `module_name` from `plan`. `config` is the config that the module's
+    /// generator borrows, as [`module_config`](Self::module_config) returns
+    /// it. The caller must validate `plan` first.
+    fn write_module(
         &self,
+        module_name: &str,
         config: &CodeGeneratorConfig,
-        registry: &Registry,
-    ) -> Result<Option<(String, CodeGeneratorConfig)>, Error> {
-        if self.is_external(config) {
-            return Ok(None);
+        plan: &ModulePlan,
+    ) -> Result<(), Error> {
+        let generator = self.generator(config);
+
+        let dir_path = self.install_dir.join("Sources").join(module_name);
+        std::fs::create_dir_all(&dir_path)?;
+        let source_path = dir_path.join(format!("{module_name}.swift"));
+
+        let mut file = std::fs::File::create(source_path)?;
+
+        generator.write_module(&mut file, plan)?;
+
+        // Companion files live beside the module's own source file, whether or
+        // not the serde runtime is external.
+        for companion in generator.render_companion_files(plan)? {
+            std::fs::write(dir_path.join(&companion.file_name), companion.contents)?;
         }
-        let module_config = self
-            .generator(&self.module_config(config))
-            .module_config(registry)?;
-        Ok(Some((
-            config.module_name().to_upper_camel_case(),
-            module_config,
-        )))
+
+        Ok(())
     }
 
     /// Records the dependencies of the target `module_name`, split from the
@@ -727,6 +767,12 @@ impl Installer {
     /// Builds the SPM manifest with targets (one per namespace plus any
     /// runtime targets), inter-target dependency edges, external package
     /// dependencies, and a library product exposing the top-level targets.
+    ///
+    /// The manifest has only the targets that the installer recorded.
+    /// [`install_module`](SourceInstaller::install_module) records the target
+    /// of a module and its dependencies. The installer records the `Serde`
+    /// target when it writes the runtime. Call this function after those
+    /// calls.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let all_targets = self.all_targets_with_package(package_name);
@@ -1073,29 +1119,15 @@ impl SourceInstaller for Installer {
 
         // The references the registry and the plugins make decide both the
         // module's imports and its target's dependencies, so the generator
-        // works out its config once and the installer reads the edges from it.
+        // plans the module one time and the installer reads the edges from
+        // the plan.
         let generator = self.generator(&updated_config);
-        let module_config = generator.module_config(registry)?;
+        let plan = generator.plan(registry)?;
 
-        // `generate` has recorded these already, to check for a cycle before
-        // writing anything; recording them again changes nothing.
-        self.record_dependencies(&module_name, config, &module_config);
+        self.record_dependencies(&module_name, config, plan.config());
 
-        let dir_path = self.install_dir.join("Sources").join(&module_name);
-        std::fs::create_dir_all(&dir_path)?;
-        let source_path = dir_path.join(format!("{module_name}.swift"));
-
-        let mut file = std::fs::File::create(source_path)?;
-
-        generator.write_module(&mut file, &module_config, registry)?;
-
-        // Companion files live beside the module's own source file, whether or
-        // not the serde runtime is external.
-        for companion in generator.render_companion_files(&module_config, registry)? {
-            std::fs::write(dir_path.join(&companion.file_name), companion.contents)?;
-        }
-
-        Ok(())
+        SwiftCodeGenerator::validate(&plan)?;
+        self.write_module(&module_name, &updated_config, &plan)
     }
 
     /// Write `Package.swift` to the output directory root.

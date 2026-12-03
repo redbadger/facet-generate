@@ -43,13 +43,32 @@ pub struct SwiftCodeGenerator<'a> {
     pub(crate) conformance: Option<Arc<Conformance>>,
 }
 
+/// What the generator needs to check and write one module.
+/// [`SwiftCodeGenerator::plan`] builds it.
+pub(crate) struct ModulePlan<'r> {
+    /// The config the module is written with, as
+    /// [`module_config`](SwiftCodeGenerator::module_config) returns it.
+    config: CodeGeneratorConfig,
+    /// The module's registry as the caller gave it, in registry spelling.
+    /// Every check and the conformance read it (#293).
+    original: &'r Registry,
+    /// The module's registry with every type reference requalified. The
+    /// declarations are written from it.
+    requalified: Registry,
+    /// Which types conform to `Hashable` and `Equatable`.
+    conformance: Arc<Conformance>,
+}
+
+impl ModulePlan<'_> {
+    /// The config the module is written with.
+    pub(crate) fn config(&self) -> &CodeGeneratorConfig {
+        &self.config
+    }
+}
+
 impl<'a> CodeGenerator<'a> for SwiftCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
-        Self {
-            config,
-            plugins: vec![],
-            conformance: None,
-        }
+        SwiftCodeGenerator::new(config)
     }
 
     fn write_output<W: std::io::Write>(
@@ -102,10 +121,10 @@ impl<'a> SwiftCodeGenerator<'a> {
         }
     }
 
-    /// The language tag the module is written with, carrying this
-    /// generator's plugins, with the type sets of `conformance`.
-    fn lang(&self, config: &CodeGeneratorConfig, conformance: &Conformance) -> Swift {
-        let mut lang = Swift::decided_by(config, conformance);
+    /// The language tag the module of `plan` is written with. It carries
+    /// this generator's plugins and the type sets of the plan's conformance.
+    fn lang(&self, plan: &ModulePlan) -> Swift {
+        let mut lang = Swift::decided_by(&plan.config, &plan.conformance);
         for p in &self.plugins {
             lang = lang.with_plugin(p.clone());
         }
@@ -122,8 +141,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// writes anything, if the registry has a name that the generated code
     /// cannot use, or a map key or set element that is not `Hashable`.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
-        let config = self.module_config(registry)?;
-        self.write_module(out, &config, registry)
+        let plan = self.plan(registry)?;
+        Self::validate(&plan)?;
+        self.write_module(out, &plan)
     }
 
     /// Render the companion files contributed by the plugins for `registry`.
@@ -138,8 +158,48 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// Returns an error if rendering a header fails, or if a plugin declares a
     /// reference to a type that is not in the registry.
     pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
+        let plan = self.plan(registry)?;
+        self.render_companion_files(&plan)
+    }
+
+    /// The plan of the module for `registry`. It holds the module's config
+    /// (see [`module_config`](Self::module_config)), the registry in its two
+    /// spellings, and the conformance that the module is written with.
+    ///
+    /// This function writes nothing. It does not run the checks of
+    /// [`validate`](Self::validate), because the installer runs its own
+    /// checks on the plan first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a plugin declares a reference to a type that is not
+    /// in the registry.
+    pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
         let config = self.module_config(registry)?;
-        self.render_companion_files(&config, registry)
+        // The checks and the declarations use the same conformance, decided
+        // before the registry is requalified (#293).
+        let conformance = self.conformance(&config, registry);
+        let requalified = Self::update_qualified_names(&config, registry);
+        Ok(ModulePlan {
+            config,
+            original: registry,
+            requalified,
+            conformance,
+        })
+    }
+
+    /// Fails if the module of `plan` has a name that the generated code
+    /// cannot use, or a map key or set element that is not `Hashable`.
+    ///
+    /// The checks read the registry in registry spelling.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
+    /// that names the first fault.
+    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
+        check_reserved_names(plan.original, &naming::RULES)?;
+        check_hashable(plan.original, &plan.conformance)
     }
 
     /// The config the module for `registry` is written with: this
@@ -149,16 +209,13 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// which decide the module's imports and its target's dependencies.
     ///
     /// Asks each plugin for its
-    /// [`referenced_types`](EmitterPlugin::referenced_types), so the installer
-    /// computes this once per module and hands it to
-    /// [`write_module`](Self::write_module) and
-    /// [`render_companion_files`](Self::render_companion_files).
+    /// [`referenced_types`](EmitterPlugin::referenced_types).
     ///
     /// # Errors
     ///
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
-    pub(crate) fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
+    fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <Swift as Requalify>::requalify_enums(&mut config, registry);
@@ -171,32 +228,16 @@ impl<'a> SwiftCodeGenerator<'a> {
         Ok(config)
     }
 
-    /// Write the module for `registry` with `config`, as returned by
-    /// [`module_config`](Self::module_config).
-    pub(crate) fn write_module(
-        &self,
-        out: &mut impl Write,
-        config: &CodeGeneratorConfig,
-        registry: &Registry,
-    ) -> Result<()> {
+    /// Write the module of `plan`. This function does not run the checks of
+    /// [`validate`](Self::validate). The caller must run them first.
+    pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent);
-
-        // The installer does these checks before it writes anything, so they run
-        // twice when the installer calls the generator. This is on purpose,
-        // because a caller can use the generator without the installer.
-        //
-        // The check and the declarations use the same conformance, decided
-        // before the registry is requalified (#293).
-        check_reserved_names(registry, &naming::RULES)?;
-        let conformance = self.conformance(config, registry);
-        check_hashable(registry, &conformance)?;
-        let lang = self.lang(config, &conformance);
-
-        let registry = &Self::update_qualified_names(config, registry);
+        let config = &plan.config;
+        let lang = self.lang(plan);
 
         Module::new(config).write(w, &lang)?;
 
-        for container in registry.iter().map(Container::from) {
+        for container in plan.requalified.iter().map(Container::from) {
             writeln!(w)?;
             container.write(w, &lang)?;
         }
@@ -209,14 +250,10 @@ impl<'a> SwiftCodeGenerator<'a> {
         Ok(())
     }
 
-    /// Render the companion files for `registry` with `config`, as returned
-    /// by [`module_config`](Self::module_config).
-    pub(crate) fn render_companion_files(
-        &self,
-        config: &CodeGeneratorConfig,
-        registry: &Registry,
-    ) -> Result<Vec<CompanionFile>> {
-        let lang = self.lang(config, &self.conformance(config, registry));
+    /// Render the companion files of the module of `plan`.
+    pub(crate) fn render_companion_files(&self, plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+        let config = &plan.config;
+        let lang = self.lang(plan);
 
         render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();

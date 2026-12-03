@@ -40,13 +40,9 @@ use crate::{
         CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Fix, Origin, TypeName},
-        csharp::{
-            CSharp, CSharpCodeGenerator, CSharpConfig,
-            emitter::{check_json_tuple_sizes, check_member_names, check_nested_options},
-            naming,
-        },
+        csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
         module::{self, Module},
-        naming::{check_reserved_module_names, mentions},
+        naming::mentions,
         plugin::EmitterPlugin,
         registry_references,
     },
@@ -54,6 +50,17 @@ use crate::{
 };
 /// The language name the collision errors begin with.
 const LANGUAGE: &str = "C#";
+
+/// A module that [`Installer::generate`] writes, with its plan.
+struct Planned<'m> {
+    /// The module's registry.
+    registry: &'m Registry,
+    /// The config that the module's generator borrows, as
+    /// [`Installer::module_config`] returns it.
+    config: CodeGeneratorConfig,
+    /// The module's plan.
+    plan: ModulePlan<'m>,
+}
 
 /// Installer for generated source files in C#.
 pub struct Installer {
@@ -150,12 +157,17 @@ impl Installer {
     /// Generate all code for the given registry.
     ///
     /// This method:
-    /// 1. Installs the core runtime and the runtimes of the active plugins,
+    /// 1. Splits the registry by namespace and checks each module that it
+    ///    generates
+    /// 2. Installs the core runtime and the runtimes of the active plugins,
     ///    unless an external `serde` package is configured, which supplies
     ///    the whole runtime
-    /// 2. Splits the registry by namespace and installs each module
-    /// 3. Writes the package manifest, unless
+    /// 3. Installs each module
+    /// 4. Writes the package manifest, unless
     ///    [`package_manifest`](Self::package_manifest) is `false`
+    ///
+    /// The installer does not generate a namespace that an external package
+    /// provides. The checks of each module skip that namespace.
     ///
     /// # Errors
     ///
@@ -166,27 +178,45 @@ impl Installer {
     /// mapped external CLR type conflicts with a generated declaration. Such
     /// output would not build, or would lose a module; the error names the
     /// namespace or package and what it collides with. It also fails before
-    /// writing anything when a type holds an `Option<Option<T>>`, which C#
-    /// cannot declare, or when a generated module has a name that the
-    /// generated code cannot use, such as a field renamed to start with a
-    /// digit, or two fields that would get the same property name. With the
-    /// JSON plugin, it also fails before writing anything when a type holds a
-    /// tuple of more than twelve elements, for which the JSON runtime has no
-    /// converter.
-    pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+    /// writing anything when a plugin declares a reference to a type that is
+    /// not in the registry. It also fails before writing anything when a
+    /// generated module has a name that the generated code cannot use, such
+    /// as a field renamed to start with a digit. It also fails before writing
+    /// anything when a generated module holds an `Option<Option<T>>`, which
+    /// C# cannot declare. It also fails when two fields of a generated module
+    /// would get the same property name. With the JSON plugin, it also fails
+    /// before writing anything when a type holds a tuple of more than twelve
+    /// elements, for which the JSON runtime has no converter.
+    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         self.check_external_namespaces()?;
         let modules = module::split(&self.package_name, registry);
-        self.check_namespaces(&modules)?;
-        // The generator does these checks again. This is on purpose, because a
-        // caller can use the generator without the installer. The installer does
-        // them here so that it writes nothing if a check fails.
-        check_nested_options(registry)?;
-        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
-        for (m, module_registry) in &modules {
-            if !self.is_external(m.config()) {
-                check_member_names(module_registry)?;
-                check_json_tuple_sizes(module_registry, &self.plugins)?;
-            }
+        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
+            .iter()
+            .filter(|(m, _)| !self.is_external(m.config()))
+            .map(|(m, registry)| {
+                let config = self.module_config(m.config().clone().with_parent(&self.package_name));
+                (config, registry)
+            })
+            .collect();
+        self.check_namespaces(&modules, &generated)?;
+
+        // Plan each module that the installer generates. A plan checks the
+        // external namespace mappings and asks each plugin for its referenced
+        // types, one time for each module.
+        let mut planned = Vec::new();
+        for (config, module_registry) in generated {
+            let plan = self.generator(&config).plan(module_registry)?;
+            planned.push(Planned {
+                registry: module_registry,
+                config,
+                plan,
+            });
+        }
+        self.check_references(&modules, &planned)?;
+
+        // The checks of each module, before anything is written.
+        for p in &planned {
+            self.generator(&p.config).validate(&p.plan)?;
         }
 
         // An external serde package supplies the whole runtime, Unit.cs
@@ -221,9 +251,9 @@ impl Installer {
             }
         }
 
-        for (m, module_registry) in &modules {
-            let config = m.config().clone().with_parent(&self.package_name);
-            self.install_module(&config, module_registry)?;
+        // Write each module from its plan.
+        for p in &planned {
+            self.write_module(&p.config, &p.plan)?;
         }
 
         if self.package_manifest {
@@ -250,49 +280,29 @@ impl Installer {
     ///   `Kv`), which are the same file on a case-insensitive file system, so
     ///   one module would be lost. These are rejected whatever the file
     ///   system, so that the output does not depend on where it is generated.
-    /// - a module writes a qualified type reference whose first segment is
-    ///   the name of a type or namespace in scope there — one the module
-    ///   declares, a ROOT type, or a namespace (a ROOT type `Example` in
-    ///   package `Example`, or namespace `app` in package `App`) — which C#
-    ///   would look the rest of the reference up in.
     ///
-    /// Namespaces provided by external packages are not generated, so they
-    /// are not checked.
+    /// `generated` holds each module that the installer generates, with the
+    /// config of its generator. Namespaces provided by external packages are
+    /// not generated, so they are not checked.
     ///
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_namespaces(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    ///
+    /// [`check_references`](Self::check_references) does the checks that
+    /// read the plans of the modules.
+    fn check_namespaces(
+        &self,
+        modules: &BTreeMap<Module, Registry>,
+        generated: &[(CodeGeneratorConfig, &Registry)],
+    ) -> Result<(), Error> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
-        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
-            .iter()
-            .filter(|(m, _)| match &m.config().namespace {
-                Namespace::Root => true,
-                Namespace::Named(namespace) => !self.external_packages.contains_key(namespace),
-            })
-            .map(|(m, registry)| {
-                let mut config = m.config().clone().with_parent(&self.package_name);
-                config.external_packages = self.external_packages.clone();
-                (config, registry)
-            })
-            .collect();
-        let root_types: Vec<&QualifiedTypeName> = generated
-            .iter()
-            .filter(|(config, _)| config.namespace == Namespace::Root)
-            .flat_map(|(_, registry)| registry.keys())
-            .collect();
-        // Each namespace, with the C# namespace it becomes and its last segment.
-        let namespaces: Vec<(&str, String, String)> = generated
-            .iter()
-            .filter_map(|(config, _)| match &config.namespace {
-                Namespace::Root => None,
-                Namespace::Named(namespace) => Some((
-                    namespace.as_str(),
-                    namespace_name(config.module_name()),
-                    namespace.to_upper_camel_case(),
-                )),
-            })
-            .collect();
+        let root_types = root_types(
+            generated
+                .iter()
+                .map(|(config, registry)| (config, *registry)),
+        );
+        let namespaces = namespaces(generated.iter().map(|(config, _)| config));
 
         for (namespace, csharp_namespace, name) in &namespaces {
             let subject = format!("namespace \"{namespace}\" becomes `{csharp_namespace}`");
@@ -339,10 +349,32 @@ impl Installer {
             }),
         )?;
 
-        self.check_mapped_type_names(modules, &generated)?;
+        Ok(())
+    }
 
-        for (config, registry) in &generated {
-            self.check_qualified_references(config, registry, &root_types, &namespaces)?;
+    /// Fails when a mapped external CLR type conflicts with a generated
+    /// declaration (see
+    /// [`check_mapped_type_names`](Self::check_mapped_type_names)).
+    ///
+    /// It also fails when a module writes a qualified type reference whose
+    /// first segment is the name of a type or namespace in scope there. That
+    /// is a type the module declares, a ROOT type, or a namespace (a ROOT
+    /// type `Example` in package `Example`, or namespace `app` in package
+    /// `App`). C# would look the rest of the reference up in it.
+    ///
+    /// `planned` holds each module that the installer generates.
+    /// [`check_namespaces`](Self::check_namespaces) runs before this check.
+    fn check_references(
+        &self,
+        modules: &BTreeMap<Module, Registry>,
+        planned: &[Planned],
+    ) -> Result<(), Error> {
+        self.check_mapped_type_names(modules, planned)?;
+
+        let root_types = root_types(planned.iter().map(|p| (&p.config, p.registry)));
+        let namespaces = namespaces(planned.iter().map(|p| &p.config));
+        for p in planned {
+            self.check_qualified_references(&p.config, p.registry, &root_types, &namespaces)?;
         }
 
         Ok(())
@@ -354,12 +386,12 @@ impl Installer {
     fn check_mapped_type_names(
         &self,
         modules: &BTreeMap<Module, Registry>,
-        generated: &[(CodeGeneratorConfig, &Registry)],
+        planned: &[Planned],
     ) -> Result<(), Error> {
         if self.csharp_config.external_namespaces.is_empty() {
             return Ok(());
         }
-        let declarations = self.generated_clr_types(generated)?;
+        let declarations = self.generated_clr_types(planned)?;
         let namespaces: BTreeSet<_> = declarations
             .keys()
             .filter_map(|name| name.rsplit_once('.').map(|(namespace, _)| namespace))
@@ -408,11 +440,8 @@ impl Installer {
     }
 
     /// Inventory installed runtime types, reflected types and module helpers
-    /// using the same prepared config as actual source emission.
-    fn generated_clr_types(
-        &self,
-        generated: &[(CodeGeneratorConfig, &Registry)],
-    ) -> Result<BTreeMap<String, String>, Error> {
+    /// using the config of each plan, which the module is written with.
+    fn generated_clr_types(&self, planned: &[Planned]) -> Result<BTreeMap<String, String>, Error> {
         let mut declarations = BTreeMap::new();
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             declarations.insert(
@@ -434,22 +463,18 @@ impl Installer {
                 declarations.insert(clr_identity(&name), format!("runtime declaration `{name}`"));
             }
         }
-        for (config, registry) in generated {
-            let namespace = namespace_name(config.module_name());
-            for name in registry.keys() {
+        for p in planned {
+            let namespace = namespace_name(p.config.module_name());
+            for name in p.registry.keys() {
                 declarations.insert(
                     format!("{namespace}.{}", name.name.to_upper_camel_case()),
                     TypeName(name).to_string(),
                 );
             }
-            let config = CSharpCodeGenerator::new(config)
-                .with_csharp_config(self.csharp_config.clone())
-                .with_plugins(self.plugins.clone())
-                .module_config(registry)?;
             for name in self
                 .plugins
                 .iter()
-                .flat_map(|plugin| plugin.module_declarations(&config))
+                .flat_map(|plugin| plugin.module_declarations(p.plan.config()))
             {
                 if !naming::plain_type_identifier(&name) {
                     return Err(std::io::Error::new(
@@ -530,9 +555,9 @@ impl Installer {
 
     /// Rejects mappings that are not valid before the installer writes files.
     ///
-    /// The generator does the same checks for each module, but the installer
-    /// writes the runtime and creates source files before it calls the
-    /// generator.
+    /// The generator checks the mappings again in the plan of each module.
+    /// This check runs first, so its error comes before the errors of the
+    /// other checks.
     fn check_external_namespaces(&self) -> Result<(), Error> {
         for namespace in self.csharp_config.external_namespaces.keys() {
             if !self.external_packages.contains_key(namespace) {
@@ -561,6 +586,52 @@ impl Installer {
             .unwrap_or_else(|| config.module_name())
             .to_upper_camel_case();
         format!("{}/{file_name}.cs", config.module_name().replace('.', "/"))
+    }
+
+    /// The config a module is generated with: `config`, with the installer's
+    /// external packages.
+    fn module_config(&self, mut config: CodeGeneratorConfig) -> CodeGeneratorConfig {
+        config.external_packages = self.external_packages.clone();
+        config
+    }
+
+    /// A generator for the module config `config`, with this installer's C#
+    /// settings and plugins.
+    fn generator<'a>(&self, config: &'a CodeGeneratorConfig) -> CSharpCodeGenerator<'a> {
+        CSharpCodeGenerator::new(config)
+            .with_csharp_config(self.csharp_config.clone())
+            .with_plugins(self.plugins.clone())
+    }
+
+    /// Writes the source file of the module of `plan`, and its companion
+    /// files, into the module's namespace directory. `config` is the config
+    /// that the module's generator borrows, as
+    /// [`module_config`](Self::module_config) returns it. The caller must
+    /// validate `plan` first.
+    fn write_module(&self, config: &CodeGeneratorConfig, plan: &ModulePlan) -> Result<(), Error> {
+        let module_path = config.module_name().replace('.', "/");
+        let module_dir = self.install_dir.join(module_path);
+        std::fs::create_dir_all(&module_dir)?;
+
+        let file_name = config
+            .module_name()
+            .rsplit('.')
+            .next()
+            .unwrap_or_else(|| config.module_name())
+            .to_upper_camel_case();
+        let source_path = module_dir.join(format!("{file_name}.cs"));
+        let mut file = std::fs::File::create(source_path)?;
+
+        let generator = self.generator(config);
+        generator.write_module(&mut file, plan)?;
+
+        // Companion files live in the module's namespace directory, beside its
+        // own source file.
+        for companion in generator.render_companion_files(plan)? {
+            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
+        }
+
+        Ok(())
     }
 
     /// Produce the contents of a `.csproj` project file.
@@ -710,7 +781,8 @@ impl SourceInstaller for Installer {
     ///
     /// The directory path is derived from the dotted module name (dots become
     /// path separators). External packages are skipped — they are expected to
-    /// be provided by `NuGet` or project references.
+    /// be provided by `NuGet` or project references. It checks the module
+    /// before it creates the file.
     fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
@@ -719,35 +791,11 @@ impl SourceInstaller for Installer {
         if self.is_external(config) {
             return Ok(());
         }
-
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-
-        let module_path = config.module_name().replace('.', "/");
-        let module_dir = self.install_dir.join(module_path);
-        std::fs::create_dir_all(&module_dir)?;
-
-        let file_name = config
-            .module_name()
-            .rsplit('.')
-            .next()
-            .unwrap_or_else(|| config.module_name())
-            .to_upper_camel_case();
-        let source_path = module_dir.join(format!("{file_name}.cs"));
-        let mut file = std::fs::File::create(source_path)?;
-
-        let generator = CSharpCodeGenerator::new(&updated_config)
-            .with_csharp_config(self.csharp_config.clone())
-            .with_plugins(self.plugins.clone());
-        generator.output(&mut file, registry)?;
-
-        // Companion files live in the module's namespace directory, beside its
-        // own source file.
-        for companion in generator.companion_files(registry)? {
-            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
-        }
-
-        Ok(())
+        let updated_config = self.module_config(config.clone());
+        let generator = self.generator(&updated_config);
+        let plan = generator.plan(registry)?;
+        generator.validate(&plan)?;
+        self.write_module(&updated_config, &plan)
     }
 
     /// Write the `.csproj` manifest to the output directory.
@@ -869,6 +917,34 @@ fn is_version(s: &str) -> bool {
             .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         && label.is_none_or(is_label)
         && metadata.is_none_or(is_label)
+}
+
+/// The types of the root module among `generated`, each module with the
+/// config of its generator. Every generated module has them in scope.
+fn root_types<'r>(
+    generated: impl Iterator<Item = (&'r CodeGeneratorConfig, &'r Registry)>,
+) -> Vec<&'r QualifiedTypeName> {
+    generated
+        .filter(|(config, _)| config.namespace == Namespace::Root)
+        .flat_map(|(_, registry)| registry.keys())
+        .collect()
+}
+
+/// Each namespace among the module configs `configs`, with the C# namespace
+/// it becomes and its last segment.
+fn namespaces<'c>(
+    configs: impl Iterator<Item = &'c CodeGeneratorConfig>,
+) -> Vec<(&'c str, String, String)> {
+    configs
+        .filter_map(|config| match &config.namespace {
+            Namespace::Root => None,
+            Namespace::Named(namespace) => Some((
+                namespace.as_str(),
+                namespace_name(config.module_name()),
+                namespace.to_upper_camel_case(),
+            )),
+        })
+        .collect()
 }
 
 /// The C# spelling of the dotted module name `name`, as the emitter declares

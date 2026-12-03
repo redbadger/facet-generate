@@ -39,18 +39,22 @@ use crate::{
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
-        kotlin::naming,
-        kotlin::{
-            Kotlin, KotlinCodeGenerator,
-            emitter::{check_identifiers, check_tuple_sizes},
-        },
-        module::{self, Module},
-        naming::check_reserved_module_names,
+        kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan},
+        module,
         plugin::EmitterPlugin,
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
 };
+
+/// A module that [`Installer::generate`] writes, with its plan.
+struct Planned<'m> {
+    /// The config that the module's generator borrows, as
+    /// [`Installer::module_config`] returns it.
+    config: CodeGeneratorConfig,
+    /// The module's plan.
+    plan: ModulePlan<'m>,
+}
 
 /// Writes a complete Kotlin project (source files, runtime, build script)
 /// into an output directory.
@@ -121,10 +125,15 @@ impl Installer {
     /// Generate all code for the given registry.
     ///
     /// This method:
-    /// 1. Installs the appropriate runtimes based on the configured encoding
-    /// 2. Splits the registry by namespace and installs each module
-    /// 3. Writes the package manifest, unless
+    /// 1. Splits the registry by namespace and checks each module that it
+    ///    generates
+    /// 2. Installs the appropriate runtimes based on the configured encoding
+    /// 3. Installs each module
+    /// 4. Writes the package manifest, unless
     ///    [`package_manifest`](Self::package_manifest) is `false`
+    ///
+    /// The installer does not generate a namespace that an external package
+    /// provides. The checks of each module skip that namespace.
     ///
     /// # Errors
     ///
@@ -134,21 +143,37 @@ impl Installer {
     /// hides the package that a module's type references begin with. Such
     /// output would not compile, or would lose a module; the error names the
     /// namespace or package and what it collides with. It also fails before
-    /// writing anything when a type holds a tuple of more than twelve
+    /// writing anything when a plugin declares a reference to a type that is
+    /// not in the registry. It also fails before writing anything when a
+    /// generated module has a name that the generated code cannot use, such
+    /// as a type named like an import of the generated code. It also fails
+    /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the serde runtime has no type, or when two variants
     /// of an enum or two fields of a struct would get the same identifier.
-    /// It also fails before writing anything when a generated module has a
-    /// name that the generated code cannot use, such as a type named like an
-    /// import of the generated code.
-    pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
-        self.check_namespaces(&modules)?;
-        // The generator does these checks again. This is on purpose, because a
-        // caller can use the generator without the installer. The installer does
-        // them here so that it writes nothing if a check fails.
-        check_tuple_sizes(registry)?;
-        check_identifiers(registry)?;
-        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
+        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
+            .iter()
+            .filter(|(m, _)| !self.is_external(m.config()))
+            .map(|(m, registry)| {
+                let config = self.module_config(m.config().clone().with_parent(&self.package_name));
+                (config, registry)
+            })
+            .collect();
+        self.check_namespaces(&generated)?;
+
+        // Plan each module that the installer generates. A plan asks each
+        // plugin for its referenced types, one time for each module.
+        let mut planned = Vec::new();
+        for (config, module_registry) in generated {
+            let plan = self.generator(&config).plan(module_registry)?;
+            planned.push(Planned { config, plan });
+        }
+
+        // The checks of each module, before anything is written.
+        for p in &planned {
+            KotlinCodeGenerator::validate(&p.plan)?;
+        }
 
         // Build a lang tag to get the active plugins, then use them to install
         // runtime files.
@@ -178,10 +203,9 @@ impl Installer {
             }
         }
 
-        // Install each namespace's module
-        for (m, module_registry) in &modules {
-            let config = m.config().clone().with_parent(&self.package_name);
-            self.install_module(&config, module_registry)?;
+        // Write each module from its plan.
+        for p in &planned {
+            self.write_module(&p.config, &p.plan)?;
         }
 
         // Write the package manifest
@@ -213,35 +237,29 @@ impl Installer {
     ///   package.
     ///
     /// A namespace spelled like a ROOT type only in another case (`kv` beside
-    /// `Kv`) is fine: Kotlin names are case-sensitive. Namespaces provided by
-    /// external packages are not generated, so they are not checked.
+    /// `Kv`) is fine: Kotlin names are case-sensitive.
+    ///
+    /// `generated` holds each module that the installer generates, with the
+    /// config of its generator. Namespaces provided by external packages are
+    /// not generated, so they are not checked.
     ///
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_namespaces(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_namespaces(
+        &self,
+        generated: &[(CodeGeneratorConfig, &Registry)],
+    ) -> Result<(), Error> {
         const LANGUAGE: &str = "Kotlin";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
-        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
-            .iter()
-            .filter(|(m, _)| match &m.config().namespace {
-                Namespace::Root => true,
-                Namespace::Named(namespace) => !self.external_packages.contains_key(namespace),
-            })
-            .map(|(m, registry)| {
-                let mut config = m.config().clone().with_parent(&self.package_name);
-                config.external_packages = self.external_packages.clone();
-                (config, registry)
-            })
-            .collect();
         let root_types: Vec<&QualifiedTypeName> = generated
             .iter()
             .filter(|(config, _)| config.namespace == Namespace::Root)
             .flat_map(|(_, registry)| registry.keys())
             .collect();
 
-        for (config, _) in &generated {
+        for (config, _) in generated {
             if let Namespace::Named(namespace) = &config.namespace
                 && let Some(class) = root_types.iter().find(|t| &t.name == namespace)
             {
@@ -273,7 +291,7 @@ impl Installer {
             }),
         )?;
 
-        for (config, registry) in &generated {
+        for (config, registry) in generated {
             for reference in registry_references(registry) {
                 let qualified = KotlinCodeGenerator::requalify(config, &reference);
                 let Namespace::Named(package) = &qualified.namespace else {
@@ -313,6 +331,54 @@ impl Installer {
             .unwrap_or_else(|| config.module_name())
             .to_pascal_case();
         format!("{}/{file_name}.kt", config.module_name().replace('.', "/"))
+    }
+
+    /// The config a module is generated with: `config`, with the installer's
+    /// external packages.
+    fn module_config(&self, mut config: CodeGeneratorConfig) -> CodeGeneratorConfig {
+        config.external_packages = self.external_packages.clone();
+        config
+    }
+
+    /// A generator for the module config `config`, with this installer's
+    /// plugins.
+    fn generator<'a>(&self, config: &'a CodeGeneratorConfig) -> KotlinCodeGenerator<'a> {
+        KotlinCodeGenerator::new(config).with_plugins(self.plugins.clone())
+    }
+
+    /// Writes the source file of the module of `plan`, and its companion
+    /// files, into the module's package directory. `config` is the config
+    /// that the module's generator borrows, as
+    /// [`module_config`](Self::module_config) returns it. The caller must
+    /// validate `plan` first.
+    fn write_module(&self, config: &CodeGeneratorConfig, plan: &ModulePlan) -> Result<(), Error> {
+        // Convert module name to package path (e.g., "com.example.types" -> "com/example/types")
+        let package_path = config.module_name().replace('.', "/");
+        let module_dir = self.install_dir.join(&package_path);
+        std::fs::create_dir_all(&module_dir)?;
+
+        // All types in the module go into a single file
+        // Use the last part of the module name as the file name
+        let file_name = config
+            .module_name()
+            .split('.')
+            .next_back()
+            .unwrap_or_else(|| config.module_name())
+            .to_pascal_case();
+
+        let source_path = module_dir.join(format!("{file_name}.kt"));
+        let mut file = std::fs::File::create(source_path)?;
+
+        let generator = self.generator(config);
+        generator.write_module(&mut file, plan)?;
+
+        // Companion files live in the module's package directory, beside its
+        // own source file.
+        for companion in generator.render_companion_files(plan)? {
+            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
+        }
+
+        Ok(())
     }
 
     /// Installs the serde Kotlin runtime sources into the output directory.
@@ -489,9 +555,10 @@ impl SourceInstaller for Installer {
     ///
     /// Skips modules whose namespace matches an external package (those types
     /// are provided by the external dependency, not generated). For the rest,
-    /// converts the dot-separated module name to a directory path, creates it,
-    /// and writes the output of [`KotlinCodeGenerator::output`] into a `PascalCased`
-    /// `.kt` file (e.g. module `com.example.types` → `com/example/types/Types.kt`).
+    /// it checks the module first. Then it converts the dot-separated module
+    /// name to a directory path, creates it, and writes the output of
+    /// [`KotlinCodeGenerator::output`] into a `PascalCased` `.kt` file (e.g.
+    /// module `com.example.types` → `com/example/types/Types.kt`).
     fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
@@ -500,39 +567,10 @@ impl SourceInstaller for Installer {
         if self.is_external(config) {
             return Ok(());
         }
-
-        // Convert module name to package path (e.g., "com.example.types" -> "com/example/types")
-        let package_path = config.module_name().replace('.', "/");
-        let module_dir = self.install_dir.join(&package_path);
-        std::fs::create_dir_all(&module_dir)?;
-
-        // All types in the module go into a single file
-        // Use the last part of the module name as the file name
-        let file_name = config
-            .module_name()
-            .split('.')
-            .next_back()
-            .unwrap_or_else(|| config.module_name())
-            .to_pascal_case();
-
-        let source_path = module_dir.join(format!("{file_name}.kt"));
-        let mut file = std::fs::File::create(source_path)?;
-
-        // Update config with external packages from installer
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-
-        let generator =
-            KotlinCodeGenerator::new(&updated_config).with_plugins(self.plugins.clone());
-        generator.output(&mut file, registry)?;
-
-        // Companion files live in the module's package directory, beside its
-        // own source file.
-        for companion in generator.companion_files(registry)? {
-            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
-        }
-
-        Ok(())
+        let updated_config = self.module_config(config.clone());
+        let plan = self.generator(&updated_config).plan(registry)?;
+        KotlinCodeGenerator::validate(&plan)?;
+        self.write_module(&updated_config, &plan)
     }
 
     fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {

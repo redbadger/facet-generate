@@ -77,7 +77,9 @@ arguments to [`new`](crate::generation::swift::Installer::new):
 | [`generate`](crate::generation::swift::Installer::generate) | Checks the namespaces, then writes the runtime, the sources and the manifest. |
 
 [`make_manifest`](crate::generation::swift::Installer::make_manifest) returns
-the text of `Package.swift` without writing anything.
+the text of `Package.swift` without writing anything. The text has only the
+targets that the installer recorded, so call it after
+[`install_module`](crate::generation::SourceInstaller::install_module).
 
 ## What gets written
 
