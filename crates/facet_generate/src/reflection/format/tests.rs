@@ -43,3 +43,56 @@ fn test_format_visiting() {
     assert!(VariantFormat::unknown().visit(&mut |_| Ok(())).is_err());
     assert!(Format::unknown().visit(&mut |_| Ok(())).is_err());
 }
+
+/// A struct with a doc comment on a field, for the serde round-trip tests.
+#[derive(facet::Facet)]
+struct RoundTripStruct {
+    /// The doc comment of a field.
+    field: u32,
+    other: String,
+}
+
+/// An enum with a doc comment on a variant, for the serde round-trip tests.
+#[derive(facet::Facet)]
+#[repr(C)]
+#[allow(dead_code)]
+enum RoundTripEnum {
+    /// The doc comment of a variant.
+    Unit,
+    Struct {
+        /// The doc comment of a field in a variant.
+        inner: bool,
+    },
+}
+
+#[test]
+fn json_round_trip_keeps_doc_of_field_and_variant() {
+    let registry = crate::reflect!(RoundTripStruct, RoundTripEnum).unwrap();
+    for format in registry.values() {
+        let json = serde_json::to_string(format).unwrap();
+        assert!(json.contains("The doc comment of a"));
+        let read: ContainerFormat = serde_json::from_str(&json).unwrap();
+        assert_eq!(&read, format);
+    }
+}
+
+#[test]
+fn bincode_round_trip_keeps_doc_of_field_and_variant() {
+    let registry = crate::reflect!(RoundTripStruct, RoundTripEnum).unwrap();
+    let bytes = bincode::serialize(&registry).unwrap();
+    let read: crate::Registry = bincode::deserialize(&bytes).unwrap();
+    assert_eq!(read, registry);
+}
+
+#[test]
+fn json_without_doc_reads_as_an_empty_doc() {
+    let read: Named<Format> = serde_json::from_str(r#"{"field":"U32"}"#).unwrap();
+    assert_eq!(
+        read,
+        Named {
+            name: "field".to_string(),
+            doc: Doc::new(),
+            value: Format::U32,
+        }
+    );
+}

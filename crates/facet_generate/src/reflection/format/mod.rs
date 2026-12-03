@@ -825,8 +825,9 @@ where
     where
         M: de::MapAccess<'de>,
     {
-        let named_value = match access.next_entry::<String, T>()? {
-            Some((name, value)) => Named {
+        let named_value = match access.next_entry::<String, NamedEntry<T>>()? {
+            Some((name, NamedEntry::WithDoc(value, doc))) => Named { name, doc, value },
+            Some((name, NamedEntry::Bare(value))) => Named {
                 name,
                 doc: Doc::new(),
                 value,
@@ -835,20 +836,34 @@ where
                 return Err(de::Error::custom("Missing entry"));
             }
         };
-        if access.next_entry::<String, T>()?.is_some() {
+        if access.next_key::<de::IgnoredAny>()?.is_some() {
             return Err(de::Error::custom("Too many entries"));
         }
         Ok(named_value)
     }
 }
 
+/// The value of the one map entry in the human-readable form of a `Named` value.
+///
+/// `Serialize` writes the pair `[value, doc]`. A bare `value` is the form without a doc
+/// comment, which earlier data can hold. A `Format` or a `VariantFormat` is never a
+/// sequence, so the two forms are distinct.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum NamedEntry<T> {
+    WithDoc(T, Doc),
+    Bare(T),
+}
+
 /// For deserialization of non-human readable `Named` values, we keep it simple and use derive macros.
+/// A format such as bincode reads the fields in the order of this declaration.
+/// This order is the order in which `Serialize` writes them.
 #[derive(Deserialize)]
 #[serde(rename = "Named")]
 struct NamedInternal<T> {
     name: String,
-    doc: Doc,
     value: T,
+    doc: Doc,
 }
 
 impl<'de, T> Deserialize<'de> for Named<T>
