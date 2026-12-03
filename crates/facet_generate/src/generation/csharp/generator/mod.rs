@@ -42,6 +42,28 @@ pub struct CSharpCodeGenerator<'a> {
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<CSharp>>>,
 }
 
+/// What the generator needs to check and write one module.
+/// [`CSharpCodeGenerator::plan`] builds it.
+pub(crate) struct ModulePlan<'r> {
+    /// The config the module is written with, as
+    /// [`module_config`](CSharpCodeGenerator::module_config) returns it.
+    config: CodeGeneratorConfig,
+    /// The module's registry as the caller gave it, in registry spelling.
+    /// The checks read it.
+    original: &'r Registry,
+    /// The module's registry with every type reference requalified. The
+    /// declarations are written from it, and the language tag reads it.
+    requalified: Registry,
+}
+
+impl ModulePlan<'_> {
+    /// The config the module is written with.
+    #[expect(dead_code, reason = "the installer reads it from the next commit")]
+    pub(crate) fn config(&self) -> &CodeGeneratorConfig {
+        &self.config
+    }
+}
+
 impl<'a> CodeGenerator<'a> for CSharpCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
         Self {
@@ -86,6 +108,83 @@ impl<'a> CSharpCodeGenerator<'a> {
         self
     }
 
+    /// Output type definitions for `registry`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if writing to `out` fails, or an
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) one, before writing
+    /// anything, if the registry has a name the generated code cannot use, two
+    /// fields that would get the same property name, or an
+    /// `Option<Option<T>>`, or a plugin declares a reference to a type that
+    /// is not in the registry. It also returns such an error if an external
+    /// namespace mapping is not valid or maps a namespace that the registry
+    /// declares, or, with the JSON plugin, if the registry has a tuple of more
+    /// than twelve elements.
+    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
+        let plan = self.plan(registry)?;
+        self.validate(&plan)?;
+        self.write_module(out, &plan)
+    }
+
+    /// Render the companion files contributed by the plugins for `registry`.
+    ///
+    /// Each returned [`CompanionFile`] carries the file's final contents: the
+    /// same module header [`output`](Self::output) writes (minus the module
+    /// helpers), merged with the file's own imports, followed by the plugin's
+    /// body. The installer writes them into the module's namespace directory.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if rendering a header fails, if an external namespace
+    /// mapping is not valid or maps a namespace that the registry declares, or
+    /// if a plugin declares a reference to a type that is not in the registry.
+    pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
+        let plan = self.plan(registry)?;
+        self.render_companion_files(&plan)
+    }
+
+    /// The plan of the module for `registry`. It holds the module's config
+    /// (see [`module_config`](Self::module_config)) and the registry in its two
+    /// spellings.
+    ///
+    /// This function writes nothing. It does not run the checks of
+    /// [`validate`](Self::validate), because the installer runs its own
+    /// checks on the plan first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an external namespace mapping is not valid, or
+    /// maps a namespace that this module generates. It also returns an error
+    /// if a plugin declares a reference to a type that is not in the registry.
+    pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
+        let config = self.module_config(registry)?;
+        let requalified = self.update_qualified_names(&config, registry);
+        Ok(ModulePlan {
+            config,
+            original: registry,
+            requalified,
+        })
+    }
+
+    /// Fails if the module of `plan` has a name that the generated code
+    /// cannot use, an `Option<Option<T>>`, or two members that would get the
+    /// same name. With the JSON plugin, it also fails if the module has a
+    /// tuple of more than twelve elements.
+    ///
+    /// The checks read the registry in registry spelling.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
+    /// that names the first fault.
+    pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
+        check_reserved_names(plan.original, &naming::RULES)?;
+        check_nested_options(plan.original)?;
+        check_member_names(plan.original)?;
+        check_json_tuple_sizes(plan.original, &self.plugins)
+    }
+
     /// The config the module for `registry` is written with: this generator's
     /// config, completed from the registry.
     ///
@@ -108,40 +207,20 @@ impl<'a> CSharpCodeGenerator<'a> {
         Ok(config)
     }
 
-    /// Output type definitions for `registry`.
+    /// Write the module of `plan`. This function does not run the checks of
+    /// [`validate`](Self::validate). The caller must run them first.
     ///
     /// # Errors
     ///
-    /// Returns an error if writing to `out` fails, or an
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) one, before writing
-    /// anything, if the registry has a name the generated code cannot use, two
-    /// fields that would get the same property name, or an
-    /// `Option<Option<T>>`, or a plugin declares a reference to a type that
-    /// is not in the registry. It also returns such an error if an external
-    /// namespace mapping is not valid or maps a namespace that the registry
-    /// declares, or, with the JSON plugin, if the registry has a tuple of more
-    /// than twelve elements.
-    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
+    /// Returns an error if writing to `out` fails.
+    pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent);
+        let config = &plan.config;
+        let lang = self.lang(plan);
 
-        let config = self.module_config(registry)?;
-        // The installer does these checks before it writes anything, so they run
-        // twice when the installer calls the generator. This is on purpose,
-        // because a caller can use the generator without the installer.
-        check_reserved_names(registry, &naming::RULES)?;
-        check_nested_options(registry)?;
-        check_member_names(registry)?;
-        check_json_tuple_sizes(registry, &self.plugins)?;
+        Module::new(config).write(w, &lang)?;
 
-        let updated_registry = self.update_qualified_names(&config, registry);
-        let mut lang = CSharp::new(&config, &updated_registry);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-
-        Module::new(&config).write(w, &lang)?;
-
-        for (index, container) in updated_registry.iter().map(Container::from).enumerate() {
+        for (index, container) in plan.requalified.iter().map(Container::from).enumerate() {
             if index > 0 {
                 writeln!(w)?;
             }
@@ -150,43 +229,41 @@ impl<'a> CSharpCodeGenerator<'a> {
 
         // Plugin module footers, once after every type.
         for plugin in lang.plugins() {
-            plugin.module_footer(w as &mut dyn crate::generation::IndentWrite, &config)?;
+            plugin.module_footer(w as &mut dyn crate::generation::IndentWrite, config)?;
         }
 
         Ok(())
     }
 
-    /// Render the companion files contributed by the plugins for `registry`.
-    ///
-    /// Each returned [`CompanionFile`] carries the file's final contents: the
-    /// same module header [`output`](Self::output) writes (minus the module
-    /// helpers), merged with the file's own imports, followed by the plugin's
-    /// body. The installer writes them into the module's namespace directory.
+    /// Render the companion files of the module of `plan`.
     ///
     /// # Errors
     ///
-    /// Returns an error if rendering a header fails, if an external namespace
-    /// mapping is not valid or maps a namespace that the registry declares, or
-    /// if a plugin declares a reference to a type that is not in the registry.
-    pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
-        let config = self.module_config(registry)?;
+    /// Returns an error if rendering a header fails.
+    pub(crate) fn render_companion_files(&self, plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+        let config = &plan.config;
+        let lang = self.lang(plan);
 
-        let updated_registry = self.update_qualified_names(&config, registry);
-        let mut lang = CSharp::new(&config, &updated_registry);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-
-        render_companion_files(lang.plugins(), &config, |imports| {
+        render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();
             write_module_header(
                 &mut IndentedWriter::new(&mut header, config.indent),
-                &config,
+                config,
                 &lang,
                 imports,
             )?;
             String::from_utf8(header).map_err(std::io::Error::other)
         })
+    }
+
+    /// The language tag the module of `plan` is written with. It carries
+    /// this generator's plugins. It reads the requalified registry.
+    fn lang(&self, plan: &ModulePlan) -> CSharp {
+        let mut lang = CSharp::new(&plan.config, &plan.requalified);
+        for p in &self.plugins {
+            lang = lang.with_plugin(p.clone());
+        }
+        lang
     }
 
     /// Update [`QualifiedTypeName`] instances for C#'s dotted-namespace rules.
