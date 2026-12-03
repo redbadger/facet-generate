@@ -967,9 +967,9 @@ fn generator_rejection(registry: &Registry) -> String {
 }
 
 /// Two variants that become one case name, where one of them has no
-/// associated values: "invalid redeclaration of 'onHold'".
+/// associated values: "invalid redeclaration of 'onHold'" (or of
+/// 'onHold(a:)').
 #[test]
-#[ignore = "#308"]
 fn rejects_two_variants_with_the_same_case_name() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1000,10 +1000,32 @@ fn rejects_two_variants_with_the_same_case_name() {
         },
     }
 
+    // A tuple or struct variant with no members is written as `case onHold`
+    // too.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Phase {
+        OnHold,
+        #[facet(rename = "on_hold")]
+        Other(),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Stage {
+        OnHold(u8),
+        #[facet(rename = "on_hold")]
+        Other {},
+    }
+
     for (registry, owner) in [
         (reflect!(Status).unwrap(), "Status"),
         (reflect!(Signal).unwrap(), "Signal"),
         (reflect!(Level).unwrap(), "Level"),
+        (reflect!(Phase).unwrap(), "Phase"),
+        (reflect!(Stage).unwrap(), "Stage"),
     ] {
         let message = format!(
             "Swift: variants `OnHold` and `on_hold` of `{owner}` would both become `onHold`; \
@@ -1018,7 +1040,6 @@ fn rejects_two_variants_with_the_same_case_name() {
 /// "invalid redeclaration of 'onHold'" for two newtype variants, and
 /// "invalid redeclaration of 'onHold(a:)'" for two struct variants.
 #[test]
-#[ignore = "#308"]
 fn rejects_two_variants_with_the_same_case_name_and_labels() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1058,7 +1079,6 @@ fn rejects_two_variants_with_the_same_case_name_and_labels() {
 /// Two fields of a struct, or of a struct variant, that become one property
 /// or one label: "invalid redeclaration of 'onHold'".
 #[test]
-#[ignore = "#308"]
 fn rejects_two_fields_with_the_same_property_name() {
     #[derive(Facet)]
     #[allow(dead_code)]

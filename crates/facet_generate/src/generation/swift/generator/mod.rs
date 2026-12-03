@@ -15,7 +15,7 @@ use crate::{
         CodeGenerator, CodeGeneratorConfig, Container, Emitter,
         indent::IndentedWriter,
         module::Module,
-        naming::check_reserved_names,
+        naming::{check_identifiers, check_reserved_names},
         plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files},
         registry_references,
         swift::{
@@ -196,7 +196,8 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// that names the first fault.
     pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
         check_reserved_names(plan.original, &naming::RULES)?;
-        check_hashable(plan.original, &plan.conformance)
+        check_hashable(plan.original, &plan.conformance)?;
+        check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)
     }
 
     /// The config the module for `registry` is written with: this

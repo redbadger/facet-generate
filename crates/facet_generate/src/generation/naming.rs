@@ -143,7 +143,12 @@ impl NamingRules {
     /// The identifier of the member `member` of `owner`, by the field
     /// `member_identifier`.
     #[cfg_attr(
-        not(any(feature = "kotlin", feature = "csharp", feature = "typescript")),
+        not(any(
+            feature = "kotlin",
+            feature = "swift",
+            feature = "csharp",
+            feature = "typescript"
+        )),
         allow(dead_code)
     )]
     pub(crate) fn member_identifier(&self, owner: Owner<'_>, member: &str) -> String {
@@ -153,7 +158,12 @@ impl NamingRules {
     /// The identifier of the variant `variant` of the enum `enum_name`, by the
     /// field `variant_identifier`.
     #[cfg_attr(
-        not(any(feature = "kotlin", feature = "csharp", feature = "typescript")),
+        not(any(
+            feature = "kotlin",
+            feature = "swift",
+            feature = "csharp",
+            feature = "typescript"
+        )),
         allow(dead_code)
     )]
     pub(crate) fn variant_identifier(
@@ -450,7 +460,10 @@ fn check_leading_digit(what: &str, name: &str, owner: &str, rules: &NamingRules)
 
 /// The parts of the error of [`check_identifiers`] that differ between
 /// languages, and how a language checks the variants of one enum.
-#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "kotlin", feature = "swift", feature = "csharp")),
+    allow(dead_code)
+)]
 pub(crate) struct IdentifierCheck {
     /// The owner of the names as the error names it: the type, or the
     /// variant (by its name) of the enum.
@@ -491,7 +504,10 @@ pub(crate) type VariantCheck = fn(
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the first two names that
 /// collide.
-#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "kotlin", feature = "swift", feature = "csharp")),
+    allow(dead_code)
+)]
 pub(crate) fn check_identifiers(
     registry: &Registry,
     rules: &NamingRules,
@@ -580,7 +596,10 @@ pub(crate) fn distinct_variants(
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the two names.
-#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "kotlin", feature = "swift", feature = "csharp")),
+    allow(dead_code)
+)]
 pub(crate) fn check_distinct<'a>(
     rules: &NamingRules,
     noun: &str,
@@ -588,18 +607,38 @@ pub(crate) fn check_distinct<'a>(
     what: &str,
     names: impl IntoIterator<Item = (&'a str, String)>,
 ) -> io::Result<()> {
-    let mut seen = BTreeMap::new();
+    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for (name, identifier) in names {
         if let Some(first) = seen.get(&identifier) {
-            return Err(invalid(format!(
-                "{lang}: {noun}s `{first}` and `{name}` of {owner} would both become \
-                 {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",
-                lang = rules.language,
-            )));
+            return Err(collision(
+                rules,
+                noun,
+                &owner,
+                what,
+                [first, name],
+                &identifier,
+            ));
         }
         seen.insert(identifier, name);
     }
     Ok(())
+}
+
+/// The error for two names, each a `noun` of `owner`, that both become
+/// `identifier`. The arguments are those of [`check_distinct`].
+pub(crate) fn collision(
+    rules: &NamingRules,
+    noun: &str,
+    owner: &dyn fmt::Display,
+    what: &str,
+    [first, second]: [&str; 2],
+    identifier: &str,
+) -> io::Error {
+    invalid(format!(
+        "{lang}: {noun}s `{first}` and `{second}` of {owner} would both become \
+         {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",
+        lang = rules.language,
+    ))
 }
 
 /// `name` with every character that cannot appear in an identifier replaced
