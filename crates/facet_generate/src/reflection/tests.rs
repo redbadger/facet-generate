@@ -743,6 +743,32 @@ fn struct_with_vec_of_u8_to_bytes() {
     ");
 }
 
+/// A `fg::bytes` field keeps its own doc comment, as a plain field does.
+#[test]
+fn struct_with_documented_bytes_field() {
+    #[derive(Facet)]
+    struct MyStruct {
+        /// The raw bytes.
+        #[facet(fg::bytes)]
+        a: Vec<u8>,
+        /// A plain number.
+        b: u8,
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct).unwrap(), @"
+    ? namespace: ROOT
+      name: MyStruct
+    : STRUCT:
+        - - a:
+              - BYTES
+              - - The raw bytes.
+          - b:
+              - U8
+              - - A plain number.
+        - []
+    ");
+}
+
 #[test]
 fn newtype_with_vec_of_u8_to_bytes() {
     #[derive(Facet)]

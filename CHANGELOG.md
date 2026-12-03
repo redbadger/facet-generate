@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### 🐛 Bug Fixes
 
 - **Kotlin: the `deserialize` function of a Bincode enum qualifies `@Throws`.** A type named `Throws` in the module shadows `kotlin.jvm.Throws`. The `bincodeDeserialize` function wrote `@kotlin.jvm.Throws` in this case. The `deserialize` function of an `enum class` or a `sealed interface` wrote `@Throws`, and the Kotlin build failed. This function now writes `@kotlin.jvm.Throws` too. The output for a module without a type named `Throws` does not change [#311](https://github.com/redbadger/facet-generate/issues/311)
+- **Reflection keeps the doc comment of a `fg::bytes` field.** For a named struct field with `#[facet(fg::bytes)]`, reflection took the doc comment of the field type, not of the field. The doc comment of such a field was lost, so the generated code did not show it. Reflection now takes the doc comment of the field, as it does for every other field. The doc comment of a field without `fg::bytes` does not change [#304](https://github.com/redbadger/facet-generate/issues/304)
 
 ## [0.22.6] - 2026-12-02
 

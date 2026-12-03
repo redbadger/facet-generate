@@ -675,7 +675,7 @@ impl RegistryBuilder {
             ContainerFormat::TupleStruct(formats, _doc) => formats.push(value),
             ContainerFormat::Struct(nameds, _doc) => nameds.push(Named {
                 name: field_display_name(field),
-                doc: field.shape().into(),
+                doc: field.into(),
                 value,
             }),
             _ => return false,
