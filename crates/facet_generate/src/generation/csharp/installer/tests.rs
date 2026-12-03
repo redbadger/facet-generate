@@ -1335,3 +1335,100 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
             .unwrap();
     }
 }
+
+/// A plugin that references a type that is not in the registry makes
+/// `generate` fail. The installer writes no file, not even `Unit.cs`, the
+/// runtime or an empty source file (#320).
+#[test]
+fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
+    use crate::generation::Error;
+
+    #[derive(Facet)]
+    struct App {
+        id: u32,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("Example.Types", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(ReferencesPlugin {
+            module: "Example.Types",
+            types: vec![QualifiedTypeName::namespaced(
+                "kit".to_string(),
+                "Presence".to_string(),
+            )],
+        })
+        .generate(&registry)
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        error
+            .to_string()
+            .ends_with("references `kit::Presence`, which is not a type in the registry"),
+        "{error}"
+    );
+    assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}
+
+/// The installer does not generate a namespace that an external package
+/// provides, so it does not check that namespace. An `Option<Option<T>>`
+/// there does not stop `generate`. The same field in a generated namespace
+/// fails (#321).
+#[test]
+fn an_option_of_an_option_in_an_external_namespace_is_not_checked() {
+    use crate as fg;
+    use crate::generation::Error;
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "shared")]
+    #[allow(dead_code, clippy::option_option)]
+    struct Ext {
+        value: Option<Option<u32>>,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct App {
+        e: Ext,
+    }
+
+    let registry = reflect!(App).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .external_packages(&[ExternalPackage {
+            for_namespace: "shared".to_string(),
+            module_name: None,
+            location: PackageLocation::Path("../Shared/Shared.csproj".to_string()),
+            version: None,
+        }])
+        .generate(&registry)
+        .unwrap();
+    assert_eq!(
+        files_in(dir.path()),
+        ["Example.csproj", "Example/Example.cs"]
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        error
+            .to_string()
+            .starts_with("C#: type `Ext` in namespace \"shared\" holds an `Option<Option<T>>`"),
+        "{error}"
+    );
+    assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}

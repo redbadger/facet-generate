@@ -51,14 +51,6 @@ pub(crate) struct ModulePlan<'r> {
     requalified: Registry,
 }
 
-impl ModulePlan<'_> {
-    /// The config the module is written with.
-    #[expect(dead_code, reason = "the installer reads it from the next commit")]
-    pub(crate) fn config(&self) -> &CodeGeneratorConfig {
-        &self.config
-    }
-}
-
 impl<'a> CodeGenerator<'a> for KotlinCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
         KotlinCodeGenerator::new(config)

@@ -58,7 +58,6 @@ pub(crate) struct ModulePlan<'r> {
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
-    #[expect(dead_code, reason = "the installer reads it from the next commit")]
     pub(crate) fn config(&self) -> &CodeGeneratorConfig {
         &self.config
     }
@@ -198,7 +197,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// Returns an error if an external namespace mapping is not valid, or
     /// maps a namespace that this module generates. It also returns an error
     /// if a plugin declares a reference to a type that is not in the registry.
-    pub(super) fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
+    fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
         self.csharp_config.check(self.config, registry)?;
         let mut config = self.config.clone();
         config.update_from(registry);
