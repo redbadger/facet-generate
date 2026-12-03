@@ -191,14 +191,8 @@ impl Installer {
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         self.check_external_namespaces()?;
         let modules = module::split(&self.package_name, registry);
-        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
-            .iter()
-            .filter(|(m, _)| !self.is_external(m.config()))
-            .map(|(m, registry)| {
-                let config = self.module_config(m.config().clone().with_parent(&self.package_name));
-                (config, registry)
-            })
-            .collect();
+        let generated =
+            install::nested_modules(&modules, &self.package_name, &self.external_packages);
         self.check_namespaces(&modules, &generated)?;
 
         // Plan each module that the installer generates. A plan checks the

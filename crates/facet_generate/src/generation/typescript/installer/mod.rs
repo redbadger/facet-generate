@@ -51,6 +51,9 @@ use crate::{
     },
 };
 
+/// The language name the collision errors begin with.
+const LANGUAGE: &str = "TypeScript";
+
 /// Installer for generated source files in TypeScript.
 ///
 /// # Examples
@@ -278,7 +281,6 @@ impl Installer {
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
     fn check_files(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
@@ -321,7 +323,6 @@ impl Installer {
     ///
     /// [`check_files`](Self::check_files) runs before this check.
     fn check_namespaces(&self, planned: &Planned) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         let Planned {
             split: config,
             registry,
@@ -395,7 +396,6 @@ impl Installer {
     /// Fails when a module is written to `serde.ts` beside the runtime (see
     /// [`check_files`](Self::check_files)).
     fn check_serde_file(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         // `./serde` resolves to `serde.ts` before `serde/index.ts`; the JSON
         // plugin's `./serde/json` is found either way.
         let installs_serde = !self.external_packages.contains_key(SERDE_NAMESPACE)
@@ -432,12 +432,7 @@ impl Installer {
     /// the namespace's, which is also its file name, so this sets the parent
     /// without `with_parent`.
     fn module_config(&self, config: &CodeGeneratorConfig) -> CodeGeneratorConfig {
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-        if config.module_name() != self.package_name {
-            updated_config.parent = Some(self.package_name.clone());
-        }
-        updated_config
+        install::flat_module_config(config, &self.package_name, &self.external_packages)
     }
 
     /// A generator for the module config `config`, with this installer's

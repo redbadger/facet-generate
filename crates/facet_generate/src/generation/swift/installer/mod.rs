@@ -60,6 +60,9 @@ use crate::{
     reflection::format::QualifiedTypeName,
 };
 
+/// The language name the collision errors begin with.
+const LANGUAGE: &str = "Swift";
+
 /// Writes a complete Swift package — runtime sources, per-module generated
 /// code, and a `Package.swift` manifest — to the configured output directory.
 ///
@@ -365,7 +368,6 @@ impl Installer {
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
     fn check_targets(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
@@ -417,8 +419,6 @@ impl Installer {
         modules: &BTreeMap<Module, Registry>,
         planned: &[Planned],
     ) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
-
         self.check_module_names(planned)?;
 
         let types: BTreeMap<&str, Vec<&QualifiedTypeName>> = modules
@@ -496,8 +496,6 @@ impl Installer {
     /// [`check_namespaces`](Self::check_namespaces)). `planned` holds the
     /// plan of each module that the installer generates.
     fn check_module_names(&self, planned: &[Planned]) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
-
         let imports_serde = planned.iter().any(|p| {
             self.plugins
                 .iter()
@@ -587,12 +585,7 @@ impl Installer {
     /// package as its parent when it is a namespaced module, which qualifies
     /// the ROOT types it references with the root package.
     fn module_config(&self, config: &CodeGeneratorConfig) -> CodeGeneratorConfig {
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-        if config.module_name() != self.package_name {
-            updated_config.parent = Some(self.package_name.clone());
-        }
-        updated_config
+        install::flat_module_config(config, &self.package_name, &self.external_packages)
     }
 
     /// The generator for a module whose config is `config`, with the

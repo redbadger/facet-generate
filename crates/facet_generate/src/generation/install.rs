@@ -1,5 +1,9 @@
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
+use std::collections::BTreeMap;
 use std::{collections::BTreeSet, path::Path};
 
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
+use crate::{Registry, generation::module::Module};
 use crate::{
     generation::{CodeGeneratorConfig, ExternalPackages, plugin::RuntimeFile},
     reflection::format::Namespace,
@@ -18,6 +22,55 @@ pub(crate) fn is_external(
         Namespace::Root => false,
         Namespace::Named(namespace) => external_packages.contains_key(namespace),
     }
+}
+
+/// The config that the Swift and TypeScript installers generate a module
+/// with: `config`, as split from the registry, with `external_packages`, and
+/// with `package_name` as its parent when it is a namespaced module.
+///
+/// The module keeps its name, so a namespaced module keeps the namespace as
+/// its name. The parent only records the root package, which the module
+/// refers to for the ROOT types it references. The Kotlin and C# installers
+/// nest a namespaced module under the root package instead, so its name
+/// changes (see [`nested_modules`]).
+#[cfg(any(feature = "swift", feature = "typescript"))]
+pub(crate) fn flat_module_config(
+    config: &CodeGeneratorConfig,
+    package_name: &str,
+    external_packages: &ExternalPackages,
+) -> CodeGeneratorConfig {
+    let mut updated_config = config.clone();
+    updated_config.external_packages = external_packages.clone();
+    if config.module_name() != package_name {
+        updated_config.parent = Some(package_name.to_string());
+    }
+    updated_config
+}
+
+/// The modules that the Kotlin and C# installers generate, in the order of
+/// `modules`, each with the config that its generator uses.
+///
+/// It skips each module that one of `external_packages` supplies (see
+/// [`is_external`]). It nests each other module under `package_name` with
+/// [`with_parent`](CodeGeneratorConfig::with_parent), so a namespaced module
+/// gets the name `<package_name>.<namespace>`. Each config gets
+/// `external_packages`. The Swift and TypeScript installers keep the module
+/// name and only record the parent instead (see [`flat_module_config`]).
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
+pub(crate) fn nested_modules<'m>(
+    modules: &'m BTreeMap<Module, Registry>,
+    package_name: &str,
+    external_packages: &ExternalPackages,
+) -> Vec<(CodeGeneratorConfig, &'m Registry)> {
+    modules
+        .iter()
+        .filter(|(m, _)| !is_external(external_packages, m.config()))
+        .map(|(m, registry)| {
+            let mut config = m.config().clone().with_parent(package_name);
+            config.external_packages = external_packages.clone();
+            (config, registry)
+        })
+        .collect()
 }
 
 /// Writes each of `files` into `install_dir` at its relative path, and
