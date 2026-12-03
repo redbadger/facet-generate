@@ -315,7 +315,8 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 - **`#[facet(opaque)]`.** The field is left out, as with `skip`. A newtype variant whose payload
   is opaque becomes a unit variant. Reflection does not look at the type of a skipped or opaque
   field, so either attribute keeps a field of an unsupported type out of the way. The field of a
-  newtype struct is the exception for `skip`.
+  newtype struct is the exception for `skip`. The one field of a newtype struct cannot be opaque,
+  because serde always writes that field. Reflection rejects such a struct (see below).
 - **Standard types that are structs.** A type facet describes as a plain struct is generated as
   one, under its Rust name: `Range<u32>` becomes a struct `Range` with `start` and `end`,
   `PhantomData<T>` a unit struct `PhantomData`, and `NonZeroU32` a newtype struct `NonZero`.
@@ -336,6 +337,10 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 - An enum marked `#[facet(untagged)]`, whether it is added itself or reached through a field
   ([`UntaggedEnum`](crate::error::Error::UntaggedEnum)):
   ``enum `Value` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation``.
+- A newtype struct whose one field is `#[facet(opaque)]`, whether it is added itself or reached
+  through a field ([`ReflectionError`](crate::error::Error::ReflectionError)). serde always
+  writes the field of a newtype struct, so no generated type can agree with Rust:
+  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]` ``.
 
 - A generic type used with two sets of type arguments:
   `unsupported generic type: Page<String>, the type may have already been used with different parameters`.

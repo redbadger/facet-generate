@@ -2,7 +2,7 @@ use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum Error {
-    #[error("problem reflecting type '{type_name:?}': {message}")]
+    #[error("problem reflecting type '{type_name}': {message}")]
     ReflectionError { type_name: String, message: String },
     #[error("incomplete reflection detected")]
     UnknownFormat,

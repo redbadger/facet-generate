@@ -1994,6 +1994,26 @@ fn newtype_struct_ignores_skip_on_its_field() {
     assert_eq!(bincode::serialize(&MyStruct(7)).unwrap(), [7]);
 }
 
+/// A newtype struct whose one field is opaque is an error when the type is added. serde always
+/// writes the field of a newtype struct, so no generated type can agree with Rust.
+#[test]
+fn newtype_struct_with_opaque_field_is_an_error() {
+    #[derive(Facet)]
+    struct Op(#[facet(opaque)] std::time::Duration);
+
+    #[derive(Facet)]
+    struct Holder {
+        op: Op,
+    }
+
+    let err = RegistryBuilder::new().add_type::<Op>().unwrap_err();
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]`");
+
+    // The error is the same if the struct is reached through a field.
+    let err = RegistryBuilder::new().add_type::<Holder>().unwrap_err();
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]`");
+}
+
 /// A tuple struct in which every field is skipped stays an empty `TupleStruct`, on purpose. serde
 /// writes it as an empty sequence (`[]` in JSON), not as a unit struct (`null`).
 #[test]

@@ -150,6 +150,14 @@ impl FieldPosition {
     }
 }
 
+/// The message of the [`Error::ReflectionError`] for a newtype struct whose one field is
+/// `#[facet(opaque)]`.
+const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[facet(opaque)]`, \
+    so the struct has no type to generate. serde always writes the field of a newtype struct, so \
+    the generated type can't leave it out. Change the field to a type that can be generated. Or, \
+    to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or \
+    `#[facet(opaque)]`";
+
 /// Whether the type of `field` is `()`.
 fn is_unit_field(field: &Field) -> bool {
     field.shape().type_identifier == "()"
@@ -544,8 +552,15 @@ impl RegistryBuilder {
                     struct_type.fields,
                     FieldPosition::NewTypeStruct,
                 )?;
-                // If the field is opaque, the format stays unknown, and `build` reports it.
-                let format = formats.pop().unwrap_or_default();
+                // The field is not left out by `skip`, so no format means that it is opaque. serde
+                // always writes the field of a newtype struct, so no generated type can agree
+                // with Rust, and the struct is an error.
+                let Some(format) = formats.pop() else {
+                    return Err(Error::ReflectionError {
+                        type_name: struct_name.to_string(),
+                        message: OPAQUE_NEWTYPE_FIELD.to_string(),
+                    });
+                };
                 ContainerFormat::NewTypeStruct(Box::new(format), shape.into())
             }
             StructKind::TupleStruct => {
