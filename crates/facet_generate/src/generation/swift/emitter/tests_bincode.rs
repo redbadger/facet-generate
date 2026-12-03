@@ -2569,7 +2569,7 @@ fn cycle_through_a_second_struct() {
 
     public struct A: Hashable, Equatable {
         public var name: String
-        public var b: B?
+        @Indirect public var b: B?
 
         public init(name: String, b: B?) {
             self.name = name
@@ -2613,7 +2613,7 @@ fn cycle_through_a_second_struct() {
 
     public struct B: Hashable, Equatable {
         public var id: UInt32
-        public var a: A
+        @Indirect public var a: A
 
         public init(id: UInt32, a: A) {
             self.id = id
@@ -2675,7 +2675,7 @@ fn cycle_through_three_structs() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct A: Hashable, Equatable {
-        public var b: B
+        @Indirect public var b: B
 
         public init(b: B) {
             self.b = b
@@ -2711,7 +2711,7 @@ fn cycle_through_three_structs() {
     }
 
     public struct B: Hashable, Equatable {
-        public var c: C
+        @Indirect public var c: C
 
         public init(c: C) {
             self.c = c
@@ -2747,7 +2747,7 @@ fn cycle_through_three_structs() {
     }
 
     public struct C: Hashable, Equatable {
-        public var a: A?
+        @Indirect public var a: A?
 
         public init(a: A?) {
             self.a = a
@@ -2865,7 +2865,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct Q: Equatable {
-        public var pair: (UInt8, R?)
+        @Indirect public var pair: (UInt8, R?)
 
         public init(pair: (UInt8, R?)) {
             self.pair = pair
@@ -2912,7 +2912,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     }
 
     public struct R: Equatable {
-        public var q: Q
+        @Indirect public var q: Q
 
         public init(q: Q) {
             self.q = q
@@ -3179,7 +3179,7 @@ fn same_name_in_another_namespace() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct Foo: Hashable, Equatable {
-        @Indirect public var other: Other.Foo
+        public var other: Other.Foo
 
         public init(other: Other.Foo) {
             self.other = other
@@ -3276,7 +3276,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct M: Hashable, Equatable {
-        public var n: N
+        @Indirect public var n: N
 
         public init(n: N) {
             self.n = n
@@ -3312,7 +3312,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct N: Hashable, Equatable {
-        public var value: M?
+        @Indirect public var value: M?
 
         public init(value: M?) {
             self.value = value
@@ -3353,7 +3353,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 
     public struct S: Hashable, Equatable {
         public var field0: UInt8
-        public var field1: U?
+        @Indirect public var field1: U?
 
         public init(field0: UInt8, field1: U?) {
             self.field0 = field0
@@ -3396,7 +3396,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct U: Hashable, Equatable {
-        public var s: S
+        @Indirect public var s: S
 
         public init(s: S) {
             self.s = s
@@ -3428,6 +3428,120 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
                 throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
             }
             return obj
+        }
+    }
+    "#);
+}
+
+/// A struct that holds itself and a second struct in one tuple field. The
+/// wrapper on that field breaks both cycles, so the second struct gets no
+/// `@Indirect`, as in 0.22.6.
+#[test]
+fn cycle_broken_by_a_field_that_holds_its_own_struct() {
+    #[derive(Facet)]
+    struct Node {
+        link: (u8, Option<Box<Node>>, Option<Box<Edge>>),
+    }
+
+    #[derive(Facet)]
+    struct Edge {
+        weight: u32,
+        to: Node,
+    }
+
+    let actual = emit!(Node as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Edge: Equatable {
+        public var weight: UInt32
+        public var to: Node
+
+        public init(weight: UInt32, to: Node) {
+            self.weight = weight
+            self.to = to
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u32(value: self.weight)
+            try self.to.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Edge {
+            try deserializer.increase_container_depth()
+            let weight = try deserializer.deserialize_u32()
+            let to = try Node.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return Edge(weight: weight, to: to)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Edge {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct Node: Equatable {
+        @Indirect public var link: (UInt8, Node?, Edge?)
+
+        public init(link: (UInt8, Node?, Edge?)) {
+            self.link = link
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u8(value: self.link.0)
+            try serializeOption(value: self.link.1, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializeOption(value: self.link.2, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Node {
+            try deserializer.increase_container_depth()
+            let linkField0 = try deserializer.deserialize_u8()
+            let linkField1 = try deserializeOption(deserializer: deserializer) { deserializer in
+                try Node.deserialize(deserializer: deserializer)
+            }
+            let linkField2 = try deserializeOption(deserializer: deserializer) { deserializer in
+                try Edge.deserialize(deserializer: deserializer)
+            }
+            let link = (linkField0, linkField1, linkField2)
+            try deserializer.decrease_container_depth()
+            return Node(link: link)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Node {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+
+        public static func == (lhs: Node, rhs: Node) -> Bool {
+            return lhs.link == rhs.link
         }
     }
     "#);

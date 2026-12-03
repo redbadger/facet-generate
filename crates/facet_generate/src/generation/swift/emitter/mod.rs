@@ -78,6 +78,7 @@ use crate::{
         swift::{
             conformance::{self, Conformance, NOT_HASHABLE},
             generator::SwiftCodeGenerator,
+            indirect::Indirection,
         },
     },
     reflection::format::{Doc, Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -90,7 +91,8 @@ use crate::{
 /// and `Equatable` respectively, in the spelling the emitter sees. Both sets
 /// are decided by a preprocessing pass over the whole registry when the
 /// [`Installer`](crate::generation::swift::Installer) generates the module,
-/// and over the module's own registry otherwise.
+/// and over the module's own registry otherwise. It also carries the members
+/// of the module's structs that need `@Indirect`.
 ///
 /// [`new`](Self::new) starts with no plugins; the installer adds its own with
 /// [`with_plugin`](Self::with_plugin).
@@ -107,6 +109,9 @@ pub struct Swift {
     /// Decided types that synthesize or manually implement `Equatable`
     /// conformance.
     pub(crate) equatable_types: BTreeSet<QualifiedTypeName>,
+    /// The members of the module's structs that need `@Indirect`, in
+    /// registry spelling.
+    pub(crate) indirection: Arc<Indirection>,
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<Self>>>,
 }
 
@@ -119,19 +124,28 @@ impl Swift {
     /// `registry` via fixed-point analysis and are unrelated to plugin
     /// selection. A type absent from `registry`, or in the namespace of one of
     /// the config's external packages, is assumed to conform to both.
+    ///
+    /// The members that need `@Indirect` are also found in `registry`.
     #[must_use]
     pub fn new(config: &CodeGeneratorConfig, registry: &Registry) -> Self {
         Self::decided_by(
             config,
             &Conformance::of(registry, &config.external_packages),
+            Arc::new(Indirection::of(registry)),
         )
     }
 
     /// Create a Swift language tag whose type sets come from `conformance`,
     /// decided over a registry that may be wider than this module's (the
     /// whole one, when the installer generates the module), respelled the way
-    /// the generator rewrites this module's type references.
-    pub(crate) fn decided_by(config: &CodeGeneratorConfig, conformance: &Conformance) -> Self {
+    /// the generator rewrites this module's type references. `indirection`
+    /// gives the members that need `@Indirect`, found in this module's
+    /// registry.
+    pub(crate) fn decided_by(
+        config: &CodeGeneratorConfig,
+        conformance: &Conformance,
+        indirection: Arc<Indirection>,
+    ) -> Self {
         let respell = |set: &BTreeSet<QualifiedTypeName>| -> BTreeSet<QualifiedTypeName> {
             set.iter()
                 .map(|name| SwiftCodeGenerator::requalify(config, name))
@@ -142,6 +156,7 @@ impl Swift {
             decided_types: respell(&conformance.decided),
             hashable_types: respell(&conformance.hashable),
             equatable_types: respell(&conformance.equatable),
+            indirection,
             plugins: vec![],
         }
     }
@@ -206,22 +221,6 @@ enum Usage {
     IndirectField,
     Parameter,
     Assignment,
-}
-
-// ---------------------------------------------------------------------------
-// Recursion / indirection helpers
-// ---------------------------------------------------------------------------
-
-/// Returns `true` if a struct field of this format would create an
-/// infinite-size value-type cycle back to the containing struct named
-/// `struct_name`.
-pub(crate) fn needs_indirect(format: &Format, struct_name: &str) -> bool {
-    match format {
-        Format::TypeName(qtn) => qtn.name == struct_name,
-        Format::Option(inner) => needs_indirect(inner, struct_name),
-        Format::Tuple(formats) => formats.iter().any(|f| needs_indirect(f, struct_name)),
-        _ => false,
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -352,6 +351,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
         decided_types: BTreeSet::new(),
         hashable_types: BTreeSet::new(),
         equatable_types: BTreeSet::new(),
+        indirection: Arc::default(),
         plugins: vec![],
     };
     let mut buf = Vec::new();
@@ -742,7 +742,7 @@ fn struct_<W: IndentWrite>(
     let mut w = w.block(Newlines::BOTH)?;
 
     for field in fields {
-        let usage = if has_plugins && needs_indirect(&field.value, name) {
+        let usage = if has_plugins && lang.indirection.needs_wrapper(container.name, &field.name) {
             Usage::IndirectField
         } else {
             Usage::Field

@@ -646,7 +646,6 @@ mod cross_recursion {
 /// Round-trips two structs that hold each other by value through bincode
 /// between Rust and the generated Swift (#309).
 #[test]
-#[ignore = "#309"]
 fn test_swift_bincode_runtime_on_cross_recursion() {
     use cross_recursion::{Head, sample};
 
@@ -678,6 +677,86 @@ print("Cross recursion roundtrip: PASSED")
             input = quote_bytes(&reference),
         ),
     );
+}
+
+/// A struct that holds itself and a second struct in one tuple field. The
+/// `@Indirect` wrapper on that field breaks both cycles, so the second struct
+/// has no wrapper and the JSON plugin synthesizes its coding. This built with
+/// 0.22.6 and must still build (#309).
+#[allow(clippy::unsafe_derive_deserialize)]
+mod cycle_broken_by_itself {
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Node {
+        pub link: (u8, Option<Box<Node>>, Option<Box<Edge>>),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Edge {
+        pub weight: u32,
+        pub to: Node,
+    }
+
+    pub fn sample() -> Node {
+        Node {
+            link: (
+                1,
+                Some(Box::new(Node {
+                    link: (2, None, None),
+                })),
+                Some(Box::new(Edge {
+                    weight: 3,
+                    to: Node {
+                        link: (4, None, None),
+                    },
+                })),
+            ),
+        }
+    }
+}
+
+/// Round-trips a struct that holds itself and a second struct in one tuple
+/// field through JSON between `serde_json` and the generated Swift (#309).
+#[test]
+fn test_swift_json_runtime_on_cycle_broken_by_itself() {
+    use cycle_broken_by_itself::{Node, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Node).unwrap())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Node.jsonDeserialize(input: input)
+let expected = Node(link: (1, Node(link: (2, nil, nil)), Edge(weight: 3, to: Node(link: (4, nil, nil)))))
+precondition(value == expected, "mismatch: \(value)")
+
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    for output in &outputs {
+        let value: Node = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+    }
 }
 
 /// Types exercising every shape the JSON plugin encodes, whose JSON is
