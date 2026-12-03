@@ -426,7 +426,13 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
             }
             (VariantFormat::Unit, VariantContext::SealedInterface(interface_name, index)) => {
                 let name = &variant_class_name(name);
-                data_object(w, name, Site::variant(interface_name, *index), doc, lang)?;
+                data_object(
+                    w,
+                    name,
+                    Site::variant(interface_name, *index, format),
+                    doc,
+                    lang,
+                )?;
             }
             (VariantFormat::Unit, VariantContext::EnumClass) => {
                 doc.write(w, lang)?;
@@ -453,7 +459,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                 data_class(
                     w,
                     &variant_class_name(name),
-                    Site::variant(interface_name, *index),
+                    Site::variant(interface_name, *index, format),
                     &variant_members(format),
                     doc,
                     lang,
@@ -469,7 +475,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                 data_class(
                     w,
                     &variant_class_name(name),
-                    Site::variant(interface_name, *index),
+                    Site::variant(interface_name, *index, format),
                     fields,
                     doc,
                     lang,
@@ -854,16 +860,25 @@ impl Emitter<Kotlin> for Format {
 }
 
 /// Where a `data object` or `data class` is declared: at the top level, for
-/// the container it renders, or nested in a `sealed interface` as a variant.
+/// the container it renders, or nested in a `sealed interface` as a variant
+/// with its index and its format.
 #[derive(Clone, Copy)]
 enum Site<'a> {
     TopLevel(&'a Container<'a>),
-    Variant { interface: &'a str, index: usize },
+    Variant {
+        interface: &'a str,
+        index: usize,
+        format: &'a VariantFormat,
+    },
 }
 
 impl<'a> Site<'a> {
-    const fn variant(interface: &'a str, index: usize) -> Self {
-        Self::Variant { interface, index }
+    const fn variant(interface: &'a str, index: usize, format: &'a VariantFormat) -> Self {
+        Self::Variant {
+            interface,
+            index,
+            format,
+        }
     }
 
     const fn interface(self) -> Option<&'a str> {
@@ -874,19 +889,22 @@ impl<'a> Site<'a> {
     }
 
     /// Calls `f` with the plugin context for a type named `name` declared
-    /// here: the container itself at the top level, and a variant `format`
-    /// with `fields` inside a `sealed interface`.
+    /// here: the container itself at the top level, and the variant with
+    /// `fields` inside a `sealed interface`.
     fn with_context<T>(
         self,
         name: &str,
-        format: &VariantFormat,
         fields: &[Named<Format>],
         lang: &Kotlin,
         f: impl FnOnce(&EmitContext) -> T,
     ) -> T {
         match self {
             Self::TopLevel(container) => f(&EmitContext::top_level(container, &lang.config)),
-            Self::Variant { interface, index } => {
+            Self::Variant {
+                interface,
+                index,
+                format,
+            } => {
                 let temp_name = QualifiedTypeName::root(name.to_string());
                 let temp_format = match format {
                     VariantFormat::Unit => ContainerFormat::UnitStruct(Doc::default()),
@@ -926,7 +944,7 @@ fn data_object<W: IndentWrite>(
 ) -> Result<()> {
     doc.write(w, lang)?;
 
-    site.with_context(name, &VariantFormat::Unit, &[], lang, |ctx| {
+    site.with_context(name, &[], lang, |ctx| {
         write_plugin_annotations(w, lang, ctx)?;
 
         write!(w, "data object {name}")?;
@@ -956,8 +974,7 @@ fn data_class<W: IndentWrite>(
 ) -> Result<()> {
     doc.write(w, lang)?;
 
-    let variant_format = VariantFormat::Struct(fields.to_vec());
-    site.with_context(name, &variant_format, fields, lang, |ctx| {
+    site.with_context(name, fields, lang, |ctx| {
         write_plugin_annotations(w, lang, ctx)?;
 
         writeln!(w, "data class {name}(")?;

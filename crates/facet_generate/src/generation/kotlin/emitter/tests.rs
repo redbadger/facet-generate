@@ -1203,3 +1203,68 @@ fn doc_comments_with_links() {
     }
     ");
 }
+
+/// Writes, above each variant of a `sealed interface`, the kind of the
+/// variant's format and the names of its fields, as the plugin hooks see them.
+#[derive(Debug)]
+struct VariantInfoProbe;
+
+impl EmitterPlugin<Kotlin> for VariantInfoProbe {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+        let Some(variant) = &ctx.variant else {
+            return vec![];
+        };
+        let format = match variant.format {
+            VariantFormat::Variable(_) => "Variable".to_string(),
+            VariantFormat::Unit => "Unit".to_string(),
+            VariantFormat::NewType(_) => "NewType".to_string(),
+            VariantFormat::Tuple(formats) => format!("Tuple({})", formats.len()),
+            VariantFormat::Struct(fields) => format!("Struct({})", fields.len()),
+        };
+        let fields: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
+        vec![format!(
+            "// format: {format}, fields: [{}]",
+            fields.join(", ")
+        )]
+    }
+}
+
+/// The `VariantInfo` of each variant has the variant's own format, and the
+/// fields as the `data class` declares them (#322).
+#[test]
+fn variant_info_has_the_format_of_the_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Unit,
+        NewType(u8),
+        Tuple(u8, String),
+        Struct { a: bool },
+    }
+
+    let actual = emit!(MyEnum as Kotlin with VariantInfoProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    sealed interface MyEnum {
+        // format: Unit, fields: []
+        data object Unit: MyEnum
+
+        // format: NewType, fields: [value]
+        data class NewType(
+            val value: UByte,
+        ) : MyEnum
+
+        // format: Tuple(2), fields: [field0, field1]
+        data class Tuple(
+            val field0: UByte,
+            val field1: String,
+        ) : MyEnum
+
+        // format: Struct(1), fields: [a]
+        data class Struct(
+            val a: Boolean,
+        ) : MyEnum
+    }
+    ");
+}

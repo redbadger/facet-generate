@@ -206,6 +206,10 @@ impl<'a> EmitContext<'a> {
 }
 
 /// Details about the enum / sealed-interface variant currently being emitted.
+///
+/// Only the Kotlin emitter calls the plugin hooks for each variant, so only a
+/// Kotlin plugin gets a `VariantInfo`. The Swift, TypeScript and C# emitters
+/// set [`EmitContext::variant`] to `None`.
 #[derive(Debug, Clone)]
 pub struct VariantInfo<'a> {
     /// The variant's own name (e.g. `"Ok"`, `"Err"`).
@@ -214,12 +218,15 @@ pub struct VariantInfo<'a> {
     /// Zero-based discriminant index used for binary serialization.
     pub index: usize,
 
-    /// The variant's payload format.
+    /// The variant's payload format, as the registry records it: `Unit`,
+    /// `NewType`, `Tuple` or `Struct`.
     pub format: &'a VariantFormat,
 
-    /// The fields of the variant (empty for unit / newtype variants encoded
-    /// as a single `value` field — the caller normalizes this before
-    /// constructing the info).
+    /// The members of the variant, as its generated class declares them.
+    ///
+    /// A unit variant has no members. A newtype variant has one member,
+    /// `value`. A tuple variant has one member for each element, `field0`,
+    /// `field1`, and so on. A struct variant has its fields.
     pub fields: &'a [Named<Format>],
 
     /// The name of the parent sealed interface / enum that owns this variant.
