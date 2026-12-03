@@ -762,8 +762,8 @@ pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
         && config
             .external_definitions
             .contains_key(config.root_package());
-    config.declared_type_names.contains(name)
-        || config.registry_type_names.iter().any(|declared| {
+    config.declared_type_names().contains(name)
+        || config.registry_type_names().iter().any(|declared| {
             declared.name == name
                 && match &declared.namespace {
                     Namespace::Named(namespace) => {

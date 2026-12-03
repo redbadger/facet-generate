@@ -212,7 +212,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// active, also adds `System` so that `Guid` resolves.
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let mut imports = vec!["using Facet.Runtime.Bincode;".to_string()];
-        if config.features.contains(&Feature::Uuid) {
+        if config.has_feature(Feature::Uuid) {
             imports.push("using System;".to_string());
         }
         imports
@@ -231,7 +231,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
         for (feature, helper) in [(Feature::Uuid, FEATURE_UUID), (Feature::Char, FEATURE_CHAR)] {
-            if config.features.contains(&feature) {
+            if config.has_feature(feature) {
                 write!(
                     w,
                     "{}",
@@ -247,7 +247,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let mut names: Vec<_> = config
-            .registry_type_names
+            .registry_type_names()
             .iter()
             .filter(|name| config.generates(name))
             .filter(|name| {
@@ -257,7 +257,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             .map(|name| format!("{}Bincode", name.name.to_upper_camel_case()))
             .collect();
         for (feature, name) in [(Feature::Uuid, "UuidSerde"), (Feature::Char, "CharSerde")] {
-            if config.features.contains(&feature) {
+            if config.has_feature(feature) {
                 names.push(name.to_string());
             }
         }

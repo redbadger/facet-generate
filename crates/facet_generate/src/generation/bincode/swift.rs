@@ -287,7 +287,7 @@ impl EmitterPlugin<Swift> for BincodePlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        for feature in &config.features {
+        for feature in config.features() {
             match feature {
                 Feature::OptionOfT => {
                     writeln!(w)?;

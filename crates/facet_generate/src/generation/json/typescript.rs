@@ -640,7 +640,7 @@ impl Codec<'_> {
                 }
                 let mut buf = Vec::new();
                 {
-                    let mut inner = IndentedWriter::new(&mut buf, self.config.indent);
+                    let mut inner = IndentedWriter::new(&mut buf, self.config.indent());
                     self.write_object(&mut inner, &[], fields, &holder)?;
                 }
                 Some(String::from_utf8(buf).expect("generated code is UTF-8"))

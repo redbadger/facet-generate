@@ -70,18 +70,30 @@ pub struct CodeGeneratorConfig {
     pub external_packages: ExternalPackages,
     pub comments: DocComments,
     pub package_manifest: bool,
+    /// The [`Feature`] flags of the module's registry.
+    ///
+    /// Populated by `update_from`. This field becomes private in 0.23. Read
+    /// it with [`has_feature`](Self::has_feature) or
+    /// [`features()`](Self::features()).
     pub features: BTreeSet<Feature>,
     /// The indentation style used when writing generated source code.
     ///
     /// Defaults to `IndentConfig::Space(4)`. Pass a custom value via
     /// [`with_indent`](Self::with_indent) if a different style is required
-    /// (e.g. tabs, or a different space width).
+    /// (e.g. tabs, or a different space width). Read it with
+    /// [`indent()`](Self::indent()).
     pub indent: IndentConfig,
     /// Which primitive/leaf format types are used in the registry.
     /// Populated by `update_from`. Used by TypeScript to emit type aliases.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`used_format_types()`](Self::used_format_types()).
     pub used_format_types: BTreeSet<String>,
     /// External namespaces actually referenced via `Format::TypeName` in the registry.
     /// Populated by `update_from`. Used to generate namespace import statements.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`referenced_namespaces()`](Self::referenced_namespaces()).
     pub referenced_namespaces: BTreeSet<String>,
     /// Every enum whose variants are all unit variants, in whichever module
     /// of the registry it lives.
@@ -94,6 +106,9 @@ pub struct CodeGeneratorConfig {
     /// it appears in the registry the emitter sees. Used by the C# Bincode
     /// plugin to dispatch enum-typed fields through
     /// `{TypeName}Bincode.Serialize(...)` helpers.
+    ///
+    /// This field becomes private in 0.23. Ask it with
+    /// [`is_unit_enum`](Self::is_unit_enum).
     pub unit_variant_enums: BTreeSet<QualifiedTypeName>,
     /// Every enum type, in whichever module of the registry it lives.
     ///
@@ -102,6 +117,9 @@ pub struct CodeGeneratorConfig {
     /// bincode/json plugins to branch `Format::TypeName` serialization: enums
     /// use standalone `serializeX(value, serializer)` functions while structs
     /// use `.serialize(serializer)`.
+    ///
+    /// This field becomes private in 0.23. Ask it with
+    /// [`is_enum`](Self::is_enum).
     pub enum_type_names: BTreeSet<QualifiedTypeName>,
     /// Every type name the generated module declares, in raw registry spelling:
     /// each container name, plus the variant names of every enum that has at
@@ -111,6 +129,9 @@ pub struct CodeGeneratorConfig {
     /// Populated by `update_from`. Used to decide whether a builtin type name
     /// the generated code would otherwise write bare (`Set`, `Map`, `String`,
     /// …) is shadowed by a declaration and must be written fully qualified.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`declared_type_names()`](Self::declared_type_names()).
     pub declared_type_names: BTreeSet<String>,
     /// Every container in the registry this module was split from, in raw
     /// registry spelling (unlike the enum sets, these keys are not respelled).
@@ -120,6 +141,9 @@ pub struct CodeGeneratorConfig {
     /// a C# namespace sees the types of its enclosing namespace, and a Swift
     /// module sees those of every module it imports — to decide whether it
     /// shadows a builtin type name.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`registry_type_names()`](Self::registry_type_names()).
     pub registry_type_names: BTreeSet<QualifiedTypeName>,
 }
 
@@ -566,6 +590,64 @@ impl CodeGeneratorConfig {
     pub fn is_unit_enum(&self, name: &QualifiedTypeName) -> bool {
         self.unit_variant_enums.contains(name)
     }
+
+    /// Whether the module's registry uses `feature` (see
+    /// [`features`](Self::features())).
+    #[must_use]
+    pub fn has_feature(&self, feature: Feature) -> bool {
+        self.features.contains(&feature)
+    }
+
+    /// The [`Feature`] flags of the module's registry, which
+    /// [`update_from`](Self::update_from) records.
+    #[must_use]
+    pub const fn features(&self) -> &BTreeSet<Feature> {
+        &self.features
+    }
+
+    /// The indentation style for the generated source code.
+    #[must_use]
+    pub const fn indent(&self) -> IndentConfig {
+        self.indent
+    }
+
+    /// The keys of the leaf formats that the module's registry uses (for
+    /// example `"bool"`, `"uint32"` or `"seq"`), which
+    /// [`update_from`](Self::update_from) records.
+    #[must_use]
+    pub const fn used_format_types(&self) -> &BTreeSet<String> {
+        &self.used_format_types
+    }
+
+    /// The named namespaces, other than the module's own, that the module
+    /// references. The names are in registry spelling.
+    ///
+    /// [`update_from`](Self::update_from) records each namespace that a
+    /// `Format::TypeName` in the registry references. The generators also
+    /// record the namespaces of the types that a plugin references.
+    #[must_use]
+    pub const fn referenced_namespaces(&self) -> &BTreeSet<String> {
+        &self.referenced_namespaces
+    }
+
+    /// The names of the types that the module declares, in registry spelling
+    /// and without a namespace.
+    ///
+    /// Each container name is in the set. The variant names of each enum that
+    /// has a variant with data are in the set too, because Kotlin and C# nest
+    /// those variants as classes and records.
+    #[must_use]
+    pub const fn declared_type_names(&self) -> &BTreeSet<String> {
+        &self.declared_type_names
+    }
+
+    /// Every container in the registry from which the module was split, in
+    /// registry spelling. Unlike the names that [`is_enum`](Self::is_enum)
+    /// takes, these names are not respelled.
+    #[must_use]
+    pub const fn registry_type_names(&self) -> &BTreeSet<QualifiedTypeName> {
+        &self.registry_type_names
+    }
 }
 
 /// Every type the formats of `registry` reference, in registry spelling.
@@ -777,6 +859,49 @@ mod tests {
         // Container names, plus the variants of the data-carrying enum — but
         // not `UnitOnly`, which becomes an enum constant rather than a type.
         assert_eq!(names, ["DataEnum", "Err", "Ok", "Set", "UnitEnum"]);
+    }
+
+    #[test]
+    fn accessors_read_the_derived_sets() {
+        let other_status = QualifiedTypeName::namespaced("other".to_string(), "Status".to_string());
+        let item = QualifiedTypeName::root("Item".to_string());
+        let registry = Registry::from([(
+            item.clone(),
+            ContainerFormat::Struct(
+                vec![
+                    Named::new(&Format::Uuid, "id".to_string()),
+                    Named::new(&Format::Seq(Box::new(Format::U32)), "counts".to_string()),
+                    Named::new(&Format::TypeName(other_status), "status".to_string()),
+                ],
+                Doc::default(),
+            ),
+        )]);
+
+        let mut config =
+            CodeGeneratorConfig::new("test".to_string()).with_indent(IndentConfig::Tab);
+        config.update_from(&registry);
+
+        assert!(config.has_feature(Feature::Uuid));
+        assert!(config.has_feature(Feature::ListOfT));
+        assert!(!config.has_feature(Feature::MapOfT));
+        assert_eq!(config.features(), &config.features);
+        assert!(matches!(config.indent(), IndentConfig::Tab));
+        assert_eq!(
+            config.used_format_types().iter().collect::<Vec<_>>(),
+            ["seq", "uint32", "uuid"]
+        );
+        assert_eq!(
+            config.referenced_namespaces().iter().collect::<Vec<_>>(),
+            ["other"]
+        );
+        assert_eq!(
+            config.declared_type_names().iter().collect::<Vec<_>>(),
+            ["Item"]
+        );
+        assert_eq!(
+            config.registry_type_names().iter().collect::<Vec<_>>(),
+            [&item]
+        );
     }
 
     fn unit_enum() -> ContainerFormat {

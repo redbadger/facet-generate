@@ -362,11 +362,11 @@ pub(crate) const RULES: NamingRules = NamingRules {
 /// sees because its namespace is nested inside the root module's.
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
     config
-        .declared_type_names
+        .declared_type_names()
         .iter()
         .chain(
             config
-                .registry_type_names
+                .registry_type_names()
                 .iter()
                 .filter(|declared| declared.namespace == Namespace::Root)
                 .map(|declared| &declared.name),

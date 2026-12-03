@@ -211,7 +211,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     ///
     /// Returns an error if writing to `out` fails.
     pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
-        let w = &mut IndentedWriter::new(out, self.config.indent);
+        let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = self.lang(plan);
 
@@ -244,7 +244,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();
             write_module_header(
-                &mut IndentedWriter::new(&mut header, config.indent),
+                &mut IndentedWriter::new(&mut header, config.indent()),
                 config,
                 &lang,
                 imports,

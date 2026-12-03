@@ -161,7 +161,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     ///
     /// Returns an error if writing to `out` fails.
     pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
-        let w = &mut IndentedWriter::new(out, self.config.indent);
+        let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = self.lang(plan);
 

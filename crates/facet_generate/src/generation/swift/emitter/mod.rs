@@ -277,7 +277,7 @@ pub(crate) fn base_imports(config: &CodeGeneratorConfig) -> Vec<String> {
         .keys()
         .map(|ns| ns.to_upper_camel_case())
         .collect();
-    if config.features.contains(&Feature::Uuid) {
+    if config.has_feature(Feature::Uuid) {
         imports.push("Foundation".to_string());
     }
     imports

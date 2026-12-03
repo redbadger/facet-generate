@@ -891,7 +891,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         ];
 
         // Feature-driven imports
-        for feature in &config.features {
+        for feature in config.features() {
             match feature {
                 // A UUID is written through `Bytes`; `import java.util.UUID`
                 // is the emitter's.
@@ -935,7 +935,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        for feature in &config.features {
+        for feature in config.features() {
             match feature {
                 Feature::ListOfT => {
                     write!(w, "{}", qualified(FEATURE_LIST_OF_T, config))?;

@@ -106,7 +106,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.features.contains(&Feature::Char) {
+        if config.has_feature(Feature::Char) {
             writeln!(w)?;
             write!(
                 w,
