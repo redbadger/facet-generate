@@ -2986,3 +2986,250 @@ fn test_namespace_action_helper_methods() {
         .is_explicit()
     );
 }
+
+// The positions below ignore a field's own `fg::namespace`. This is the behaviour of today, and
+// issue #313 plans to change it. The referenced type takes the namespace of the container.
+
+#[test]
+fn tuple_variant_field_ignores_its_own_namespace() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Parent {
+        Value(#[facet(fg::namespace = "other_namespace")] Child, u8),
+    }
+
+    // Today the attribute has no effect. Issue #313 plans to change this.
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
+    ? namespace: ROOT
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
+    ? namespace: ROOT
+      name: Parent
+    : ENUM:
+        - 0:
+            Value:
+              - TUPLE:
+                  - TYPENAME:
+                      namespace: ROOT
+                      name: Child
+                  - U8
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+#[test]
+fn tuple_struct_field_ignores_its_own_namespace() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    struct Parent(#[facet(fg::namespace = "other_namespace")] Child, u8);
+
+    // Today the attribute has no effect. Issue #313 plans to change this.
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
+    ? namespace: ROOT
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
+    ? namespace: ROOT
+      name: Parent
+    : TUPLESTRUCT:
+        - - TYPENAME:
+              namespace: ROOT
+              name: Child
+          - U8
+        - []
+    ");
+}
+
+#[test]
+fn newtype_struct_field_ignores_its_own_namespace() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    struct Parent(#[facet(fg::namespace = "other_namespace")] Child);
+
+    // Today the attribute has no effect. Issue #313 plans to change this.
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
+    ? namespace: ROOT
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
+    ? namespace: ROOT
+      name: Parent
+    : NEWTYPESTRUCT:
+        - TYPENAME:
+            namespace: ROOT
+            name: Child
+        - []
+    ");
+}
+
+#[test]
+fn struct_field_of_a_wrapping_type_ignores_its_own_namespace() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(Child);
+
+    #[derive(Facet)]
+    struct Parent {
+        #[facet(fg::namespace = "other_namespace")]
+        optional: Option<Child>,
+        #[facet(fg::namespace = "other_namespace")]
+        tuple: (Child, u8),
+        #[facet(fg::namespace = "other_namespace")]
+        wrapped: Wrapper,
+    }
+
+    // Today the attribute has no effect on a field whose type is an `Option`, an anonymous tuple
+    // or a transparent wrapper. Issue #313 plans to change this.
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
+    ? namespace: ROOT
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
+    ? namespace: ROOT
+      name: Parent
+    : STRUCT:
+        - - optional:
+              - OPTION:
+                  TYPENAME:
+                    namespace: ROOT
+                    name: Child
+              - []
+          - tuple:
+              - TUPLE:
+                  - TYPENAME:
+                      namespace: ROOT
+                      name: Child
+                  - U8
+              - []
+          - wrapped:
+              - TYPENAME:
+                  namespace: ROOT
+                  name: Child
+              - []
+        - []
+    ");
+}
+
+#[test]
+fn variant_ignores_its_own_namespace() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Parent {
+        #[facet(fg::namespace = "other_namespace")]
+        Value(Child),
+    }
+
+    // Today the attribute has no effect on a variant. Issue #313 plans to change this.
+    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
+    ? namespace: ROOT
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
+    ? namespace: ROOT
+      name: Parent
+    : ENUM:
+        - 0:
+            Value:
+              - NEWTYPE:
+                  TYPENAME:
+                    namespace: ROOT
+                    name: Child
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+// Reflection does not parse an ignored `fg::namespace`, so a value that is not an identifier
+// gives no error in an ignored position. In a position that obeys it, the same value is an error.
+#[test]
+fn ignored_field_namespace_is_not_parsed() {
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(Child);
+
+    #[derive(Facet)]
+    struct TupleStruct(#[facet(fg::namespace = "not an identifier")] Child, u8);
+
+    #[derive(Facet)]
+    struct NewTypeStruct(#[facet(fg::namespace = "not an identifier")] Child);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum TupleVariant {
+        Value(#[facet(fg::namespace = "not an identifier")] Child, u8),
+    }
+
+    #[derive(Facet)]
+    struct WrappingFields {
+        #[facet(fg::namespace = "not an identifier")]
+        optional: Option<Child>,
+        #[facet(fg::namespace = "not an identifier")]
+        tuple: (Child, u8),
+        #[facet(fg::namespace = "not an identifier")]
+        wrapped: Wrapper,
+    }
+
+    #[derive(Facet)]
+    struct NamedField {
+        #[facet(fg::namespace = "not an identifier")]
+        child: Child,
+    }
+
+    // Today these give no error. Issue #313 plans to change this.
+    assert!(reflect!(TupleStruct).is_ok());
+    assert!(reflect!(NewTypeStruct).is_ok());
+    assert!(reflect!(TupleVariant).is_ok());
+    assert!(reflect!(WrappingFields).is_ok());
+
+    insta::assert_snapshot!(reflect!(NamedField).unwrap_err(), @"failed to add type NamedField: invalid namespace identifier");
+}

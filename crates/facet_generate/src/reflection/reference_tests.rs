@@ -1147,6 +1147,37 @@ fn where_an_unsupported_scalar_shape_is_reported() {
     assert!(registry.is_empty());
 }
 
+/// For a type that can't be generated, `format_of` gives a `ReflectionError`. The error has the
+/// name and the message of the unsupported type within the type.
+#[test]
+fn format_of_errors_for_an_unsupported_type() {
+    let builder = RegistryBuilder::new();
+    insta::assert_debug_snapshot!(builder.format_of::<*const u8>(), @r#"
+    Err(
+        ReflectionError {
+            type_name: "*const T",
+            message: "Scalar type is not supported: Pointer(Raw(ValuePointerType { mutable: false, wide: false, target: Shape { type_identifier: \"u8\", ty: Primitive(Numeric(Integer { signed: false })), layout: Sized(«1 align 1»), def: Scalar, .. } }))",
+        },
+    )
+    "#);
+    insta::assert_debug_snapshot!(builder.format_of::<Vec<Result<u8, String>>>(), @r#"
+    Err(
+        ReflectionError {
+            type_name: "Result<u8, String>",
+            message: "Type is not supported",
+        },
+    )
+    "#);
+    insta::assert_debug_snapshot!(builder.format_of::<Option<std::time::Duration>>(), @r#"
+    Err(
+        ReflectionError {
+            type_name: "Duration",
+            message: "Scalar type is not supported",
+        },
+    )
+    "#);
+}
+
 /// A field whose type is a `#[facet(transparent)]` enum reflects as it does without the attribute,
 /// rather than panicking (#225).
 #[test]

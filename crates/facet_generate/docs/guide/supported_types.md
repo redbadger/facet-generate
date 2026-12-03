@@ -309,10 +309,23 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   plugin it is not, and the output does not compile.
 - **`#[facet(transparent)]`.** A newtype marked transparent is replaced by the type it wraps,
   through any number of layers, and gets no declaration of its own.
-- **`#[facet(skip)]`.** The field or variant is left out.
+- **`#[facet(skip)]`.** The field or variant is left out. A newtype variant whose payload is
+  skipped becomes a unit variant, as in serde. On the one field of a newtype struct, `skip` has
+  no effect, because serde also writes that field.
 - **`#[facet(opaque)]`.** The field is left out, as with `skip`. A newtype variant whose payload
   is opaque becomes a unit variant. Reflection does not look at the type of a skipped or opaque
-  field, so either attribute keeps a field of an unsupported type out of the way.
+  field, so either attribute keeps a field of an unsupported type out of the way. The field of a
+  newtype struct is the exception for `skip`. The one field of a newtype struct cannot be opaque,
+  because serde always writes that field. Reflection rejects such a struct (see below).
+- **`#[facet(fg::namespace = "...")]` on a field.** The type that the field refers to goes in
+  that namespace, not in the namespace of the container. The attribute applies on a field of a
+  struct with named fields, on a field of a struct variant, and on the payload of a newtype
+  variant. It has no effect in these positions, and reflection does not read its value there:
+  - a field of a struct with named fields, if the field type is an `Option`, an anonymous tuple
+    or a transparent wrapper
+  - a field of a tuple struct or a newtype struct
+  - a field of a tuple variant
+  - a variant
 - **Standard types that are structs.** A type facet describes as a plain struct is generated as
   one, under its Rust name: `Range<u32>` becomes a struct `Range` with `start` and `end`,
   `PhantomData<T>` a unit struct `PhantomData`, and `NonZeroU32` a newtype struct `NonZero`.
@@ -333,6 +346,10 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 - An enum marked `#[facet(untagged)]`, whether it is added itself or reached through a field
   ([`UntaggedEnum`](crate::error::Error::UntaggedEnum)):
   ``enum `Value` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation``.
+- A newtype struct whose one field is `#[facet(opaque)]`, whether it is added itself or reached
+  through a field ([`ReflectionError`](crate::error::Error::ReflectionError)). serde always
+  writes the field of a newtype struct, so no generated type can agree with Rust:
+  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]` ``.
 
 - A generic type used with two sets of type arguments:
   `unsupported generic type: Page<String>, the type may have already been used with different parameters`.
