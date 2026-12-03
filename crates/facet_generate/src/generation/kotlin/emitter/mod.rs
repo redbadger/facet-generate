@@ -68,6 +68,7 @@ use crate::{
         module::Module,
         naming::{qualify_helper, sanitize_identifier},
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
+        shape::{Shape, container_doc},
     },
     reflection::format::{ContainerFormat, Doc, Format, Named, QualifiedTypeName, VariantFormat},
 };
@@ -327,42 +328,22 @@ impl Emitter<Kotlin> for Container<'_> {
             format,
             ..
         } = self;
-        match format {
-            ContainerFormat::UnitStruct(doc) => {
-                data_object(w, name, Site::TopLevel(self), doc, lang)?;
-            }
-            ContainerFormat::NewTypeStruct(format, doc) => {
-                data_class(
-                    w,
-                    name,
-                    Site::TopLevel(self),
-                    &[Named::new(format, "value".to_string())],
-                    doc,
-                    lang,
-                )?;
-            }
-            ContainerFormat::TupleStruct(formats, doc) => {
-                data_class(w, name, Site::TopLevel(self), &named(formats), doc, lang)?;
-            }
-            ContainerFormat::Struct(fields, doc) => {
-                if fields.is_empty() {
-                    data_object(w, name, Site::TopLevel(self), doc, lang)?;
-                } else {
-                    data_class(w, name, Site::TopLevel(self), fields, doc, lang)?;
-                }
-            }
-            ContainerFormat::Enum(variants, _, doc) => {
-                let variant_list: Vec<_> = variants.values().cloned().collect();
-
-                let all_unit_variants = variants
-                    .values()
-                    .all(|variant| matches!(variant.value, VariantFormat::Unit));
-
-                if all_unit_variants {
+        let shape = Shape::of_container(format);
+        let doc = container_doc(format);
+        match shape {
+            Shape::Enum(variants) => {
+                if shape.all_unit() {
                     enum_class(w, name, variants, doc, lang, self)?;
                 } else {
+                    let variant_list: Vec<_> = variants.values().cloned().collect();
                     sealed_interface(w, name, &variant_list, doc, lang, self)?;
                 }
+            }
+            Shape::Unit | Shape::Struct([]) => {
+                data_object(w, name, Site::TopLevel(self), doc, lang)?;
+            }
+            Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
+                data_class(w, name, Site::TopLevel(self), &shape.members(), doc, lang)?;
             }
         }
 
@@ -462,31 +443,18 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                     write!(w, "{prefix} {name_upper}")?;
                 }
             }
-            (
-                VariantFormat::NewType(inner),
-                VariantContext::SealedInterface(interface_name, index),
-            ) => {
-                data_class(
-                    w,
-                    &variant_class_name(name),
-                    Site::variant(interface_name, *index),
-                    &[Named::new(inner, "value".to_string())],
-                    doc,
-                    lang,
-                )?;
-            }
             (VariantFormat::NewType(_format), VariantContext::EnumClass) => {
                 unreachable!("NewType variants are not supported in enum classes")
             }
             (
-                VariantFormat::Tuple(formats),
+                VariantFormat::NewType(_) | VariantFormat::Tuple(_),
                 VariantContext::SealedInterface(interface_name, index),
             ) => {
                 data_class(
                     w,
                     &variant_class_name(name),
                     Site::variant(interface_name, *index),
-                    &named(formats),
+                    &variant_members(format),
                     doc,
                     lang,
                 )?;
@@ -768,9 +736,7 @@ pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
         match container {
             ContainerFormat::Struct(fields, _) => check_fields(owner, fields)?,
             ContainerFormat::Enum(variants, _, _) => {
-                let unit_enum = variants
-                    .values()
-                    .all(|v| matches!(v.value, VariantFormat::Unit));
+                let unit_enum = Shape::of_container(container).all_unit();
                 let names = variants.values().map(|v| v.name.as_str());
                 if unit_enum {
                     check(owner, "variant", names, enum_constant_name)?;
@@ -1135,12 +1101,12 @@ fn write_plugin_annotations<W: IndentWrite>(
     Ok(())
 }
 
-fn named<Format: Clone>(formats: &[Format]) -> Vec<Named<Format>> {
-    formats
-        .iter()
-        .enumerate()
-        .map(|(i, f)| Named::new(f, format!("field{i}")))
-        .collect()
+/// The members of the newtype or tuple variant `format`, as its `data class`
+/// declares them.
+fn variant_members(format: &VariantFormat) -> Vec<Named<Format>> {
+    Shape::of_variant(format)
+        .expect("placeholders should not get this far")
+        .members()
 }
 
 #[cfg(test)]

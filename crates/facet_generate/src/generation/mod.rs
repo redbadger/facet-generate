@@ -106,6 +106,9 @@ pub(crate) mod collision;
 )]
 pub(crate) mod install;
 
+/// The shape of a container or a variant, and the names of its members.
+pub(crate) mod shape;
+
 /// String literals in generated code, escaped for each language.
 #[cfg(any(feature = "swift", feature = "kotlin", feature = "csharp"))]
 pub(crate) mod literal;

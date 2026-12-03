@@ -77,7 +77,7 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
-use super::{CodeGeneratorConfig, Container, indent::IndentWrite};
+use super::{CodeGeneratorConfig, Container, indent::IndentWrite, shape::Shape};
 use crate::Registry;
 #[cfg(any(
     feature = "swift",
@@ -197,24 +197,11 @@ impl<'a> EmitContext<'a> {
     /// - **`UnitStruct`** / **`Enum`**: returns an empty slice.
     #[must_use]
     pub fn fields(&self) -> Vec<Named<Format>> {
-        use crate::reflection::format::ContainerFormat;
-
         if let Some(v) = &self.variant {
             return v.fields.to_vec();
         }
 
-        match self.container.format {
-            ContainerFormat::UnitStruct(_) | ContainerFormat::Enum(_, _, _) => vec![],
-            ContainerFormat::NewTypeStruct(format, _) => {
-                vec![Named::new(format, "value".to_string())]
-            }
-            ContainerFormat::TupleStruct(formats, _) => formats
-                .iter()
-                .enumerate()
-                .map(|(i, f)| Named::new(f, format!("field{i}")))
-                .collect(),
-            ContainerFormat::Struct(fields, _) => fields.clone(),
-        }
+        Shape::of_container(self.container.format).members()
     }
 }
 

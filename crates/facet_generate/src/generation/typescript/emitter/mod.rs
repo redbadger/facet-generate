@@ -59,6 +59,7 @@ use crate::{
         module::Module,
         naming::qualify_helper,
         plugin::{EmitContext, EmitterPlugin, collect_from_plugins},
+        shape::{Shape, container_doc},
     },
     reflection::format::{
         ContainerFormat, Doc, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
@@ -232,22 +233,8 @@ impl Emitter<TypeScript> for Container<'_> {
             return output_enum_container(w, self, name, variants, tagging, doc, lang);
         }
 
-        let (fields, doc): (Vec<Named<Format>>, &Doc) = match format {
-            ContainerFormat::UnitStruct(doc) => (vec![], doc),
-            ContainerFormat::NewTypeStruct(format, doc) => {
-                (vec![Named::new(format.as_ref(), "value".to_string())], doc)
-            }
-            ContainerFormat::TupleStruct(formats, doc) => (
-                formats
-                    .iter()
-                    .enumerate()
-                    .map(|(i, f)| Named::new(f, format!("field{i}")))
-                    .collect(),
-                doc,
-            ),
-            ContainerFormat::Struct(fields, doc) => (fields.clone(), doc),
-            ContainerFormat::Enum(_, _, _) => unreachable!("handled above"),
-        };
+        let fields = Shape::of_container(format).members();
+        let doc = container_doc(format);
 
         let ctx = EmitContext::top_level(self, &lang.config);
         output_struct_or_variant(w, &ctx, name, &fields, doc, lang)?;
@@ -611,8 +598,8 @@ fn write_variant_type_expr<W: std::io::Write>(
                 )?;
             } else {
                 write!(w, r#"{{ {tag_field}: "{variant_name}""#)?;
-                for (i, f) in formats.iter().enumerate() {
-                    write!(w, "; field{i}: {}", quote_type(f, lang))?;
+                for (name, f) in Shape::Tuple(formats).member_refs() {
+                    write!(w, "; {name}: {}", quote_type(f, lang))?;
                 }
                 write!(w, " }}")?;
             }
@@ -693,8 +680,8 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
                     let types: Vec<String> = formats.iter().map(|f| quote_type(f, lang)).collect();
                     writeln!(w, "{content}: [{}];", types.join(", "))?;
                 } else {
-                    for (i, f) in formats.iter().enumerate() {
-                        writeln!(w, "field{i}: {};", quote_type(f, lang))?;
+                    for (name, f) in Shape::Tuple(formats).member_refs() {
+                        writeln!(w, "{name}: {};", quote_type(f, lang))?;
                     }
                 }
             }
@@ -765,13 +752,12 @@ fn write_variant_constructor<W: std::io::Write>(
             (format!("value: {type_str}"), obj)
         }
         VariantFormat::Tuple(formats) => {
-            let params: Vec<String> = formats
+            let members = Shape::Tuple(formats).member_refs();
+            let params: Vec<String> = members
                 .iter()
-                .enumerate()
-                .map(|(i, f)| format!("field{i}: {}", quote_type(f, lang)))
+                .map(|(name, f)| format!("{name}: {}", quote_type(f, lang)))
                 .collect();
-            let field_names: Vec<String> =
-                (0..formats.len()).map(|i| format!("field{i}")).collect();
+            let field_names: Vec<&str> = members.iter().map(|(name, _)| name.as_ref()).collect();
             let obj = if let Some(content) = content_field {
                 format!(
                     r#"{{ {tag_field}: "{variant_name}", {content}: [{}] }}"#,

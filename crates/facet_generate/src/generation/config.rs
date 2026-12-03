@@ -35,9 +35,7 @@ use thiserror::Error;
 use crate::{
     Registry,
     generation::indent::IndentConfig,
-    reflection::format::{
-        ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName, VariantFormat,
-    },
+    reflection::format::{ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName},
 };
 
 /// Code generation options meant to be supported by all languages.
@@ -592,8 +590,7 @@ pub(crate) fn registry_references(registry: &Registry) -> BTreeSet<QualifiedType
 
 /// Returns `true` for an enum whose variants are all unit variants.
 fn is_unit_only(format: &ContainerFormat) -> bool {
-    matches!(format, ContainerFormat::Enum(variants, _, _)
-        if variants.values().all(|v| matches!(v.value, VariantFormat::Unit)))
+    super::shape::Shape::of_container(format).all_unit()
 }
 
 /// The settings of a generation run, in one value: the package name, the
@@ -706,7 +703,7 @@ pub struct ExternalPackage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reflection::format::{Doc, EnumTagging, Named, QualifiedTypeName};
+    use crate::reflection::format::{Doc, EnumTagging, Named, QualifiedTypeName, VariantFormat};
 
     #[test]
     fn with_parent() {

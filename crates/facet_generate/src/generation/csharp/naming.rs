@@ -13,6 +13,7 @@ use crate::{
     generation::{
         config::CodeGeneratorConfig,
         naming::{EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, qualify},
+        shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
 };
@@ -494,21 +495,11 @@ pub(crate) fn variant_properties<'a>(
     variant: &'a Named<VariantFormat>,
 ) -> Vec<(String, &'a Format)> {
     let record = variant_record_name(enum_name, &variant.name);
-    let members: Vec<(String, &Format)> = match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
-        VariantFormat::Unit => vec![],
-        VariantFormat::NewType(format) => vec![("value".to_string(), format.as_ref())],
-        VariantFormat::Tuple(formats) => formats
-            .iter()
-            .enumerate()
-            .map(|(index, format)| (format!("field{index}"), format))
-            .collect(),
-        VariantFormat::Struct(fields) => fields
-            .iter()
-            .map(|field| (field.name.clone(), &field.value))
-            .collect(),
+    let Some(shape) = Shape::of_variant(&variant.value) else {
+        unreachable!("placeholders should not get this far")
     };
-    members
+    shape
+        .member_refs()
         .into_iter()
         .map(|(member, format)| (property_in(&record, &member), format))
         .collect()
