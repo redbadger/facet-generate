@@ -65,11 +65,7 @@ impl ModulePlan<'_> {
 
 impl<'a> CodeGenerator<'a> for CSharpCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
-        Self {
-            config,
-            csharp_config: CSharpConfig::default(),
-            plugins: vec![],
-        }
+        CSharpCodeGenerator::new(config)
     }
 
     fn write_output<W: Write>(&mut self, writer: &mut W, registry: &Registry) -> Result<()> {

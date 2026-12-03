@@ -68,11 +68,7 @@ impl ModulePlan<'_> {
 
 impl<'a> CodeGenerator<'a> for SwiftCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
-        Self {
-            config,
-            plugins: vec![],
-            conformance: None,
-        }
+        SwiftCodeGenerator::new(config)
     }
 
     fn write_output<W: std::io::Write>(

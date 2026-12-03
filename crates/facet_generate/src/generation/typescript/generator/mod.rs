@@ -57,10 +57,7 @@ impl ModulePlan<'_> {
 
 impl<'a> CodeGenerator<'a> for TypeScriptCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
-        Self {
-            config,
-            plugins: vec![],
-        }
+        TypeScriptCodeGenerator::new(config)
     }
 
     fn write_output<W: Write>(&mut self, writer: &mut W, registry: &Registry) -> Result<()> {
