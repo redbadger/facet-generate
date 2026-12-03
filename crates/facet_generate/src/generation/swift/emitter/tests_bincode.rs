@@ -2544,3 +2544,891 @@ fn one_element_tuples_are_their_element() {
     }
     "#);
 }
+
+// ---------------------------------------------------------------------------
+// Value-type cycles and `@Indirect` (#309)
+// ---------------------------------------------------------------------------
+
+/// Two structs that hold each other by value, with an `Option` on one edge.
+#[test]
+fn cycle_through_a_second_struct() {
+    #[derive(Facet)]
+    struct A {
+        name: String,
+        b: Option<Box<B>>,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        id: u32,
+        a: A,
+    }
+
+    let actual = emit!(A as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct A: Hashable, Equatable {
+        public var name: String
+        public var b: B?
+
+        public init(name: String, b: B?) {
+            self.name = name
+            self.b = b
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_str(value: self.name)
+            try serializeOption(value: self.b, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> A {
+            try deserializer.increase_container_depth()
+            let name = try deserializer.deserialize_str()
+            let b = try deserializeOption(deserializer: deserializer) { deserializer in
+                try B.deserialize(deserializer: deserializer)
+            }
+            try deserializer.decrease_container_depth()
+            return A(name: name, b: b)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> A {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct B: Hashable, Equatable {
+        public var id: UInt32
+        public var a: A
+
+        public init(id: UInt32, a: A) {
+            self.id = id
+            self.a = a
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u32(value: self.id)
+            try self.a.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> B {
+            try deserializer.increase_container_depth()
+            let id = try deserializer.deserialize_u32()
+            let a = try A.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return B(id: id, a: a)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> B {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A cycle through three structs, with an `Option` on one edge only.
+#[test]
+fn cycle_through_three_structs() {
+    #[derive(Facet)]
+    struct A {
+        b: B,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        c: C,
+    }
+
+    #[derive(Facet)]
+    struct C {
+        a: Option<Box<A>>,
+    }
+
+    let actual = emit!(A as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct A: Hashable, Equatable {
+        public var b: B
+
+        public init(b: B) {
+            self.b = b
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.b.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> A {
+            try deserializer.increase_container_depth()
+            let b = try B.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return A(b: b)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> A {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct B: Hashable, Equatable {
+        public var c: C
+
+        public init(c: C) {
+            self.c = c
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.c.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> B {
+            try deserializer.increase_container_depth()
+            let c = try C.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return B(c: c)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> B {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct C: Hashable, Equatable {
+        public var a: A?
+
+        public init(a: A?) {
+            self.a = a
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializeOption(value: self.a, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> C {
+            try deserializer.increase_container_depth()
+            let a = try deserializeOption(deserializer: deserializer) { deserializer in
+                try A.deserialize(deserializer: deserializer)
+            }
+            try deserializer.decrease_container_depth()
+            return C(a: a)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> C {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A struct that holds itself through a tuple field.
+#[test]
+fn cycle_through_a_tuple_field() {
+    #[derive(Facet)]
+    struct P {
+        pair: (u8, Option<Box<P>>),
+    }
+
+    let actual = emit!(P as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct P: Equatable {
+        @Indirect public var pair: (UInt8, P?)
+
+        public init(pair: (UInt8, P?)) {
+            self.pair = pair
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u8(value: self.pair.0)
+            try serializeOption(value: self.pair.1, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> P {
+            try deserializer.increase_container_depth()
+            let pairField0 = try deserializer.deserialize_u8()
+            let pairField1 = try deserializeOption(deserializer: deserializer) { deserializer in
+                try P.deserialize(deserializer: deserializer)
+            }
+            let pair = (pairField0, pairField1)
+            try deserializer.decrease_container_depth()
+            return P(pair: pair)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> P {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+
+        public static func == (lhs: P, rhs: P) -> Bool {
+            return lhs.pair == rhs.pair
+        }
+    }
+    "#);
+}
+
+/// Two structs that hold each other, one of them through a tuple field.
+#[test]
+fn cycle_through_a_tuple_field_and_a_second_struct() {
+    #[derive(Facet)]
+    struct Q {
+        pair: (u8, Option<Box<R>>),
+    }
+
+    #[derive(Facet)]
+    struct R {
+        q: Q,
+    }
+
+    let actual = emit!(Q as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Q: Equatable {
+        public var pair: (UInt8, R?)
+
+        public init(pair: (UInt8, R?)) {
+            self.pair = pair
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u8(value: self.pair.0)
+            try serializeOption(value: self.pair.1, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Q {
+            try deserializer.increase_container_depth()
+            let pairField0 = try deserializer.deserialize_u8()
+            let pairField1 = try deserializeOption(deserializer: deserializer) { deserializer in
+                try R.deserialize(deserializer: deserializer)
+            }
+            let pair = (pairField0, pairField1)
+            try deserializer.decrease_container_depth()
+            return Q(pair: pair)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Q {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+
+        public static func == (lhs: Q, rhs: Q) -> Bool {
+            return lhs.pair == rhs.pair
+        }
+    }
+
+    public struct R: Equatable {
+        public var q: Q
+
+        public init(q: Q) {
+            self.q = q
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.q.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> R {
+            try deserializer.increase_container_depth()
+            let q = try Q.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return R(q: q)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> R {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// An enum is always `indirect`, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_an_enum() {
+    #[derive(Facet)]
+    struct A {
+        e: E,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum E {
+        V(Box<A>),
+    }
+
+    let actual = emit!(A as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct A: Hashable, Equatable {
+        public var e: E
+
+        public init(e: E) {
+            self.e = e
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.e.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> A {
+            try deserializer.increase_container_depth()
+            let e = try E.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return A(e: e)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> A {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    indirect public enum E: Hashable, Equatable {
+        case v(A)
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .v(let x):
+                try serializer.serialize_variant_index(value: 0)
+                try x.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> E {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 0:
+                let x = try A.deserialize(deserializer: deserializer)
+                try deserializer.decrease_container_depth()
+                return .v(x)
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for E: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> E {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// An array is on the heap, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_a_vec() {
+    #[derive(Facet)]
+    struct T {
+        children: Vec<T>,
+    }
+
+    let actual = emit!(T as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct T: Hashable, Equatable {
+        public var children: [T]
+
+        public init(children: [T]) {
+            self.children = children
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializeArray(value: self.children, serializer: serializer) { item, serializer in
+                try item.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> T {
+            try deserializer.increase_container_depth()
+            let children = try deserializeArray(deserializer: deserializer) { deserializer in
+                try T.deserialize(deserializer: deserializer)
+            }
+            try deserializer.decrease_container_depth()
+            return T(children: children)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> T {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A dictionary is on the heap, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_a_map() {
+    #[derive(Facet)]
+    struct M {
+        children: BTreeMap<String, M>,
+    }
+
+    let actual = emit!(M as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct M: Hashable, Equatable {
+        public var children: [String: M]
+
+        public init(children: [String: M]) {
+            self.children = children
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializeMap(value: self.children, serializer: serializer) { key, value, serializer in
+                try serializer.serialize_str(value: key)
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> M {
+            try deserializer.increase_container_depth()
+            let children = try deserializeMap(deserializer: deserializer) { deserializer in
+                let key = try deserializer.deserialize_str()
+                let value = try M.deserialize(deserializer: deserializer)
+                return (key, value)
+            }
+            try deserializer.decrease_container_depth()
+            return M(children: children)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> M {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A field whose type has the same name as its struct, in another namespace,
+/// is not a cycle.
+#[test]
+fn same_name_in_another_namespace() {
+    mod other {
+        use crate as fg;
+        use facet::Facet;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "other")]
+        pub struct Foo {
+            pub x: u8,
+        }
+    }
+
+    #[derive(Facet)]
+    struct Foo {
+        other: other::Foo,
+    }
+
+    let actual = emit!(Foo as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Foo: Hashable, Equatable {
+        @Indirect public var other: Other.Foo
+
+        public init(other: Other.Foo) {
+            self.other = other
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.other.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Foo {
+            try deserializer.increase_container_depth()
+            let other = try Other.Foo.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return Foo(other: other)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Foo {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct Foo: Hashable, Equatable {
+        public var x: UInt8
+
+        public init(x: UInt8) {
+            self.x = x
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u8(value: self.x)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Foo {
+            try deserializer.increase_container_depth()
+            let x = try deserializer.deserialize_u8()
+            try deserializer.decrease_container_depth()
+            return Foo(x: x)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Foo {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A newtype struct and a tuple struct, each on a cycle through a second
+/// struct.
+#[test]
+fn cycle_through_a_newtype_and_a_tuple_struct() {
+    #[derive(Facet)]
+    struct N(Option<Box<M>>);
+
+    #[derive(Facet)]
+    struct M {
+        n: N,
+    }
+
+    #[derive(Facet)]
+    struct S(u8, Option<Box<U>>);
+
+    #[derive(Facet)]
+    struct U {
+        s: S,
+    }
+
+    let actual = emit!(N, S as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct M: Hashable, Equatable {
+        public var n: N
+
+        public init(n: N) {
+            self.n = n
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.n.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> M {
+            try deserializer.increase_container_depth()
+            let n = try N.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return M(n: n)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> M {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct N: Hashable, Equatable {
+        public var value: M?
+
+        public init(value: M?) {
+            self.value = value
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializeOption(value: self.value, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> N {
+            try deserializer.increase_container_depth()
+            let value = try deserializeOption(deserializer: deserializer) { deserializer in
+                try M.deserialize(deserializer: deserializer)
+            }
+            try deserializer.decrease_container_depth()
+            return N(value: value)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> N {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct S: Hashable, Equatable {
+        public var field0: UInt8
+        public var field1: U?
+
+        public init(field0: UInt8, field1: U?) {
+            self.field0 = field0
+            self.field1 = field1
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.serialize_u8(value: self.field0)
+            try serializeOption(value: self.field1, serializer: serializer) { value, serializer in
+                try value.serialize(serializer: serializer)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> S {
+            try deserializer.increase_container_depth()
+            let field0 = try deserializer.deserialize_u8()
+            let field1 = try deserializeOption(deserializer: deserializer) { deserializer in
+                try U.deserialize(deserializer: deserializer)
+            }
+            try deserializer.decrease_container_depth()
+            return S(field0: field0, field1: field1)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> S {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct U: Hashable, Equatable {
+        public var s: S
+
+        public init(s: S) {
+            self.s = s
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try self.s.serialize(serializer: serializer)
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> U {
+            try deserializer.increase_container_depth()
+            let s = try S.deserialize(deserializer: deserializer)
+            try deserializer.decrease_container_depth()
+            return U(s: s)
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> U {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}

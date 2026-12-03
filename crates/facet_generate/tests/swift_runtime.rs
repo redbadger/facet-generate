@@ -610,6 +610,76 @@ print("Empty tuples roundtrip: PASSED")
     );
 }
 
+/// Two structs that hold each other by value. Only the `Option` in `Head`
+/// keeps the value finite, so Swift needs `@Indirect` on a member of the
+/// cycle (#309).
+mod cross_recursion {
+    use facet::Facet;
+    use serde::Serialize;
+
+    #[derive(Facet, Serialize)]
+    pub struct Head {
+        pub label: String,
+        pub tail: Option<Box<Tail>>,
+    }
+
+    #[derive(Facet, Serialize)]
+    pub struct Tail {
+        pub depth: u32,
+        pub head: Head,
+    }
+
+    pub fn sample() -> Head {
+        Head {
+            label: "a".to_string(),
+            tail: Some(Box::new(Tail {
+                depth: 1,
+                head: Head {
+                    label: "b".to_string(),
+                    tail: None,
+                },
+            })),
+        }
+    }
+}
+
+/// Round-trips two structs that hold each other by value through bincode
+/// between Rust and the generated Swift (#309).
+#[test]
+#[ignore = "#309"]
+fn test_swift_bincode_runtime_on_cross_recursion() {
+    use cross_recursion::{Head, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&facet_generate::reflect!(Head).unwrap())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Head.bincodeDeserialize(input: input)
+let expected = Head(label: "a", tail: Tail(depth: 1, head: Head(label: "b", tail: nil)))
+precondition(value == expected, "mismatch: \(value)")
+for output in [try value.bincodeSerialize(), try expected.bincodeSerialize()] {{
+    precondition(output == input, "roundtrip failed:\n  \(input)\n  \(output)")
+}}
+
+print("Cross recursion roundtrip: PASSED")
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+}
+
 /// Types exercising every shape the JSON plugin encodes, whose JSON is
 /// `serde_json`'s: the Swift side must read it and write JSON that reads
 /// back to the same Rust value.
