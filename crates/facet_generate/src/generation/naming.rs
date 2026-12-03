@@ -10,7 +10,7 @@
 //! `Default` becomes the Swift case `default` and only then is escaped to
 //! `` `default` ``.
 
-use std::{borrow::Cow, io};
+use std::{borrow::Cow, collections::BTreeMap, fmt, io};
 
 use super::shape::Shape;
 use crate::{
@@ -140,7 +140,10 @@ impl NamingRules {
 
     /// The identifier of the member `member` of `owner`, by the field
     /// `member_identifier`.
-    #[cfg_attr(not(any(feature = "csharp", feature = "typescript")), allow(dead_code))]
+    #[cfg_attr(
+        not(any(feature = "kotlin", feature = "csharp", feature = "typescript")),
+        allow(dead_code)
+    )]
     pub(crate) fn member_identifier(&self, owner: Owner<'_>, member: &str) -> String {
         (self.member_identifier)(owner, member)
     }
@@ -435,6 +438,90 @@ fn check_leading_digit(what: &str, name: &str, owner: &str, rules: &NamingRules)
              #[facet(rename = \"...\")] to a name that starts with a letter",
             lang = rules.language,
         )));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Two names that become one identifier
+// ---------------------------------------------------------------------------
+
+/// Finds the first two names of one owner that become one identifier.
+///
+/// Give it each name with its identifier, in the order of the registry, with
+/// [`check`](Self::check). [`check_distinct`] does this for a whole list.
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+pub(crate) struct Distinct<'r, O> {
+    rules: &'r NamingRules,
+    noun: &'static str,
+    owner: O,
+    what: &'static str,
+    seen: BTreeMap<String, String>,
+}
+
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+impl<'r, O: fmt::Display> Distinct<'r, O> {
+    /// A detector for the names of `owner`, each of which is a `noun`
+    /// (`"field"` or `"variant"`).
+    ///
+    /// The error names `owner` as it displays, and the identifier as `what`
+    /// followed by the identifier in backticks. So `what` is empty, or a noun
+    /// phrase with a space at its end, such as `"the property "`.
+    pub(crate) fn new(
+        rules: &'r NamingRules,
+        noun: &'static str,
+        owner: O,
+        what: &'static str,
+    ) -> Self {
+        Self {
+            rules,
+            noun,
+            owner,
+            what,
+            seen: BTreeMap::new(),
+        }
+    }
+
+    /// Records `name`, whose identifier is `identifier`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`io::ErrorKind::InvalidInput`] naming the two names, if an
+    /// earlier name has the same identifier.
+    pub(crate) fn check(&mut self, name: &str, identifier: String) -> io::Result<()> {
+        if let Some(first) = self.seen.get(&identifier) {
+            return Err(invalid(format!(
+                "{lang}: {noun}s `{first}` and `{name}` of {owner} would both become \
+                 {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",
+                lang = self.rules.language,
+                noun = self.noun,
+                owner = self.owner,
+                what = self.what,
+            )));
+        }
+        self.seen.insert(identifier, name.to_string());
+        Ok(())
+    }
+}
+
+/// Rejects the first two of `names` that become one identifier. Each item is
+/// a Rust name and its identifier. The other arguments are those of
+/// [`Distinct::new`].
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the two names.
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+pub(crate) fn check_distinct<'a>(
+    rules: &NamingRules,
+    noun: &'static str,
+    owner: impl fmt::Display,
+    what: &'static str,
+    names: impl IntoIterator<Item = (&'a str, String)>,
+) -> io::Result<()> {
+    let mut distinct = Distinct::new(rules, noun, owner, what);
+    for (name, identifier) in names {
+        distinct.check(name, identifier)?;
     }
     Ok(())
 }

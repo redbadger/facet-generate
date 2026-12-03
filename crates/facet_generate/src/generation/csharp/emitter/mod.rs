@@ -55,12 +55,10 @@
 //! ```
 
 use super::naming::{
-    self, backing_field, builtin, enum_member_name, format_qualified_type_name, global_name,
-    struct_properties, variant_properties, variant_record_name,
+    self, backing_field, builtin, format_qualified_type_name, global_name, variant_properties,
 };
 use std::{
     borrow::Cow,
-    collections::BTreeMap,
     io::{Result, Write},
     sync::Arc,
 };
@@ -75,6 +73,7 @@ use crate::{
         collision::{TypeName, VariantName},
         indent::{IndentWrite, Newlines},
         module::Module,
+        naming::{Distinct, Owner, check_distinct},
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
@@ -464,9 +463,9 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
 /// through its `global::` name, and a positional property named like one is
 /// declared again with `new`: otherwise the record would take the inherited
 /// nested type for the property (CS8866). A record named like the enum is
-/// renamed, by [`variant_record_name`], and a property named like its own
-/// record is renamed, by [`variant_properties`]. None of these changes a
-/// record that doesn't clash.
+/// renamed, by [`variant_record_name`](naming::variant_record_name), and a
+/// property named like its own record is renamed, by [`variant_properties`].
+/// None of these changes a record that doesn't clash.
 fn write_variant_records<W: IndentWrite>(
     w: &mut W,
     name: &str,
@@ -776,22 +775,24 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// - Two variants of one data enum that get the same C# record name.
 /// - Two variants of one unit enum that get the same C# `enum` member name.
 ///
-/// The property names come from [`struct_properties`] and
-/// [`variant_properties`], so this check sees each rename that they make. Both
-/// `keys` and `keys_` become `Keys`. In `struct Keys`, the field `keys` becomes
-/// `Keys_`, because it has the name of its struct, and `keys_` becomes `Keys_`
-/// too. C# rejects a class with two members of the same name (CS0102). The
+/// The property names come from the member identifier of
+/// [`naming::RULES`], as in [`struct_properties`](naming::struct_properties)
+/// and [`variant_properties`], so this check sees each rename that they make.
+/// Both `keys` and `keys_` become `Keys`. In `struct Keys`, the field `keys`
+/// becomes `Keys_`, because it has the name of its struct, and `keys_` becomes
+/// `Keys_` too. C# rejects a class with two members of the same name (CS0102). The
 /// backing fields of the properties come from the same names, so this check
 /// covers them too.
 ///
-/// The record names come from [`variant_record_name`]. In `enum Event`, the
+/// The record names come from
+/// [`variant_record_name`](naming::variant_record_name). In `enum Event`, the
 /// variant `Event` becomes the record `Event_`, and a variant `Event_` becomes
 /// `Event_` too.
 ///
 /// A unit enum is a C# `enum`, and its member names come from
-/// [`enum_member_name`]. A member can have the name of its enum, so in
-/// `enum Color`, the variants `Color` and `Color_` both become the member
-/// `Color`.
+/// [`enum_member_name`](naming::enum_member_name). A member can have the name
+/// of its enum, so in `enum Color`, the variants `Color` and `Color_` both
+/// become the member `Color`.
 ///
 /// Run before anything is written, so a registry that fails produces no
 /// output.
@@ -803,78 +804,60 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// the type or the struct variant that holds them, and the namespace of that
 /// type or of the enum.
 pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
-    fn check<'a>(
-        owner: impl std::fmt::Display,
-        fields: impl IntoIterator<Item = &'a str>,
-        properties: impl IntoIterator<Item = String>,
+    use naming::RULES;
+
+    fn check_fields(
+        owner: Owner<'_>,
+        display: impl std::fmt::Display,
+        fields: &[Named<Format>],
     ) -> Result<()> {
-        let mut seen = BTreeMap::new();
-        for (field, property) in fields.into_iter().zip(properties) {
-            if let Some(first) = seen.insert(property.clone(), field) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "C#: fields `{first}` and `{field}` of {owner} would both become the \
-                         property `{property}`; rename one of them with \
-                         #[facet(rename = \"...\")]"
-                    ),
-                ));
-            }
-        }
-        Ok(())
+        check_distinct(
+            &RULES,
+            "field",
+            display,
+            "the property ",
+            fields
+                .iter()
+                .map(|f| (f.name.as_str(), RULES.member_identifier(owner, &f.name))),
+        )
     }
 
     for (name, container) in registry {
         let owner = &name.name;
         match container {
-            ContainerFormat::Struct(fields, _) => check(
-                TypeName(name),
-                fields.iter().map(|f| f.name.as_str()),
-                struct_properties(owner, fields),
-            )?,
+            ContainerFormat::Struct(fields, _) => {
+                check_fields(Owner::Container(owner), TypeName(name), fields)?;
+            }
             ContainerFormat::Enum(variants, _, _) => {
                 if Shape::of_container(container).all_unit() {
                     // A unit enum is a C# `enum`, not a record hierarchy.
-                    let mut members = BTreeMap::new();
-                    for variant in variants.values() {
-                        let member = enum_member_name(&variant.name);
-                        if let Some(first) = members.insert(member.clone(), &variant.name) {
-                            return Err(std::io::Error::new(
-                                std::io::ErrorKind::InvalidInput,
-                                format!(
-                                    "C#: variants `{first}` and `{second}` of {owner} would \
-                                     both become the enum member `{member}`; rename one of \
-                                     them with #[facet(rename = \"...\")]",
-                                    second = variant.name,
-                                    owner = TypeName(name),
-                                ),
-                            ));
-                        }
-                    }
+                    check_distinct(
+                        &RULES,
+                        "variant",
+                        TypeName(name),
+                        "the enum member ",
+                        variants.values().map(|v| {
+                            (
+                                v.name.as_str(),
+                                RULES.variant_identifier(owner, &v.name, true),
+                            )
+                        }),
+                    )?;
                     continue;
                 }
-                let mut records = BTreeMap::new();
+                // The fields of a struct variant are checked as soon as its
+                // record is, before the records of the variants after it.
+                let mut records = Distinct::new(&RULES, "variant", TypeName(name), "the record ");
                 for variant in variants.values() {
-                    let record = variant_record_name(owner, &variant.name);
-                    if let Some(first) = records.insert(record.clone(), &variant.name) {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidInput,
-                            format!(
-                                "C#: variants `{first}` and `{second}` of {owner} would both \
-                                 become the record `{record}`; rename one of them with \
-                                 #[facet(rename = \"...\")]",
-                                second = variant.name,
-                                owner = TypeName(name),
-                            ),
-                        ));
-                    }
+                    records.check(
+                        &variant.name,
+                        RULES.variant_identifier(owner, &variant.name, false),
+                    )?;
                     if let VariantFormat::Struct(fields) = &variant.value {
-                        check(
+                        check_fields(
+                            Owner::Variant(owner, &variant.name),
                             VariantName(name, &variant.name),
-                            fields.iter().map(|f| f.name.as_str()),
-                            variant_properties(owner, variant)
-                                .into_iter()
-                                .map(|(p, _)| p),
+                            fields,
                         )?;
                     }
                 }

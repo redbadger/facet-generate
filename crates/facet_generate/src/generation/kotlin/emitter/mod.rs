@@ -64,7 +64,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter, Feature,
         indent::{IndentWrite, Newlines},
         module::Module,
-        naming::qualify_helper,
+        naming::{Owner, check_distinct, qualify_helper},
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
         shape::{Shape, container_doc},
     },
@@ -682,51 +682,47 @@ pub(crate) fn check_tuple_sizes(registry: &Registry) -> Result<()> {
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
 /// naming the first two names that collide.
 pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
-    fn check<'a>(
-        owner: &str,
-        what: &str,
-        names: impl IntoIterator<Item = &'a str>,
-        identifier: impl Fn(&str) -> String,
-    ) -> Result<()> {
-        let mut seen = BTreeMap::new();
-        for name in names {
-            let ident = identifier(name);
-            if let Some(first) = seen.insert(ident.clone(), name) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "Kotlin: {what}s `{first}` and `{name}` of `{owner}` would both become \
-                         `{ident}`; rename one of them with #[facet(rename = \"...\")]"
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-    fn check_fields(owner: &str, fields: &[Named<Format>]) -> Result<()> {
-        check(
-            owner,
+    use naming::RULES;
+
+    fn check_fields(owner: Owner<'_>, display: &str, fields: &[Named<Format>]) -> Result<()> {
+        check_distinct(
+            &RULES,
             "field",
-            fields.iter().map(|f| f.name.as_str()),
-            field_name,
+            format_args!("`{display}`"),
+            "",
+            fields
+                .iter()
+                .map(|f| (f.name.as_str(), RULES.member_identifier(owner, &f.name))),
         )
     }
 
     for (name, container) in registry {
         let owner = &name.name;
         match container {
-            ContainerFormat::Struct(fields, _) => check_fields(owner, fields)?,
+            ContainerFormat::Struct(fields, _) => {
+                check_fields(Owner::Container(owner), owner, fields)?;
+            }
             ContainerFormat::Enum(variants, _, _) => {
-                let unit_enum = Shape::of_container(container).all_unit();
-                let names = variants.values().map(|v| v.name.as_str());
-                if unit_enum {
-                    check(owner, "variant", names, enum_constant_name)?;
-                } else {
-                    check(owner, "variant", names, variant_class_name)?;
-                }
+                let all_unit = Shape::of_container(container).all_unit();
+                check_distinct(
+                    &RULES,
+                    "variant",
+                    format_args!("`{owner}`"),
+                    "",
+                    variants.values().map(|v| {
+                        (
+                            v.name.as_str(),
+                            RULES.variant_identifier(owner, &v.name, all_unit),
+                        )
+                    }),
+                )?;
                 for variant in variants.values() {
                     if let VariantFormat::Struct(fields) = &variant.value {
-                        check_fields(&format!("{owner}::{}", variant.name), fields)?;
+                        check_fields(
+                            Owner::Variant(owner, &variant.name),
+                            &format!("{owner}::{}", variant.name),
+                            fields,
+                        )?;
                     }
                 }
             }
