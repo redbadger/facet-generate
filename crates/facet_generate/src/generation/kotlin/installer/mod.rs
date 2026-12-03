@@ -22,6 +22,7 @@
 //!    encoding, or external package references), and JAR manifest metadata.
 
 use std::{
+    collections::BTreeMap,
     io::Write as _,
     path::{Path, PathBuf},
     sync::Arc,
@@ -40,7 +41,7 @@ use crate::{
         config::package_url_path,
         install,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan},
-        module,
+        module::{self, Module},
         plugin::EmitterPlugin,
         registry_references,
     },
@@ -155,8 +156,20 @@ impl Installer {
     /// of an enum or two fields of a struct would get the same identifier.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
+        let planned = self.prepare(&modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `modules` are the modules split from the registry.
+    ///
+    /// This function does not write to the file system.
+    fn prepare<'m>(
+        &self,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
         let generated =
-            install::nested_modules(&modules, &self.package_name, &self.external_packages);
+            install::nested_modules(modules, &self.package_name, &self.external_packages);
         self.check_namespaces(&generated)?;
 
         // Plan each module that the installer generates. A plan asks each
@@ -172,6 +185,13 @@ impl Installer {
             KotlinCodeGenerator::validate(&p.plan)?;
         }
 
+        Ok(planned)
+    }
+
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -180,7 +200,7 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             self.write_module(&p.config, &p.plan)?;
         }
 

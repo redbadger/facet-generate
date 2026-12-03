@@ -194,15 +194,27 @@ impl Installer {
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
-        self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
-        self.check_files(&modules)?;
+        let planned = self.prepare(&modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `modules` are the modules split from the registry.
+    ///
+    /// This function does not write to the file system.
+    fn prepare<'m>(
+        &self,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_typescript_version()?;
+        self.check_files(modules)?;
 
         // Plan each module that the installer generates. A plan asks each
         // plugin for its referenced types, one time for each module. The
         // names that a module imports are checked as soon as it is planned.
         let mut planned = Vec::new();
-        for (m, module_registry) in &modules {
+        for (m, module_registry) in modules {
             if self.is_external(m.config()) {
                 continue;
             }
@@ -223,6 +235,13 @@ impl Installer {
             TypeScriptCodeGenerator::validate(&p.plan)?;
         }
 
+        Ok(planned)
+    }
+
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -231,7 +250,7 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             self.write_module(p.split.module_name(), &p.config, &p.plan)?;
         }
 

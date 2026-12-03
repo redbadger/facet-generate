@@ -189,11 +189,23 @@ impl Installer {
     /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the JSON runtime has no converter.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
-        self.check_external_namespaces()?;
         let modules = module::split(&self.package_name, registry);
+        let planned = self.prepare(&modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `modules` are the modules split from the registry.
+    ///
+    /// This function does not write to the file system.
+    fn prepare<'m>(
+        &self,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_external_namespaces()?;
         let generated =
-            install::nested_modules(&modules, &self.package_name, &self.external_packages);
-        self.check_namespaces(&modules, &generated)?;
+            install::nested_modules(modules, &self.package_name, &self.external_packages);
+        self.check_namespaces(modules, &generated)?;
 
         // Plan each module that the installer generates. A plan checks the
         // external namespace mappings and asks each plugin for its referenced
@@ -207,13 +219,20 @@ impl Installer {
                 plan,
             });
         }
-        self.check_references(&modules, &planned)?;
+        self.check_references(modules, &planned)?;
 
         // The checks of each module, before anything is written.
         for p in &planned {
             self.generator(&p.config).validate(&p.plan)?;
         }
 
+        Ok(planned)
+    }
+
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
         // An external serde package supplies the whole runtime, Unit.cs
         // included. Otherwise Unit.cs is required even with no plugins,
         // because Format::Unit maps to the C# Unit struct in generated type
@@ -229,7 +248,7 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             self.write_module(&p.config, &p.plan)?;
         }
 

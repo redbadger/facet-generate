@@ -284,7 +284,23 @@ impl Installer {
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
-        self.check_targets(&modules)?;
+        let planned = self.prepare(registry, &modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `registry` is the whole registry, and `modules` are the
+    /// modules split from it.
+    ///
+    /// This function does not write to the file system. It records the
+    /// conformance and the dependencies of each target in the installer,
+    /// because [`check_acyclic`](Self::check_acyclic) reads them.
+    fn prepare<'m>(
+        &mut self,
+        registry: &Registry,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_targets(modules)?;
 
         // Decide conformance over the whole registry, because a module's types
         // can hold types from other modules.
@@ -293,7 +309,7 @@ impl Installer {
         // Plan each module that the installer generates. A plan asks each
         // plugin for its referenced types, one time for each module.
         let mut planned = Vec::new();
-        for (m, module_registry) in &modules {
+        for (m, module_registry) in modules {
             if self.is_external(m.config()) {
                 continue;
             }
@@ -307,7 +323,7 @@ impl Installer {
             });
         }
 
-        self.check_namespaces(&modules, &planned)?;
+        self.check_namespaces(modules, &planned)?;
         // Only the manifest uses an external package's version.
         if self.package_manifest {
             self.check_external_packages()?;
@@ -326,6 +342,19 @@ impl Installer {
             SwiftCodeGenerator::validate(&p.plan)?;
         }
 
+        Ok(planned)
+    }
+
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. The caller must call [`prepare`](Self::prepare) first, and
+    /// give its plans as `planned`.
+    ///
+    /// This function adds no check. Only
+    /// [`install_manifest`](SourceInstaller::install_manifest) runs
+    /// [`check_external_packages`](Self::check_external_packages) and
+    /// [`check_acyclic`](Self::check_acyclic) again. These checks pass,
+    /// because `prepare` ran them on the same input.
+    fn write(&mut self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             let written = install::write_runtime_files(
                 &self.install_dir,
@@ -335,7 +364,7 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             let module_name = p.split.module_name().to_upper_camel_case();
             self.modules.insert(module_name.clone());
             self.write_module(&module_name, &p.config, &p.plan)?;
