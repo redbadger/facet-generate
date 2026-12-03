@@ -346,14 +346,8 @@ impl Installer {
     }
 
     /// Writes the runtime files, each module of `planned` and the package
-    /// manifest. The caller must call [`prepare`](Self::prepare) first, and
-    /// give its plans as `planned`.
-    ///
-    /// This function adds no check. Only
-    /// [`install_manifest`](SourceInstaller::install_manifest) runs
-    /// [`check_external_packages`](Self::check_external_packages) and
-    /// [`check_acyclic`](Self::check_acyclic) again. These checks pass,
-    /// because `prepare` ran them on the same input.
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
     fn write(&mut self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             let written = install::write_runtime_files(
@@ -373,8 +367,21 @@ impl Installer {
         // Write the package manifest
         if self.package_manifest {
             let package_name = self.package_name.clone();
-            self.install_manifest(&package_name)?;
+            self.write_manifest(&package_name)?;
         }
+
+        Ok(())
+    }
+
+    /// Writes `Package.swift`, as [`make_manifest`](Self::make_manifest)
+    /// renders it for `package_name`, to the output directory root. This
+    /// function runs no check.
+    fn write_manifest(&self, package_name: &str) -> Result<(), Error> {
+        let manifest = self.make_manifest(package_name);
+
+        let manifest_path = self.install_dir.join("Package.swift");
+        let mut file = std::fs::File::create(manifest_path)?;
+        file.write_all(manifest.as_bytes())?;
 
         Ok(())
     }
@@ -1133,14 +1140,7 @@ impl SourceInstaller for Installer {
     fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
         self.check_external_packages()?;
         self.check_acyclic()?;
-
-        let manifest = self.make_manifest(package_name);
-
-        let manifest_path = self.install_dir.join("Package.swift");
-        let mut file = std::fs::File::create(manifest_path)?;
-        file.write_all(manifest.as_bytes())?;
-
-        Ok(())
+        self.write_manifest(package_name)
     }
 }
 
