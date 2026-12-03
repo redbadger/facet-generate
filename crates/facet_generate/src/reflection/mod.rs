@@ -119,6 +119,40 @@ impl std::fmt::Display for FieldOwner<'_> {
     }
 }
 
+/// The position of a field in its container or enum variant.
+///
+/// The positions make the format of a field in different ways. See
+/// [`RegistryBuilder::field_value`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldPosition {
+    /// A field of a struct with named fields.
+    Struct,
+    /// A field of a tuple struct with zero fields or more than one field.
+    TupleStruct,
+    /// The one field of a newtype struct.
+    NewTypeStruct,
+    /// A field of a struct variant.
+    StructVariant,
+    /// A field of a tuple variant with more than one field.
+    TupleVariant,
+    /// The one field of a newtype variant.
+    NewTypeVariant,
+}
+
+impl FieldPosition {
+    /// Whether `#[facet(skip)]` leaves a field at this position out.
+    ///
+    /// The one field of a newtype struct or a newtype variant does not obey `skip`.
+    const fn obeys_skip(self) -> bool {
+        !matches!(self, Self::NewTypeStruct | Self::NewTypeVariant)
+    }
+}
+
+/// Whether the type of `field` is `()`.
+fn is_unit_field(field: &Field) -> bool {
+    field.shape().type_identifier == "()"
+}
+
 /// The type a shape is generated as.
 ///
 /// A transparent wrapper is generated as the type it wraps, under that type's name, so the two
@@ -214,7 +248,6 @@ impl NamespaceAction {
 #[derive(Debug, Default)]
 pub struct RegistryBuilder {
     pub registry: Registry,
-    current: Vec<QualifiedTypeName>,
     processed: HashMap<QualifiedTypeName, Claim>,
     name_mappings: BTreeMap<QualifiedTypeName, Mapping>,
     generic_type_params: BTreeMap<DeclId, String>,
@@ -358,20 +391,23 @@ impl RegistryBuilder {
 }
 
 impl RegistryBuilder {
-    fn push_with_type_check(
+    /// Records the namespace of the container `shape` under its name `name`.
+    ///
+    /// The point in the walk at which a container makes this call decides which error a registry
+    /// gives, so a struct makes it before its fields and an enum after its variants.
+    ///
+    /// # Errors
+    /// [`Error::AmbiguousNamespaceInheritance`] if the namespace conflicts with an earlier one
+    /// (see [`Self::check_namespace_ambiguity`]).
+    fn check_container_namespace(
         &mut self,
-        name: QualifiedTypeName,
-        container: ContainerFormat,
+        name: &QualifiedTypeName,
         shape: &Shape,
     ) -> Result<(), Error> {
         let is_explicit = extract_namespace_from_shape(shape)?.is_explicit();
 
         // Check for conflicts: type name in multiple namespaces with mixed explicit/inherited sources
-        self.check_namespace_ambiguity(&name, is_explicit, shape)?;
-
-        self.registry.insert(name.clone(), container);
-        self.current.push(name);
-        Ok(())
+        self.check_namespace_ambiguity(name, is_explicit, shape)
     }
 
     fn register_type_mapping(
@@ -427,18 +463,6 @@ impl RegistryBuilder {
                 rust_path: rust_path(shape),
             },
         );
-    }
-
-    fn pop(&mut self) {
-        self.current.pop();
-    }
-
-    fn get_mut(&mut self) -> Option<&mut ContainerFormat> {
-        if let Some(name) = self.current.last() {
-            self.registry.get_mut(name)
-        } else {
-            None
-        }
     }
 
     /// Registers the struct or enum `shape`, and every container it reaches.
@@ -503,121 +527,149 @@ impl RegistryBuilder {
         // Handle namespace context for the enum processing
         self.push_namespace(type_level_namespace);
 
-        match struct_type.kind {
-            StructKind::Unit => {
-                self.push_with_type_check(
-                    struct_name,
-                    ContainerFormat::UnitStruct(shape.into()),
-                    shape,
+        // The namespace is recorded before the fields are walked, but the struct goes into the
+        // registry only when it is complete.
+        self.check_container_namespace(&struct_name, shape)?;
+
+        let owner = FieldOwner::of(shape);
+        let container = match struct_type.kind {
+            StructKind::Unit => ContainerFormat::UnitStruct(shape.into()),
+            StructKind::TupleStruct if struct_type.fields.len() == 1 => {
+                // A newtype struct. A transparent one never gets here, because it is registered
+                // as the type it wraps.
+                let mut formats = self.positional_fields(
+                    owner,
+                    struct_type.fields,
+                    FieldPosition::NewTypeStruct,
                 )?;
-                self.pop();
+                // If the field is opaque, the format stays unknown, and `build` reports it.
+                let format = formats.pop().unwrap_or_default();
+                ContainerFormat::NewTypeStruct(Box::new(format), shape.into())
             }
             StructKind::TupleStruct => {
-                if struct_type.fields.len() == 1 {
-                    let field = struct_type.fields[0];
-
-                    // A newtype struct; a transparent one never gets here, as it is registered as
-                    // the type it wraps
-                    let container = ContainerFormat::NewTypeStruct(Box::default(), shape.into());
-                    self.push_with_type_check(struct_name, container, shape)?;
-
-                    // Process the inner field
-                    if !self.try_handle_bytes_attribute(&field) {
-                        self.push_positional_field(FieldOwner::of(shape), &field)?;
-                    }
-                } else {
-                    // Handle tuple struct with multiple fields
-                    let container = ContainerFormat::TupleStruct(vec![], shape.into());
-                    self.push_with_type_check(struct_name, container, shape)?;
-                    for field in struct_type.fields {
-                        let skip = field.flags.contains(FieldFlags::SKIP);
-                        if skip {
-                            continue;
-                        }
-                        if !self.try_handle_bytes_attribute(field) {
-                            self.push_positional_field(FieldOwner::of(shape), field)?;
-                        }
-                    }
-                }
-                self.pop();
+                let formats =
+                    self.positional_fields(owner, struct_type.fields, FieldPosition::TupleStruct)?;
+                // Unlike a struct with named fields, a tuple struct with no field left stays an
+                // empty `TupleStruct`.
+                ContainerFormat::TupleStruct(formats, shape.into())
             }
             StructKind::Struct => {
-                let container = ContainerFormat::Struct(vec![], shape.into());
-                self.push_with_type_check(struct_name, container, shape)?;
-                for field in struct_type.fields {
-                    let skip = field.flags.contains(FieldFlags::SKIP);
-                    if skip {
-                        continue;
-                    }
-                    self.handle_struct_field(shape, field)?;
+                let fields = self.named_fields(owner, struct_type.fields, FieldPosition::Struct)?;
+                // If no field is left, the struct is a unit struct, so that no language gets an
+                // empty data class.
+                if fields.is_empty() {
+                    ContainerFormat::UnitStruct(shape.into())
+                } else {
+                    ContainerFormat::Struct(fields, shape.into())
                 }
-
-                // If all fields were skipped, convert to UnitStruct to avoid empty data class issues
-                if let Some(ContainerFormat::Struct(fields, doc)) = self.get_mut()
-                    && fields.is_empty()
-                {
-                    let unit_container = ContainerFormat::UnitStruct(doc.clone());
-                    if let Some(current_name) = self.current.last() {
-                        self.registry.insert(current_name.clone(), unit_container);
-                    }
-                }
-
-                self.pop();
             }
             StructKind::Tuple => unreachable!("anonymous tuples are not containers"),
-        }
+        };
+        self.registry.insert(struct_name, container);
 
         self.pop_namespace();
         Ok(())
     }
 
-    /// Gives the newtype or tuple struct being built its next field.
+    /// The formats of the named `fields` of `owner`, with their names and docs.
     ///
-    /// An opaque field is left out: a newtype keeps its unknown format, which `build` reports.
-    fn push_positional_field(&mut self, owner: FieldOwner, field: &Field) -> Result<(), Error> {
-        let Some(format) = self.field_format(owner, field)? else {
-            return Ok(());
-        };
-        match self.get_mut() {
-            Some(ContainerFormat::NewTypeStruct(inner_format, _doc)) => **inner_format = format,
-            Some(ContainerFormat::TupleStruct(formats, _doc)) => formats.push(format),
-            _ => {}
+    /// A field is left out if [`Self::field_value`] gives no format for it.
+    fn named_fields(
+        &mut self,
+        owner: FieldOwner,
+        fields: &[Field],
+        position: FieldPosition,
+    ) -> Result<Vec<Named<Format>>, Error> {
+        let mut named = vec![];
+        for field in fields {
+            if let Some(value) = self.field_value(owner, field, position)? {
+                named.push(Named {
+                    name: field_display_name(field),
+                    doc: field.into(),
+                    value,
+                });
+            }
         }
-        Ok(())
+        Ok(named)
     }
 
-    fn handle_struct_field(&mut self, shape: &Shape, field: &Field) -> Result<(), Error> {
-        if self.try_handle_bytes_attribute(field) {
-            return Ok(());
-        }
-
-        // Unlike a struct variant's, a struct field's own `fg::namespace` has never applied to an
-        // `Option`, an anonymous tuple or a transparent wrapper, and still doesn't, so that the
-        // output for those fields is unchanged.
-        let field_shape = field.shape();
-        let ignores_field_namespace = match &field_shape.ty {
-            Type::User(UserType::Struct(struct_type)) => {
-                struct_type.kind == StructKind::Tuple || is_transparent_shape(field_shape)
+    /// The formats of the positional `fields` of `owner`, in order.
+    ///
+    /// A field is left out if [`Self::field_value`] gives no format for it.
+    fn positional_fields(
+        &mut self,
+        owner: FieldOwner,
+        fields: &[Field],
+        position: FieldPosition,
+    ) -> Result<Vec<Format>, Error> {
+        let mut formats = vec![];
+        for field in fields {
+            if let Some(format) = self.field_value(owner, field, position)? {
+                formats.push(format);
             }
-            _ => matches!(field_shape.def, Def::Option(_)),
-        };
-        let owner = FieldOwner::of(shape);
-        let format = if ignores_field_namespace {
-            self.field_format(owner, field)?
-        } else {
-            self.named_field_format(owner, field)?
-        };
-
-        if let Some(value) = format
-            && let Some(ContainerFormat::Struct(named_formats, _doc)) = self.get_mut()
-        {
-            named_formats.push(Named {
-                name: field_display_name(field),
-                doc: field.into(),
-                value,
-            });
         }
-        Ok(())
+        Ok(formats)
+    }
+
+    /// The format of `field`, a field of `owner` at `position`, or `None` if the field is left
+    /// out.
+    ///
+    /// The tests occur in this order: `skip`, then `fg::bytes`, then the `()` payload of a
+    /// newtype variant, then the format of the field type.
+    fn field_value(
+        &mut self,
+        owner: FieldOwner,
+        field: &Field,
+        position: FieldPosition,
+    ) -> Result<Option<Format>, Error> {
+        if position.obeys_skip() && field.flags.contains(FieldFlags::SKIP) {
+            return Ok(None);
+        }
+        if let Some(value) = bytes_attribute_format(field) {
+            return Ok(Some(value));
+        }
+        // A `()` payload of a newtype variant gets no namespace and no registration. The caller
+        // makes it a newtype of `Format::Unit`.
+        if position == FieldPosition::NewTypeVariant && is_unit_field(field) {
+            return Ok(Some(Format::Unit));
+        }
+        match position {
+            // Unlike a struct variant's, a struct field's own `fg::namespace` has never applied
+            // to an `Option`, an anonymous tuple or a transparent wrapper, and still doesn't, so
+            // that the output for those fields is unchanged.
+            FieldPosition::Struct => {
+                let field_shape = field.shape();
+                let ignores_field_namespace = match &field_shape.ty {
+                    Type::User(UserType::Struct(struct_type)) => {
+                        struct_type.kind == StructKind::Tuple || is_transparent_shape(field_shape)
+                    }
+                    _ => matches!(field_shape.def, Def::Option(_)),
+                };
+                if ignores_field_namespace {
+                    self.field_format(owner, field)
+                } else {
+                    self.named_field_format(owner, field)
+                }
+            }
+            // A struct variant field and a newtype variant payload always obey their own
+            // `fg::namespace`.
+            FieldPosition::StructVariant | FieldPosition::NewTypeVariant => {
+                self.named_field_format(owner, field)
+            }
+            // A tuple variant field ignores its own `fg::namespace`. It pushes the namespace of
+            // the enum again.
+            FieldPosition::TupleVariant => {
+                let enum_namespace = extract_namespace_from_shape(owner.shape)?;
+                self.push_namespace(enum_namespace);
+                let format = self.field_format(owner, field);
+                self.pop_namespace();
+                format
+            }
+            // A tuple struct field and a newtype struct field ignore their own `fg::namespace`.
+            FieldPosition::TupleStruct | FieldPosition::NewTypeStruct => {
+                self.field_format(owner, field)
+            }
+        }
     }
 
     /// The format of a named field, of a struct or a struct variant, made under the field's own
@@ -638,7 +690,8 @@ impl RegistryBuilder {
     /// or `None` if the field is opaque and so left out (see [`Self::get_user_type_format`]).
     ///
     /// The reference and the registration are made under the same namespace context, so they
-    /// agree, and the registration can't touch the container being built.
+    /// agree. The container being built is not in the registry yet, so the registration cannot
+    /// change it.
     ///
     /// # Errors
     /// [`Error::UnsupportedFieldType`] if the field's type can't be generated.
@@ -659,28 +712,10 @@ impl RegistryBuilder {
             }
             Err(err) => return Err(err),
         };
-        self.process_nested_types(field_shape)?;
+        // Register every container that the reference reaches, under the namespace context in
+        // force: the one that `reference_to` named them under.
+        self.register_reachable(field_shape)?;
         Ok(Some(format))
-    }
-
-    fn try_handle_bytes_attribute(&mut self, field: &Field) -> bool {
-        let Some(value) = bytes_attribute_format(field) else {
-            return false;
-        };
-        let Some(container) = self.get_mut() else {
-            return false;
-        };
-        match container {
-            ContainerFormat::NewTypeStruct(format, _doc) => **format = value,
-            ContainerFormat::TupleStruct(formats, _doc) => formats.push(value),
-            ContainerFormat::Struct(nameds, _doc) => nameds.push(Named {
-                name: field_display_name(field),
-                doc: field.into(),
-                value,
-            }),
-            _ => return false,
-        }
-        true
     }
 
     fn format_enum(&mut self, enum_type: &EnumType, shape: &Shape) -> Result<(), Error> {
@@ -714,8 +749,8 @@ impl RegistryBuilder {
 
         let variants = self.process_enum_variants(enum_type, shape)?;
         let container = ContainerFormat::Enum(variants, extract_enum_tagging(shape), shape.into());
-        self.push_with_type_check(enum_name, container, shape)?;
-        self.pop();
+        self.check_container_namespace(&enum_name, shape)?;
+        self.registry.insert(enum_name, container);
 
         self.pop_namespace();
         Ok(())
@@ -759,22 +794,16 @@ impl RegistryBuilder {
         variant: &Variant,
         shape: &Shape,
     ) -> Result<VariantFormat, Error> {
-        if variant.data.fields.is_empty() {
-            // Unit variant
+        let fields = variant.data.fields;
+        if fields.is_empty() {
+            // A unit variant, or a struct or tuple variant with no fields
             Ok(VariantFormat::Unit)
-        } else if variant.data.fields.len() == 1 {
-            let is_struct_variant = !variant.data.fields[0]
-                .name
-                .chars()
-                .all(|c| c.is_ascii_digit());
-
-            if is_struct_variant {
-                self.process_struct_variant(variant, shape)
-            } else {
-                self.process_newtype_variant(variant, shape)
-            }
+        } else if variant.data.kind == StructKind::Struct {
+            self.process_struct_variant(variant, shape)
+        } else if fields.len() == 1 {
+            self.process_newtype_variant(variant, shape)
         } else {
-            self.process_multi_field_variant(variant, shape)
+            self.process_tuple_variant(variant, shape)
         }
     }
 
@@ -783,36 +812,20 @@ impl RegistryBuilder {
         variant: &Variant,
         shape: &Shape,
     ) -> Result<VariantFormat, Error> {
-        let field = variant.data.fields[0];
-        if let Some(value) = bytes_attribute_format(&field) {
-            return Ok(VariantFormat::NewType(Box::new(value)));
-        }
-        if field.shape().type_identifier == "()" {
-            return Ok(VariantFormat::NewType(Box::new(Format::Unit)));
-        }
-
-        // An opaque payload, left out as a struct field would be, makes this a unit variant.
         let owner = FieldOwner::variant(shape, variant);
-        Ok(match self.named_field_format(owner, &field)? {
+        let payload = self
+            .positional_fields(owner, variant.data.fields, FieldPosition::NewTypeVariant)?
+            .pop();
+        Ok(match payload {
+            // A `()` payload is a newtype of `Format::Unit`.
+            Some(Format::Unit) if is_unit_field(&variant.data.fields[0]) => {
+                VariantFormat::NewType(Box::new(Format::Unit))
+            }
+            // An opaque payload, left out as a struct field would be, makes this a unit variant.
+            // Any other payload of format `Format::Unit` does the same.
             None | Some(Format::Unit) => VariantFormat::Unit,
             Some(format) => VariantFormat::NewType(Box::new(format)),
         })
-    }
-
-    fn process_multi_field_variant(
-        &mut self,
-        variant: &Variant,
-        shape: &Shape,
-    ) -> Result<VariantFormat, Error> {
-        // Check if it's a struct variant (named fields) or tuple variant
-        let first_field = variant.data.fields[0];
-        let is_struct_variant = !first_field.name.chars().all(|c| c.is_ascii_digit());
-
-        if is_struct_variant {
-            self.process_struct_variant(variant, shape)
-        } else {
-            self.process_tuple_variant(variant, shape)
-        }
     }
 
     fn process_struct_variant(
@@ -821,23 +834,7 @@ impl RegistryBuilder {
         shape: &Shape,
     ) -> Result<VariantFormat, Error> {
         let owner = FieldOwner::variant(shape, variant);
-        let mut fields = vec![];
-        for field in variant.data.fields {
-            if field.flags.contains(FieldFlags::SKIP) {
-                continue;
-            }
-            let format = match bytes_attribute_format(field) {
-                Some(value) => Some(value),
-                None => self.named_field_format(owner, field)?,
-            };
-            if let Some(value) = format {
-                fields.push(Named {
-                    name: field_display_name(field),
-                    doc: field.into(),
-                    value,
-                });
-            }
-        }
+        let fields = self.named_fields(owner, variant.data.fields, FieldPosition::StructVariant)?;
 
         // If all fields were skipped, this is a unit variant
         Ok(if fields.is_empty() {
@@ -852,27 +849,9 @@ impl RegistryBuilder {
         variant: &Variant,
         shape: &Shape,
     ) -> Result<VariantFormat, Error> {
-        // Use the namespace context of the current enum for its variant fields
-        let enum_namespace = extract_namespace_from_shape(shape)?;
         let owner = FieldOwner::variant(shape, variant);
-
-        let mut formats = vec![];
-        for field in variant.data.fields {
-            if field.flags.contains(FieldFlags::SKIP) {
-                continue;
-            }
-            if let Some(value) = bytes_attribute_format(field) {
-                formats.push(value);
-                continue;
-            }
-            self.push_namespace(enum_namespace.clone());
-            let format = self.field_format(owner, field);
-            self.pop_namespace();
-            if let Some(format) = format? {
-                formats.push(format);
-            }
-        }
-
+        let formats =
+            self.positional_fields(owner, variant.data.fields, FieldPosition::TupleVariant)?;
         Ok(VariantFormat::Tuple(formats))
     }
 
@@ -913,7 +892,7 @@ impl RegistryBuilder {
     /// Every container that the reference reaches, however deeply it is nested, is named by
     /// [`Self::get_name_with_mappings`] under the namespace context in force, or under a
     /// transparent wrapper's own namespace (see [`reference_format`]). That is how the container is
-    /// named when it is registered, by [`Self::process_nested_types`] under the same context, so the
+    /// named when it is registered, by [`Self::register_reachable`] under the same context, so the
     /// reference names what is registered: an explicit namespace or ROOT pin is the container's
     /// own, and an unannotated container takes the context's namespace.
     fn reference_to(&mut self, shape: &Shape) -> Result<Format, Error> {
@@ -947,18 +926,6 @@ impl RegistryBuilder {
             return Ok(None);
         }
         self.reference_to(field_shape).map(Some)
-    }
-
-    /// Registers every container that a reference to `shape` reaches, under the namespace
-    /// context in force: the one that [`Self::reference_to`] named them under.
-    ///
-    /// The container being built is set aside while they are registered, so that registering
-    /// them cannot change it; its reference to `shape` is made by [`Self::reference_to`].
-    fn process_nested_types(&mut self, shape: &Shape) -> Result<(), Error> {
-        let current = std::mem::take(&mut self.current);
-        let result = self.register_reachable(shape);
-        self.current = current;
-        result
     }
 
     /// Registers every container that `shape` reaches.
