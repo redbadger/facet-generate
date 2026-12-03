@@ -144,14 +144,17 @@ public abstract record Outcome : IFacetSerializable, IFacetDeserializable<Outcom
     }
     public static Outcome Deserialize(IDeserializer deserializer)
     {
+        deserializer.IncreaseContainerDepth();
         var index = deserializer.DeserializeVariantIndex();
-        return index switch
+        Outcome value = index switch
         {
             0 => DeserializeScore(deserializer),
             1 => DeserializeMissing(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Outcome: " + index),
         }
         ;
+        deserializer.DecreaseContainerDepth();
+        return value;
     }
 
     public byte[] BincodeSerialize()
