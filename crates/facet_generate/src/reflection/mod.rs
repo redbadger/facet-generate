@@ -142,9 +142,11 @@ enum FieldPosition {
 impl FieldPosition {
     /// Whether `#[facet(skip)]` leaves a field at this position out.
     ///
-    /// The one field of a newtype struct or a newtype variant does not obey `skip`.
+    /// The one field of a newtype struct does not obey `skip`. When serde serializes a newtype
+    /// struct, it ignores `#[serde(skip)]` on the field and writes the field. The generated code
+    /// does the same.
     const fn obeys_skip(self) -> bool {
-        !matches!(self, Self::NewTypeStruct | Self::NewTypeVariant)
+        !matches!(self, Self::NewTypeStruct)
     }
 }
 
@@ -550,7 +552,8 @@ impl RegistryBuilder {
                 let formats =
                     self.positional_fields(owner, struct_type.fields, FieldPosition::TupleStruct)?;
                 // Unlike a struct with named fields, a tuple struct with no field left stays an
-                // empty `TupleStruct`.
+                // empty `TupleStruct`. serde writes such a tuple struct as an empty sequence (`[]`
+                // in JSON), and an empty `TupleStruct` agrees with it.
                 ContainerFormat::TupleStruct(formats, shape.into())
             }
             StructKind::Struct => {
@@ -821,8 +824,9 @@ impl RegistryBuilder {
             Some(Format::Unit) if is_unit_field(&variant.data.fields[0]) => {
                 VariantFormat::NewType(Box::new(Format::Unit))
             }
-            // An opaque payload, left out as a struct field would be, makes this a unit variant.
-            // Any other payload of format `Format::Unit` does the same.
+            // A skipped or opaque payload, left out as a struct field would be, makes this a unit
+            // variant. serde also writes and reads a newtype variant with a skipped payload as a
+            // unit variant. Any other payload of format `Format::Unit` does the same.
             None | Some(Format::Unit) => VariantFormat::Unit,
             Some(format) => VariantFormat::NewType(Box::new(format)),
         })
@@ -852,6 +856,9 @@ impl RegistryBuilder {
         let owner = FieldOwner::variant(shape, variant);
         let formats =
             self.positional_fields(owner, variant.data.fields, FieldPosition::TupleVariant)?;
+        // If no field is left, the variant stays an empty `Tuple`, not a unit variant. serde
+        // writes such a variant with an empty sequence (`{"V":[]}` in JSON), and an empty
+        // `Tuple` agrees with it.
         Ok(VariantFormat::Tuple(formats))
     }
 

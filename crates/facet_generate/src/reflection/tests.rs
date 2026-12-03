@@ -1914,6 +1914,180 @@ fn enum_with_skip_serializing() {
 }
 
 #[test]
+fn newtype_variant_with_skipped_payload_is_unit() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        Skipped(#[facet(skip)] u8),
+        SkippedUnit(#[facet(skip)] ()),
+        Unit(()),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            Skipped:
+              - UNIT
+              - []
+          1:
+            SkippedUnit:
+              - UNIT
+              - []
+          2:
+            Unit:
+              - NEWTYPE: UNIT
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+/// serde writes and reads a newtype variant with a skipped payload as a unit variant. The
+/// generated code agrees with it only if the registry has a unit variant.
+#[test]
+fn newtype_variant_with_skipped_payload_agrees_with_serde() {
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    enum MyEnum {
+        Skipped(#[serde(skip)] u8),
+    }
+
+    assert_eq!(
+        serde_json::to_string(&MyEnum::Skipped(7)).unwrap(),
+        r#""Skipped""#
+    );
+    assert_eq!(
+        serde_json::from_str::<MyEnum>(r#""Skipped""#).unwrap(),
+        MyEnum::Skipped(0)
+    );
+    assert!(serde_json::from_str::<MyEnum>(r#"{"Skipped":7}"#).is_err());
+    // The variant index and no payload
+    assert_eq!(
+        bincode::serialize(&MyEnum::Skipped(7)).unwrap(),
+        [0, 0, 0, 0]
+    );
+}
+
+/// `skip` on the one field of a newtype struct has no effect, on purpose. When serde serializes a
+/// newtype struct, it ignores `#[serde(skip)]` on the field and writes the field. So the registry
+/// keeps the field, and the generated code agrees with serde.
+#[test]
+fn newtype_struct_ignores_skip_on_its_field() {
+    #[derive(Facet, serde::Serialize)]
+    struct MyStruct(
+        #[facet(skip)]
+        #[serde(skip)]
+        u8,
+    );
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct).unwrap(), @"
+    ? namespace: ROOT
+      name: MyStruct
+    : NEWTYPESTRUCT:
+        - U8
+        - []
+    ");
+
+    assert_eq!(serde_json::to_string(&MyStruct(7)).unwrap(), "7");
+    assert_eq!(bincode::serialize(&MyStruct(7)).unwrap(), [7]);
+}
+
+/// A tuple struct in which every field is skipped stays an empty `TupleStruct`, on purpose. serde
+/// writes it as an empty sequence (`[]` in JSON), not as a unit struct (`null`).
+#[test]
+fn tuple_struct_with_every_field_skipped_stays_empty_tuple() {
+    #[derive(Facet, serde::Serialize)]
+    #[allow(dead_code)]
+    struct MyStruct(
+        #[facet(skip)]
+        #[serde(skip)]
+        u8,
+        #[facet(skip)]
+        #[serde(skip)]
+        u16,
+    );
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct).unwrap(), @"
+    ? namespace: ROOT
+      name: MyStruct
+    : TUPLESTRUCT:
+        - []
+        - []
+    ");
+
+    assert_eq!(serde_json::to_string(&MyStruct(1, 2)).unwrap(), "[]");
+}
+
+/// A tuple variant in which every field is skipped stays an empty `Tuple`, on purpose. serde
+/// writes it with an empty sequence (`{"V":[]}` in JSON), not as a unit variant (`"V"`).
+#[test]
+fn tuple_variant_with_every_field_skipped_stays_empty_tuple() {
+    #[derive(Facet, serde::Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        V(
+            #[facet(skip)]
+            #[serde(skip)]
+            u8,
+            #[facet(skip)]
+            #[serde(skip)]
+            u16,
+        ),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            V:
+              - TUPLE: []
+              - []
+        - EXTERNAL
+        - []
+    ");
+
+    assert_eq!(
+        serde_json::to_string(&MyEnum::V(1, 2)).unwrap(),
+        r#"{"V":[]}"#
+    );
+}
+
+#[test]
+fn tuple_struct_and_variant_with_one_field_left_stay_tuples() {
+    #[derive(Facet)]
+    struct MyStruct(#[facet(skip)] u8, u16);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        V(u8, #[facet(skip)] u16),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct, MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            V:
+              - TUPLE:
+                  - U8
+              - []
+        - EXTERNAL
+        - []
+    ? namespace: ROOT
+      name: MyStruct
+    : TUPLESTRUCT:
+        - - U16
+        - []
+    ");
+}
+
+#[test]
 fn transparent() {
     #[derive(Facet)]
     #[facet(transparent)]

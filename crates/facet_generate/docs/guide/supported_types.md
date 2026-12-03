@@ -309,10 +309,13 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   plugin it is not, and the output does not compile.
 - **`#[facet(transparent)]`.** A newtype marked transparent is replaced by the type it wraps,
   through any number of layers, and gets no declaration of its own.
-- **`#[facet(skip)]`.** The field or variant is left out.
+- **`#[facet(skip)]`.** The field or variant is left out. A newtype variant whose payload is
+  skipped becomes a unit variant, as in serde. On the one field of a newtype struct, `skip` has
+  no effect, because serde also writes that field.
 - **`#[facet(opaque)]`.** The field is left out, as with `skip`. A newtype variant whose payload
   is opaque becomes a unit variant. Reflection does not look at the type of a skipped or opaque
-  field, so either attribute keeps a field of an unsupported type out of the way.
+  field, so either attribute keeps a field of an unsupported type out of the way. The field of a
+  newtype struct is the exception for `skip`.
 - **Standard types that are structs.** A type facet describes as a plain struct is generated as
   one, under its Rust name: `Range<u32>` becomes a struct `Range` with `start` and `end`,
   `PhantomData<T>` a unit struct `PhantomData`, and `NonZeroU32` a newtype struct `NonZero`.
