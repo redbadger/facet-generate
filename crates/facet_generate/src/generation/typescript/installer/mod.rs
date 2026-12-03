@@ -211,8 +211,7 @@ impl Installer {
         self.check_files(modules)?;
 
         // Plan each module that the installer generates. A plan asks each
-        // plugin for its referenced types, one time for each module. The
-        // names that a module imports are checked as soon as it is planned.
+        // plugin for its referenced types, one time for each module.
         let mut planned = Vec::new();
         for (m, module_registry) in modules {
             if self.is_external(m.config()) {
@@ -220,14 +219,17 @@ impl Installer {
             }
             let config = self.module_config(m.config());
             let plan = self.generator(&config).plan(module_registry)?;
-            let p = Planned {
+            planned.push(Planned {
                 split: m.config(),
                 registry: module_registry,
                 config,
                 plan,
-            };
-            self.check_namespaces(&p)?;
-            planned.push(p);
+            });
+        }
+
+        // The checks that read the plans, before anything is written.
+        for p in &planned {
+            self.check_namespaces(p)?;
         }
 
         // The checks of each module, before anything is written.
@@ -340,7 +342,8 @@ impl Installer {
     /// Namespaces provided by external packages are not generated, so only
     /// the names they are imported under are checked.
     ///
-    /// [`check_files`](Self::check_files) runs before this check.
+    /// [`prepare`](Self::prepare) runs this check after it plans every
+    /// module. [`check_files`](Self::check_files) runs before this check.
     fn check_namespaces(&self, planned: &Planned) -> Result<(), Error> {
         let Planned {
             split: config,

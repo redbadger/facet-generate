@@ -619,6 +619,54 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
     );
 }
 
+/// The installer plans every module before it checks the names that a
+/// module imports, as the other installers do. So a later module's
+/// unregistered reference fails before an earlier module's collision.
+#[test]
+fn every_module_is_planned_before_its_imports_are_checked() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kv")]
+    struct Get {
+        key: String,
+    }
+
+    #[derive(Facet)]
+    struct Kv {
+        size: u32,
+    }
+
+    #[derive(Facet)]
+    struct App {
+        get: Get,
+        kv: Kv,
+    }
+
+    // Module `Example` imports `kv` as `Kv`, the name of its type `Kv`.
+    // Module `kv` comes after `Example`, and its plugin names a type that is
+    // not in the registry.
+    let registry = reflect!(App).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let error = Installer::new("Example", dir.path())
+        .plugin(ReferencesPlugin {
+            module: "kv",
+            types: vec![kit_presence()],
+        })
+        .generate(&registry)
+        .unwrap_err();
+
+    let crate::generation::Error::Io(error) = error else {
+        panic!("expected an I/O error, got {error:?}");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        "plugin ReferencesPlugin { module: \"kv\", types: [QualifiedTypeName { \
+         namespace: Named(\"kit\"), name: \"Presence\" }] } declares that module \
+         `kv` references `kit::Presence`, which is not a type in the registry"
+    );
+    assert!(written_files(dir.path()).is_empty(), "nothing is written");
+}
+
 /// The relative paths of the files under `dir`, sorted.
 fn written_files(dir: &std::path::Path) -> Vec<String> {
     fn walk(root: &std::path::Path, dir: &std::path::Path, files: &mut Vec<String>) {
