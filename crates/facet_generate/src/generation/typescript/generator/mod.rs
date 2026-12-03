@@ -1,8 +1,8 @@
 //! Top-level orchestrator for TypeScript code generation.
 //!
 //! [`TypeScriptCodeGenerator`] implements [`CodeGenerator`] and is the entry point for
-//! producing a single TypeScript source file from a [`Registry`]. It carries
-//! It delegates writing to the emitter layer.
+//! producing a single TypeScript source file from a [`Registry`]. It carries the
+//! configuration and the plugins, and delegates writing to the emitter layer.
 
 use std::{
     io::{Result, Write},

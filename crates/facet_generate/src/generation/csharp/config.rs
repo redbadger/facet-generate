@@ -15,7 +15,7 @@ use super::{CSharpCodeGenerator, naming};
 /// Give these settings to [`CSharpCodeGenerator::with_csharp_config`]. A
 /// custom plugin that qualifies types that it reflects itself needs the same
 /// settings. Give the plugin a clone. The [`Installer`](super::Installer) has
-/// no `CSharpConfig`. Set its mappings with
+/// no public setter for its `CSharpConfig`. Set its mappings with
 /// [`Installer::external_namespace`](super::Installer::external_namespace).
 /// The language-independent [`CodeGeneratorConfig`] does not change.
 #[derive(Clone, Debug, Default)]

@@ -47,14 +47,17 @@ public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal>
     }
     public static Signal Deserialize(IDeserializer deserializer)
     {
+        deserializer.IncreaseContainerDepth();
         var index = deserializer.DeserializeVariantIndex();
-        return index switch
+        Signal value = index switch
         {
             0 => DeserializeLevel(deserializer),
             1 => DeserializeSilent(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Signal: " + index),
         }
         ;
+        deserializer.DecreaseContainerDepth();
+        return value;
     }
 
     public byte[] BincodeSerialize()

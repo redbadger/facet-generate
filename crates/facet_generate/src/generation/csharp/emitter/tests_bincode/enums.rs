@@ -206,13 +206,16 @@ fn enum_with_1_tuple_variants() {
         }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEnum value = index switch
             {
                 0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -296,14 +299,17 @@ fn enum_with_newtype_variants() {
         }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEnum value = index switch
             {
                 0 => DeserializeVariant1(deserializer),
                 1 => DeserializeVariant2(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -393,14 +399,17 @@ fn enum_with_tuple_variants() {
         }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEnum value = index switch
             {
                 0 => DeserializeVariant1(deserializer),
                 1 => DeserializeVariant2(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -466,13 +475,16 @@ fn enum_with_struct_variants() {
         }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEnum value = index switch
             {
                 0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -596,8 +608,9 @@ fn enum_with_mixed_variants() {
         }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEnum value = index switch
             {
                 0 => DeserializeUnit(deserializer),
                 1 => DeserializeNewType(deserializer),
@@ -606,6 +619,8 @@ fn enum_with_mixed_variants() {
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -742,8 +757,9 @@ fn keyword_enum() {
         }
         public static KeywordEnum Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            KeywordEnum value = index switch
             {
                 0 => DeserializeDefault(deserializer),
                 1 => DeserializeSwitch(deserializer),
@@ -751,6 +767,8 @@ fn keyword_enum() {
                 _ => throw new DeserializationError("Unknown variant index for KeywordEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -855,14 +873,17 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializeSeen(deserializer),
                 1 => DeserializeMoody(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1031,13 +1052,16 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializePresence(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1180,14 +1204,17 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializePresence(deserializer),
                 1 => DeserializeSeen(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1327,14 +1354,17 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializePresence(deserializer),
                 1 => DeserializeSeen(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1509,8 +1539,9 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
         }
         public static Shape Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Shape value = index switch
             {
                 0 => DeserializeValue(deserializer),
                 1 => DeserializeWrap(deserializer),
@@ -1519,6 +1550,8 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 _ => throw new DeserializationError("Unknown variant index for Shape: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1653,8 +1686,9 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializePresence(deserializer),
                 1 => DeserializeStatus(deserializer),
@@ -1663,6 +1697,8 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1762,14 +1798,17 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
         }
         public static Event Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Event value = index switch
             {
                 0 => DeserializeEvent_(deserializer),
                 1 => DeserializeOther(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1822,13 +1861,16 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
         }
         public static Holder Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Holder value = index switch
             {
                 0 => DeserializeHolder_(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Holder: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1898,14 +1940,17 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
         }
         public static Signal Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            Signal value = index switch
             {
                 0 => DeserializeSignal_(deserializer),
                 1 => DeserializeLevel(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Signal: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()
@@ -1991,14 +2036,17 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
         }
         public static MyEvent Deserialize(IDeserializer deserializer)
         {
+            deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            return index switch
+            MyEvent value = index switch
             {
                 0 => DeserializeStarted(deserializer),
                 1 => DeserializeStopped(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEvent: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
         public byte[] BincodeSerialize()

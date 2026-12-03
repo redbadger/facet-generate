@@ -221,18 +221,11 @@ impl Emitter<CSharp> for Container<'_> {
     }
 }
 
-/// Scan the registry (if available) and collect the **names** of every enum
-/// whose variants are all [`VariantFormat::Unit`] (C-style enums).
+/// Writes a field as a backing field with `[ObservableProperty]`, after its doc
+/// comment, without plugin annotations.
 ///
-/// These enums are emitted as plain C# `enum` types rather than class
-/// hierarchies, so their bincode serialization must go through a static
-/// `{Enum}Bincode` helper class instead of instance methods.
-///
-/// We collect bare type names (`String`) rather than full
-/// [`QualifiedTypeName`]s because `update_qualified_names` rewrites the
-/// namespace on `Format::TypeName` references without touching registry keys.
-/// Within a single module the bare name is unambiguous (types are grouped by
-/// namespace via `module::split`).
+/// The generator does not call this impl. `write_class` writes each field with
+/// `write_field`, which also writes the field annotations of each plugin.
 impl Emitter<CSharp> for Named<Format> {
     /// Write a field declaration without plugin annotations.
     ///

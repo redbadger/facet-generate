@@ -182,10 +182,11 @@ pub enum Error {
 /// Writes generated source code and runtime support files to disk.
 ///
 /// Each target language provides its own implementation. The installer is
-/// the third layer of the pipeline — after [`CodeGenerator`](super::CodeGenerator)
-/// produces the source text and [`Emitter`](super::Emitter) renders each
-/// AST node, the installer places everything into the output directory and
-/// writes any runtime files declared by the active plugins.
+/// the first layer of the pipeline. It calls the
+/// [`CodeGenerator`](super::CodeGenerator), which produces the source text and
+/// calls the [`Emitter`](super::Emitter) to render each AST node. The installer
+/// places everything into the output directory and writes any runtime files
+/// declared by the active plugins.
 pub trait SourceInstaller {
     /// Create a module exposing the container types contained in the registry.
     fn install_module(
@@ -659,7 +660,7 @@ impl ConfigBuilder {
 pub enum PackageLocation {
     /// Either a local file path or, for Kotlin, a dot-separated package name.
     Path(String),
-    // The URL of a remote package.
+    /// The URL of a remote package.
     Url(String),
 }
 

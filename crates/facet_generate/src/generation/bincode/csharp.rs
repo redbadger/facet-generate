@@ -632,8 +632,9 @@ fn write_record_bincode_helpers(
         "public static {base_name} Deserialize(IDeserializer deserializer)"
     )?;
     with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "deserializer.IncreaseContainerDepth();")?;
         writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
-        writeln!(w, "return index switch")?;
+        writeln!(w, "{base_name} value = index switch")?;
         with_block(w, Newlines::BOTH, |w| {
             for (index, variant) in variants.iter().enumerate() {
                 let variant_name = naming::variant_record_name(enum_name, &variant.name);
@@ -646,6 +647,8 @@ fn write_record_bincode_helpers(
             Ok(())
         })?;
         writeln!(w, ";")?;
+        writeln!(w, "deserializer.DecreaseContainerDepth();")?;
+        writeln!(w, "return value;")?;
         Ok(())
     })?;
 

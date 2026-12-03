@@ -14,6 +14,7 @@ Reflect the types into a [`Registry`](crate::Registry), then hand it to
 ```rust
 use facet::Facet;
 use facet_generate as fg;
+# #[cfg(feature = "swift")]
 use facet_generate::{
     generation::{bincode::BincodePlugin, json::JsonPlugin, swift},
     reflection::RegistryBuilder,
@@ -41,6 +42,8 @@ pub struct Drawing {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "swift")]
+# {
 let registry = RegistryBuilder::new().add_type::<Drawing>()?.build()?;
 let out_dir = std::env::temp_dir().join("facet_generate_guide_swift");
 
@@ -52,6 +55,7 @@ swift::Installer::new("Drawing", &out_dir)
 
 assert!(out_dir.join("Package.swift").exists());
 assert!(out_dir.join("Sources/Geometry/Geometry.swift").exists());
+# }
 # Ok(())
 # }
 ```
@@ -186,6 +190,7 @@ anything is written:
 ```rust
 use facet::Facet;
 use facet_generate as fg;
+# #[cfg(feature = "swift")]
 use facet_generate::{generation::{bincode::BincodePlugin, swift}, reflect};
 
 #[derive(Facet)]
@@ -206,6 +211,8 @@ pub struct App {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "swift")]
+# {
 let out_dir = std::env::temp_dir().join("facet_generate_guide_swift_cycle");
 # let _ = std::fs::remove_dir_all(&out_dir);
 let error = swift::Installer::new("Example", &out_dir)
@@ -221,6 +228,7 @@ assert_eq!(
      own (`#[facet(fg::namespace = \"…\")]`), which the targets can both depend on"
 );
 assert!(!out_dir.join("Sources").exists());
+# }
 # Ok(())
 # }
 ```

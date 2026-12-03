@@ -18,9 +18,9 @@
 //!   [`ContainerFormat`] descriptions.
 //! - [`generation`] — transforms a registry into source code for a target language.
 //!   Each language (`kotlin`, `csharp`, `swift`, `typescript`) lives behind a feature flag and
-//!   follows a three-layer pipeline: **Installer** (project scaffolding and manifests) →
-//!   **Generator** (file-level output with imports and namespaces) → **Emitter** (per-type
-//!   code emission).
+//!   follows a three-layer pipeline, in which each layer calls the next: **Installer** (project
+//!   scaffolding and manifests) → **Generator** (file-level output with imports and namespaces)
+//!   → **Emitter** (per-type code emission).
 //!
 //! # Getting Started
 //!
@@ -101,6 +101,8 @@
 //! #     value: String,
 //! # }
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # #[cfg(all(feature = "csharp", feature = "kotlin", feature = "swift", feature = "typescript"))]
+//! # {
 //! # let registry = facet_generate::reflect!(HttpHeader)?;
 //! # let out_dir = std::env::temp_dir().join("facet_generate_getting_started");
 //! use facet_generate::generation::{bincode::BincodePlugin, csharp, kotlin, swift, typescript};
@@ -124,6 +126,7 @@
 //! typescript::Installer::new("my-package", out_dir.join("typescript"))
 //!     .plugin(BincodePlugin)
 //!     .generate(&registry)?;
+//! # }
 //! # Ok(())
 //! # }
 //! ```

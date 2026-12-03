@@ -248,10 +248,6 @@ pub enum Format {
     },
 }
 
-/// The shape of a named top-level type — a struct or enum that gets its own entry in the
-/// [`Registry`](crate::Registry).
-///
-/// Each variant holds the [`Format`] nodes that describe
 /// How an enum's variants are tagged during serialization.
 ///
 /// Extracted from `#[facet(tag = "...")]` / `#[facet(tag = "...", content = "...")]`
@@ -271,6 +267,10 @@ pub enum EnumTagging {
     Adjacent { tag: String, content: String },
 }
 
+/// The shape of a named top-level type — a struct or enum that gets its own entry in the
+/// [`Registry`](crate::Registry).
+///
+/// Each variant holds the [`Format`] nodes that describe
 /// its fields or inner values, plus a [`Doc`] for documentation comments.
 ///
 /// See [`Format`] for how these are referenced from within other containers.

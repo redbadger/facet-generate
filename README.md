@@ -507,14 +507,17 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
     }
     public static Shape Deserialize(IDeserializer deserializer)
     {
+        deserializer.IncreaseContainerDepth();
         var index = deserializer.DeserializeVariantIndex();
-        return index switch
+        Shape value = index switch
         {
             0 => DeserializeCircle(deserializer),
             1 => DeserializeRectangle(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Shape: " + index),
         }
         ;
+        deserializer.DecreaseContainerDepth();
+        return value;
     }
 
     public byte[] BincodeSerialize()
