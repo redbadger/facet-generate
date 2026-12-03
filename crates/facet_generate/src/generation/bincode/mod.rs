@@ -10,13 +10,8 @@
 //! |---|---|
 //! | `imports` | Language-specific bincode package imports |
 //! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
-//! | `has_type_body` | Always `true` |
+//! | `has_type_body` | `true`, except in C#, which returns `false` for an enum whose variants are all unit variants |
 //! | `type_body` | `serialize` / `deserialize` methods + wrappers |
-//!
-//! # Language-specific variants
-//!
-//! - **Kotlin**, **Swift**, **TypeScript**, **C#** — use `BincodePlugin`
-//!   directly (no language-specific fields required).
 
 #[cfg(feature = "kotlin")]
 pub mod kotlin;

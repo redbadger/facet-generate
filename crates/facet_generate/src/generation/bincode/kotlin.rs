@@ -1015,16 +1015,6 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// Produces serialize / deserialize methods (and companion objects) for
     /// every kind of Kotlin entity: `data object`, `data class`,
     /// `enum class`, and `sealed interface`.
-    ///
-    /// # Note on the transition period
-    ///
-    /// The Kotlin emitter's `data_object`, `data_class`, `enum_class`, and
-    /// `sealed_interface` functions still contain their own `is_bincode()`
-    /// branches that produce the same code directly. During this transition
-    /// only the `enum_class` and `sealed_interface` emitter functions call
-    /// `plugin.type_body()`, so this method skips those two cases to avoid
-    /// duplication. Once the `is_bincode()` branches are removed and all
-    /// emitter functions call the plugin hooks, the guard will be removed.
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         let name = ctx.name();
         let fields = ctx.fields();

@@ -6,14 +6,14 @@
 //!
 //! ## Generation pipeline
 //!
-//! The generation pipeline has three layers:
-//! - **Generator** ([`CodeGenerator`]) — top-level entry point that writes a complete output file
-//!   from a registry.
+//! The generation pipeline has three layers, and each layer calls the next:
+//! - **Installer** — (language-specific) scaffolds project files, package manifests, and
+//!   generated source into an output directory. It calls the generator for each module.
+//! - **Generator** ([`CodeGenerator`]) — writes a complete output file from a registry. It calls
+//!   the emitter for each type.
 //! - **Emitter** ([`Emitter`]) — walks the [`Format`](crate::reflection::format::Format) AST
 //!   inside each [`Container`] and emits the target language equivalent for each node
 //!   (type declarations, fields, serialization logic, etc.).
-//! - **Installer** — (language-specific) scaffolds project files, package manifests, and
-//!   generated source into an output directory.
 //!
 //! ## Shared infrastructure
 //!
