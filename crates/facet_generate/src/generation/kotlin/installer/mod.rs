@@ -22,7 +22,7 @@
 //!    encoding, or external package references), and JAR manifest metadata.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::Write as _,
     path::{Path, PathBuf},
     sync::Arc,
@@ -39,6 +39,7 @@ use crate::{
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
+        install,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan},
         module,
         plugin::EmitterPlugin,
@@ -175,32 +176,11 @@ impl Installer {
             KotlinCodeGenerator::validate(&p.plan)?;
         }
 
-        // Build a lang tag to get the active plugins, then use them to install
-        // runtime files.
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
-
-        let lang = {
-            let mut base = Kotlin::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: BTreeSet<String> = BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                    }
-                }
-            }
+            install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
         }
 
         // Write each module from its plan.
@@ -396,21 +376,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(String::new());
-        let lang = Kotlin::new(&config, &BTreeMap::default()).with_plugin(Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("com/novi/serde/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("com/novi/serde/")),
+        )?;
         Ok(())
     }
 
@@ -426,21 +397,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_bincode_runtime(&self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(String::new());
-        let lang = Kotlin::new(&config, &BTreeMap::default()).with_plugin(Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("com/novi/bincode/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("com/novi/bincode/")),
+        )?;
         Ok(())
     }
 
@@ -540,13 +502,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not the last segment of its
-        // name: the root module's name is the package name, whose last
-        // segment can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 

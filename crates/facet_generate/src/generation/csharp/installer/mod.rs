@@ -41,6 +41,7 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Fix, Origin, TypeName},
         csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
+        install,
         module::{self, Module},
         naming::mentions,
         plugin::EmitterPlugin,
@@ -226,29 +227,11 @@ impl Installer {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             self.install_core_runtime()?;
 
-            let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-            config.update_from(registry);
-            let lang = {
-                let mut base = CSharp::new(&config, registry);
-                for p in &self.plugins {
-                    base = base.with_plugin(p.clone());
-                }
-                base
-            };
-
             // Plugins share the core and serde files, so each is written once.
-            let mut written: BTreeSet<String> = BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                    }
-                }
-            }
+            install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
         }
 
         // Write each module from its plan.
@@ -766,13 +749,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not the last segment of its
-        // name: the root module's name is the package name, whose last
-        // segment can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 

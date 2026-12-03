@@ -43,7 +43,9 @@ use crate::{
     generation::{
         CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
+        bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
+        install,
         module::{self, Module},
         plugin::EmitterPlugin,
         swift::{
@@ -55,7 +57,7 @@ use crate::{
             naming,
         },
     },
-    reflection::format::{Namespace, QualifiedTypeName},
+    reflection::format::QualifiedTypeName,
 };
 
 /// Writes a complete Swift package — runtime sources, per-module generated
@@ -321,34 +323,12 @@ impl Installer {
             SwiftCodeGenerator::validate(&p.plan)?;
         }
 
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
-
-        let lang = {
-            let mut base = Swift::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                        // Register the "Serde" SPM target when its sources are written.
-                        if file.relative_path.starts_with("Sources/Serde/") {
-                            self.targets.entry("Serde".to_string()).or_default();
-                        }
-                    }
-                }
-            }
+            let written = install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
+            self.record_serde_target(&written);
         }
 
         // Write each module from its plan.
@@ -392,8 +372,8 @@ impl Installer {
             LANGUAGE,
             modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .map(|name| {
                     let target = name.to_upper_camel_case();
                     (
@@ -740,26 +720,23 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let default_config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = Swift::new(&default_config, &BTreeMap::default()).with_plugin(
-            std::sync::Arc::new(crate::generation::bincode::BincodePlugin),
-        );
-        let mut written = BTreeSet::new();
-        for plugin in lang.plugins() {
-            for file in plugin.runtime_files() {
-                if written.insert(file.relative_path.clone()) {
-                    let dest = self.install_dir.join(&file.relative_path);
-                    if let Some(parent) = dest.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    std::fs::write(&dest, &file.contents)?;
-                    if file.relative_path.starts_with("Sources/Serde/") {
-                        self.targets.entry("Serde".to_string()).or_default();
-                    }
-                }
-            }
-        }
+        let written = install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Swift>::runtime_files(&BincodePlugin),
+        )?;
+        self.record_serde_target(&written);
         Ok(())
+    }
+
+    /// Records the `Serde` SPM target if one of the `written` runtime files
+    /// is in `Sources/Serde/`.
+    fn record_serde_target(&mut self, written: &[String]) {
+        if written
+            .iter()
+            .any(|path| path.starts_with("Sources/Serde/"))
+        {
+            self.targets.entry("Serde".to_string()).or_default();
+        }
     }
 
     /// Produce the contents of a `Package.swift` file.
@@ -1050,13 +1027,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not its name, as the Kotlin and
-        // C# installers do: the root module's name is the package name, which
-        // can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 

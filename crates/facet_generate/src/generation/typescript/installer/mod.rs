@@ -36,8 +36,6 @@ use std::{
 use heck::ToUpperCamelCase as _;
 use serde_json::{Value, json};
 
-use std::collections::BTreeSet;
-
 use crate::{
     Registry,
     generation::{
@@ -45,12 +43,12 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
+        install,
         json::JsonPlugin,
         module::{self, Module},
         plugin::EmitterPlugin,
         typescript::{TypeScript, TypeScriptCodeGenerator, emitter, generator::ModulePlan, naming},
     },
-    reflection::format::Namespace,
 };
 
 /// Installer for generated source files in TypeScript.
@@ -222,31 +220,11 @@ impl Installer {
             TypeScriptCodeGenerator::validate(&p.plan)?;
         }
 
-        // Build a lang tag to get the active plugins, then use them to install
-        // runtime files (replacing the old encoding-based install_serde/bincode calls).
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
-        let lang = {
-            let mut base = TypeScript::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: BTreeSet<String> = BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                    }
-                }
-            }
+            install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
         }
 
         // Write each module from its plan.
@@ -307,8 +285,8 @@ impl Installer {
             LANGUAGE,
             modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .map(|name| {
                     (
                         Origin::of_module(name, &self.package_name),
@@ -430,8 +408,8 @@ impl Installer {
         if installs_serde
             && let Some(name) = modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .find(|name| name.eq_ignore_ascii_case(SERDE_NAMESPACE))
         {
             let origin = Origin::of_module(name, &self.package_name);
@@ -501,23 +479,13 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = TypeScript::new(&config, &BTreeMap::default())
-            .with_plugin(std::sync::Arc::new(BincodePlugin))
-            .with_plugin(std::sync::Arc::new(JsonPlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("serde/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .chain(EmitterPlugin::<TypeScript>::runtime_files(&JsonPlugin))
+                .filter(|f| f.relative_path.starts_with("serde/")),
+        )?;
         Ok(())
     }
 
@@ -532,22 +500,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_bincode_runtime(&self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = TypeScript::new(&config, &BTreeMap::default())
-            .with_plugin(std::sync::Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("bincode/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("bincode/")),
+        )?;
         Ok(())
     }
 
@@ -611,13 +569,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not its name, as the Kotlin and
-        // C# installers do: the root module's name is the package name, which
-        // can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 
