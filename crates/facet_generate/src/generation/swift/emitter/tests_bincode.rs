@@ -181,13 +181,13 @@ fn empty_tuple_struct_and_variant() {
     insta::assert_snapshot!(actual, @r#"
 
     indirect public enum MyEnum: Hashable, Equatable {
-        case gone()
+        case gone
         case kept(UInt8)
 
         public func serialize<S: Serializer>(serializer: S) throws {
             try serializer.increase_container_depth()
             switch self {
-            case .gone():
+            case .gone:
                 try serializer.serialize_variant_index(value: 0)
             case .kept(let x):
                 try serializer.serialize_variant_index(value: 1)
@@ -208,7 +208,7 @@ fn empty_tuple_struct_and_variant() {
             switch index {
             case 0:
                 try deserializer.decrease_container_depth()
-                return .gone()
+                return .gone
             case 1:
                 let x = try deserializer.deserialize_u8()
                 try deserializer.decrease_container_depth()

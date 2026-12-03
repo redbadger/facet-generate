@@ -128,8 +128,7 @@ fn empty_tuple_struct_and_variant() {
 
     @Serializable(with = MyEnum.JsonSerializer::class)
     sealed interface MyEnum {
-        data class Gone(
-        ) : MyEnum
+        data object Gone: MyEnum
 
         data class Kept(
             val value: UByte,
@@ -150,8 +149,8 @@ fn empty_tuple_struct_and_variant() {
                 val (tag, content) = variant(element)
                 when (tag) {
                     "Gone" -> {
-                        val items = tuple(content, 0)
-                        Gone()
+                        tuple(content, 0)
+                        Gone
                     }
                     "Kept" -> Kept(decode(UByte.serializer(), payload(content)))
                     else -> unknownVariant(tag)
@@ -161,16 +160,15 @@ fn empty_tuple_struct_and_variant() {
     }
 
     @Serializable(with = Skipped.JsonSerializer::class)
-    data class Skipped(
-    ) {
+    data object Skipped {
         object JsonSerializer : JsonElementSerializer<Skipped>(
             "Skipped",
             toJson = { value ->
                 array()
             },
             fromJson = { element ->
-                val items = tuple(element, 0)
-                Skipped()
+                tuple(element, 0)
+                Skipped
             },
         )
     }

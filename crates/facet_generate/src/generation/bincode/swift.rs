@@ -462,7 +462,7 @@ fn write_variant_serialize_case(
     index: usize,
 ) -> io::Result<()> {
     let name = case_name(&variant.name);
-    match &variant.value {
+    match case_format(&variant.value) {
         VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => {
             writeln!(w, "case .{name}:")?;
@@ -515,6 +515,16 @@ fn write_variant_serialize_case(
     Ok(())
 }
 
+/// The format that the Swift case of a variant declares: a tuple variant
+/// with no elements is a case without associated values, as a unit variant
+/// is.
+fn case_format(format: &VariantFormat) -> &VariantFormat {
+    match format {
+        VariantFormat::Tuple(formats) if formats.is_empty() => &VariantFormat::Unit,
+        format => format,
+    }
+}
+
 fn write_variant_deserialize_case(
     w: &mut dyn IndentWrite,
     variant: &Named<VariantFormat>,
@@ -523,7 +533,7 @@ fn write_variant_deserialize_case(
     let name = case_name(&variant.name);
     writeln!(w, "case {index}:")?;
     w.indent();
-    match &variant.value {
+    match case_format(&variant.value) {
         VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => {
             pop_deserializer(w)?;

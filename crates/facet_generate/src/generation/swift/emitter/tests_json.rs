@@ -155,7 +155,7 @@ fn empty_tuple_struct_and_variant() {
     insta::assert_snapshot!(actual, @r#"
 
     indirect public enum MyEnum: Hashable, Equatable, Codable {
-        case gone()
+        case gone
         case kept(UInt8)
 
         enum CodingKeys: String, CodingKey {
@@ -170,8 +170,8 @@ fn empty_tuple_struct_and_variant() {
             }
             switch key {
             case .gone:
-                var nested = try container.nestedUnkeyedContainer(forKey: .gone)
-                self = .gone()
+                _ = try container.nestedUnkeyedContainer(forKey: .gone)
+                self = .gone
             case .kept:
                 self = .kept(
                     try container.decode(UInt8.self, forKey: .kept)

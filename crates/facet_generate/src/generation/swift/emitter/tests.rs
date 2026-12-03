@@ -114,7 +114,7 @@ fn empty_tuple_struct_and_variant() {
     insta::assert_snapshot!(actual, @"
 
     indirect public enum MyEnum {
-        case gone()
+        case gone
         case kept(UInt8)
     }
 

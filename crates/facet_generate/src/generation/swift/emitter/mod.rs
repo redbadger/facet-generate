@@ -654,14 +654,20 @@ impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
                     writeln!(w, ")")
                 }
                 VariantFormat::Tuple(formats) => {
-                    write!(w, "case {name}(")?;
-                    for (i, format) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
+                    write!(w, "case {name}")?;
+                    // Swift rejects a case with an empty list of associated
+                    // values, so a tuple with no elements has none.
+                    if !formats.is_empty() {
+                        write!(w, "(")?;
+                        for (i, format) in formats.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            format.write(w, lang)?;
                         }
-                        format.write(w, lang)?;
+                        write!(w, ")")?;
                     }
-                    writeln!(w, ")")
+                    writeln!(w)
                 }
                 VariantFormat::Struct(nameds) => {
                     write!(w, "case {name}(")?;
@@ -893,6 +899,9 @@ fn write_enum_eq<W: IndentWrite>(
                         w,
                         "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
                     )?;
+                }
+                VariantFormat::Tuple(formats) if formats.is_empty() => {
+                    writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
                 }
                 VariantFormat::Tuple(formats) => {
                     write!(w, "case (.{variant_name}(")?;

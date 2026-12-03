@@ -97,6 +97,18 @@ impl<'a> Shape<'a> {
         }
     }
 
+    /// Whether the generated type has no members: a unit, a tuple with no
+    /// elements, or a struct with no fields.
+    ///
+    /// The kind still tells these apart. An enum is never empty.
+    #[cfg_attr(not(feature = "kotlin"), allow(dead_code))]
+    pub(crate) fn is_empty(&self) -> bool {
+        match self {
+            Self::Unit | Self::Tuple([]) | Self::Struct([]) => true,
+            Self::NewType(_) | Self::Tuple(_) | Self::Struct(_) | Self::Enum(_) => false,
+        }
+    }
+
     /// Whether this is an enum whose variants are all unit variants.
     ///
     /// An enum with no variants counts as one. Any other shape is not.
@@ -193,6 +205,27 @@ mod tests {
             Shape::of_container(&tuple).members(),
             Vec::<Named<Format>>::new()
         );
+    }
+
+    #[test]
+    fn a_shape_with_no_members_is_empty() {
+        let unit = ContainerFormat::UnitStruct(Doc::new());
+        let tuple = VariantFormat::Tuple(vec![]);
+        let empty_struct = VariantFormat::Struct(vec![]);
+        assert!(Shape::of_container(&unit).is_empty());
+        assert!(Shape::of_variant(&tuple).unwrap().is_empty());
+        assert!(Shape::of_variant(&empty_struct).unwrap().is_empty());
+
+        let newtype = VariantFormat::NewType(Box::new(Format::Unit));
+        let pair = VariantFormat::Tuple(vec![Format::U8, Format::U8]);
+        let no_variants = ContainerFormat::Enum(
+            BTreeMap::new(),
+            crate::reflection::format::EnumTagging::External,
+            Doc::new(),
+        );
+        assert!(!Shape::of_variant(&newtype).unwrap().is_empty());
+        assert!(!Shape::of_variant(&pair).unwrap().is_empty());
+        assert!(!Shape::of_container(&no_variants).is_empty());
     }
 
     #[test]

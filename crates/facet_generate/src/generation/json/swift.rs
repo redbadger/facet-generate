@@ -962,8 +962,10 @@ fn write_construct(
                 .collect(),
         ),
     };
+    // A variant with no members, such as an empty tuple, is a case without
+    // associated values.
     if formats.is_empty() {
-        return writeln!(w, "self = .{name}()");
+        return writeln!(w, "self = .{name}");
     }
     writeln!(w, "self = .{name}(")?;
     w.indent();
@@ -1146,10 +1148,15 @@ fn write_payload_decode(
         VariantFormat::NewType(_) => write_construct(w, variant, |w, _, format| {
             write_decode(w, format, Slot::Keyed { container, key }, 0, names)
         }),
-        VariantFormat::Tuple(_) => {
+        VariantFormat::Tuple(formats) => {
+            let keyword = if formats.is_empty() {
+                "_ ="
+            } else {
+                "var nested ="
+            };
             writeln!(
                 w,
-                "var nested = try {container}.nestedUnkeyedContainer(forKey: {key})"
+                "{keyword} try {container}.nestedUnkeyedContainer(forKey: {key})"
             )?;
             write_construct(w, variant, |w, _, format| {
                 write_decode(w, format, Slot::Unkeyed("nested"), 0, names)

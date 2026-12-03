@@ -109,16 +109,14 @@ fn empty_tuple_struct_and_variant() {
     insta::assert_snapshot!(actual, @"
 
     sealed interface MyEnum {
-        data class Gone(
-        ) : MyEnum
+        data object Gone: MyEnum
 
         data class Kept(
             val value: UByte,
         ) : MyEnum
     }
 
-    data class Skipped(
-    )
+    data object Skipped
     ");
 }
 

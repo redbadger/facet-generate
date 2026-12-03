@@ -339,10 +339,10 @@ impl Emitter<Kotlin> for Container<'_> {
                     sealed_interface(w, name, &variant_list, doc, lang, self)?;
                 }
             }
-            Shape::Unit | Shape::Struct([]) => {
+            _ if shape.is_empty() => {
                 data_object(w, name, Site::TopLevel(self), doc, lang)?;
             }
-            Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
+            _ => {
                 data_class(w, name, Site::TopLevel(self), &shape.members(), doc, lang)?;
             }
         }
@@ -424,16 +424,6 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
             (VariantFormat::Variable(_), _) => {
                 unreachable!("placeholders should not get this far")
             }
-            (VariantFormat::Unit, VariantContext::SealedInterface(interface_name, index)) => {
-                let name = &variant_class_name(name);
-                data_object(
-                    w,
-                    name,
-                    Site::variant(interface_name, *index, format),
-                    doc,
-                    lang,
-                )?;
-            }
             (VariantFormat::Unit, VariantContext::EnumClass) => {
                 doc.write(w, lang)?;
                 let name_upper = enum_constant_name(name);
@@ -452,37 +442,24 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
             (VariantFormat::NewType(_format), VariantContext::EnumClass) => {
                 unreachable!("NewType variants are not supported in enum classes")
             }
-            (
-                VariantFormat::NewType(_) | VariantFormat::Tuple(_),
-                VariantContext::SealedInterface(interface_name, index),
-            ) => {
-                data_class(
-                    w,
-                    &variant_class_name(name),
-                    Site::variant(interface_name, *index, format),
-                    &variant_members(format),
-                    doc,
-                    lang,
-                )?;
-            }
             (VariantFormat::Tuple(_formats), VariantContext::EnumClass) => {
                 unreachable!("Tuple variants are not supported in enum classes")
             }
-            (
-                VariantFormat::Struct(fields),
-                VariantContext::SealedInterface(interface_name, index),
-            ) => {
-                data_class(
-                    w,
-                    &variant_class_name(name),
-                    Site::variant(interface_name, *index, format),
-                    fields,
-                    doc,
-                    lang,
-                )?;
-            }
             (VariantFormat::Struct(_fields), VariantContext::EnumClass) => {
                 unreachable!("Struct variants are not supported in enum classes")
+            }
+            (_, VariantContext::SealedInterface(interface_name, index)) => {
+                // A variant with no members, such as a tuple variant whose
+                // fields are all skipped, is a `data object`, as a unit
+                // variant is: a `data class` needs a parameter.
+                let name = &variant_class_name(name);
+                let site = Site::variant(interface_name, *index, format);
+                let shape = Shape::of_variant(format).expect("placeholders are handled above");
+                if shape.is_empty() {
+                    data_object(w, name, site, doc, lang)?;
+                } else {
+                    data_class(w, name, site, &shape.members(), doc, lang)?;
+                }
             }
         }
 
@@ -930,7 +907,8 @@ impl<'a> Site<'a> {
     }
 }
 
-/// Emits a Kotlin `data object` — used for unit structs and unit variants.
+/// Emits a Kotlin `data object` — used for unit structs and unit variants,
+/// and for structs, tuple structs and variants with no fields left.
 ///
 /// A variant object implements its `sealed interface`. Encoding-specific body
 /// code (e.g. serialize / deserialize methods) is delegated to plugins via the
@@ -1116,14 +1094,6 @@ fn write_plugin_annotations<W: IndentWrite>(
         }
     }
     Ok(())
-}
-
-/// The members of the newtype or tuple variant `format`, as its `data class`
-/// declares them.
-fn variant_members(format: &VariantFormat) -> Vec<Named<Format>> {
-    Shape::of_variant(format)
-        .expect("placeholders should not get this far")
-        .members()
 }
 
 #[cfg(test)]

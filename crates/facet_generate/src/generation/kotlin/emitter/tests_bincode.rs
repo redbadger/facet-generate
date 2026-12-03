@@ -190,8 +190,7 @@ fn empty_tuple_struct_and_variant() {
             return serializer.get_bytes()
         }
 
-        data class Gone(
-        ) : MyEnum {
+        data object Gone: MyEnum {
             override fun serialize(serializer: Serializer) {
                 serializer.increase_container_depth()
                 serializer.serialize_variant_index(0)
@@ -249,8 +248,7 @@ fn empty_tuple_struct_and_variant() {
         }
     }
 
-    data class Skipped(
-    ) {
+    data object Skipped {
         fun serialize(serializer: Serializer) {}
 
         fun bincodeSerialize(): ByteArray {

@@ -594,7 +594,6 @@ fun main() {{
 /// bincode between Rust and the generated Kotlin, which declares each as a
 /// `data object` (#315).
 #[test]
-#[ignore = "#315"]
 fn test_kotlin_bincode_runtime_on_empty_tuples() {
     if !kotlinc_available() {
         return;
@@ -1376,7 +1375,6 @@ fun main() {
 /// JSON between `serde_json` and the generated Kotlin. Each is a `data
 /// object`, and its JSON is `[]`, as Rust writes it (#315).
 #[test]
-#[ignore = "#315"]
 fn test_kotlin_json_runtime_on_empty_tuples() {
     use common::empty_tuples::{Holder, get_registry, sample};
 

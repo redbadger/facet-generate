@@ -575,7 +575,6 @@ print("Nested tuples roundtrip: PASSED")
 /// Round-trips tuple structs and a tuple variant with no fields left through
 /// bincode between Rust and the generated Swift (#315).
 #[test]
-#[ignore = "#315"]
 fn test_swift_bincode_runtime_on_empty_tuples() {
     use common::empty_tuples::{get_registry, sample};
 
@@ -1113,7 +1112,6 @@ for bad in ["", "{{}}", "[]", String(decoding: input.dropLast(), as: UTF8.self)]
 /// JSON between `serde_json` and the generated Swift, which writes each as
 /// `[]`, as Rust does (#315).
 #[test]
-#[ignore = "#315"]
 fn test_swift_json_runtime_on_empty_tuples() {
     use common::empty_tuples::{Holder, get_registry, sample};
 
