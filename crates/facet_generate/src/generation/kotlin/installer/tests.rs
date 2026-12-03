@@ -10,6 +10,7 @@
 //! - External path dependencies: local file-system dependencies via
 //!   `files("…")`.
 //! - Plugin companion files written into the module's package directory.
+//! - The full list of files that the installer writes for two modules.
 
 use facet::Facet;
 use indoc::indoc;
@@ -938,4 +939,62 @@ fn a_long_tuple_in_an_external_namespace_is_not_checked() {
         "{error}"
     );
     assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}
+
+/// The installer writes each runtime file, the source of both modules, the
+/// companion file of both modules and `build.gradle.kts`. A file that the
+/// installer stops writing fails this test.
+#[test]
+fn installer_writes_every_file() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "child")]
+    struct Child {
+        id: u32,
+    }
+
+    #[derive(Facet)]
+    struct Root {
+        child: Child,
+    }
+
+    let registry = reflect!(Root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("com.example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FfiPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    assert_eq!(
+        written_files(dir.path()),
+        [
+            "build.gradle.kts",
+            "com/example/Example.kt",
+            "com/example/FfiBridge.kt",
+            "com/example/child/Child.kt",
+            "com/example/child/FfiBridge.kt",
+            "com/novi/bincode/BincodeDeserializer.kt",
+            "com/novi/bincode/BincodeSerializer.kt",
+            "com/novi/serde/BinaryDeserializer.kt",
+            "com/novi/serde/BinarySerializer.kt",
+            "com/novi/serde/Bytes.kt",
+            "com/novi/serde/DeserializationError.kt",
+            "com/novi/serde/Deserializer.kt",
+            "com/novi/serde/Int128.kt",
+            "com/novi/serde/SerdeByteArrayOutput.kt",
+            "com/novi/serde/SerializationError.kt",
+            "com/novi/serde/Serializer.kt",
+            "com/novi/serde/Slice.kt",
+            "com/novi/serde/Tuple10.kt",
+            "com/novi/serde/Tuple11.kt",
+            "com/novi/serde/Tuple12.kt",
+            "com/novi/serde/Tuple4.kt",
+            "com/novi/serde/Tuple5.kt",
+            "com/novi/serde/Tuple6.kt",
+            "com/novi/serde/Tuple7.kt",
+            "com/novi/serde/Tuple8.kt",
+            "com/novi/serde/Tuple9.kt",
+            "com/novi/serde/UInt128.kt",
+        ]
+    );
 }

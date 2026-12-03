@@ -13,6 +13,7 @@
 //!   separate `.ts` file.
 //! - Plugin-provided dependency pairs, merged with the external ones.
 //! - Plugin-declared type references, imported like the registry's own.
+//! - The full list of files that the installer writes for two modules.
 
 use facet::Facet;
 
@@ -896,4 +897,45 @@ fn root_config_named_like_an_external_namespace_is_generated() {
         installer.install_module(module.config(), registry).unwrap();
     }
     assert!(dir.path().join("app.kit.ts").exists());
+}
+
+/// The installer writes each runtime file, the source of both modules and
+/// `package.json`. A file that the installer stops writing fails this test.
+#[test]
+fn installer_writes_every_file() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "child")]
+    struct Child {
+        id: u32,
+    }
+
+    #[derive(Facet)]
+    struct Root {
+        child: Child,
+    }
+
+    let registry = reflect!(Root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("my-package", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap();
+
+    assert_eq!(
+        written_files(dir.path()),
+        [
+            "bincode/bincodeDeserializer.ts",
+            "bincode/bincodeSerializer.ts",
+            "bincode/index.ts",
+            "child.ts",
+            "my-package.ts",
+            "package.json",
+            "serde/binaryDeserializer.ts",
+            "serde/binarySerializer.ts",
+            "serde/deserializer.ts",
+            "serde/index.ts",
+            "serde/serializer.ts",
+            "serde/types.ts",
+        ]
+    );
 }
