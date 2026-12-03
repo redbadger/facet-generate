@@ -16,7 +16,7 @@ use regex::Regex;
 use crate::{
     generation::{
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, NamingRules, qualify},
+        naming::{EscapeStyle, ForbiddenNames, NamingRules, Owner, qualify},
         plugin::RuntimeFile,
     },
     reflection::format::Namespace,
@@ -627,6 +627,27 @@ fn member_case(name: &str) -> String {
     name.to_lower_camel_case()
 }
 
+/// The Swift name of the case for the variant `variant`: `variant` in
+/// `lowerCamelCase`, escaped with backticks if it is a keyword.
+pub(crate) fn case_identifier(variant: &str) -> String {
+    RULES.escape(&variant.to_lower_camel_case()).into_owned()
+}
+
+/// The Swift name of the property, or of the case label, for the member
+/// `member`: `member` in `lowerCamelCase`, escaped with backticks if it is a
+/// keyword.
+pub(crate) fn field_identifier(member: &str) -> String {
+    RULES.escape(&member.to_lower_camel_case()).into_owned()
+}
+
+fn member_identifier(_owner: Owner<'_>, member: &str) -> String {
+    field_identifier(member)
+}
+
+fn variant_identifier(_enum_name: &str, variant: &str, _all_unit: bool) -> String {
+    case_identifier(variant)
+}
+
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {
     language: "Swift",
@@ -637,6 +658,8 @@ pub(crate) const RULES: NamingRules = NamingRules {
     format_bound_types: &[],
     type_case,
     member_case,
+    member_identifier,
+    variant_identifier,
     variants_are_types: false,
     numbered_components_forbidden: false,
     leading_digit_forbidden: true,

@@ -55,7 +55,7 @@
 //! ```
 
 use super::naming::{
-    backing_field, builtin, enum_member_name, format_qualified_type_name, global_name,
+    self, backing_field, builtin, enum_member_name, format_qualified_type_name, global_name,
     struct_properties, variant_properties, variant_record_name,
 };
 use std::{
@@ -393,7 +393,11 @@ fn write_enum<W: IndentWrite>(
         let len = variants.len();
         for (index, variant) in variants.values().enumerate() {
             variant.doc.write(&mut w, lang)?;
-            write!(w, "{}", enum_member_name(&variant.name))?;
+            write!(
+                w,
+                "{}",
+                naming::RULES.variant_identifier(name, &variant.name, true)
+            )?;
             if index + 1 < len {
                 writeln!(w, ",")?;
             } else {
@@ -473,7 +477,7 @@ fn write_variant_records<W: IndentWrite>(
     let base_name = name.to_upper_camel_case();
     let nested: Vec<String> = variants
         .iter()
-        .map(|variant| variant_record_name(name, &variant.name))
+        .map(|variant| naming::RULES.variant_identifier(name, &variant.name, false))
         .collect();
     let render = |format: &Format| csharp_type_in(format, &lang.config, &nested);
 

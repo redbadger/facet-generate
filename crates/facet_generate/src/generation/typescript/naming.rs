@@ -10,13 +10,13 @@
 
 use std::{borrow::Cow, sync::LazyLock};
 
-use heck::ToUpperCamelCase;
+use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use regex::Regex;
 
 use crate::{
     generation::{
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, NamingRules, mentions, qualify},
+        naming::{EscapeStyle, ForbiddenNames, NamingRules, Owner, mentions, qualify},
     },
     reflection::format::{ContainerFormat, Format, QualifiedTypeName},
 };
@@ -239,6 +239,45 @@ fn member_case(name: &str) -> String {
     name.to_string()
 }
 
+/// The TypeScript binding for the member `member`, as a constructor parameter
+/// or a `const` local: `member` with a trailing underscore if it is a
+/// reserved word, and with each character that an identifier cannot hold
+/// replaced by `_`.
+pub(crate) fn binding(member: &str) -> Cow<'_, str> {
+    if is_identifier(member) {
+        return RULES.escape(member);
+    }
+    let mut binding: String = member
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '$' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if !binding.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$') {
+        binding.insert(0, '_');
+    }
+    Cow::Owned(binding)
+}
+
+fn member_identifier(_owner: Owner<'_>, member: &str) -> String {
+    binding(member).into_owned()
+}
+
+/// The name of the constructor function for the variant `variant` of the enum
+/// `enum_name`: the enum in `lowerCamelCase`, then the variant in
+/// `UpperCamelCase`.
+fn variant_identifier(enum_name: &str, variant: &str, _all_unit: bool) -> String {
+    format!(
+        "{}{}",
+        enum_name.to_lower_camel_case(),
+        variant.to_upper_camel_case()
+    )
+}
+
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {
     language: "TypeScript",
@@ -249,6 +288,8 @@ pub(crate) const RULES: NamingRules = NamingRules {
     format_bound_types: &[],
     type_case,
     member_case,
+    member_identifier,
+    variant_identifier,
     variants_are_types: false,
     numbered_components_forbidden: false,
     leading_digit_forbidden: false,

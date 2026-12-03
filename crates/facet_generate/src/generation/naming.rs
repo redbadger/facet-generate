@@ -43,6 +43,19 @@ pub(crate) type ForbiddenNames = &'static [(&'static str, &'static str)];
 /// `binary_search`.
 pub(crate) type FormatBoundNames = &'static [(&'static str, fn(&Format) -> bool)];
 
+/// The type that declares a member, by its Rust names.
+///
+/// A language can name a member after its type: C# adds a trailing underscore
+/// to a property named like the type that declares it.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(feature = "csharp"), allow(dead_code))]
+pub(crate) enum Owner<'a> {
+    /// A struct, a newtype struct or a tuple struct, by its name.
+    Container(&'a str),
+    /// A variant, by the name of its enum and then its own name.
+    Variant(&'a str, &'a str),
+}
+
 /// The naming rules for one target language.
 ///
 /// Keeping the rules in one struct per language means call sites do not have to
@@ -74,6 +87,15 @@ pub(crate) struct NamingRules {
     pub type_case: fn(&str) -> String,
     /// How a field name is cased in the generated source.
     pub member_case: fn(&str) -> String,
+    /// The identifier that the generated code declares for a member of the
+    /// type `owner`. The member is a field, or the synthetic name `value` or
+    /// `field0`, `field1`, and so on (see [`Shape::member_refs`]).
+    pub member_identifier: fn(Owner<'_>, &str) -> String,
+    /// The identifier that the generated code declares for the variant
+    /// `variant` of the enum `enum_name`. The third argument is `true` if
+    /// every variant of the enum is a unit variant (see
+    /// [`Shape::all_unit`]).
+    pub variant_identifier: fn(&str, &str, bool) -> String,
     /// Whether each variant of a data-carrying enum becomes a type of its own
     /// (a nested class in Kotlin, a record in C#).
     pub variants_are_types: bool,
@@ -114,6 +136,28 @@ impl NamingRules {
         } else {
             Cow::Borrowed(identifier)
         }
+    }
+
+    /// The identifier of the member `member` of `owner`, by the field
+    /// `member_identifier`.
+    #[cfg_attr(not(any(feature = "csharp", feature = "typescript")), allow(dead_code))]
+    pub(crate) fn member_identifier(&self, owner: Owner<'_>, member: &str) -> String {
+        (self.member_identifier)(owner, member)
+    }
+
+    /// The identifier of the variant `variant` of the enum `enum_name`, by the
+    /// field `variant_identifier`.
+    #[cfg_attr(
+        not(any(feature = "kotlin", feature = "csharp", feature = "typescript")),
+        allow(dead_code)
+    )]
+    pub(crate) fn variant_identifier(
+        &self,
+        enum_name: &str,
+        variant: &str,
+        all_unit: bool,
+    ) -> String {
+        (self.variant_identifier)(enum_name, variant, all_unit)
     }
 
     /// The reason clause for a forbidden type name, if it is forbidden.
@@ -443,6 +487,8 @@ mod tests {
             format_bound_types: &[],
             type_case: identity,
             member_case: identity,
+            member_identifier: |_, member| member.to_string(),
+            variant_identifier: |_, variant, _| variant.to_string(),
             variants_are_types: false,
             numbered_components_forbidden: false,
             leading_digit_forbidden: false,

@@ -14,7 +14,10 @@ use heck::ToLowerCamelCase;
 use crate::{
     generation::{
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, qualify},
+        naming::{
+            EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, Owner, qualify,
+            sanitize_identifier,
+        },
     },
     reflection::format::Format,
 };
@@ -310,6 +313,46 @@ fn member_case(name: &str) -> String {
     name.to_lower_camel_case()
 }
 
+/// The Kotlin name of the nested class for the variant `variant` of a
+/// `sealed interface`: `variant` with each character that an identifier
+/// cannot hold replaced (see [`sanitize_identifier`]), escaped with backticks
+/// if it is a hard keyword.
+pub(crate) fn class_identifier(variant: &str) -> String {
+    RULES.escape(&sanitize_identifier(variant)).into_owned()
+}
+
+/// The Kotlin name of the constant for the variant `variant` of an
+/// `enum class`: `variant` with each character that an identifier cannot hold
+/// replaced (see [`sanitize_identifier`]), in upper case.
+pub(crate) fn constant_identifier(variant: &str) -> String {
+    sanitize_identifier(variant).to_uppercase()
+}
+
+/// The Kotlin name of the property for the member `member`: `member` in
+/// `lowerCamelCase`, with each character that an identifier cannot hold
+/// replaced (see [`sanitize_identifier`]), escaped with backticks if it is a
+/// hard keyword.
+pub(crate) fn field_identifier(member: &str) -> String {
+    RULES
+        .escape(&sanitize_identifier(&member.to_lower_camel_case()))
+        .into_owned()
+}
+
+fn member_identifier(_owner: Owner<'_>, member: &str) -> String {
+    field_identifier(member)
+}
+
+/// An enum whose variants are all unit variants is an `enum class`, and each
+/// variant is a constant. Any other enum is a `sealed interface`, and each
+/// variant is a nested class.
+fn variant_identifier(_enum_name: &str, variant: &str, all_unit: bool) -> String {
+    if all_unit {
+        constant_identifier(variant)
+    } else {
+        class_identifier(variant)
+    }
+}
+
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {
     language: "Kotlin",
@@ -320,6 +363,8 @@ pub(crate) const RULES: NamingRules = NamingRules {
     format_bound_types: FORMAT_BOUND_TYPES,
     type_case,
     member_case,
+    member_identifier,
+    variant_identifier,
     variants_are_types: true,
     numbered_components_forbidden: true,
     leading_digit_forbidden: false,

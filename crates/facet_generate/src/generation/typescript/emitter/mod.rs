@@ -49,7 +49,7 @@ use std::{
     sync::Arc,
 };
 
-use heck::{ToLowerCamelCase, ToUpperCamelCase};
+use heck::ToUpperCamelCase;
 
 use super::naming::{self, builtin};
 use crate::{
@@ -57,7 +57,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter, doc_comment,
         indent::{IndentConfig, IndentWrite, IndentedWriter, Newlines},
         module::Module,
-        naming::qualify_helper,
+        naming::{Owner, qualify_helper},
         plugin::{EmitContext, EmitterPlugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
@@ -431,23 +431,7 @@ impl crate::generation::plugin::Requalify for TypeScript {
 /// should route it through this so the result matches the emitter.
 #[must_use]
 pub fn param_name(name: &str) -> Cow<'_, str> {
-    if naming::is_identifier(name) {
-        return naming::RULES.escape(name);
-    }
-    let mut binding: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' || c == '$' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if !binding.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$') {
-        binding.insert(0, '_');
-    }
-    Cow::Owned(binding)
+    naming::binding(name)
 }
 
 /// Returns `true` if `name` is a TypeScript reserved word, and therefore
@@ -488,7 +472,10 @@ fn output_struct_or_variant<W: IndentWrite>(
     // that declaration order and property-insertion order still match the
     // registry. A class with no reserved field name keeps its parameter
     // properties and is emitted exactly as before.
-    let explicit = fields.iter().any(|f| param_name(&f.name) != f.name);
+    let binding = |field: &Named<Format>| {
+        naming::RULES.member_identifier(Owner::Container(name), &field.name)
+    };
+    let explicit = fields.iter().any(|f| binding(f) != f.name);
 
     if explicit {
         for field in fields {
@@ -508,7 +495,7 @@ fn output_struct_or_variant<W: IndentWrite>(
         .map(|f| {
             let type_str = quote_type(&f.value, lang);
             if explicit {
-                format!("{}: {}", param_name(&f.name), type_str)
+                format!("{}: {}", binding(f), type_str)
             } else {
                 format!("public {}: {}", f.name, type_str)
             }
@@ -539,7 +526,7 @@ fn output_struct_or_variant<W: IndentWrite>(
                     w,
                     "{} = {};",
                     naming::member("this", &field.name),
-                    param_name(&field.name)
+                    binding(field)
                 )?;
             }
         }
@@ -727,13 +714,13 @@ fn write_variant_constructor<W: std::io::Write>(
     tag_field: &str,
     content_field: Option<&str>,
     is_internal: bool,
+    all_unit: bool,
     lang: &TypeScript,
 ) -> Result<()> {
-    let fn_name = format!(
-        "{}{}",
-        enum_name.to_lower_camel_case(),
-        variant_name.to_upper_camel_case(),
-    );
+    let fn_name = naming::RULES.variant_identifier(enum_name, variant_name, all_unit);
+    let binding = |field: &Named<Format>| {
+        naming::RULES.member_identifier(Owner::Variant(enum_name, variant_name), &field.name)
+    };
 
     let (params_str, object_str) = match variant {
         VariantFormat::Unit => (
@@ -774,14 +761,14 @@ fn write_variant_constructor<W: std::io::Write>(
         VariantFormat::Struct(fields) => {
             let params: Vec<String> = fields
                 .iter()
-                .map(|f| format!("{}: {}", param_name(&f.name), quote_type(&f.value, lang)))
+                .map(|f| format!("{}: {}", binding(f), quote_type(&f.value, lang)))
                 .collect();
             // Object-literal shorthand is illegal for a renamed binding, so
             // those fields are written out in full (`default: default_`).
             let field_names: Vec<String> = fields
                 .iter()
                 .map(|f| {
-                    let binding = param_name(&f.name);
+                    let binding = binding(f);
                     if binding == f.name {
                         f.name.clone()
                     } else {
@@ -886,6 +873,7 @@ fn output_enum_container<W: IndentWrite>(
     writeln!(w, ";")?;
 
     // 2. Constructor helpers
+    let all_unit = Shape::Enum(variants).all_unit();
     for variant in variants.values() {
         writeln!(w)?;
         variant.doc.write(w, lang)?;
@@ -897,6 +885,7 @@ fn output_enum_container<W: IndentWrite>(
             tag_field,
             content_field,
             is_internal,
+            all_unit,
             lang,
         )?;
     }
