@@ -15,7 +15,7 @@ use crate::{
         CodeGenerator, CodeGeneratorConfig, Container, Emitter,
         indent::IndentedWriter,
         module::Module,
-        naming::check_reserved_names,
+        naming::{check_identifiers, check_reserved_names},
         plugin::{self, EmitterPlugin, Requalify},
         registry_references,
         typescript::{emitter::TypeScript, naming},
@@ -129,7 +129,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault.
     pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)
+        check_reserved_names(plan.original, &naming::RULES)?;
+        check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
+        naming::check_constructor_functions(plan.original)
     }
 
     /// The config the module for `registry` is written with: this generator's

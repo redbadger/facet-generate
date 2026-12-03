@@ -8,15 +8,20 @@
 //! declarations). They are perfectly legal as property names, so the emitter
 //! keeps property and wire names untouched and renames bindings instead.
 
-use std::{borrow::Cow, sync::LazyLock};
+use std::{borrow::Cow, collections::BTreeMap, io, sync::LazyLock};
 
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use regex::Regex;
 
 use crate::{
+    Registry,
     generation::{
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, NamingRules, Owner, mentions, qualify},
+        naming::{
+            EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, distinct_variants,
+            mentions, qualify,
+        },
+        shape::Shape,
     },
     reflection::format::{ContainerFormat, Format, QualifiedTypeName},
 };
@@ -276,6 +281,90 @@ fn variant_identifier(enum_name: &str, variant: &str, _all_unit: bool) -> String
         enum_name.to_lower_camel_case(),
         variant.to_upper_camel_case()
     )
+}
+
+/// The owner of two names in the error of the identifier check: `` `Type` ``
+/// or `` `Enum::Variant` ``.
+fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
+    match variant {
+        None => format!("`{}`", name.name),
+        Some(variant) => format!("`{}::{variant}`", name.name),
+    }
+}
+
+/// The parts of the identifier check that are TypeScript's.
+pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
+    owner: identifier_owner,
+    field: "",
+    unit_variant: "",
+    variant: "",
+    variants: distinct_variants,
+};
+
+/// Reject a module in which the constructor function of a variant has the
+/// name of another value that the module declares.
+///
+/// The constructor functions of all the enums of a module are in one scope,
+/// with the match function of each enum (`match{Enum}`) and the class of each
+/// other type. So the variant `Http::RequestError` and the variant
+/// `HttpRequest::Error` both become `httpRequestError`, and the variant
+/// `Match::Status` becomes `matchStatus`, the match function of `Status`.
+/// [`check_identifiers`](crate::generation::naming::check_identifiers) finds
+/// two variants of one enum with one constructor function, so this check
+/// runs after it.
+///
+/// The functions that a plugin writes, such as `serializeColor`, are not
+/// checked (#327).
+///
+/// Run before anything is written, so a failing registry produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
+/// naming the first variant whose constructor function has the name of
+/// another value. For each enum in the order of the registry, and each of its
+/// variants in order, the constructor function is compared first with those of
+/// the earlier enums, and then with the match functions and the classes.
+pub(crate) fn check_constructor_functions(registry: &Registry) -> io::Result<()> {
+    let mut others = BTreeMap::new();
+    for (name, container) in registry {
+        let what = match container {
+            ContainerFormat::Enum(..) => format!("the match function of `{}`", name.name),
+            _ => format!("the class `{}`", name.name),
+        };
+        let value = match container {
+            ContainerFormat::Enum(..) => format!("match{}", name.name),
+            _ => name.name.clone(),
+        };
+        others.insert(value, what);
+    }
+
+    let mut constructors: BTreeMap<String, String> = BTreeMap::new();
+    for (name, container) in registry {
+        let ContainerFormat::Enum(variants, ..) = container else {
+            continue;
+        };
+        let all_unit = Shape::of_container(container).all_unit();
+        for variant in variants.values() {
+            let function = RULES.variant_identifier(&name.name, &variant.name, all_unit);
+            let this = format!("{}::{}", name.name, variant.name);
+            let message = if let Some(first) = constructors.get(&function) {
+                format!("variants `{first}` and `{this}` would both become `{function}`")
+            } else if let Some(other) = others.get(&function) {
+                format!("variant `{this}` would become `{function}`, the same as {other}")
+            } else {
+                constructors.insert(function, this);
+                continue;
+            };
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The naming rules for this language.

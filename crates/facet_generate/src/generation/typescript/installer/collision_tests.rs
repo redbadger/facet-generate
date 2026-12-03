@@ -747,7 +747,6 @@ fn identifiers_allowed(registry: &Registry, plugins: Plugins) {
 /// Two variants of one enum whose constructor functions get one name:
 /// "TS2451: Cannot redeclare block-scoped variable 'statusOnHold'".
 #[test]
-#[ignore = "#308"]
 fn rejects_two_variants_with_the_same_constructor_function() {
     #[derive(Facet)]
     #[repr(C)]
@@ -770,7 +769,6 @@ fn rejects_two_variants_with_the_same_constructor_function() {
 /// Two enums in one module whose constructor functions get one name:
 /// "TS2451: Cannot redeclare block-scoped variable 'httpRequestError'".
 #[test]
-#[ignore = "#308"]
 fn rejects_two_enums_with_the_same_constructor_function() {
     mod words {
         use super::*;
@@ -851,7 +849,6 @@ fn rejects_two_enums_with_the_same_constructor_function() {
 /// parameters get one name. `param_name` renames `default` to `default_` and
 /// `with-dash` to `with_dash`: "TS2300: Duplicate identifier 'default_'".
 #[test]
-#[ignore = "#308"]
 fn rejects_two_fields_with_the_same_parameter_name() {
     #[derive(Facet)]
     #[allow(dead_code)]
@@ -921,7 +918,6 @@ fn rejects_two_fields_with_the_same_parameter_name() {
 /// a lower-case letter ("TS2451: Cannot redeclare block-scoped variable
 /// 'httpError'").
 #[test]
-#[ignore = "#308"]
 fn rejects_a_constructor_function_named_like_another_declaration() {
     mod matcher {
         use super::*;
