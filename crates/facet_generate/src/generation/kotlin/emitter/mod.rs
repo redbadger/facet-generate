@@ -57,8 +57,6 @@ use std::{
     sync::Arc,
 };
 
-use heck::ToLowerCamelCase;
-
 use super::naming::{self, builtin};
 use crate::{
     Registry,
@@ -66,7 +64,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter, Feature,
         indent::{IndentWrite, Newlines},
         module::Module,
-        naming::{qualify_helper, sanitize_identifier},
+        naming::qualify_helper,
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
         shape::{Shape, container_doc},
     },
@@ -452,7 +450,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                 // A variant with no members, such as a tuple variant whose
                 // fields are all skipped, is a `data object`, as a unit
                 // variant is: a `data class` needs a parameter.
-                let name = &variant_class_name(name);
+                let name = &naming::RULES.variant_identifier(interface_name, name, false);
                 let site = Site::variant(interface_name, *index, format);
                 let shape = Shape::of_variant(format).expect("placeholders are handled above");
                 if shape.is_empty() {
@@ -601,7 +599,7 @@ impl crate::generation::plugin::Requalify for Kotlin {
 /// the class `on_hold`, while its wire name stays `on-hold`.
 #[must_use]
 pub fn variant_class_name(variant_name: &str) -> String {
-    escape_identifier(&sanitize_identifier(variant_name)).into_owned()
+    naming::class_identifier(variant_name)
 }
 
 /// The name of the constant the emitter generates for a variant of an
@@ -612,7 +610,7 @@ pub fn variant_class_name(variant_name: &str) -> String {
 /// `"on-hold"` is the constant `ON_HOLD`, while its wire name stays `on-hold`.
 #[must_use]
 pub fn enum_constant_name(variant_name: &str) -> String {
-    sanitize_identifier(variant_name).to_uppercase()
+    naming::constant_identifier(variant_name)
 }
 
 /// The Kotlin property name the emitter gives to a struct field, a
@@ -629,7 +627,7 @@ pub fn enum_constant_name(variant_name: &str) -> String {
 /// result matches the emitter.
 #[must_use]
 pub fn field_name(name: &str) -> String {
-    escape_identifier(&sanitize_identifier(&name.to_lower_camel_case())).into_owned()
+    naming::field_identifier(name)
 }
 
 /// Escapes an identifier when it is a Kotlin hard keyword, by wrapping it in
@@ -684,60 +682,7 @@ pub(crate) fn check_tuple_sizes(registry: &Registry) -> Result<()> {
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
 /// naming the first two names that collide.
 pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
-    fn check<'a>(
-        owner: &str,
-        what: &str,
-        names: impl IntoIterator<Item = &'a str>,
-        identifier: impl Fn(&str) -> String,
-    ) -> Result<()> {
-        let mut seen = BTreeMap::new();
-        for name in names {
-            let ident = identifier(name);
-            if let Some(first) = seen.insert(ident.clone(), name) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "Kotlin: {what}s `{first}` and `{name}` of `{owner}` would both become \
-                         `{ident}`; rename one of them with #[facet(rename = \"...\")]"
-                    ),
-                ));
-            }
-        }
-        Ok(())
-    }
-    fn check_fields(owner: &str, fields: &[Named<Format>]) -> Result<()> {
-        check(
-            owner,
-            "field",
-            fields.iter().map(|f| f.name.as_str()),
-            field_name,
-        )
-    }
-
-    for (name, container) in registry {
-        let owner = &name.name;
-        match container {
-            ContainerFormat::Struct(fields, _) => check_fields(owner, fields)?,
-            ContainerFormat::Enum(variants, _, _) => {
-                let unit_enum = Shape::of_container(container).all_unit();
-                let names = variants.values().map(|v| v.name.as_str());
-                if unit_enum {
-                    check(owner, "variant", names, enum_constant_name)?;
-                } else {
-                    check(owner, "variant", names, variant_class_name)?;
-                }
-                for variant in variants.values() {
-                    if let VariantFormat::Struct(fields) = &variant.value {
-                        check_fields(&format!("{owner}::{}", variant.name), fields)?;
-                    }
-                }
-            }
-            ContainerFormat::UnitStruct(_)
-            | ContainerFormat::NewTypeStruct(..)
-            | ContainerFormat::TupleStruct(..) => {}
-        }
-    }
-    Ok(())
+    crate::generation::naming::check_identifiers(registry, &naming::RULES, &naming::IDENTIFIERS)
 }
 
 impl Emitter<Kotlin> for Format {

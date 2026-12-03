@@ -1,6 +1,7 @@
-//! Tests for the Swift installer's namespace collision check (#153): every
-//! rejected registry fails to build with `swift build` when generated without
-//! the check, and every allowed one builds.
+//! Tests for the Swift installer's namespace collision check (#153) and for
+//! two names that become one identifier (#308): every rejected registry fails
+//! to build with `swift build` when generated without the check, and every
+//! allowed one builds.
 
 use facet::Facet;
 
@@ -944,4 +945,232 @@ fn rejects_a_root_package_named_like_an_external_namespace() {
         rejection_with("shared", &reflect!(Ext).unwrap(), &external),
         expected
     );
+}
+
+// Two names that become one Swift identifier (#308). Each rejected registry
+// fails to build with `swift build` today, with and without plugins. Each
+// allowed registry builds without plugins.
+
+/// The error that the generator, with no plugin, fails with for `registry`,
+/// after checking that it wrote nothing.
+fn generator_rejection(registry: &Registry) -> String {
+    use crate::generation::{CodeGeneratorConfig, swift::SwiftCodeGenerator};
+
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let mut out = Vec::new();
+    let error = SwiftCodeGenerator::new(&config)
+        .output(&mut out, registry)
+        .unwrap_err();
+    assert!(out.is_empty(), "nothing is written");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    error.to_string()
+}
+
+/// Two variants that become one case name, where one of them has no
+/// associated values: "invalid redeclaration of 'onHold'" (or of
+/// 'onHold(a:)').
+#[test]
+fn rejects_two_variants_with_the_same_case_name() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Status {
+        OnHold,
+        #[facet(rename = "on_hold")]
+        Other(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Signal {
+        OnHold,
+        #[facet(rename = "on_hold")]
+        Other,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Level {
+        OnHold,
+        #[facet(rename = "on_hold")]
+        Other {
+            a: u8,
+        },
+    }
+
+    // A tuple or struct variant with no members is written as `case onHold`
+    // too.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Phase {
+        OnHold,
+        #[facet(rename = "on_hold")]
+        Other(),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Stage {
+        OnHold(u8),
+        #[facet(rename = "on_hold")]
+        Other {},
+    }
+
+    for (registry, owner) in [
+        (reflect!(Status).unwrap(), "Status"),
+        (reflect!(Signal).unwrap(), "Signal"),
+        (reflect!(Level).unwrap(), "Level"),
+        (reflect!(Phase).unwrap(), "Phase"),
+        (reflect!(Stage).unwrap(), "Stage"),
+    ] {
+        let message = format!(
+            "Swift: variants `OnHold` and `on_hold` of `{owner}` would both become `onHold`; \
+             rename one of them with #[facet(rename = \"...\")]"
+        );
+        assert_eq!(rejection("Example", &registry), message);
+        assert_eq!(generator_rejection(&registry), message);
+    }
+}
+
+/// Two variants that become one case name with the same argument labels:
+/// "invalid redeclaration of 'onHold'" for two newtype variants, and
+/// "invalid redeclaration of 'onHold(a:)'" for two struct variants.
+#[test]
+fn rejects_two_variants_with_the_same_case_name_and_labels() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Status {
+        OnHold(u8),
+        #[facet(rename = "on_hold")]
+        Other(String),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Signal {
+        OnHold {
+            a: u8,
+        },
+        #[facet(rename = "on_hold")]
+        Other {
+            a: u8,
+        },
+    }
+
+    for (registry, owner) in [
+        (reflect!(Status).unwrap(), "Status"),
+        (reflect!(Signal).unwrap(), "Signal"),
+    ] {
+        let message = format!(
+            "Swift: variants `OnHold` and `on_hold` of `{owner}` would both become `onHold`; \
+             rename one of them with #[facet(rename = \"...\")]"
+        );
+        assert_eq!(rejection("Example", &registry), message);
+        assert_eq!(generator_rejection(&registry), message);
+    }
+}
+
+/// Two fields of a struct, or of a struct variant, that become one property
+/// or one label: "invalid redeclaration of 'onHold'".
+#[test]
+fn rejects_two_fields_with_the_same_property_name() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Person {
+        on_hold: u8,
+        #[facet(rename = "onHold")]
+        other: u8,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Change {
+        Edit {
+            on_hold: u8,
+            #[facet(rename = "onHold")]
+            other: u8,
+        },
+    }
+
+    for (registry, owner) in [
+        (reflect!(Person).unwrap(), "Person"),
+        (reflect!(Change).unwrap(), "Change::Edit"),
+    ] {
+        let message = format!(
+            "Swift: fields `on_hold` and `onHold` of `{owner}` would both become `onHold`; \
+             rename one of them with #[facet(rename = \"...\")]"
+        );
+        assert_eq!(rejection("Example", &registry), message);
+        assert_eq!(generator_rejection(&registry), message);
+    }
+}
+
+/// Swift tells two cases apart by their argument labels, so two variants
+/// that become one case name build when their labels are different:
+/// `case onHold(a: UInt8)` and `case onHold(b: UInt8)`, or `case
+/// onHold(UInt8)` and `case onHold(UInt8, UInt8)`.
+///
+/// This test pins the result with no plugin. With the JSON plugin, the code
+/// for each of these enums does not build. With the Bincode plugin, the
+/// newtype and 2-tuple pair does not build. The other two pairs build, but
+/// the serializer writes the wrong variant index or stops with a fatal error.
+#[test]
+fn allows_two_variants_with_the_same_case_name_and_different_labels() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Status {
+        OnHold {
+            a: u8,
+        },
+        #[facet(rename = "on_hold")]
+        Other {
+            b: u8,
+        },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Signal {
+        OnHold(u8),
+        #[facet(rename = "on_hold")]
+        Other(u8, u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Level {
+        OnHold(u8),
+        #[facet(rename = "on_hold")]
+        Other {
+            a: u8,
+        },
+    }
+
+    use crate::generation::{CodeGeneratorConfig, swift::SwiftCodeGenerator};
+
+    for registry in [
+        reflect!(Status).unwrap(),
+        reflect!(Signal).unwrap(),
+        reflect!(Level).unwrap(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        Installer::new("Example", dir.path())
+            .generate(&registry)
+            .unwrap();
+
+        let config = CodeGeneratorConfig::new("Example".to_string());
+        SwiftCodeGenerator::new(&config)
+            .output(&mut Vec::new(), &registry)
+            .unwrap();
+    }
 }

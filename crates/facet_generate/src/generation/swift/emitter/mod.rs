@@ -450,7 +450,7 @@ impl crate::generation::plugin::Requalify for Swift {
 /// matching the emitter.
 #[must_use]
 pub fn case_name(variant_name: &str) -> String {
-    escape_identifier(&variant_name.to_lower_camel_case()).into_owned()
+    super::naming::case_identifier(variant_name)
 }
 
 /// The Swift property name the emitter gives to a struct field, a
@@ -464,7 +464,7 @@ pub fn case_name(variant_name: &str) -> String {
 /// matches the emitter.
 #[must_use]
 pub fn field_name(name: &str) -> String {
-    escape_identifier(&name.to_lower_camel_case()).into_owned()
+    super::naming::field_identifier(name)
 }
 
 /// Escapes an identifier when it is a Swift keyword, by wrapping it in

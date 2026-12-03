@@ -11,8 +11,12 @@ use regex::Regex;
 
 use crate::{
     generation::{
+        collision::{TypeName, VariantName},
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, qualify},
+        naming::{
+            EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
+            distinct_variants, qualify,
+        },
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -318,6 +322,24 @@ fn member_case(name: &str) -> String {
     name.to_upper_camel_case()
 }
 
+/// The owner of two names in the error of the identifier check: the type, or
+/// the variant of the enum, each with its namespace.
+fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
+    match variant {
+        None => TypeName(name).to_string(),
+        Some(variant) => VariantName(name, variant).to_string(),
+    }
+}
+
+/// The parts of the identifier check that are C#'s.
+pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
+    owner: identifier_owner,
+    field: "the property ",
+    unit_variant: "the enum member ",
+    variant: "the record ",
+    variants: distinct_variants,
+};
+
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {
     language: "C#",
@@ -328,6 +350,8 @@ pub(crate) const RULES: NamingRules = NamingRules {
     format_bound_types: FORMAT_BOUND_TYPES,
     type_case,
     member_case,
+    member_identifier,
+    variant_identifier,
     variants_are_types: true,
     numbered_components_forbidden: false,
     leading_digit_forbidden: true,
@@ -373,6 +397,30 @@ pub(crate) fn global_name(
             format!("global::{module}.{name}")
         }
         Namespace::Named(_) => format!("global::{name}"),
+    }
+}
+
+/// The C# name of the property for the member `member` of `owner`: of the
+/// class for a struct (see [`property_name`]), or of the record for a variant
+/// (see [`variant_record_name`]).
+fn member_identifier(owner: Owner<'_>, member: &str) -> String {
+    match owner {
+        Owner::Container(name) => property_name(name, member),
+        Owner::Variant(enum_name, variant) => {
+            property_in(&variant_record_name(enum_name, variant), member)
+        }
+    }
+}
+
+/// An enum whose variants are all unit variants is a C# `enum`, and each
+/// variant is a member of it (see [`enum_member_name`]). Any other enum is a
+/// record hierarchy, and each variant is a nested record (see
+/// [`variant_record_name`]).
+fn variant_identifier(enum_name: &str, variant: &str, all_unit: bool) -> String {
+    if all_unit {
+        enum_member_name(variant)
+    } else {
+        variant_record_name(enum_name, variant)
     }
 }
 
@@ -457,7 +505,7 @@ pub(crate) fn backing_field(owner: &str, member: &str) -> String {
 pub(crate) fn struct_properties(owner: &str, fields: &[Named<Format>]) -> Vec<String> {
     fields
         .iter()
-        .map(|field| property_name(owner, &field.name))
+        .map(|field| RULES.member_identifier(Owner::Container(owner), &field.name))
         .collect()
 }
 
@@ -494,14 +542,14 @@ pub(crate) fn variant_properties<'a>(
     enum_name: &str,
     variant: &'a Named<VariantFormat>,
 ) -> Vec<(String, &'a Format)> {
-    let record = variant_record_name(enum_name, &variant.name);
+    let owner = Owner::Variant(enum_name, &variant.name);
     let Some(shape) = Shape::of_variant(&variant.value) else {
         unreachable!("placeholders should not get this far")
     };
     shape
         .member_refs()
         .into_iter()
-        .map(|(member, format)| (property_in(&record, &member), format))
+        .map(|(member, format)| (RULES.member_identifier(owner, &member), format))
         .collect()
 }
 

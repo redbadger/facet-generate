@@ -101,7 +101,7 @@ impl<'a> Shape<'a> {
     /// elements, or a struct with no fields.
     ///
     /// The kind still tells these apart. An enum is never empty.
-    #[cfg_attr(not(feature = "kotlin"), allow(dead_code))]
+    #[cfg_attr(not(any(feature = "kotlin", feature = "swift")), allow(dead_code))]
     pub(crate) fn is_empty(&self) -> bool {
         match self {
             Self::Unit | Self::Tuple([]) | Self::Struct([]) => true,
