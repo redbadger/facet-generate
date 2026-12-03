@@ -43,7 +43,9 @@ use crate::{
     generation::{
         CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
+        bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
+        install,
         module::{self, Module},
         plugin::EmitterPlugin,
         swift::{
@@ -55,8 +57,11 @@ use crate::{
             naming,
         },
     },
-    reflection::format::{Namespace, QualifiedTypeName},
+    reflection::format::QualifiedTypeName,
 };
+
+/// The language name the collision errors begin with.
+const LANGUAGE: &str = "Swift";
 
 /// Writes a complete Swift package — runtime sources, per-module generated
 /// code, and a `Package.swift` manifest — to the configured output directory.
@@ -279,7 +284,23 @@ impl Installer {
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
-        self.check_targets(&modules)?;
+        let planned = self.prepare(registry, &modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `registry` is the whole registry, and `modules` are the
+    /// modules split from it.
+    ///
+    /// This function does not write to the file system. It records the
+    /// conformance and the dependencies of each target in the installer,
+    /// because [`check_acyclic`](Self::check_acyclic) reads them.
+    fn prepare<'m>(
+        &mut self,
+        registry: &Registry,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_targets(modules)?;
 
         // Decide conformance over the whole registry, because a module's types
         // can hold types from other modules.
@@ -288,7 +309,7 @@ impl Installer {
         // Plan each module that the installer generates. A plan asks each
         // plugin for its referenced types, one time for each module.
         let mut planned = Vec::new();
-        for (m, module_registry) in &modules {
+        for (m, module_registry) in modules {
             if self.is_external(m.config()) {
                 continue;
             }
@@ -302,7 +323,7 @@ impl Installer {
             });
         }
 
-        self.check_namespaces(&modules, &planned)?;
+        self.check_namespaces(modules, &planned)?;
         // Only the manifest uses an external package's version.
         if self.package_manifest {
             self.check_external_packages()?;
@@ -321,38 +342,23 @@ impl Installer {
             SwiftCodeGenerator::validate(&p.plan)?;
         }
 
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
+        Ok(planned)
+    }
 
-        let lang = {
-            let mut base = Swift::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&mut self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                        // Register the "Serde" SPM target when its sources are written.
-                        if file.relative_path.starts_with("Sources/Serde/") {
-                            self.targets.entry("Serde".to_string()).or_default();
-                        }
-                    }
-                }
-            }
+            let written = install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
+            self.record_serde_target(&written);
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             let module_name = p.split.module_name().to_upper_camel_case();
             self.modules.insert(module_name.clone());
             self.write_module(&module_name, &p.config, &p.plan)?;
@@ -361,8 +367,21 @@ impl Installer {
         // Write the package manifest
         if self.package_manifest {
             let package_name = self.package_name.clone();
-            self.install_manifest(&package_name)?;
+            self.write_manifest(&package_name)?;
         }
+
+        Ok(())
+    }
+
+    /// Writes `Package.swift`, as [`make_manifest`](Self::make_manifest)
+    /// renders it for `package_name`, to the output directory root. This
+    /// function runs no check.
+    fn write_manifest(&self, package_name: &str) -> Result<(), Error> {
+        let manifest = self.make_manifest(package_name);
+
+        let manifest_path = self.install_dir.join("Package.swift");
+        let mut file = std::fs::File::create(manifest_path)?;
+        file.write_all(manifest.as_bytes())?;
 
         Ok(())
     }
@@ -385,15 +404,14 @@ impl Installer {
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
     fn check_targets(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
             LANGUAGE,
             modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .map(|name| {
                     let target = name.to_upper_camel_case();
                     (
@@ -437,8 +455,6 @@ impl Installer {
         modules: &BTreeMap<Module, Registry>,
         planned: &[Planned],
     ) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
-
         self.check_module_names(planned)?;
 
         let types: BTreeMap<&str, Vec<&QualifiedTypeName>> = modules
@@ -516,8 +532,6 @@ impl Installer {
     /// [`check_namespaces`](Self::check_namespaces)). `planned` holds the
     /// plan of each module that the installer generates.
     fn check_module_names(&self, planned: &[Planned]) -> Result<(), Error> {
-        const LANGUAGE: &str = "Swift";
-
         let imports_serde = planned.iter().any(|p| {
             self.plugins
                 .iter()
@@ -607,12 +621,7 @@ impl Installer {
     /// package as its parent when it is a namespaced module, which qualifies
     /// the ROOT types it references with the root package.
     fn module_config(&self, config: &CodeGeneratorConfig) -> CodeGeneratorConfig {
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-        if config.module_name() != self.package_name {
-            updated_config.parent = Some(self.package_name.clone());
-        }
-        updated_config
+        install::flat_module_config(config, &self.package_name, &self.external_packages)
     }
 
     /// The generator for a module whose config is `config`, with the
@@ -740,26 +749,23 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let default_config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = Swift::new(&default_config, &BTreeMap::default()).with_plugin(
-            std::sync::Arc::new(crate::generation::bincode::BincodePlugin),
-        );
-        let mut written = BTreeSet::new();
-        for plugin in lang.plugins() {
-            for file in plugin.runtime_files() {
-                if written.insert(file.relative_path.clone()) {
-                    let dest = self.install_dir.join(&file.relative_path);
-                    if let Some(parent) = dest.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    std::fs::write(&dest, &file.contents)?;
-                    if file.relative_path.starts_with("Sources/Serde/") {
-                        self.targets.entry("Serde".to_string()).or_default();
-                    }
-                }
-            }
-        }
+        let written = install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Swift>::runtime_files(&BincodePlugin),
+        )?;
+        self.record_serde_target(&written);
         Ok(())
+    }
+
+    /// Records the `Serde` SPM target if one of the `written` runtime files
+    /// is in `Sources/Serde/`.
+    fn record_serde_target(&mut self, written: &[String]) {
+        if written
+            .iter()
+            .any(|path| path.starts_with("Sources/Serde/"))
+        {
+            self.targets.entry("Serde".to_string()).or_default();
+        }
     }
 
     /// Produce the contents of a `Package.swift` file.
@@ -1050,13 +1056,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not its name, as the Kotlin and
-        // C# installers do: the root module's name is the package name, which
-        // can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 
@@ -1140,14 +1140,7 @@ impl SourceInstaller for Installer {
     fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
         self.check_external_packages()?;
         self.check_acyclic()?;
-
-        let manifest = self.make_manifest(package_name);
-
-        let manifest_path = self.install_dir.join("Package.swift");
-        let mut file = std::fs::File::create(manifest_path)?;
-        file.write_all(manifest.as_bytes())?;
-
-        Ok(())
+        self.write_manifest(package_name)
     }
 }
 

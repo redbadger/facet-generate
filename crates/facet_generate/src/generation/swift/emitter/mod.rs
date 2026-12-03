@@ -177,6 +177,13 @@ impl Swift {
         self.plugins.push(plugin);
         self
     }
+
+    /// Append clones of `plugins` to this language tag, in order.
+    #[must_use]
+    pub(crate) fn with_plugins(mut self, plugins: &[Arc<dyn EmitterPlugin<Self>>]) -> Self {
+        self.plugins.extend(plugins.iter().cloned());
+        self
+    }
 }
 
 // ---------------------------------------------------------------------------

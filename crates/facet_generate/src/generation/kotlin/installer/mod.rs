@@ -22,7 +22,7 @@
 //!    encoding, or external package references), and JAR manifest metadata.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     io::Write as _,
     path::{Path, PathBuf},
     sync::Arc,
@@ -39,13 +39,17 @@ use crate::{
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
+        install,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan},
-        module,
+        module::{self, Module},
         plugin::EmitterPlugin,
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
 };
+
+/// The language name the collision errors begin with.
+const LANGUAGE: &str = "Kotlin";
 
 /// A module that [`Installer::generate`] writes, with its plan.
 struct Planned<'m> {
@@ -152,14 +156,20 @@ impl Installer {
     /// of an enum or two fields of a struct would get the same identifier.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
-        let generated: Vec<(CodeGeneratorConfig, &Registry)> = modules
-            .iter()
-            .filter(|(m, _)| !self.is_external(m.config()))
-            .map(|(m, registry)| {
-                let config = self.module_config(m.config().clone().with_parent(&self.package_name));
-                (config, registry)
-            })
-            .collect();
+        let planned = self.prepare(&modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `modules` are the modules split from the registry.
+    ///
+    /// This function does not write to the file system.
+    fn prepare<'m>(
+        &self,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        let generated =
+            install::nested_modules(modules, &self.package_name, &self.external_packages);
         self.check_namespaces(&generated)?;
 
         // Plan each module that the installer generates. A plan asks each
@@ -175,36 +185,22 @@ impl Installer {
             KotlinCodeGenerator::validate(&p.plan)?;
         }
 
-        // Build a lang tag to get the active plugins, then use them to install
-        // runtime files.
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
+        Ok(planned)
+    }
 
-        let lang = {
-            let mut base = Kotlin::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: BTreeSet<String> = BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                    }
-                }
-            }
+            install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             self.write_module(&p.config, &p.plan)?;
         }
 
@@ -250,7 +246,6 @@ impl Installer {
         &self,
         generated: &[(CodeGeneratorConfig, &Registry)],
     ) -> Result<(), Error> {
-        const LANGUAGE: &str = "Kotlin";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         let root_types: Vec<&QualifiedTypeName> = generated
@@ -396,21 +391,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(String::new());
-        let lang = Kotlin::new(&config, &BTreeMap::default()).with_plugin(Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("com/novi/serde/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("com/novi/serde/")),
+        )?;
         Ok(())
     }
 
@@ -426,21 +412,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_bincode_runtime(&self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(String::new());
-        let lang = Kotlin::new(&config, &BTreeMap::default()).with_plugin(Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("com/novi/bincode/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("com/novi/bincode/")),
+        )?;
         Ok(())
     }
 
@@ -457,16 +434,8 @@ impl Installer {
 
         // Collect manifest dependencies from active plugins. For example,
         // JsonPlugin contributes the kotlinx-serialization-json dependency.
-        let plugin_config = CodeGeneratorConfig::new(package_name.to_string());
-        let lang = {
-            let mut base = Kotlin::new(&plugin_config, &BTreeMap::default());
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
-        let mut dependencies: Vec<String> = lang
-            .plugins()
+        let mut dependencies: Vec<String> = self
+            .plugins
             .iter()
             .flat_map(|p| p.manifest_dependencies())
             .collect();
@@ -540,13 +509,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not the last segment of its
-        // name: the root module's name is the package name, whose last
-        // segment can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 

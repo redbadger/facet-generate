@@ -16,6 +16,7 @@
 //! - Plugin companion files written beside the generated module.
 //! - Plugin-declared type references, which import and depend on their
 //!   module's target like the registry's own, cycle check included.
+//! - The full list of files that the installer writes for two modules.
 
 use facet::Facet;
 use indoc::indoc;
@@ -2097,4 +2098,49 @@ fn root_config_named_like_an_external_namespace_is_generated() {
     let root = CodeGeneratorConfig::new("Kit".to_string());
     installer.install_module(&root, &registry).unwrap();
     assert!(install_dir.path().join("Sources/Kit/Kit.swift").exists());
+}
+
+/// The installer writes each runtime file, the source of both modules, the
+/// companion file of both modules and `Package.swift`. A file that the
+/// installer stops writing fails this test.
+#[test]
+fn installer_writes_every_file() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "other")]
+    struct Child {
+        id: u32,
+    }
+
+    #[derive(Facet)]
+    struct Root {
+        child: Child,
+    }
+
+    let registry = reflect!(Root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("MyPackage", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FfiPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    assert_eq!(
+        written_files(dir.path()),
+        [
+            "Package.swift",
+            "Sources/MyPackage/FfiBridge.swift",
+            "Sources/MyPackage/MyPackage.swift",
+            "Sources/Other/FfiBridge.swift",
+            "Sources/Other/Other.swift",
+            "Sources/Serde/BinaryDeserializer.swift",
+            "Sources/Serde/BinarySerializer.swift",
+            "Sources/Serde/BincodeDeserializer.swift",
+            "Sources/Serde/BincodeSerializer.swift",
+            "Sources/Serde/Deserializer.swift",
+            "Sources/Serde/Indirect.swift",
+            "Sources/Serde/Int128.swift",
+            "Sources/Serde/Serializer.swift",
+            "Sources/Serde/UInt128.swift",
+        ]
+    );
 }

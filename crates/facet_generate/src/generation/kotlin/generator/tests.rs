@@ -1,4 +1,4 @@
-//! Unit tests for [`KotlinKotlinCodeGenerator::update_qualified_names`].
+//! Unit tests for [`KotlinCodeGenerator::requalify`] over a whole registry.
 //!
 //! The Kotlin generator must rewrite the short, namespace-relative type names
 //! produced by the registry into fully-qualified Kotlin package paths before
@@ -28,10 +28,18 @@ use crate::{
         config::{ExternalPackage, PackageLocation},
     },
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Named, Namespace, QualifiedTypeName, VariantFormat,
+        ContainerFormat, Doc, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
+        VariantFormat,
     },
 };
 use std::collections::BTreeMap;
+
+/// Rewrites every type reference in `registry` as the generator's `plan` does.
+fn requalify_registry(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
+    plugin::requalify_registry(registry, |name| {
+        KotlinCodeGenerator::requalify(config, name)
+    })
+}
 
 fn create_test_config(
     module_name: &str,
@@ -77,12 +85,12 @@ fn create_test_registry_with_struct_field(
 }
 
 #[test]
-fn test_update_qualified_names_no_external_definitions() {
+fn test_requalify_registry_no_external_definitions() {
     // Test that when there are no external definitions, root types still get qualified
     let config = create_test_config("com.example", BTreeMap::new());
     let original_registry = create_test_registry_with_struct_field(Namespace::Root, "LocalType");
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -101,7 +109,7 @@ fn test_update_qualified_names_no_external_definitions() {
 }
 
 #[test]
-fn test_update_qualified_names_external_type() {
+fn test_requalify_registry_external_type() {
     // Test that external types get fully qualified paths
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("other".to_string(), vec!["ExternalType".to_string()]);
@@ -112,7 +120,7 @@ fn test_update_qualified_names_external_type() {
         "ExternalType",
     );
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -131,7 +139,7 @@ fn test_update_qualified_names_external_type() {
 }
 
 #[test]
-fn test_update_qualified_names_same_namespace_type() {
+fn test_requalify_registry_same_namespace_type() {
     // Test that types in the same namespace as current module don't get treated as external
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("other".to_string(), vec!["SomeExternalType".to_string()]);
@@ -146,7 +154,7 @@ fn test_update_qualified_names_same_namespace_type() {
         "LocalTypeInOtherModule",
     );
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -166,12 +174,12 @@ fn test_update_qualified_names_same_namespace_type() {
 }
 
 #[test]
-fn test_update_qualified_names_root_namespace() {
+fn test_requalify_registry_root_namespace() {
     // Test that root namespace types get the current module name
     let config = create_test_config("com.example.service", BTreeMap::new());
     let original_registry = create_test_registry_with_struct_field(Namespace::Root, "RootType");
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -190,7 +198,7 @@ fn test_update_qualified_names_root_namespace() {
 }
 
 #[test]
-fn test_update_qualified_names_multiple_external_namespaces() {
+fn test_requalify_registry_multiple_external_namespaces() {
     // Test multiple external definitions
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("auth".to_string(), vec!["User".to_string()]);
@@ -222,7 +230,7 @@ fn test_update_qualified_names_multiple_external_namespaces() {
     let struct_qualified_name = QualifiedTypeName::root("TestStruct".to_string());
     registry.insert(struct_qualified_name, struct_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Check both field types
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -252,7 +260,7 @@ fn test_update_qualified_names_multiple_external_namespaces() {
 }
 
 #[test]
-fn test_update_qualified_names_non_external_named_namespace() {
+fn test_requalify_registry_non_external_named_namespace() {
     // Test that named namespaces not in external_definitions preserve their namespace
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("other".to_string(), vec!["ExternalType".to_string()]);
@@ -263,7 +271,7 @@ fn test_update_qualified_names_non_external_named_namespace() {
         "LocalNamedType",
     );
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -283,7 +291,7 @@ fn test_update_qualified_names_non_external_named_namespace() {
 }
 
 #[test]
-fn test_update_qualified_names_immutability() {
+fn test_requalify_registry_immutability() {
     // Test that the original registry is not modified
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("other".to_string(), vec!["ExternalType".to_string()]);
@@ -297,8 +305,7 @@ fn test_update_qualified_names_immutability() {
     // Keep a copy of the original to compare
     let original_copy = original_registry.clone();
 
-    let _updated_registry =
-        KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let _updated_registry = requalify_registry(&config, &original_registry);
 
     // Original registry should be unchanged
     assert_eq!(original_registry, original_copy);
@@ -320,7 +327,7 @@ fn test_update_qualified_names_immutability() {
 }
 
 #[test]
-fn test_update_qualified_names_nested_complex_types() {
+fn test_requalify_registry_nested_complex_types() {
     // Test with complex nested structures like Option<Vec<ExternalType>>
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("service".to_string(), vec!["Item".to_string()]);
@@ -347,7 +354,7 @@ fn test_update_qualified_names_nested_complex_types() {
     let struct_qualified_name = QualifiedTypeName::root("Container".to_string());
     registry.insert(struct_qualified_name, struct_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Navigate through the nested structure to check the inner type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -374,7 +381,7 @@ fn test_update_qualified_names_nested_complex_types() {
 }
 
 #[test]
-fn test_update_qualified_names_enum_variants() {
+fn test_requalify_registry_enum_variants() {
     // Test that type names in enum variants get properly qualified
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("models".to_string(), vec!["User".to_string()]);
@@ -401,7 +408,7 @@ fn test_update_qualified_names_enum_variants() {
     let enum_qualified_name = QualifiedTypeName::root("Event".to_string());
     registry.insert(enum_qualified_name, enum_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Check the enum variant type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -425,7 +432,7 @@ fn test_update_qualified_names_enum_variants() {
 }
 
 #[test]
-fn test_update_qualified_names_external_package_path() {
+fn test_requalify_registry_external_package_path() {
     // Test that external packages with path locations get properly qualified
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
@@ -443,7 +450,7 @@ fn test_update_qualified_names_external_package_path() {
     let original_registry =
         create_test_registry_with_struct_field(Namespace::Named("Other".to_string()), "Other");
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -462,7 +469,7 @@ fn test_update_qualified_names_external_package_path() {
 }
 
 #[test]
-fn test_update_qualified_names_user_example_scenario() {
+fn test_requalify_registry_user_example_scenario() {
     // Test that exactly matches the user's example scenario
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
@@ -530,7 +537,7 @@ fn test_update_qualified_names_user_example_scenario() {
         QualifiedTypeName::namespaced("App".to_string(), "ViewModel".to_string());
     registry.insert(view_model_qualified_name, struct_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Check the field types
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -574,7 +581,7 @@ fn test_update_qualified_names_user_example_scenario() {
 }
 
 #[test]
-fn test_update_qualified_names_external_package_url_ignored() {
+fn test_requalify_registry_external_package_url_ignored() {
     // Test that external packages with URL locations are ignored for Kotlin
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
@@ -593,7 +600,7 @@ fn test_update_qualified_names_external_package_url_ignored() {
         "RemoteType",
     );
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -613,7 +620,7 @@ fn test_update_qualified_names_external_package_url_ignored() {
 }
 
 #[test]
-fn test_update_qualified_names_external_package_priority() {
+fn test_requalify_registry_external_package_priority() {
     // Test that external packages take priority over external definitions
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("Shared".to_string(), vec!["Type".to_string()]);
@@ -635,7 +642,7 @@ fn test_update_qualified_names_external_package_priority() {
     let original_registry =
         create_test_registry_with_struct_field(Namespace::Named("Shared".to_string()), "Type");
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -655,7 +662,7 @@ fn test_update_qualified_names_external_package_priority() {
 }
 
 #[test]
-fn test_update_qualified_names_multiple_external_packages() {
+fn test_requalify_registry_multiple_external_packages() {
     // Test multiple external packages with different locations
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
@@ -703,7 +710,7 @@ fn test_update_qualified_names_multiple_external_packages() {
     let struct_qualified_name = QualifiedTypeName::root("TestStruct".to_string());
     registry.insert(struct_qualified_name, struct_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Check both field types
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -733,7 +740,7 @@ fn test_update_qualified_names_multiple_external_packages() {
 }
 
 #[test]
-fn test_update_qualified_names_fallback_to_external_definitions() {
+fn test_requalify_registry_fallback_to_external_definitions() {
     // Test that when no external package matches, we fall back to external definitions
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("Legacy".to_string(), vec!["OldType".to_string()]);
@@ -755,7 +762,7 @@ fn test_update_qualified_names_fallback_to_external_definitions() {
     let original_registry =
         create_test_registry_with_struct_field(Namespace::Named("Legacy".to_string()), "OldType");
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &original_registry);
+    let updated_registry = requalify_registry(&config, &original_registry);
 
     // Find the struct container and check its field type
     let (_, container) = updated_registry.iter().next().unwrap();
@@ -857,7 +864,7 @@ fn test_deserialization_uses_fully_qualified_names() {
 }
 
 #[test]
-fn test_update_qualified_names_mixed_external_and_local() {
+fn test_requalify_registry_mixed_external_and_local() {
     // Test a mix of external package types, external definition types, and local types
     let mut external_definitions = BTreeMap::new();
     external_definitions.insert("Legacy".to_string(), vec!["OldType".to_string()]);
@@ -910,7 +917,7 @@ fn test_update_qualified_names_mixed_external_and_local() {
     let struct_qualified_name = QualifiedTypeName::root("TestStruct".to_string());
     registry.insert(struct_qualified_name, struct_container);
 
-    let updated_registry = KotlinCodeGenerator::update_qualified_names(&config, &registry);
+    let updated_registry = requalify_registry(&config, &registry);
 
     // Check all field types
     let (_, container) = updated_registry.iter().next().unwrap();

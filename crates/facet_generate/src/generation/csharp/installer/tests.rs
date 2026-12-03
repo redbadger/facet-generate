@@ -14,6 +14,7 @@
 //! - Core `Unit.cs` always present regardless of plugins
 //! - External serde skips the whole runtime, `Unit.cs` included, but keeps companion files
 //! - Plugin companion files written into the module's namespace directory
+//! - The full list of files for two modules, with and without an external serde
 
 use facet::Facet;
 
@@ -1431,4 +1432,86 @@ fn an_option_of_an_option_in_an_external_namespace_is_not_checked() {
         "{error}"
     );
     assert_eq!(written_files(dir.path()), Vec::<String>::new());
+}
+
+/// Generates `Root`, which holds `Child` of namespace `child`, as package
+/// `Example.Types` with `BincodePlugin` and `FfiPlugin`, and returns the
+/// install directory.
+fn generate_two_modules(external_packages: &[ExternalPackage]) -> tempfile::TempDir {
+    use crate as fg;
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "child")]
+    struct Child {
+        id: u32,
+    }
+
+    #[derive(Facet)]
+    struct Root {
+        child: Child,
+    }
+
+    let registry = reflect!(Root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    Installer::new("Example.Types", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FfiPlugin)
+        .external_packages(external_packages)
+        .generate(&registry)
+        .unwrap();
+    dir
+}
+
+/// The installer writes each runtime file, the source of both modules, the
+/// companion file of both modules and the `.csproj`. A file that the
+/// installer stops writing fails this test.
+#[test]
+fn installer_writes_every_file() {
+    let dir = generate_two_modules(&[]);
+
+    assert_eq!(
+        written_files(dir.path()),
+        [
+            "Example.Types.csproj",
+            "Example/Types/FfiBridge.cs",
+            "Example/Types/Types.cs",
+            "Example/Types/child/Child.cs",
+            "Example/Types/child/FfiBridge.cs",
+            "Facet/Runtime/Bincode/BincodeDeserializer.cs",
+            "Facet/Runtime/Bincode/BincodeSerializer.cs",
+            "Facet/Runtime/Bincode/FacetHelpers.cs",
+            "Facet/Runtime/Bincode/IFacetDeserializable.cs",
+            "Facet/Runtime/Bincode/IFacetSerializable.cs",
+            "Facet/Runtime/Serde/DeserializationError.cs",
+            "Facet/Runtime/Serde/IDeserializer.cs",
+            "Facet/Runtime/Serde/ISerializer.cs",
+            "Facet/Runtime/Serde/SerializationError.cs",
+            "Facet/Runtime/Serde/Unit.cs",
+        ]
+    );
+}
+
+/// With an external `serde` package, the installer writes no runtime file.
+/// It still writes the source of both modules, the companion file of both
+/// modules and the `.csproj`. A file that the installer stops writing fails
+/// this test.
+#[test]
+fn installer_writes_every_file_with_external_serde() {
+    let dir = generate_two_modules(&[ExternalPackage {
+        for_namespace: "serde".to_string(),
+        module_name: None,
+        location: PackageLocation::Path("../Serde/Serde.csproj".to_string()),
+        version: None,
+    }]);
+
+    assert_eq!(
+        written_files(dir.path()),
+        [
+            "Example.Types.csproj",
+            "Example/Types/FfiBridge.cs",
+            "Example/Types/Types.cs",
+            "Example/Types/child/Child.cs",
+            "Example/Types/child/FfiBridge.cs",
+        ]
+    );
 }

@@ -36,8 +36,6 @@ use std::{
 use heck::ToUpperCamelCase as _;
 use serde_json::{Value, json};
 
-use std::collections::BTreeSet;
-
 use crate::{
     Registry,
     generation::{
@@ -45,13 +43,16 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
+        install,
         json::JsonPlugin,
         module::{self, Module},
         plugin::EmitterPlugin,
         typescript::{TypeScript, TypeScriptCodeGenerator, emitter, generator::ModulePlan, naming},
     },
-    reflection::format::Namespace,
 };
+
+/// The language name the collision errors begin with.
+const LANGUAGE: &str = "TypeScript";
 
 /// Installer for generated source files in TypeScript.
 ///
@@ -193,28 +194,42 @@ impl Installer {
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
-        self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
-        self.check_files(&modules)?;
+        let planned = self.prepare(&modules)?;
+        self.write(&planned)
+    }
+
+    /// Builds the plan of each module that the installer generates, and runs
+    /// every check. `modules` are the modules split from the registry.
+    ///
+    /// This function does not write to the file system.
+    fn prepare<'m>(
+        &self,
+        modules: &'m BTreeMap<Module, Registry>,
+    ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_typescript_version()?;
+        self.check_files(modules)?;
 
         // Plan each module that the installer generates. A plan asks each
-        // plugin for its referenced types, one time for each module. The
-        // names that a module imports are checked as soon as it is planned.
+        // plugin for its referenced types, one time for each module.
         let mut planned = Vec::new();
-        for (m, module_registry) in &modules {
+        for (m, module_registry) in modules {
             if self.is_external(m.config()) {
                 continue;
             }
             let config = self.module_config(m.config());
             let plan = self.generator(&config).plan(module_registry)?;
-            let p = Planned {
+            planned.push(Planned {
                 split: m.config(),
                 registry: module_registry,
                 config,
                 plan,
-            };
-            self.check_namespaces(&p)?;
-            planned.push(p);
+            });
+        }
+
+        // The checks that read the plans, before anything is written.
+        for p in &planned {
+            self.check_namespaces(p)?;
         }
 
         // The checks of each module, before anything is written.
@@ -222,35 +237,22 @@ impl Installer {
             TypeScriptCodeGenerator::validate(&p.plan)?;
         }
 
-        // Build a lang tag to get the active plugins, then use them to install
-        // runtime files (replacing the old encoding-based install_serde/bincode calls).
-        let mut config = CodeGeneratorConfig::new(self.package_name.clone());
-        config.update_from(registry);
-        let lang = {
-            let mut base = TypeScript::new(&config, registry);
-            for p in &self.plugins {
-                base = base.with_plugin(p.clone());
-            }
-            base
-        };
+        Ok(planned)
+    }
 
+    /// Writes the runtime files, each module of `planned` and the package
+    /// manifest. This function runs no check. The caller must call
+    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
+    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
-            let mut written: BTreeSet<String> = BTreeSet::new();
-            for plugin in lang.plugins() {
-                for file in plugin.runtime_files() {
-                    if written.insert(file.relative_path.clone()) {
-                        let dest = self.install_dir.join(&file.relative_path);
-                        if let Some(parent) = dest.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        std::fs::write(&dest, &file.contents)?;
-                    }
-                }
-            }
+            install::write_runtime_files(
+                &self.install_dir,
+                self.plugins.iter().flat_map(|p| p.runtime_files()),
+            )?;
         }
 
         // Write each module from its plan.
-        for p in &planned {
+        for p in planned {
             self.write_module(p.split.module_name(), &p.config, &p.plan)?;
         }
 
@@ -300,15 +302,14 @@ impl Installer {
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
     fn check_files(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
             LANGUAGE,
             modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .map(|name| {
                     (
                         Origin::of_module(name, &self.package_name),
@@ -341,9 +342,9 @@ impl Installer {
     /// Namespaces provided by external packages are not generated, so only
     /// the names they are imported under are checked.
     ///
-    /// [`check_files`](Self::check_files) runs before this check.
+    /// [`prepare`](Self::prepare) runs this check after it plans every
+    /// module. [`check_files`](Self::check_files) runs before this check.
     fn check_namespaces(&self, planned: &Planned) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         let Planned {
             split: config,
             registry,
@@ -417,7 +418,6 @@ impl Installer {
     /// Fails when a module is written to `serde.ts` beside the runtime (see
     /// [`check_files`](Self::check_files)).
     fn check_serde_file(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
-        const LANGUAGE: &str = "TypeScript";
         // `./serde` resolves to `serde.ts` before `serde/index.ts`; the JSON
         // plugin's `./serde/json` is found either way.
         let installs_serde = !self.external_packages.contains_key(SERDE_NAMESPACE)
@@ -430,8 +430,8 @@ impl Installer {
         if installs_serde
             && let Some(name) = modules
                 .keys()
+                .filter(|m| !self.is_external(m.config()))
                 .map(|m| m.config().module_name())
-                .filter(|name| !self.external_packages.contains_key(*name))
                 .find(|name| name.eq_ignore_ascii_case(SERDE_NAMESPACE))
         {
             let origin = Origin::of_module(name, &self.package_name);
@@ -454,12 +454,7 @@ impl Installer {
     /// the namespace's, which is also its file name, so this sets the parent
     /// without `with_parent`.
     fn module_config(&self, config: &CodeGeneratorConfig) -> CodeGeneratorConfig {
-        let mut updated_config = config.clone();
-        updated_config.external_packages = self.external_packages.clone();
-        if config.module_name() != self.package_name {
-            updated_config.parent = Some(self.package_name.clone());
-        }
-        updated_config
+        install::flat_module_config(config, &self.package_name, &self.external_packages)
     }
 
     /// A generator for the module config `config`, with this installer's
@@ -501,23 +496,13 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = TypeScript::new(&config, &BTreeMap::default())
-            .with_plugin(std::sync::Arc::new(BincodePlugin))
-            .with_plugin(std::sync::Arc::new(JsonPlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("serde/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .chain(EmitterPlugin::<TypeScript>::runtime_files(&JsonPlugin))
+                .filter(|f| f.relative_path.starts_with("serde/")),
+        )?;
         Ok(())
     }
 
@@ -532,22 +517,12 @@ impl Installer {
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
     pub fn install_bincode_runtime(&self) -> Result<(), Error> {
-        let config = CodeGeneratorConfig::new(self.package_name.clone());
-        let lang = TypeScript::new(&config, &BTreeMap::default())
-            .with_plugin(std::sync::Arc::new(BincodePlugin));
-        for plugin in lang.plugins() {
-            for file in plugin
-                .runtime_files()
+        install::write_runtime_files(
+            &self.install_dir,
+            EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
                 .into_iter()
-                .filter(|f| f.relative_path.starts_with("bincode/"))
-            {
-                let dest = self.install_dir.join(&file.relative_path);
-                if let Some(parent) = dest.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&dest, &file.contents)?;
-            }
-        }
+                .filter(|f| f.relative_path.starts_with("bincode/")),
+        )?;
         Ok(())
     }
 
@@ -611,13 +586,7 @@ impl Installer {
     /// Returns `true` if an external package supplies the module split from
     /// the registry as `config`, so that the installer does not generate it.
     fn is_external(&self, config: &CodeGeneratorConfig) -> bool {
-        // Decide from the module's namespace, not its name, as the Kotlin and
-        // C# installers do: the root module's name is the package name, which
-        // can be spelled like an external namespace.
-        match &config.namespace {
-            Namespace::Root => false,
-            Namespace::Named(namespace) => self.external_packages.contains_key(namespace),
-        }
+        install::is_external(&self.external_packages, config)
     }
 }
 

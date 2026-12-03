@@ -24,7 +24,7 @@ use crate::{
             naming,
         },
     },
-    reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
+    reflection::format::{FormatHolder, Namespace, QualifiedTypeName},
 };
 
 /// Main configuration object for Swift code generation.
@@ -124,11 +124,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins and the type sets of the plan's conformance.
     fn lang(&self, plan: &ModulePlan) -> Swift {
-        let mut lang = Swift::decided_by(&plan.config, &plan.conformance);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        Swift::decided_by(&plan.config, &plan.conformance).with_plugins(&self.plugins)
     }
 
     /// Produce a complete Swift source file for `registry`.
@@ -179,7 +175,8 @@ impl<'a> SwiftCodeGenerator<'a> {
         // The checks and the declarations use the same conformance, decided
         // before the registry is requalified (#293).
         let conformance = self.conformance(&config, registry);
-        let requalified = Self::update_qualified_names(&config, registry);
+        let requalified =
+            plugin::requalify_registry(registry, |name| Self::requalify(&config, name));
         Ok(ModulePlan {
             config,
             original: registry,
@@ -219,11 +216,11 @@ impl<'a> SwiftCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <Swift as Requalify>::requalify_enums(&mut config, registry);
-        Self::reference_root_types(&mut config, &registry_references(registry));
+        Self::reference_requalified_types(&mut config, &registry_references(registry));
 
         let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
         config.reference_types(&plugin_references);
-        Self::reference_root_types(&mut config, &plugin_references);
+        Self::reference_requalified_types(&mut config, &plugin_references);
 
         Ok(config)
     }
@@ -267,31 +264,15 @@ impl<'a> SwiftCodeGenerator<'a> {
         })
     }
 
-    /// Rewrites every type reference in `registry` with
-    /// [`requalify`](Self::requalify), returning a new registry.
-    fn update_qualified_names(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
-        let mut updated_registry = registry.clone();
-
-        for container_format in updated_registry.values_mut() {
-            Self::requalify_type_names(config, container_format);
-        }
-
-        updated_registry
-    }
-
     /// Rewrites every type reference in `holder` with
-    /// [`requalify`](Self::requalify), exported to plugins for a [`Format`] as
+    /// [`requalify`](Self::requalify), exported to plugins for a
+    /// [`Format`](crate::reflection::format::Format) as
     /// [`swift::requalify_format`](crate::generation::swift::requalify_format).
     pub(crate) fn requalify_type_names(
         config: &CodeGeneratorConfig,
         holder: &mut impl FormatHolder,
     ) {
-        let _ = holder.visit_mut(&mut |format| {
-            if let Format::TypeName(qualified_name) = format {
-                *qualified_name = Self::requalify(config, qualified_name);
-            }
-            Ok(())
-        });
+        plugin::requalify_type_names(holder, |name| Self::requalify(config, name));
     }
 
     /// The spelling a reference to `name` is written with.
@@ -320,7 +301,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// [`external_definitions`](CodeGeneratorConfig::external_definitions),
     /// under the root package, so that the module imports the root package's
     /// target and the installer makes it a dependency.
-    pub(crate) fn reference_root_types<'n>(
+    pub(crate) fn reference_requalified_types<'n>(
         config: &mut CodeGeneratorConfig,
         names: impl IntoIterator<Item = &'n QualifiedTypeName>,
     ) {

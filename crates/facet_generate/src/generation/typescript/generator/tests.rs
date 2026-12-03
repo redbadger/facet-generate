@@ -15,7 +15,7 @@
 //! | Root from a namespaced module | `Root` names are qualified with the root package (`parent`) and imported; bare without it |
 //! | Nested complex types | `Option<Seq<TypeName>>` — namespace stripping recurses into nested formats |
 //! | Enum variants | Variant payloads containing `TypeName` are updated correctly |
-//! | Immutability | `update_qualified_names` does not mutate the input registry |
+//! | Immutability | `requalify_registry` does not mutate the input registry |
 //! | Import generation | Relative (`../namespace`), external package paths, `module_name` sub-paths, URL packages |
 //! | Priority | External packages override relative imports for the same namespace |
 //! | Deserialization | Qualified names appear correctly in `deserialize` call sites |
@@ -36,6 +36,13 @@ use crate::{
         VariantFormat,
     },
 };
+
+/// Rewrites every type reference in `registry` as the generator's `plan` does.
+fn requalify_registry(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
+    plugin::requalify_registry(registry, |name| {
+        TypeScriptCodeGenerator::requalify(config, name)
+    })
+}
 
 fn create_test_config(
     module_name: &str,
@@ -88,14 +95,14 @@ fn render_output(
 }
 
 #[test]
-fn update_qualified_names_strips_same_module_namespace() {
+fn requalify_registry_strips_same_module_namespace() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "root".to_string(),
         "Child".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -105,14 +112,14 @@ fn update_qualified_names_strips_same_module_namespace() {
 }
 
 #[test]
-fn update_qualified_names_keeps_external_namespace() {
+fn requalify_registry_keeps_external_namespace() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "other".to_string(),
         "Child".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -122,13 +129,13 @@ fn update_qualified_names_keeps_external_namespace() {
 }
 
 #[test]
-fn update_qualified_names_root_namespace_is_unchanged() {
+fn requalify_registry_root_namespace_is_unchanged() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::root(
         "Child".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -138,14 +145,14 @@ fn update_qualified_names_root_namespace_is_unchanged() {
 }
 
 #[test]
-fn update_qualified_names_qualifies_root_type_with_root_package_from_namespaced_module() {
+fn requalify_registry_qualifies_root_type_with_root_package_from_namespaced_module() {
     let mut config = CodeGeneratorConfig::new("kv".to_string());
     config.parent = Some("example".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::root(
         "Shared".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -155,7 +162,7 @@ fn update_qualified_names_qualifies_root_type_with_root_package_from_namespaced_
 }
 
 #[test]
-fn update_qualified_names_leaves_root_type_bare_in_root_module() {
+fn requalify_registry_leaves_root_type_bare_in_root_module() {
     // `with_parent` of the root package itself leaves `parent` unset, but a
     // root module that has it set to its own name must not qualify its types.
     let mut config = CodeGeneratorConfig::new("example".to_string());
@@ -164,7 +171,7 @@ fn update_qualified_names_leaves_root_type_bare_in_root_module() {
         "Shared".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -268,14 +275,14 @@ fn output_leaves_root_types_bare_without_the_root_package() {
 }
 
 #[test]
-fn update_qualified_names_non_external_named_namespace_is_preserved() {
+fn requalify_registry_non_external_named_namespace_is_preserved() {
     let config = create_test_config("root", BTreeMap::new());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "legacy".to_string(),
         "OldType".to_string(),
     )));
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -285,7 +292,7 @@ fn update_qualified_names_non_external_named_namespace_is_preserved() {
 }
 
 #[test]
-fn update_qualified_names_does_not_mutate_input_registry() {
+fn requalify_registry_does_not_mutate_input_registry() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "root".to_string(),
@@ -293,19 +300,19 @@ fn update_qualified_names_does_not_mutate_input_registry() {
     )));
     let original = registry.clone();
 
-    let _updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let _updated = requalify_registry(&config, &registry);
     assert_eq!(registry, original);
 }
 
 #[test]
-fn update_qualified_names_nested_complex_types() {
+fn requalify_registry_nested_complex_types() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let field_type = Format::Option(Box::new(Format::Seq(Box::new(Format::TypeName(
         QualifiedTypeName::namespaced("root".to_string(), "Child".to_string()),
     )))));
     let registry = registry_with_struct_field(field_type);
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
 
     let Format::Option(inner) = first_field_type(&updated) else {
         panic!("expected option");
@@ -321,7 +328,7 @@ fn update_qualified_names_nested_complex_types() {
 }
 
 #[test]
-fn update_qualified_names_enum_variants() {
+fn requalify_registry_enum_variants() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let mut registry = Registry::new();
     let variant = Named {
@@ -339,7 +346,7 @@ fn update_qualified_names_enum_variants() {
         ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
     );
 
-    let updated = TypeScriptCodeGenerator::update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&config, &registry);
     let (_, container) = updated.iter().next().unwrap();
     let ContainerFormat::Enum(variants, _, _) = container else {
         panic!("expected enum");

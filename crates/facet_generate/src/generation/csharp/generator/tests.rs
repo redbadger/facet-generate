@@ -28,6 +28,18 @@ use crate::{
     reflection::format::{ContainerFormat, Doc, Format, Named, Namespace, QualifiedTypeName},
 };
 
+/// Rewrites every type reference in `registry` as the `plan` of `generator`
+/// does.
+fn requalify_registry(
+    generator: &CSharpCodeGenerator,
+    config: &CodeGeneratorConfig,
+    registry: &Registry,
+) -> Registry {
+    plugin::requalify_registry(registry, |name| {
+        generator.csharp_config.requalify(config, name)
+    })
+}
+
 fn registry_with_struct_field(field_type: Format) -> Registry {
     let mut registry = Registry::new();
     let fields = vec![Named {
@@ -62,7 +74,7 @@ fn render_output(
 }
 
 #[test]
-fn update_qualified_names_strips_same_namespace() {
+fn requalify_registry_strips_same_namespace() {
     // The module of namespace `Users`, as `module::split` and the installer
     // make it: its namespace, not the last segment of its name, says which
     // references are its own.
@@ -73,7 +85,7 @@ fn update_qualified_names_strips_same_namespace() {
         "UserSummary".to_string(),
     )));
 
-    let updated = CSharpCodeGenerator::new(&config).update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&CSharpCodeGenerator::new(&config), &config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -83,14 +95,14 @@ fn update_qualified_names_strips_same_namespace() {
 }
 
 #[test]
-fn update_qualified_names_roots_external_namespace_under_module() {
+fn requalify_registry_roots_external_namespace_under_module() {
     let config = CodeGeneratorConfig::new("Company.Models".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "Payments".to_string(),
         "Invoice".to_string(),
     )));
 
-    let updated = CSharpCodeGenerator::new(&config).update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&CSharpCodeGenerator::new(&config), &config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");
@@ -103,13 +115,13 @@ fn update_qualified_names_roots_external_namespace_under_module() {
 }
 
 #[test]
-fn update_qualified_names_roots_root_namespace_for_dotted_module() {
+fn requalify_registry_roots_root_namespace_for_dotted_module() {
     let config = CodeGeneratorConfig::new("Company.Models".to_string());
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::root(
         "User".to_string(),
     )));
 
-    let updated = CSharpCodeGenerator::new(&config).update_qualified_names(&config, &registry);
+    let updated = requalify_registry(&CSharpCodeGenerator::new(&config), &config, &registry);
 
     let Format::TypeName(type_name) = first_field_type(&updated) else {
         panic!("expected type name");

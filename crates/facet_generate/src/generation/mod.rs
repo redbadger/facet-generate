@@ -93,6 +93,19 @@ pub(crate) mod doc_comment;
 )]
 pub(crate) mod collision;
 
+/// Helpers that every installer shares: the check for an external module and
+/// the step that writes the runtime files of the plugins.
+#[cfg_attr(
+    not(any(
+        feature = "swift",
+        feature = "typescript",
+        feature = "kotlin",
+        feature = "csharp"
+    )),
+    allow(dead_code)
+)]
+pub(crate) mod install;
+
 /// String literals in generated code, escaped for each language.
 #[cfg(any(feature = "swift", feature = "kotlin", feature = "csharp"))]
 pub(crate) mod literal;

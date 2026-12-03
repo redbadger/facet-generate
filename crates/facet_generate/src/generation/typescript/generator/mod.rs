@@ -20,7 +20,7 @@ use crate::{
         registry_references,
         typescript::{emitter::TypeScript, naming},
     },
-    reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
+    reflection::format::{FormatHolder, Namespace, QualifiedTypeName},
 };
 
 /// Main configuration object for TypeScript code generation.
@@ -110,7 +110,8 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
         let config = self.module_config(registry)?;
-        let requalified = Self::update_qualified_names(&config, registry);
+        let requalified =
+            plugin::requalify_registry(registry, |name| Self::requalify(&config, name));
         Ok(ModulePlan {
             config,
             original: registry,
@@ -144,10 +145,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
-        Self::reference_requalified_namespaces(&mut config, registry_references(registry).iter());
+        Self::reference_requalified_types(&mut config, registry_references(registry).iter());
         let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
         config.reference_types(&plugin_references);
-        Self::reference_requalified_namespaces(&mut config, plugin_references.iter());
+        Self::reference_requalified_types(&mut config, plugin_references.iter());
         Ok(config)
     }
 
@@ -179,15 +180,25 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins. It reads the registry in registry spelling.
     fn lang(&self, plan: &ModulePlan) -> TypeScript {
-        let mut lang = TypeScript::new(&plan.config, plan.original);
-        for p in &self.plugins {
-            lang = lang.with_plugin(p.clone());
-        }
-        lang
+        TypeScript::new(&plan.config, plan.original).with_plugins(&self.plugins)
     }
 
-    /// Updates [`QualifiedTypeName`] instances for TypeScript's ES-module
-    /// namespacing:
+    /// Rewrites every type reference in `holder` with
+    /// [`requalify`](Self::requalify), exported to plugins for a
+    /// [`Format`](crate::reflection::format::Format) as
+    /// [`typescript::requalify_format`](crate::generation::typescript::requalify_format).
+    pub(crate) fn requalify_type_names(
+        config: &CodeGeneratorConfig,
+        holder: &mut impl FormatHolder,
+    ) {
+        plugin::requalify_type_names(holder, |name| Self::requalify(config, name));
+    }
+
+    /// The spelling the emitter gives a reference to `name`, exported to
+    /// plugins as
+    /// [`typescript::requalify`](crate::generation::typescript::requalify).
+    ///
+    /// It follows the rules for TypeScript ES-module namespaces:
     ///
     /// 1. **Same-module type** — strip namespace to `Root` so it renders as a
     ///    bare name (e.g. `Child`).
@@ -200,34 +211,6 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     ///    own. Only when the config knows the root package
     ///    ([`CodeGeneratorConfig::parent`], which the installer sets);
     ///    otherwise, and in the root module itself, it stays bare.
-    fn update_qualified_names(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
-        let mut updated_registry = registry.clone();
-
-        for container_format in updated_registry.values_mut() {
-            Self::requalify_type_names(config, container_format);
-        }
-
-        updated_registry
-    }
-
-    /// Rewrites every type reference in `holder` with
-    /// [`requalify`](Self::requalify), exported to plugins for a [`Format`] as
-    /// [`typescript::requalify_format`](crate::generation::typescript::requalify_format).
-    pub(crate) fn requalify_type_names(
-        config: &CodeGeneratorConfig,
-        holder: &mut impl FormatHolder,
-    ) {
-        let _ = holder.visit_mut(&mut |format| {
-            if let Format::TypeName(qualified_name) = format {
-                *qualified_name = Self::requalify(config, qualified_name);
-            }
-            Ok(())
-        });
-    }
-
-    /// The spelling [`update_qualified_names`](Self::update_qualified_names)
-    /// gives a reference to `name`, exported to plugins as
-    /// [`typescript::requalify`](crate::generation::typescript::requalify).
     pub(crate) fn requalify(
         config: &CodeGeneratorConfig,
         name: &QualifiedTypeName,
@@ -255,7 +238,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// plugins') have already recorded the references that name their
     /// namespace; this adds the root package for the root types a namespaced
     /// module references.
-    fn reference_requalified_namespaces<'n>(
+    fn reference_requalified_types<'n>(
         config: &mut CodeGeneratorConfig,
         names: impl Iterator<Item = &'n QualifiedTypeName>,
     ) {
