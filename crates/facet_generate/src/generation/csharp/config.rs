@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Registry,
-    generation::CodeGeneratorConfig,
+    generation::{CodeGeneratorConfig, plugin},
     reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
 };
 
@@ -140,12 +140,7 @@ impl CSharpConfig {
         config: &CodeGeneratorConfig,
         holder: &mut impl FormatHolder,
     ) {
-        let _ = holder.visit_mut(&mut |format| {
-            if let Format::TypeName(name) = format {
-                *name = self.requalify(config, name);
-            }
-            Ok(())
-        });
+        plugin::requalify_type_names(holder, |name| self.requalify(config, name));
     }
 }
 

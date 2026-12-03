@@ -25,7 +25,7 @@ use crate::{
         naming::check_reserved_names,
         plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files_with},
     },
-    reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
+    reflection::format::{FormatHolder, Namespace, QualifiedTypeName},
 };
 
 /// Kotlin code generator — holds a reference to the shared
@@ -135,7 +135,8 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
         let config = self.module_config(registry)?;
-        let requalified = Self::update_qualified_names(&config, registry);
+        let requalified =
+            plugin::requalify_registry(registry, |name| Self::requalify(&config, name));
         Ok(ModulePlan {
             config,
             original: registry,
@@ -235,8 +236,20 @@ impl<'a> KotlinCodeGenerator<'a> {
         Kotlin::new(&plan.config, plan.original).with_plugins(&self.plugins)
     }
 
-    /// Rewrites every [`QualifiedTypeName`] in the registry to a fully-qualified
-    /// Kotlin package path, returning a new registry.
+    /// Rewrites every type reference in `holder` with
+    /// [`requalify`](Self::requalify), exported to plugins for a
+    /// [`Format`](crate::reflection::format::Format) as
+    /// [`kotlin::requalify_format`](crate::generation::kotlin::requalify_format).
+    pub(crate) fn requalify_type_names(
+        config: &CodeGeneratorConfig,
+        holder: &mut impl FormatHolder,
+    ) {
+        plugin::requalify_type_names(holder, |name| Self::requalify(config, name));
+    }
+
+    /// The spelling the emitter gives a reference to `name`, a fully-qualified
+    /// Kotlin package path. Exported to plugins as
+    /// [`kotlin::requalify`](crate::generation::kotlin::requalify).
     ///
     /// The registry coming in from reflection uses short, language-agnostic
     /// names like `Namespace::Named("Other") + "MyType"`. Kotlin needs these
@@ -271,34 +284,6 @@ impl<'a> KotlinCodeGenerator<'a> {
     ///    Module `com.example.service` → `com.example.service.RootType`
     ///    Module `com.example.kv` (parent `com.example`) →
     ///    `com.example.RootType` — *not* `com.example.kv.RootType`
-    fn update_qualified_names(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
-        let mut updated_registry = registry.clone();
-
-        for container_format in updated_registry.values_mut() {
-            Self::requalify_type_names(config, container_format);
-        }
-
-        updated_registry
-    }
-
-    /// Rewrites every type reference in `holder` with
-    /// [`requalify`](Self::requalify), exported to plugins for a [`Format`] as
-    /// [`kotlin::requalify_format`](crate::generation::kotlin::requalify_format).
-    pub(crate) fn requalify_type_names(
-        config: &CodeGeneratorConfig,
-        holder: &mut impl FormatHolder,
-    ) {
-        let _ = holder.visit_mut(&mut |format| {
-            if let Format::TypeName(qualified_name) = format {
-                *qualified_name = Self::requalify(config, qualified_name);
-            }
-            Ok(())
-        });
-    }
-
-    /// The spelling [`update_qualified_names`](Self::update_qualified_names)
-    /// gives a reference to `name`, exported to plugins as
-    /// [`kotlin::requalify`](crate::generation::kotlin::requalify).
     pub(crate) fn requalify(
         config: &CodeGeneratorConfig,
         name: &QualifiedTypeName,

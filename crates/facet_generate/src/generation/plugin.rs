@@ -79,6 +79,13 @@ use std::collections::BTreeMap;
 
 use super::{CodeGeneratorConfig, Container, indent::IndentWrite};
 use crate::Registry;
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+use crate::reflection::format::FormatHolder;
 use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat};
 
 // ---------------------------------------------------------------------------
@@ -873,6 +880,46 @@ pub trait Requalify {
     fn requalify_enums(config: &mut CodeGeneratorConfig, registry: &Registry) {
         config.requalify_enums(registry, Self::requalify);
     }
+}
+
+/// Rewrites every type reference in `holder` with `requalify`.
+///
+/// Each language calls it with its own `requalify` rule.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn requalify_type_names(
+    holder: &mut impl FormatHolder,
+    requalify: impl Fn(&QualifiedTypeName) -> QualifiedTypeName,
+) {
+    let _ = holder.visit_mut(&mut |format| {
+        if let Format::TypeName(qualified_name) = format {
+            *qualified_name = requalify(qualified_name);
+        }
+        Ok(())
+    });
+}
+
+/// Rewrites every type reference in `registry` with `requalify`, and returns
+/// a new registry.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn requalify_registry(
+    registry: &Registry,
+    requalify: impl Fn(&QualifiedTypeName) -> QualifiedTypeName,
+) -> Registry {
+    let mut requalified = registry.clone();
+    for container_format in requalified.values_mut() {
+        requalify_type_names(container_format, &requalify);
+    }
+    requalified
 }
 
 // ---------------------------------------------------------------------------

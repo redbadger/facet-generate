@@ -154,7 +154,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// if a plugin declares a reference to a type that is not in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
         let config = self.module_config(registry)?;
-        let requalified = self.update_qualified_names(&config, registry);
+        let requalified = plugin::requalify_registry(registry, |name| {
+            self.csharp_config.requalify(&config, name)
+        });
         Ok(ModulePlan {
             config,
             original: registry,
@@ -257,7 +259,22 @@ impl<'a> CSharpCodeGenerator<'a> {
         CSharp::new(&plan.config, &plan.requalified).with_plugins(&self.plugins)
     }
 
-    /// Update [`QualifiedTypeName`] instances for C#'s dotted-namespace rules.
+    /// Rewrites every type reference in `holder` with
+    /// [`requalify`](Self::requalify), exported to plugins for a
+    /// [`Format`](crate::reflection::format::Format) as
+    /// [`csharp::requalify_format`](crate::generation::csharp::requalify_format).
+    pub(crate) fn requalify_type_names(
+        config: &CodeGeneratorConfig,
+        holder: &mut impl FormatHolder,
+    ) {
+        plugin::requalify_type_names(holder, |name| Self::requalify(config, name));
+    }
+
+    /// Default namespace spelling without explicit external mappings, exported
+    /// to plugins as [`csharp::requalify`](crate::generation::csharp::requalify).
+    /// Mapped references use [`CSharpConfig::requalify`] instead.
+    ///
+    /// It follows the C# rules for dotted namespaces.
     ///
     /// Unmapped namespaces are declared under the *root package* (the parent the
     /// installer nested this module under, or the module itself when it has
@@ -284,34 +301,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// 5. **Explicit external namespace** — uses its full CLR namespace with
     ///    exact casing and a `global::` qualifier, independently of this
     ///    module's root package.
-    fn update_qualified_names(
-        &self,
-        config: &CodeGeneratorConfig,
-        registry: &Registry,
-    ) -> Registry {
-        let mut updated_registry = registry.clone();
-
-        for container_format in updated_registry.values_mut() {
-            self.csharp_config
-                .requalify_type_names(config, container_format);
-        }
-
-        updated_registry
-    }
-
-    /// Rewrites every type reference in `holder` with
-    /// [`requalify`](Self::requalify), exported to plugins for a [`Format`] as
-    /// [`csharp::requalify_format`](crate::generation::csharp::requalify_format).
-    pub(crate) fn requalify_type_names(
-        config: &CodeGeneratorConfig,
-        holder: &mut impl FormatHolder,
-    ) {
-        CSharpConfig::default().requalify_type_names(config, holder);
-    }
-
-    /// Default namespace spelling without explicit external mappings, exported
-    /// to plugins as [`csharp::requalify`](crate::generation::csharp::requalify).
-    /// Mapped references use [`CSharpConfig::requalify`] instead.
+    ///
+    /// This function applies rules 1 to 4. [`CSharpConfig::requalify`] applies
+    /// rule 5, and calls this function for the other rules.
     pub(crate) fn requalify(
         config: &CodeGeneratorConfig,
         name: &QualifiedTypeName,
