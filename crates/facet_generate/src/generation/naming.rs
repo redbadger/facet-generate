@@ -280,10 +280,7 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the offending type or field.
-#[cfg_attr(
-    not(any(feature = "kotlin", feature = "typescript", feature = "csharp")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
 pub(crate) fn check_reserved_module_names(
     modules: &BTreeMap<Module, Registry>,
     rules: &NamingRules,

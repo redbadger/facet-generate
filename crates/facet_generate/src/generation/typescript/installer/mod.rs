@@ -47,9 +47,8 @@ use crate::{
         collision::{self, Origin, TypeName},
         json::JsonPlugin,
         module::{self, Module},
-        naming::check_reserved_module_names,
         plugin::EmitterPlugin,
-        typescript::{TypeScript, TypeScriptCodeGenerator, emitter, naming},
+        typescript::{TypeScript, TypeScriptCodeGenerator, emitter, generator::ModulePlan, naming},
     },
     reflection::format::Namespace,
 };
@@ -77,6 +76,19 @@ pub struct Installer {
 
 /// The default version range of the `typescript` dev dependency.
 const DEFAULT_TYPESCRIPT_VERSION: &str = "^5.8.3";
+
+/// A module that [`Installer::generate`] generates, with its plan.
+struct Planned<'m> {
+    /// The module's config as [`module::split`] gives it.
+    split: &'m CodeGeneratorConfig,
+    /// The module's registry.
+    registry: &'m Registry,
+    /// The config that the module's generator borrows, as
+    /// [`Installer::module_config`] returns it.
+    config: CodeGeneratorConfig,
+    /// The module's plan.
+    plan: ModulePlan<'m>,
+}
 
 impl Installer {
     /// Create a new installer for the given package name and output directory.
@@ -180,14 +192,35 @@ impl Installer {
     /// of the generated code. It also fails before writing anything when the
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
-    pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         self.check_typescript_version()?;
         let modules = module::split(&self.package_name, registry);
-        self.check_namespaces(&modules)?;
-        // The generator does these checks again. This is on purpose, because a
-        // caller can use the generator without the installer. The installer does
-        // them here so that it writes nothing if a check fails.
-        check_reserved_module_names(&modules, &naming::RULES, |config| self.is_external(config))?;
+        self.check_files(&modules)?;
+
+        // Plan each module that the installer generates. A plan asks each
+        // plugin for its referenced types, one time for each module. The
+        // names that a module imports are checked as soon as it is planned.
+        let mut planned = Vec::new();
+        for (m, module_registry) in &modules {
+            if self.is_external(m.config()) {
+                continue;
+            }
+            let config = self.module_config(m.config());
+            let plan = self.generator(&config).plan(module_registry)?;
+            let p = Planned {
+                split: m.config(),
+                registry: module_registry,
+                config,
+                plan,
+            };
+            self.check_namespaces(&p)?;
+            planned.push(p);
+        }
+
+        // The checks of each module, before anything is written.
+        for p in &planned {
+            TypeScriptCodeGenerator::validate(&p.plan)?;
+        }
 
         // Build a lang tag to get the active plugins, then use them to install
         // runtime files (replacing the old encoding-based install_serde/bincode calls).
@@ -216,10 +249,9 @@ impl Installer {
             }
         }
 
-        // Install each namespace's module
-        for (m, module_registry) in &modules {
-            let config = m.config().clone();
-            self.install_module(&config, module_registry)?;
+        // Write each module from its plan.
+        for p in &planned {
+            self.write_module(p.split.module_name(), &p.config, &p.plan)?;
         }
 
         // Write the package manifest
@@ -245,39 +277,29 @@ impl Installer {
         Ok(())
     }
 
-    /// Fails when a namespace's module cannot be generated as it is named.
+    /// Fails when two modules are written to the same file, or to the file of
+    /// the runtime, or when the root package is named like an external
+    /// namespace.
     ///
     /// A module is the file `<namespace>.ts` (`<package>.ts` for the root
-    /// module), and another module imports it as
-    /// `import * as <Namespace> from "./<namespace>"`, with the namespace in
-    /// `UpperCamelCase`. So this fails when:
+    /// module). So this fails when:
     ///
     /// - two modules' files differ only in case (`kv.ts` and `Kv.ts`, or
     ///   `app.ts` beside the root package's `App.ts`), which are the same file
     ///   on a case-insensitive file system, so one module would be lost.
     ///   These are rejected whatever the file system, so that the output does
     ///   not depend on where it is generated.
-    /// - a module imports two namespaces under the same name (`my_ns` and
-    ///   `MyNs`), or imports one under the name of a type it declares
-    ///   (TS2440), as a ROOT type named like a namespace would be.
-    /// - a module imports a namespace under a name that its header already
-    ///   binds: one its plugins import (`serializer` as `Serializer`, TS2300),
-    ///   an alias it exports (`uuid` as `Uuid`, beside a `Uuid` field,
-    ///   TS2395), or a value its plugins' helpers declare (TS2440).
-    /// - a module imports a namespace under the name of a global that the
-    ///   plugins' code for it constructs (`map` as `Map`, beside a map
-    ///   field), which the namespace would shadow (TS2351).
     /// - a module is written to `serde.ts`, which the bincode code's
     ///   `./serde` imports would find instead of the runtime installed in
     ///   `serde/`.
     ///
-    /// Namespaces provided by external packages are not generated, so only
-    /// the names they are imported under are checked.
+    /// Namespaces provided by external packages are not generated, so they
+    /// are not checked for files.
     ///
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_namespaces(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_files(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
         const LANGUAGE: &str = "TypeScript";
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
@@ -295,78 +317,97 @@ impl Installer {
                 }),
         )?;
 
-        self.check_serde_file(modules)?;
+        self.check_serde_file(modules)
+    }
 
-        for (m, registry) in modules {
-            let config = m.config();
-            if self.external_packages.contains_key(config.module_name()) {
-                continue;
+    /// Fails when the module of `planned` imports a namespace under a name
+    /// that it cannot use.
+    ///
+    /// Another module imports a module as
+    /// `import * as <Namespace> from "./<namespace>"`, with the namespace in
+    /// `UpperCamelCase`. So this fails when:
+    ///
+    /// - a module imports two namespaces under the same name (`my_ns` and
+    ///   `MyNs`), or imports one under the name of a type it declares
+    ///   (TS2440), as a ROOT type named like a namespace would be.
+    /// - a module imports a namespace under a name that its header already
+    ///   binds: one its plugins import (`serializer` as `Serializer`, TS2300),
+    ///   an alias it exports (`uuid` as `Uuid`, beside a `Uuid` field,
+    ///   TS2395), or a value its plugins' helpers declare (TS2440).
+    /// - a module imports a namespace under the name of a global that the
+    ///   plugins' code for it constructs (`map` as `Map`, beside a map
+    ///   field), which the namespace would shadow (TS2351).
+    ///
+    /// Namespaces provided by external packages are not generated, so only
+    /// the names they are imported under are checked.
+    ///
+    /// [`check_files`](Self::check_files) runs before this check.
+    fn check_namespaces(&self, planned: &Planned) -> Result<(), Error> {
+        const LANGUAGE: &str = "TypeScript";
+        let Planned {
+            split: config,
+            registry,
+            plan,
+            ..
+        } = planned;
+        let module_config = plan.config();
+
+        let file = format!("{}.ts", config.module_name());
+        let scope = emitter::module_scope(module_config, &self.plugins, &file)?;
+        let mut bindings = BTreeMap::<String, &str>::new();
+        for name in &module_config.referenced_namespaces {
+            let binding = name.to_upper_camel_case();
+            let origin = Origin::of_module(name, &self.package_name);
+            let subject = format!(
+                "{origin} is imported as `{binding}` in `{}.ts`",
+                config.module_name()
+            );
+            if let Some(existing) = bindings.insert(binding.clone(), name) {
+                let existing = Origin::of_module(existing, &self.package_name);
+                let fix = if matches!(origin, Origin::RootPackage(_)) {
+                    origin.choose_namespace()
+                } else {
+                    existing.choose_namespace()
+                };
+                return Err(collision::error(LANGUAGE, subject, existing, fix).into());
             }
-            let module_config = TypeScriptCodeGenerator::new(&self.module_config(config))
-                .with_plugins(self.plugins.clone())
-                .module_config(registry)?;
-
-            let file = format!("{}.ts", config.module_name());
-            let scope = emitter::module_scope(&module_config, &self.plugins, &file)?;
-            let mut bindings = BTreeMap::<String, &str>::new();
-            for name in &module_config.referenced_namespaces {
-                let binding = name.to_upper_camel_case();
-                let origin = Origin::of_module(name, &self.package_name);
-                let subject = format!(
-                    "{origin} is imported as `{binding}` in `{}.ts`",
-                    config.module_name()
+            if let Some(declared) = registry
+                .keys()
+                .find(|t| t.name.to_upper_camel_case() == binding)
+            {
+                return Err(collision::error(
+                    LANGUAGE,
+                    subject,
+                    TypeName(declared),
+                    origin.rename_type(),
+                )
+                .into());
+            }
+            if let Some((_, clause)) = scope.iter().find(|(name, _)| *name == binding) {
+                return Err(
+                    collision::error(LANGUAGE, subject, clause, origin.choose_namespace()).into(),
                 );
-                if let Some(existing) = bindings.insert(binding.clone(), name) {
-                    let existing = Origin::of_module(existing, &self.package_name);
-                    let fix = if matches!(origin, Origin::RootPackage(_)) {
-                        origin.choose_namespace()
-                    } else {
-                        existing.choose_namespace()
-                    };
-                    return Err(collision::error(LANGUAGE, subject, existing, fix).into());
-                }
-                if let Some(declared) = registry
-                    .keys()
-                    .find(|t| t.name.to_upper_camel_case() == binding)
-                {
-                    return Err(collision::error(
-                        LANGUAGE,
-                        subject,
-                        TypeName(declared),
-                        origin.rename_type(),
-                    )
-                    .into());
-                }
-                if let Some((_, clause)) = scope.iter().find(|(name, _)| *name == binding) {
-                    return Err(collision::error(
-                        LANGUAGE,
-                        subject,
-                        clause,
-                        origin.choose_namespace(),
-                    )
-                    .into());
-                }
-                if let Some((global, _)) =
-                    naming::CONSTRUCTED_GLOBALS
-                        .iter()
-                        .find(|(global, constructs)| {
-                            *global == binding
-                                && !self.plugins.is_empty()
-                                && registry.values().any(constructs)
-                        })
-                {
-                    return Err(collision::error(
-                        LANGUAGE,
-                        subject,
-                        format_args!(
-                            "the global `{global}`, which `{}.ts` constructs, so \
-                             `new {global}(...)` would find the namespace instead",
-                            config.module_name()
-                        ),
-                        origin.choose_namespace(),
-                    )
-                    .into());
-                }
+            }
+            if let Some((global, _)) =
+                naming::CONSTRUCTED_GLOBALS
+                    .iter()
+                    .find(|(global, constructs)| {
+                        *global == binding
+                            && !self.plugins.is_empty()
+                            && registry.values().any(constructs)
+                    })
+            {
+                return Err(collision::error(
+                    LANGUAGE,
+                    subject,
+                    format_args!(
+                        "the global `{global}`, which `{}.ts` constructs, so \
+                         `new {global}(...)` would find the namespace instead",
+                        config.module_name()
+                    ),
+                    origin.choose_namespace(),
+                )
+                .into());
             }
         }
 
@@ -374,7 +415,7 @@ impl Installer {
     }
 
     /// Fails when a module is written to `serde.ts` beside the runtime (see
-    /// [`check_namespaces`](Self::check_namespaces)).
+    /// [`check_files`](Self::check_files)).
     fn check_serde_file(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
         const LANGUAGE: &str = "TypeScript";
         // `./serde` resolves to `serde.ts` before `serde/index.ts`; the JSON
@@ -419,6 +460,31 @@ impl Installer {
             updated_config.parent = Some(self.package_name.clone());
         }
         updated_config
+    }
+
+    /// A generator for the module config `config`, with this installer's
+    /// plugins.
+    fn generator<'a>(&self, config: &'a CodeGeneratorConfig) -> TypeScriptCodeGenerator<'a> {
+        TypeScriptCodeGenerator::new(config).with_plugins(self.plugins.clone())
+    }
+
+    /// Writes the source file `<module_name>.ts` from `plan`. `config` is the
+    /// config that the module's generator borrows, as
+    /// [`module_config`](Self::module_config) returns it. The caller must
+    /// validate `plan` first.
+    fn write_module(
+        &self,
+        module_name: &str,
+        config: &CodeGeneratorConfig,
+        plan: &ModulePlan,
+    ) -> Result<(), Error> {
+        create_dir_all(&self.install_dir)?;
+        let file_name = self.install_dir.join(format!("{module_name}.ts"));
+        let mut file = File::create(file_name)?;
+
+        self.generator(config).write_module(&mut file, plan)?;
+
+        Ok(())
     }
 
     /// Installs the serde TypeScript runtime sources into the output directory.
@@ -569,17 +635,10 @@ impl SourceInstaller for Installer {
         if self.is_external(config) {
             return Ok(());
         }
-        create_dir_all(&self.install_dir)?;
-        let module_name = config.module_name();
-        let file_name = self.install_dir.join(format!("{module_name}.ts"));
-        let mut file = File::create(file_name)?;
-
         let updated_config = self.module_config(config);
-        let generator =
-            TypeScriptCodeGenerator::new(&updated_config).with_plugins(self.plugins.clone());
-        generator.output(&mut file, registry)?;
-
-        Ok(())
+        let plan = self.generator(&updated_config).plan(registry)?;
+        TypeScriptCodeGenerator::validate(&plan)?;
+        self.write_module(config.module_name(), &updated_config, &plan)
     }
 
     /// Write `package.json` to the output directory.
