@@ -2985,3 +2985,192 @@ fn one_element_tuples_are_their_element() {
     }
     "#);
 }
+
+/// A declaration named `Throws` shadows `kotlin.jvm.Throws` for the whole
+/// package, so the `deserialize` function of each enum writes the annotation
+/// fully qualified.
+#[test]
+fn declared_throws_qualifies_the_annotation_on_enums() {
+    #[derive(Facet)]
+    #[facet(rename = "Throws")]
+    struct MyThrows {
+        text: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Color {
+        Red,
+        Green,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Shape {
+        Circle(u32),
+        Square(MyThrows),
+    }
+
+    let actual = emit!(Color, Shape as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    enum class Color {
+        RED,
+        GREEN;
+
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            serializer.serialize_variant_index(ordinal)
+            serializer.decrease_container_depth()
+        }
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        companion object {
+            @kotlin.jvm.Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Color {
+                deserializer.increase_container_depth()
+                val index = deserializer.deserialize_variant_index()
+                deserializer.decrease_container_depth()
+                return when (index) {
+                    0 -> RED
+                    1 -> GREEN
+                    else -> throw DeserializationError("Unknown variant index for Color: $index")
+                }
+            }
+
+            @kotlin.jvm.Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Color {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+
+    sealed interface Shape {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data class Circle(
+            val value: UInt,
+        ) : Shape {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.serialize_u32(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Circle {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u32()
+                    deserializer.decrease_container_depth()
+                    return Circle(value)
+                }
+            }
+        }
+
+        data class Square(
+            val value: Throws,
+        ) : Shape {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                value.serialize(serializer)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Square {
+                    deserializer.increase_container_depth()
+                    val value = Throws.deserialize(deserializer)
+                    deserializer.decrease_container_depth()
+                    return Square(value)
+                }
+            }
+        }
+
+        companion object {
+            @kotlin.jvm.Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Shape {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> Circle.deserialize(deserializer)
+                    1 -> Square.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for Shape: $index")
+                }
+            }
+
+            @kotlin.jvm.Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Shape {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+
+    data class Throws(
+        val text: String,
+    ) {
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            serializer.serialize_str(text)
+            serializer.decrease_container_depth()
+        }
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        companion object {
+            fun deserialize(deserializer: Deserializer): Throws {
+                deserializer.increase_container_depth()
+                val text = deserializer.deserialize_str()
+                deserializer.decrease_container_depth()
+                return Throws(text)
+            }
+
+            @kotlin.jvm.Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Throws {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}

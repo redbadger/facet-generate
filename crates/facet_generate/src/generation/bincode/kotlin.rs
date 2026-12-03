@@ -782,7 +782,8 @@ fn write_enum_class_body<W: IndentWrite>(
     {
         let mut w = w.block(Newlines::BOTH)?;
 
-        writeln!(w, "@Throws(DeserializationError::class)")?;
+        let throws = naming::builtin("Throws", cfg);
+        writeln!(w, "@{throws}(DeserializationError::class)")?;
         write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
         {
             let mut w = w.block(Newlines::BOTH)?;
@@ -820,7 +821,8 @@ fn write_sealed_interface_body<W: IndentWrite>(
     write!(w, "companion object ")?;
     {
         let mut w = w.block(Newlines::BOTH)?;
-        writeln!(w, "@Throws(DeserializationError::class)")?;
+        let throws = naming::builtin("Throws", cfg);
+        writeln!(w, "@{throws}(DeserializationError::class)")?;
         write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
         {
             let mut w = w.block(Newlines::BOTH)?;
