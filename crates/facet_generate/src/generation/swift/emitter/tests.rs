@@ -95,6 +95,36 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    indirect public enum MyEnum {
+        case gone()
+        case kept(UInt8)
+    }
+
+    public struct Skipped {
+        public init() {
+        }
+    }
+    ");
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

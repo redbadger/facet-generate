@@ -136,6 +136,92 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum MyEnum: Hashable, Equatable, Codable {
+        case gone()
+        case kept(UInt8)
+
+        enum CodingKeys: String, CodingKey {
+            case gone = "Gone"
+            case kept = "Kept"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.allKeys.count == 1, let key = container.allKeys.first else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected exactly one variant of MyEnum"))
+            }
+            switch key {
+            case .gone:
+                var nested = try container.nestedUnkeyedContainer(forKey: .gone)
+                self = .gone()
+            case .kept:
+                self = .kept(
+                    try container.decode(UInt8.self, forKey: .kept)
+                )
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .gone:
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                _ = container.nestedUnkeyedContainer(forKey: .gone)
+            case .kept(let payload0):
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(payload0, forKey: .kept)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> MyEnum {
+            return try Serde.jsonDeserialize(MyEnum.self, from: input)
+        }
+    }
+
+    public struct Skipped: Hashable, Equatable, Codable {
+        public init() {
+        }
+
+        public init(from decoder: Decoder) throws {
+            _ = try decoder.unkeyedContainer()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            _ = encoder.unkeyedContainer()
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Skipped {
+            return try Serde.jsonDeserialize(Skipped.self, from: input)
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

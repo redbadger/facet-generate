@@ -95,6 +95,84 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as TypeScript with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type MyEnum =
+        | { kind: "Gone" }
+        | { kind: "Kept"; value: uint8 };
+
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+
+    export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
+
+    export function matchMyEnum<R>(value: MyEnum, cases: {
+        Gone: (v: Extract<MyEnum, { kind: "Gone" }>) => R;
+        Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
+    }): R {
+        return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+    export function serializeMyEnum(value: MyEnum, serializer: Serializer): void {
+        switch (value.kind) {
+            case "Gone": {
+                serializer.serializeVariantIndex(0);
+                break;
+            }
+            case "Kept": {
+                serializer.serializeVariantIndex(1);
+                serializer.serializeU8(value.value);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeMyEnum(deserializer: Deserializer): MyEnum {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 0: {
+                return { kind: "Gone" };
+            }
+            case 1: {
+                const value = deserializer.deserializeU8();
+                return { kind: "Kept", value };
+            }
+            default: throw new Error("Unknown variant index for MyEnum: " + index);
+        }
+    }
+
+
+    export class Skipped {
+        constructor () {
+        }
+
+        public serialize(serializer: Serializer): void {
+        }
+
+        static deserialize(deserializer: Deserializer): Skipped {
+            return new Skipped();
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     #[derive(Facet)]

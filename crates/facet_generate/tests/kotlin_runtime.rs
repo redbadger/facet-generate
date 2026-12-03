@@ -590,6 +590,59 @@ fun main() {{
     compile_and_run(&dir);
 }
 
+/// Round-trips tuple structs and a tuple variant with no fields left through
+/// bincode between Rust and the generated Kotlin, which declares each as a
+/// `data object` (#315).
+#[test]
+#[ignore = "#315"]
+fn test_kotlin_bincode_runtime_on_empty_tuples() {
+    if !kotlinc_available() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .generate(&common::empty_tuples::get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&common::empty_tuples::sample()).unwrap();
+
+    fs::write(
+        dir.join("Main.kt"),
+        format!(
+            r#"import com.example.testing.Empty
+import com.example.testing.Holder
+import com.example.testing.Remnant
+import com.example.testing.Skipped
+
+fun main() {{
+    val input = {bytes}
+    val value = Holder.bincodeDeserialize(input)
+
+    val expected = Holder(Empty, Skipped, listOf(Remnant.Gone, Remnant.Kept(7u)))
+    check(value == expected) {{ "mismatch: $value" }}
+    check(Empty.bincodeDeserialize(byteArrayOf()) == Empty) {{ "empty tuple struct" }}
+
+    for (output in listOf(value.bincodeSerialize(), expected.bincodeSerialize())) {{
+        check(input.contentEquals(output)) {{
+            "roundtrip failed:\n  input  = ${{input.toList()}}\n  output = ${{output.toList()}}"
+        }}
+    }}
+
+    println("Empty tuples roundtrip: PASSED")
+}}
+"#,
+            bytes = quote_bytes_kotlin(&reference),
+        ),
+    )
+    .unwrap();
+
+    compile_and_run(&dir);
+}
+
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------
@@ -1314,6 +1367,61 @@ fun main() {
         let value: common::renames::Ticket = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
         assert_eq!(value, common::renames::sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Round-trips tuple structs and a tuple variant with no fields left through
+/// JSON between `serde_json` and the generated Kotlin. Each is a `data
+/// object`, and its JSON is `[]`, as Rust writes it (#315).
+#[test]
+#[ignore = "#315"]
+fn test_kotlin_json_runtime_on_empty_tuples() {
+    use common::empty_tuples::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.testing.Empty
+import com.example.testing.Holder
+import com.example.testing.Remnant
+import com.example.testing.Skipped
+import java.io.File
+import kotlinx.serialization.json.Json
+
+fun main() {
+    val expected = Holder(Empty, Skipped, listOf(Remnant.Gone, Remnant.Kept(7u)))
+    val value = Json.decodeFromString(Holder.serializer(), File("input.json").readText())
+    check(value == expected) { "mismatch: $value" }
+
+    // An empty tuple is `[]`, not `{}` or `null`.
+    for (bad in listOf("{}", "null", "[1]")) {
+        val accepted = runCatching { Json.decodeFromString(Empty.serializer(), bad) }.isSuccess
+        check(!accepted) { "accepted bad empty tuple: $bad" }
+    }
+
+    println("JSON:" + Json.encodeToString(Holder.serializer(), value))
+    println("JSON:" + Json.encodeToString(Holder.serializer(), expected))
+}
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
