@@ -151,6 +151,48 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as TypeScript).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type MyEnum =
+        | { kind: "Gone" }
+        | { kind: "Kept"; value: uint8 };
+
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+
+    export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
+
+    export function matchMyEnum<R>(value: MyEnum, cases: {
+        Gone: (v: Extract<MyEnum, { kind: "Gone" }>) => R;
+        Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
+    }): R {
+        return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+
+    export class Skipped {
+        constructor () {
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

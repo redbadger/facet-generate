@@ -108,6 +108,73 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as Kotlin with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    @Serializable(with = MyEnum.JsonSerializer::class)
+    sealed interface MyEnum {
+        data object Gone: MyEnum
+
+        data class Kept(
+            val value: UByte,
+        ) : MyEnum
+
+        object JsonSerializer : JsonElementSerializer<MyEnum>(
+            "MyEnum",
+            toJson = { value ->
+                when (value) {
+                    is Gone -> variant(
+                        "Gone",
+                        array(),
+                    )
+                    is Kept -> variant("Kept", encode(UByte.serializer(), value.value))
+                }
+            },
+            fromJson = { element ->
+                val (tag, content) = variant(element)
+                when (tag) {
+                    "Gone" -> {
+                        tuple(content, 0)
+                        Gone
+                    }
+                    "Kept" -> Kept(decode(UByte.serializer(), payload(content)))
+                    else -> unknownVariant(tag)
+                }
+            },
+        )
+    }
+
+    @Serializable(with = Skipped.JsonSerializer::class)
+    data object Skipped {
+        object JsonSerializer : JsonElementSerializer<Skipped>(
+            "Skipped",
+            toJson = { value ->
+                array()
+            },
+            fromJson = { element ->
+                tuple(element, 0)
+                Skipped
+            },
+        )
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

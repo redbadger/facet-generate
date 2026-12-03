@@ -163,6 +163,120 @@ fn newtype_struct() {
     "#);
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    sealed interface MyEnum {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data object Gone: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): Gone {
+                return Gone
+            }
+        }
+
+        data class Kept(
+            val value: UByte,
+        ) : MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                serializer.serialize_u8(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Kept {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u8()
+                    deserializer.decrease_container_depth()
+                    return Kept(value)
+                }
+            }
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): MyEnum {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> Gone.deserialize(deserializer)
+                    1 -> Kept.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for MyEnum: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): MyEnum {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+
+    data object Skipped {
+        fun serialize(serializer: Serializer) {}
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        fun deserialize(deserializer: Deserializer): Skipped {
+            return Skipped
+        }
+
+        @Throws(DeserializationError::class)
+        fun bincodeDeserialize(input: ByteArray?): Skipped {
+            if (input == null) {
+                throw DeserializationError("Cannot deserialize null array")
+            }
+            val deserializer = BincodeDeserializer(input)
+            val value = deserialize(deserializer)
+            if (deserializer.get_buffer_offset() < input.size) {
+                throw DeserializationError("Some input bytes were not read")
+            }
+            return value
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

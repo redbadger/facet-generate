@@ -76,6 +76,7 @@ use crate::{
         indent::{IndentWrite, Newlines},
         module::Module,
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
+        shape::{Shape, container_doc},
     },
     reflection::format::{
         ContainerFormat, Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
@@ -193,36 +194,20 @@ impl Emitter<CSharp> for Container<'_> {
             format,
         } = self;
 
-        match format {
-            ContainerFormat::UnitStruct(doc) => write_sealed_record(w, self, name, doc, lang),
-            ContainerFormat::NewTypeStruct(format, doc) => write_class(
-                w,
-                self,
-                name,
-                &[Named::new(format, "value".to_string())],
-                doc,
-                lang,
-            ),
-            ContainerFormat::TupleStruct(formats, doc) => {
-                write_class(w, self, name, &named(formats), doc, lang)
-            }
-            ContainerFormat::Struct(fields, doc) => {
-                if fields.is_empty() {
-                    write_sealed_record(w, self, name, doc, lang)
-                } else {
-                    write_class(w, self, name, fields, doc, lang)
-                }
-            }
-            ContainerFormat::Enum(variants, _, doc) => {
-                let all_unit_variants = variants
-                    .values()
-                    .all(|variant| matches!(variant.value, VariantFormat::Unit));
-                if all_unit_variants {
+        let shape = Shape::of_container(format);
+        let doc = container_doc(format);
+        match shape {
+            Shape::Enum(variants) => {
+                if shape.all_unit() {
                     write_enum(w, self, name, variants, doc, lang)
                 } else {
                     let variant_list: Vec<_> = variants.values().cloned().collect();
                     write_variant_record_hierarchy(w, self, name, &variant_list, doc, lang)
                 }
+            }
+            Shape::Unit | Shape::Struct([]) => write_sealed_record(w, self, name, doc, lang),
+            Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
+                write_class(w, self, name, &shape.members(), doc, lang)
             }
         }
     }
@@ -844,10 +829,7 @@ pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
                 struct_properties(owner, fields),
             )?,
             ContainerFormat::Enum(variants, _, _) => {
-                if variants
-                    .values()
-                    .all(|variant| matches!(variant.value, VariantFormat::Unit))
-                {
+                if Shape::of_container(container).all_unit() {
                     // A unit enum is a C# `enum`, not a record hierarchy.
                     let mut members = BTreeMap::new();
                     for variant in variants.values() {
@@ -996,14 +978,6 @@ fn namespace_name(namespace: &str) -> String {
         .map(str::to_upper_camel_case)
         .collect::<Vec<_>>()
         .join(".")
-}
-
-fn named<Format: Clone>(formats: &[Format]) -> Vec<Named<Format>> {
-    formats
-        .iter()
-        .enumerate()
-        .map(|(i, f)| Named::new(f, format!("field{i}")))
-        .collect()
 }
 
 #[cfg(test)]

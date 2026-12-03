@@ -1349,6 +1349,66 @@ pub mod single_tuples {
 }
 
 // ---------------------------------------------------------------------------
+// Tuples with no fields left — shared by the runtime tests (#315).
+//
+// A tuple struct with no fields, and a tuple struct or a tuple variant with
+// only skipped fields, reflect as an empty tuple. `serde_json` writes each as
+// `[]`, and bincode writes nothing for it.
+// ---------------------------------------------------------------------------
+
+pub mod empty_tuples {
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub empty: Empty,
+        pub skipped: Skipped,
+        pub variants: Vec<Remnant>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Empty();
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Skipped(
+        #[facet(skip)]
+        #[serde(skip)]
+        pub u8,
+        #[facet(skip)]
+        #[serde(skip)]
+        pub u8,
+    );
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Remnant {
+        Gone(
+            #[facet(skip)]
+            #[serde(skip)]
+            u8,
+            #[facet(skip)]
+            #[serde(skip)]
+            u8,
+        ),
+        Kept(u8),
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    pub fn sample() -> Holder {
+        Holder {
+            empty: Empty(),
+            skipped: Skipped(0, 0),
+            variants: vec![Remnant::Gone(0, 0), Remnant::Kept(7)],
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Renames that are not identifiers — shared by the compilation and runtime
 // tests (#233).
 //

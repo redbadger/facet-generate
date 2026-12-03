@@ -572,6 +572,44 @@ print("Nested tuples roundtrip: PASSED")
     );
 }
 
+/// Round-trips tuple structs and a tuple variant with no fields left through
+/// bincode between Rust and the generated Swift (#315).
+#[test]
+fn test_swift_bincode_runtime_on_empty_tuples() {
+    use common::empty_tuples::{get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Holder.bincodeDeserialize(input: input)
+let expected = Holder(empty: Empty(), skipped: Skipped(), variants: [.gone, .kept(7)])
+precondition(value == expected, "mismatch: \(value)")
+let empty = try Empty.bincodeDeserialize(input: [])
+precondition(empty == Empty(), "empty tuple struct")
+for output in [try value.bincodeSerialize(), try expected.bincodeSerialize()] {{
+    precondition(output == input, "roundtrip failed:\n  \(input)\n  \(output)")
+}}
+
+print("Empty tuples roundtrip: PASSED")
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+}
+
 /// Types exercising every shape the JSON plugin encodes, whose JSON is
 /// `serde_json`'s: the Swift side must read it and write JSON that reads
 /// back to the same Rust value.
@@ -1067,6 +1105,59 @@ for bad in ["", "{{}}", "[]", String(decoding: input.dropLast(), as: UTF8.self)]
         let value: JsonData = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
+    }
+}
+
+/// Round-trips tuple structs and a tuple variant with no fields left through
+/// JSON between `serde_json` and the generated Swift, which writes each as
+/// `[]`, as Rust does (#315).
+#[test]
+fn test_swift_json_runtime_on_empty_tuples() {
+    use common::empty_tuples::{Holder, get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Holder.jsonDeserialize(input: input)
+let expected = Holder(empty: Empty(), skipped: Skipped(), variants: [.gone, .kept(7)])
+precondition(value == expected, "mismatch: \(value)")
+
+// An empty tuple is `[]`, not `{{}}` or `null`.
+for bad in ["{{}}", "null"] {{
+    if (try? Empty.jsonDeserialize(input: Array(bad.utf8))) != nil {{
+        fatalError("accepted bad empty tuple: \(bad)")
+    }}
+}}
+
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
     }
 }
 

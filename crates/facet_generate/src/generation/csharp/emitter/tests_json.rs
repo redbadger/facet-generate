@@ -115,6 +115,123 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as CSharp with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    [JsonConverter(typeof(MyEnumJsonConverter))]
+    public abstract record MyEnum {
+        public sealed record Gone() : MyEnum;
+
+        public sealed record Kept(byte Value) : MyEnum;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static MyEnum JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<MyEnum>(input);
+        }
+    }
+
+    public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
+        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
+        private static readonly JsonEnum _enum = new("MyEnum");
+
+        public override bool HandleNull => true;
+
+        public override MyEnum Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            return _enum.Read(ref reader, options, _readVariant);
+        }
+
+        public override void Write(Utf8JsonWriter writer, MyEnum value, JsonSerializerOptions options)
+        {
+            switch (value)
+            {
+                case MyEnum.Gone v:
+                    _enum.WriteVariant(writer, "Gone", w =>
+                    {
+                        w.WriteStartArray();
+                        w.WriteEndArray();
+                    });
+                    break;
+                case MyEnum.Kept v:
+                    _enum.WriteVariant(writer, "Kept", w => _0.Write(w, v.Value, options));
+                    break;
+                default:
+                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
+            }
+        }
+
+        private static MyEnum _readVariant(string variant, bool hasPayload, ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            switch (variant)
+            {
+                case "Gone":
+                {
+                    _enum.Payload(hasPayload, "Gone");
+                    FacetJson.StartArray(ref reader, "MyEnum.Gone");
+                    FacetJson.EndArray(ref reader, "MyEnum.Gone");
+                    return new MyEnum.Gone();
+                }
+                case "Kept":
+                    _enum.Payload(hasPayload, "Kept");
+                    return new MyEnum.Kept(FacetJson.Read(_0, ref reader, options));
+                default:
+                    throw _enum.Unknown(variant);
+            }
+        }
+    }
+
+    [JsonConverter(typeof(SkippedJsonConverter))]
+    public partial class Skipped : ObservableObject {
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static Skipped JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<Skipped>(input);
+        }
+    }
+
+    public sealed class SkippedJsonConverter : JsonConverter<Skipped> {
+        public override bool HandleNull => true;
+
+        public override Skipped Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
+        {
+            FacetJson.StartArray(ref reader, "Skipped");
+            FacetJson.EndArray(ref reader, "Skipped");
+            return new Skipped {  };
+        }
+
+        public override void Write(Utf8JsonWriter writer, Skipped value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            writer.WriteEndArray();
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     #[derive(Facet)]

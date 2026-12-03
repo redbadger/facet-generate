@@ -331,6 +331,34 @@ Deno.test("nested tuples round-trip through bincode", () => {{
     project.run();
 }
 
+/// Tuple structs and a tuple variant with no fields left round-trip through
+/// bincode (#315).
+#[test]
+fn test_typescript_runtime_bincode_empty_tuples_roundtrip() {
+    use common::empty_tuples::{get_registry, sample};
+
+    let mut project = TsProject::new(&get_registry());
+    let bytes = to_byte_list(&bincode::serialize(&sample()).unwrap());
+
+    project.write_test(&format!(
+        r#"
+Deno.test("empty tuples round-trip through bincode", () => {{
+  const expectedBytes = new Uint8Array([{bytes}]);
+  const expected = new Holder(new Empty(), new Skipped(), [remnantGone(), remnantKept(7)]);
+
+  const actual = Holder.deserialize(new BincodeDeserializer(expectedBytes));
+  assertEquals(actual, expected);
+
+  const serializer = new BincodeSerializer();
+  expected.serialize(serializer);
+  assertEquals(serializer.getBytes(), expectedBytes);
+}});
+"#
+    ));
+
+    project.run();
+}
+
 #[test]
 fn test_typescript_runtime_i64_i128_low_limb_high_bit_roundtrip() {
     const LARGE_I64: i64 = 1_785_688_513_662;
@@ -1342,6 +1370,53 @@ console.log("JSON:" + Grid.jsonSerialize(sample));
     let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
     for output in &outputs {
         let value: Grid = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read TypeScript's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Tuple structs and a tuple variant with no fields left round-trip through
+/// JSON between `serde_json` and the generated TypeScript, which writes each
+/// as `[]`, as Rust does (#315).
+#[test]
+fn test_typescript_json_runtime_empty_tuples_round_trip() {
+    use common::empty_tuples::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import {{ Empty, Holder, Skipped, remnantGone, remnantKept }} from "./example";
+{PRELUDE}
+const expected = new Holder(new Empty(), new Skipped(), [remnantGone(), remnantKept(7)]);
+const value = Holder.jsonDeserialize(input);
+assert.deepStrictEqual(value, expected, "decoded mismatch");
+
+// An empty tuple is `[]`, not `{{}}` or `null`.
+for (const bad of ["{{}}", "null", "[1]"]) {{
+    assert.throws(() => Empty.jsonDeserialize(bad), "accepted bad empty tuple: " + bad);
+}}
+
+console.log("JSON:" + Holder.jsonSerialize(value));
+console.log("JSON:" + Holder.jsonSerialize(expected));
+"#
+        ),
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read TypeScript's JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();

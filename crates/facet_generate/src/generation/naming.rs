@@ -12,6 +12,7 @@
 
 use std::{borrow::Cow, io};
 
+use super::shape::Shape;
 use crate::{
     Registry,
     reflection::format::{ContainerFormat, Format, FormatHolder, Named, VariantFormat},
@@ -243,24 +244,13 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
             registry.values().any(|container| mentions(container, uses))
         })?;
 
-        match container {
-            ContainerFormat::UnitStruct(_) => {}
-            ContainerFormat::NewTypeStruct(..) => {
-                check_member(&type_name.name, "value", rules, 1)?;
-            }
-            ContainerFormat::TupleStruct(formats, _) => {
-                for i in 0..formats.len() {
-                    check_member(&type_name.name, &format!("field{i}"), rules, formats.len())?;
-                }
-            }
-            ContainerFormat::Struct(fields, _) => {
-                check_fields(&type_name.name, fields, rules)?;
-            }
-            ContainerFormat::Enum(variants, _, _) => {
+        match Shape::of_container(container) {
+            Shape::Enum(variants) => {
                 for variant in variants.values() {
                     check_variant(&type_name.name, container, variant, rules)?;
                 }
             }
+            shape => check_members(&type_name.name, &shape, rules)?,
         }
     }
 
@@ -335,22 +325,17 @@ fn check_variant(
         enum_name
     };
 
-    match &variant.value {
-        VariantFormat::Unit | VariantFormat::Variable(_) => Ok(()),
-        VariantFormat::NewType(_) => check_member(owner, "value", rules, 1),
-        VariantFormat::Tuple(formats) => {
-            for i in 0..formats.len() {
-                check_member(owner, &format!("field{i}"), rules, formats.len())?;
-            }
-            Ok(())
-        }
-        VariantFormat::Struct(fields) => check_fields(owner, fields, rules),
+    match Shape::of_variant(&variant.value) {
+        None => Ok(()),
+        Some(shape) => check_members(owner, &shape, rules),
     }
 }
 
-fn check_fields(owner: &str, fields: &[Named<Format>], rules: &NamingRules) -> io::Result<()> {
-    for field in fields {
-        check_member(owner, &field.name, rules, fields.len())?;
+/// Checks the name of each member of `shape`, whose type is `owner`.
+fn check_members(owner: &str, shape: &Shape, rules: &NamingRules) -> io::Result<()> {
+    let members = shape.member_refs();
+    for (name, _) in &members {
+        check_member(owner, name, rules, members.len())?;
     }
     Ok(())
 }

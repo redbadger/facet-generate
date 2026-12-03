@@ -74,14 +74,13 @@ use crate::{
         indent::{IndentWrite, Newlines},
         module::Module,
         plugin::{EmitContext, EmitterPlugin},
+        shape::{Shape, container_doc},
         swift::{
             conformance::{self, Conformance, NOT_HASHABLE},
             generator::SwiftCodeGenerator,
         },
     },
-    reflection::format::{
-        ContainerFormat, Doc, Format, Named, Namespace, QualifiedTypeName, VariantFormat,
-    },
+    reflection::format::{Doc, Format, Named, Namespace, QualifiedTypeName, VariantFormat},
 };
 
 /// Language tag for Swift code generation.
@@ -305,23 +304,13 @@ impl Emitter<Swift> for Module {
 impl Emitter<Swift> for Container<'_> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
         let Container { format, .. } = self;
-        match format {
-            ContainerFormat::UnitStruct(doc) => struct_(w, self, &[], doc, lang)?,
-            ContainerFormat::NewTypeStruct(format, doc) => struct_(
-                w,
-                self,
-                &[&Named::new(format, "value".to_string())],
-                doc,
-                lang,
-            )?,
-            ContainerFormat::TupleStruct(formats, doc) => {
-                let formats = named(formats, "field");
-                struct_(w, self, &formats.iter().collect::<Vec<_>>(), doc, lang)?;
+        let doc = container_doc(format);
+        match Shape::of_container(format) {
+            Shape::Enum(variants) => enum_(w, self, variants, doc, lang)?,
+            shape => {
+                let members = shape.members();
+                struct_(w, self, &members.iter().collect::<Vec<_>>(), doc, lang)?;
             }
-            ContainerFormat::Struct(nameds, doc) => {
-                struct_(w, self, &nameds.iter().collect::<Vec<_>>(), doc, lang)?;
-            }
-            ContainerFormat::Enum(variants, _, doc) => enum_(w, self, variants, doc, lang)?,
         }
 
         // Plugin after-type hook — fires once per top-level type, after its
@@ -665,14 +654,20 @@ impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
                     writeln!(w, ")")
                 }
                 VariantFormat::Tuple(formats) => {
-                    write!(w, "case {name}(")?;
-                    for (i, format) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
+                    write!(w, "case {name}")?;
+                    // Swift rejects a case with an empty list of associated
+                    // values, so a tuple with no elements has none.
+                    if !formats.is_empty() {
+                        write!(w, "(")?;
+                        for (i, format) in formats.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            format.write(w, lang)?;
                         }
-                        format.write(w, lang)?;
+                        write!(w, ")")?;
                     }
-                    writeln!(w, ")")
+                    writeln!(w)
                 }
                 VariantFormat::Struct(nameds) => {
                     write!(w, "case {name}(")?;
@@ -905,6 +900,9 @@ fn write_enum_eq<W: IndentWrite>(
                         "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
                     )?;
                 }
+                VariantFormat::Tuple(formats) if formats.is_empty() => {
+                    writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
+                }
                 VariantFormat::Tuple(formats) => {
                     write!(w, "case (.{variant_name}(")?;
                     for (i, _) in formats.iter().enumerate() {
@@ -986,14 +984,6 @@ fn with_plugin_conformances<'a>(
         }
     }
     implements
-}
-
-fn named<Format: Clone>(formats: &[Format], prefix: &str) -> Vec<Named<Format>> {
-    formats
-        .iter()
-        .enumerate()
-        .map(|(i, f)| Named::new(f, format!("{prefix}{i}")))
-        .collect()
 }
 
 #[cfg(test)]

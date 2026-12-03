@@ -116,6 +116,92 @@ fn newtype_struct() {
     ");
 }
 
+/// A tuple struct and a tuple variant with no fields left (#315).
+#[test]
+fn empty_tuple_struct_and_variant() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped(#[facet(skip)] u8, #[facet(skip)] u8);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Gone(#[facet(skip)] u8, #[facet(skip)] u8),
+        Kept(u8),
+    }
+
+    let actual = emit!(Skipped, MyEnum as TypeScript with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type MyEnum =
+        | { kind: "Gone" }
+        | { kind: "Kept"; value: uint8 };
+
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+
+    export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
+
+    export function matchMyEnum<R>(value: MyEnum, cases: {
+        Gone: (v: Extract<MyEnum, { kind: "Gone" }>) => R;
+        Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
+    }): R {
+        return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+    export function toJsonMyEnum(value: MyEnum): $json.JsonValue {
+        switch (value.kind) {
+            case "Gone": return { "Gone": [] };
+            case "Kept": return { "Kept": value.value };
+            default: throw $json.unknownVariant("MyEnum", value);
+        }
+    }
+
+    export function fromJsonMyEnum(json: unknown): MyEnum {
+        const [variant, content] = $json.readExternal(json, "MyEnum", []);
+        switch (variant) {
+            case "Gone": {
+                const items = $json.readTuple<[]>(content, []);
+                return { kind: "Gone",  };
+            }
+            case "Kept": return { kind: "Kept", value: $json.readU8(content) };
+            default: throw $json.unknownVariant("MyEnum", variant);
+        }
+    }
+
+    export function jsonSerializeMyEnum(value: MyEnum): string {
+        return $json.stringify(toJsonMyEnum(value));
+    }
+
+    export function jsonDeserializeMyEnum(text: string): MyEnum {
+        return fromJsonMyEnum($json.parse(text));
+    }
+
+
+    export class Skipped {
+        constructor () {
+        }
+
+        static toJson(value: Skipped): $json.JsonValue {
+            return [];
+        }
+
+        static fromJson(json: unknown): Skipped {
+            return new Skipped(...$json.readTuple<[]>(json, []));
+        }
+
+        static jsonSerialize(value: Skipped): string {
+            return $json.stringify(Skipped.toJson(value));
+        }
+
+        static jsonDeserialize(text: string): Skipped {
+            return Skipped.fromJson($json.parse(text));
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     #[derive(Facet)]

@@ -734,11 +734,28 @@ fn write_tuple_struct(
         name,
         None,
         |w| write_call(w, "array", &encode_elements(formats, "value", names), ""),
-        |w| {
-            writeln!(w, "val items = tuple(element, {})", formats.len())?;
-            write_call(w, name, &decode_elements(formats, names), "")
-        },
+        |w| write_tuple_decode(w, name, "element", formats, names),
     )
+}
+
+/// Writes the code that reads the elements of the array `source` and builds
+/// `name` from them.
+///
+/// A tuple with no elements is a `data object`, so the code checks that the
+/// array is empty and gives the object.
+fn write_tuple_decode(
+    w: &mut dyn IndentWrite,
+    name: &str,
+    source: &str,
+    formats: &[Format],
+    names: &Names,
+) -> io::Result<()> {
+    if formats.is_empty() {
+        writeln!(w, "tuple({source}, 0)")?;
+        return writeln!(w, "{name}");
+    }
+    writeln!(w, "val items = tuple({source}, {})", formats.len())?;
+    write_call(w, name, &decode_elements(formats, names), "")
 }
 
 /// A struct with named fields is a JSON object keyed by the fields' wire
@@ -850,8 +867,7 @@ fn write_enum(
                     VariantFormat::Tuple(formats) => {
                         writeln!(w, "{wire} -> {{")?;
                         w.indent();
-                        writeln!(w, "val items = tuple(content, {})", formats.len())?;
-                        write_call(w, &kotlin, &decode_elements(formats, names), "")?;
+                        write_tuple_decode(w, &kotlin, "content", formats, names)?;
                         w.unindent();
                         writeln!(w, "}}")?;
                     }
