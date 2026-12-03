@@ -14,6 +14,7 @@ Reflect the types into a [`Registry`](crate::Registry), then hand it to
 ```rust
 use facet::Facet;
 use facet_generate as fg;
+# #[cfg(feature = "typescript")]
 use facet_generate::{
     generation::{bincode::BincodePlugin, json::JsonPlugin, typescript},
     reflection::RegistryBuilder,
@@ -41,6 +42,8 @@ pub struct Drawing {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "typescript")]
+# {
 let registry = RegistryBuilder::new().add_type::<Drawing>()?.build()?;
 let out_dir = std::env::temp_dir().join("facet_generate_guide_typescript");
 
@@ -51,6 +54,7 @@ typescript::Installer::new("drawing", &out_dir)
 
 assert!(out_dir.join("package.json").exists());
 assert!(out_dir.join("geometry.ts").exists());
+# }
 # Ok(())
 # }
 ```

@@ -82,16 +82,23 @@ check:
 
 # The `check` recipe builds with every feature, so it does not see an item
 # that only some languages use. This recipe runs clippy with each language
-# feature alone, and with no feature, to find such an item.
+# feature alone, and with no feature, to find such an item. It also runs the
+# doc tests with each of these feature sets, so that each example builds
+# with only the languages that are enabled.
 
-# lint with each language feature alone, and with no features
+# lint and run the doc tests with each language feature alone, and with no features
 check-features:
     @echo '{{ style("command") }}check-features:{{ NORMAL }}'
     cargo clippy -p facet_generate --all-targets --no-default-features -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo test -p facet_generate --doc --no-default-features
     cargo clippy -p facet_generate --all-targets --no-default-features --features kotlin -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo test -p facet_generate --doc --no-default-features --features kotlin
     cargo clippy -p facet_generate --all-targets --no-default-features --features swift -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo test -p facet_generate --doc --no-default-features --features swift
     cargo clippy -p facet_generate --all-targets --no-default-features --features typescript -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo test -p facet_generate --doc --no-default-features --features typescript
     cargo clippy -p facet_generate --all-targets --no-default-features --features csharp -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo test -p facet_generate --doc --no-default-features --features csharp
 
 check-nursery:
     @echo '{{ style("command") }}check-nursery:{{ NORMAL }}'

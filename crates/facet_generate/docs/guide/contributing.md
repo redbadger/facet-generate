@@ -48,3 +48,10 @@ bugs that snapshot and compilation tests cannot.
 
 The Rust examples in the guide and the API docs are doctests, and must compile and pass.
 nextest does not run doctests, so `just test` runs `cargo test --doc --all-features` after it.
+
+An example must also build with each language feature alone, and with no features. If an
+example uses a language module, gate the code that uses it with hidden lines. Put
+`# #[cfg(feature = "swift")]` before each item that needs the feature. In the body of a
+function, put `# #[cfg(feature = "swift")]` and `# {` before the code, and `# }` after it. The
+rendered docs then do not change. `just check-features` runs the doctests with each of these
+feature sets.

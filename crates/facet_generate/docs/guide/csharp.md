@@ -14,6 +14,7 @@ Reflect the types into a [`Registry`](crate::Registry), then hand it to
 ```rust
 use facet::Facet;
 use facet_generate as fg;
+# #[cfg(feature = "csharp")]
 use facet_generate::{
     generation::{bincode::BincodePlugin, csharp, json::JsonPlugin},
     reflection::RegistryBuilder,
@@ -41,6 +42,8 @@ pub struct Drawing {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "csharp")]
+# {
 let registry = RegistryBuilder::new().add_type::<Drawing>()?.build()?;
 let out_dir = std::env::temp_dir().join("facet_generate_guide_csharp");
 
@@ -51,6 +54,7 @@ csharp::Installer::new("Example.Drawing", &out_dir)
 
 assert!(out_dir.join("Example.Drawing.csproj").exists());
 assert!(out_dir.join("Example/Drawing/geometry/Geometry.cs").exists());
+# }
 # Ok(())
 # }
 ```
@@ -236,6 +240,8 @@ For example, map Rust namespace `geometry` to the CLR namespace
 `Example.Contracts.Geometry` in a separately generated Contracts project:
 
 ```rust,no_run
+# #[cfg(feature = "csharp")]
+# {
 use facet_generate::{
     Registry,
     generation::{ExternalPackage, PackageLocation, bincode::BincodePlugin, csharp},
@@ -261,6 +267,7 @@ csharp::Installer::new("Example.App", &out_dir)
     ])
     .external_namespace("geometry", "Example.Contracts.Geometry")
     .generate(&registry)?;
+# }
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -279,10 +286,13 @@ shared `CodeGeneratorConfig`:
 
 **Rust**
 ```rust
+# #[cfg(feature = "csharp")]
+# {
 use facet_generate::generation::csharp::CSharpConfig;
 
 let csharp_config = CSharpConfig::default()
     .external_namespace("geometry", "Example.Contracts.Geometry");
+# }
 ```
 
 Give it to `CSharpCodeGenerator::with_csharp_config`. A custom plugin that

@@ -43,16 +43,21 @@ are called in the order they were added, and a plugin can sit beside `BincodePlu
 
 **Rust**
 ```rust,no_run
+# #[cfg(feature = "typescript")]
 # use facet_generate::generation::{bincode::BincodePlugin, plugin::EmitterPlugin, typescript::{self, TypeScript}};
 # #[derive(Debug)]
 # struct MyPlugin;
+# #[cfg(feature = "typescript")]
 # impl EmitterPlugin<TypeScript> for MyPlugin {}
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "typescript")]
+# {
 # let registry = facet_generate::Registry::new();
 typescript::Installer::new("shared", "generated/typescript")
     .plugin(BincodePlugin)
     .plugin(MyPlugin)
     .generate(&registry)?;
+# }
 # Ok(())
 # }
 ```
@@ -336,6 +341,8 @@ of a second pass is different in each language:
 
 **Rust**
 ```rust
+# #[cfg(feature = "kotlin")]
+# {
 use facet_generate::{
     generation::{CodeGeneratorConfig, kotlin},
     reflection::format::{Format, QualifiedTypeName},
@@ -349,6 +356,7 @@ let mut format = Format::Seq(Box::new(Format::TypeName(event)));
 kotlin::requalify_format(&config, &mut format);
 
 assert_eq!(kotlin::render_type(&format, &config), "List<com.example.Event>");
+# }
 ```
 
 The languages also export the rules the emitter uses to turn Rust names into identifiers, so a
@@ -397,6 +405,7 @@ does not otherwise reference it, and gets the import it needs by declaring the r
 use std::io;
 
 use facet::Facet;
+# #[cfg(feature = "typescript")]
 use facet_generate::{
     self as fg,
     generation::{
@@ -411,6 +420,7 @@ use facet_generate::{
     },
 };
 
+# #[cfg(feature = "typescript")]
 #[derive(Facet)]
 #[facet(fg::namespace = "kit")]
 struct Presence {
@@ -422,10 +432,12 @@ struct App {
     id: u32,
 }
 
+# #[cfg(feature = "typescript")]
 fn presence() -> QualifiedTypeName {
     QualifiedTypeName::namespaced("kit".to_string(), "Presence".to_string())
 }
 
+# #[cfg(feature = "typescript")]
 fn app() -> QualifiedTypeName {
     QualifiedTypeName::root("App".to_string())
 }
@@ -433,6 +445,7 @@ fn app() -> QualifiedTypeName {
 #[derive(Debug)]
 struct CurrentPresence;
 
+# #[cfg(feature = "typescript")]
 impl EmitterPlugin<TypeScript> for CurrentPresence {
     fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
         // Only the module that generates `App` names `Presence`.
@@ -459,6 +472,8 @@ impl EmitterPlugin<TypeScript> for CurrentPresence {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "typescript")]
+# {
 let registry = RegistryBuilder::new()
     .add_type::<App>()?
     .add_type::<Presence>()?
@@ -474,6 +489,7 @@ let root = std::fs::read_to_string(dir.join("shared.ts"))?;
 assert!(root.contains(r#"import * as Kit from "./kit";"#));
 assert!(root.contains("export type CurrentPresence = Kit.Presence;"));
 # std::fs::remove_dir_all(&dir)?;
+# }
 # Ok(())
 # }
 ```
@@ -491,6 +507,7 @@ in Kotlin, the classes of an enum's variants.
 use std::{io, sync::Arc};
 
 use facet::Facet;
+# #[cfg(all(feature = "kotlin", feature = "typescript"))]
 use facet_generate::{
     generation::{
         CodeGeneratorConfig,
@@ -506,6 +523,7 @@ use facet_generate::{
 #[derive(Debug)]
 struct TypeNamePlugin;
 
+# #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl TypeNamePlugin {
     /// A top-level struct: not an enum, and not the class of an enum's variant (Kotlin).
     fn applies(ctx: &EmitContext) -> bool {
@@ -513,6 +531,7 @@ impl TypeNamePlugin {
     }
 }
 
+# #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<TypeScript> for TypeNamePlugin {
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if Self::applies(ctx) {
@@ -523,6 +542,7 @@ impl EmitterPlugin<TypeScript> for TypeNamePlugin {
     }
 }
 
+# #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<Kotlin> for TypeNamePlugin {
     // Kotlin opens a body for a `data class` only when a plugin asks for one.
     fn has_type_body(&self, ctx: &EmitContext) -> bool {
@@ -556,6 +576,8 @@ enum Shape {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(all(feature = "kotlin", feature = "typescript"))]
+# {
 let registry = RegistryBuilder::new().add_type::<Shape>()?.build()?;
 
 let config = CodeGeneratorConfig::new("shapes".to_string());
@@ -593,6 +615,7 @@ assert!(kotlin.contains(
 ));
 // The enum and its variant classes are left alone.
 assert_eq!(kotlin.matches("TYPE_NAME").count(), 1);
+# }
 # Ok(())
 # }
 ```

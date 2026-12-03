@@ -29,6 +29,7 @@ the generated module carries both sets of code:
 **Rust**
 ```rust
 use facet::Facet;
+# #[cfg(feature = "swift")]
 use facet_generate::{
     generation::{bincode::BincodePlugin, json::JsonPlugin, swift},
     reflection::RegistryBuilder,
@@ -41,6 +42,8 @@ struct Point {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "swift")]
+# {
 let registry = RegistryBuilder::new().add_type::<Point>()?.build()?;
 
 let out_dir = std::env::temp_dir().join("facet_generate_guide_serialization");
@@ -48,6 +51,7 @@ swift::Installer::new("Shapes", &out_dir)
     .plugin(BincodePlugin)
     .plugin(JsonPlugin)
     .generate(&registry)?;
+# }
 # Ok(())
 # }
 ```

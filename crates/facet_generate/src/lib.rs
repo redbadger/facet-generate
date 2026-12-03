@@ -101,6 +101,8 @@
 //! #     value: String,
 //! # }
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! # #[cfg(all(feature = "csharp", feature = "kotlin", feature = "swift", feature = "typescript"))]
+//! # {
 //! # let registry = facet_generate::reflect!(HttpHeader)?;
 //! # let out_dir = std::env::temp_dir().join("facet_generate_getting_started");
 //! use facet_generate::generation::{bincode::BincodePlugin, csharp, kotlin, swift, typescript};
@@ -124,6 +126,7 @@
 //! typescript::Installer::new("my-package", out_dir.join("typescript"))
 //!     .plugin(BincodePlugin)
 //!     .generate(&registry)?;
+//! # }
 //! # Ok(())
 //! # }
 //! ```

@@ -21,6 +21,7 @@ Reflect the types into a [`Registry`](crate::Registry), then hand it to
 ```rust
 use facet::Facet;
 use facet_generate as fg;
+# #[cfg(feature = "kotlin")]
 use facet_generate::{
     generation::{bincode::BincodePlugin, json::JsonPlugin, kotlin},
     reflection::RegistryBuilder,
@@ -48,6 +49,8 @@ pub struct Drawing {
 }
 
 # fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "kotlin")]
+# {
 let registry = RegistryBuilder::new().add_type::<Drawing>()?.build()?;
 let out_dir = std::env::temp_dir().join("facet_generate_guide_kotlin");
 
@@ -58,6 +61,7 @@ kotlin::Installer::new("com.example.drawing", &out_dir)
 
 assert!(out_dir.join("build.gradle.kts").exists());
 assert!(out_dir.join("com/example/drawing/geometry/Geometry.kt").exists());
+# }
 # Ok(())
 # }
 ```
