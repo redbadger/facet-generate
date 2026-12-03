@@ -767,6 +767,12 @@ impl Installer {
     /// Builds the SPM manifest with targets (one per namespace plus any
     /// runtime targets), inter-target dependency edges, external package
     /// dependencies, and a library product exposing the top-level targets.
+    ///
+    /// The manifest has only the targets that the installer recorded.
+    /// [`install_module`](SourceInstaller::install_module) records the target
+    /// of a module and its dependencies. The installer records the `Serde`
+    /// target when it writes the runtime. Call this function after those
+    /// calls.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let all_targets = self.all_targets_with_package(package_name);
