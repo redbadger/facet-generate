@@ -1143,6 +1143,55 @@ fn rejects_two_variants_with_the_same_record() {
     }
 }
 
+/// For an enum, the check looks at all the variants before the fields of a
+/// struct variant, as the Kotlin check does. So two variants that become one
+/// record are reported before two fields of an earlier struct variant that
+/// become one property.
+#[test]
+fn reports_two_variants_with_the_same_record_before_two_fields_of_a_variant() {
+    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Change {
+        Edit {
+            #[facet(rename = "first-name")]
+            first: String,
+            first_name: String,
+        },
+        OnHold(u32),
+        #[facet(rename = "on_hold")]
+        Other(u32),
+    }
+
+    let registry = reflect!(Change).unwrap();
+    let message = "C#: variants `OnHold` and `on_hold` of type `Change` in the root namespace \
+                   would both become the record `OnHold`; rename one of them with \
+                   #[facet(rename = \"...\")]";
+
+    let dir = tempfile::tempdir().unwrap();
+    let Error::Io(error) = Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap_err()
+    else {
+        panic!("expected an I/O error");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(error.to_string(), message);
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "nothing is written"
+    );
+
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let error = CSharpCodeGenerator::new(&config)
+        .output(&mut Vec::new(), &registry)
+        .unwrap_err();
+    assert_eq!(error.to_string(), message);
+}
+
 /// An enum whose variants are all unit variants is a C# `enum`. Two variants
 /// whose names become the same member would be declared twice (CS0102), so
 /// they are rejected before anything is written (#282). A member can have the

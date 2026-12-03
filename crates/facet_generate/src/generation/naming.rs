@@ -15,7 +15,9 @@ use std::{borrow::Cow, collections::BTreeMap, fmt, io};
 use super::shape::Shape;
 use crate::{
     Registry,
-    reflection::format::{ContainerFormat, Format, FormatHolder, Named, VariantFormat},
+    reflection::format::{
+        ContainerFormat, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
+    },
 };
 
 /// How a target language makes a reserved word usable as an identifier.
@@ -446,67 +448,134 @@ fn check_leading_digit(what: &str, name: &str, owner: &str, rules: &NamingRules)
 // Two names that become one identifier
 // ---------------------------------------------------------------------------
 
-/// Finds the first two names of one owner that become one identifier.
-///
-/// Give it each name with its identifier, in the order of the registry, with
-/// [`check`](Self::check). [`check_distinct`] does this for a whole list.
+/// The parts of the error of [`check_identifiers`] that differ between
+/// languages, and how a language checks the variants of one enum.
 #[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
-pub(crate) struct Distinct<'r, O> {
-    rules: &'r NamingRules,
-    noun: &'static str,
-    owner: O,
-    what: &'static str,
-    seen: BTreeMap<String, String>,
+pub(crate) struct IdentifierCheck {
+    /// The owner of the names as the error names it: the type, or the
+    /// variant (by its name) of the enum.
+    pub owner: fn(&QualifiedTypeName, Option<&str>) -> String,
+    /// The words before the identifier of a field, such as `"the property "`,
+    /// or an empty string.
+    pub field: &'static str,
+    /// The words before the identifier of a variant of an enum whose variants
+    /// are all unit variants.
+    pub unit_variant: &'static str,
+    /// The words before the identifier of a variant of any other enum.
+    pub variant: &'static str,
+    /// Checks the variants of the enum `name`. The last argument is `true` if
+    /// every variant is a unit variant. [`distinct_variants`] rejects two
+    /// variants with one [`variant_identifier`](NamingRules::variant_identifier).
+    pub variants: VariantCheck,
 }
 
-#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
-impl<'r, O: fmt::Display> Distinct<'r, O> {
-    /// A detector for the names of `owner`, each of which is a `noun`
-    /// (`"field"` or `"variant"`).
-    ///
-    /// The error names `owner` as it displays, and the identifier as `what`
-    /// followed by the identifier in backticks. So `what` is empty, or a noun
-    /// phrase with a space at its end, such as `"the property "`.
-    pub(crate) fn new(
-        rules: &'r NamingRules,
-        noun: &'static str,
-        owner: O,
-        what: &'static str,
-    ) -> Self {
-        Self {
-            rules,
-            noun,
-            owner,
-            what,
-            seen: BTreeMap::new(),
-        }
-    }
+/// The check of the variants of one enum: see [`IdentifierCheck::variants`].
+pub(crate) type VariantCheck = fn(
+    &NamingRules,
+    &IdentifierCheck,
+    &QualifiedTypeName,
+    &BTreeMap<u32, Named<VariantFormat>>,
+    bool,
+) -> io::Result<()>;
 
-    /// Records `name`, whose identifier is `identifier`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`io::ErrorKind::InvalidInput`] naming the two names, if an
-    /// earlier name has the same identifier.
-    pub(crate) fn check(&mut self, name: &str, identifier: String) -> io::Result<()> {
-        if let Some(first) = self.seen.get(&identifier) {
-            return Err(invalid(format!(
-                "{lang}: {noun}s `{first}` and `{name}` of {owner} would both become \
-                 {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",
-                lang = self.rules.language,
-                noun = self.noun,
-                owner = self.owner,
-                what = self.what,
-            )));
+/// Reject a registry in which two variants of one enum, or two fields of one
+/// struct or struct variant, would get the same identifier.
+///
+/// For each type in the registry, in order, this checks the fields of a
+/// struct, or the variants of an enum and then the fields of each struct
+/// variant.
+///
+/// Run before anything is written, so a failing registry produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the first two names that
+/// collide.
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+pub(crate) fn check_identifiers(
+    registry: &Registry,
+    rules: &NamingRules,
+    check: &IdentifierCheck,
+) -> io::Result<()> {
+    let check_fields = |owner: Owner<'_>, display: String, fields: &[Named<Format>]| {
+        check_distinct(
+            rules,
+            "field",
+            display,
+            check.field,
+            fields
+                .iter()
+                .map(|f| (f.name.as_str(), rules.member_identifier(owner, &f.name))),
+        )
+    };
+
+    for (name, container) in registry {
+        match Shape::of_container(container) {
+            Shape::Struct(fields) => {
+                check_fields(
+                    Owner::Container(&name.name),
+                    (check.owner)(name, None),
+                    fields,
+                )?;
+            }
+            shape @ Shape::Enum(variants) => {
+                (check.variants)(rules, check, name, variants, shape.all_unit())?;
+                for variant in variants.values() {
+                    if let VariantFormat::Struct(fields) = &variant.value {
+                        check_fields(
+                            Owner::Variant(&name.name, &variant.name),
+                            (check.owner)(name, Some(&variant.name)),
+                            fields,
+                        )?;
+                    }
+                }
+            }
+            Shape::Unit | Shape::NewType(_) | Shape::Tuple(_) => {}
         }
-        self.seen.insert(identifier, name.to_string());
-        Ok(())
     }
+    Ok(())
+}
+
+/// Rejects two variants of the enum `name` with one
+/// [`variant_identifier`](NamingRules::variant_identifier).
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the first two variants that
+/// collide.
+#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+pub(crate) fn distinct_variants(
+    rules: &NamingRules,
+    check: &IdentifierCheck,
+    name: &QualifiedTypeName,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    all_unit: bool,
+) -> io::Result<()> {
+    check_distinct(
+        rules,
+        "variant",
+        (check.owner)(name, None),
+        if all_unit {
+            check.unit_variant
+        } else {
+            check.variant
+        },
+        variants.values().map(|v| {
+            (
+                v.name.as_str(),
+                rules.variant_identifier(&name.name, &v.name, all_unit),
+            )
+        }),
+    )
 }
 
 /// Rejects the first two of `names` that become one identifier. Each item is
-/// a Rust name and its identifier. The other arguments are those of
-/// [`Distinct::new`].
+/// a Rust name and its identifier, and each name is a `noun` (`"field"` or
+/// `"variant"`) of `owner`.
+///
+/// The error names `owner` as it displays, and the identifier as `what`
+/// followed by the identifier in backticks. So `what` is empty, or a noun
+/// phrase with a space at its end, such as `"the property "`.
 ///
 /// # Errors
 ///
@@ -514,14 +583,21 @@ impl<'r, O: fmt::Display> Distinct<'r, O> {
 #[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
 pub(crate) fn check_distinct<'a>(
     rules: &NamingRules,
-    noun: &'static str,
+    noun: &str,
     owner: impl fmt::Display,
-    what: &'static str,
+    what: &str,
     names: impl IntoIterator<Item = (&'a str, String)>,
 ) -> io::Result<()> {
-    let mut distinct = Distinct::new(rules, noun, owner, what);
+    let mut seen = BTreeMap::new();
     for (name, identifier) in names {
-        distinct.check(name, identifier)?;
+        if let Some(first) = seen.get(&identifier) {
+            return Err(invalid(format!(
+                "{lang}: {noun}s `{first}` and `{name}` of {owner} would both become \
+                 {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",
+                lang = rules.language,
+            )));
+        }
+        seen.insert(identifier, name);
     }
     Ok(())
 }

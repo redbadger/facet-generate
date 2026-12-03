@@ -64,7 +64,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter, Feature,
         indent::{IndentWrite, Newlines},
         module::Module,
-        naming::{Owner, check_distinct, qualify_helper},
+        naming::qualify_helper,
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
         shape::{Shape, container_doc},
     },
@@ -682,56 +682,7 @@ pub(crate) fn check_tuple_sizes(registry: &Registry) -> Result<()> {
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
 /// naming the first two names that collide.
 pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
-    use naming::RULES;
-
-    fn check_fields(owner: Owner<'_>, display: &str, fields: &[Named<Format>]) -> Result<()> {
-        check_distinct(
-            &RULES,
-            "field",
-            format_args!("`{display}`"),
-            "",
-            fields
-                .iter()
-                .map(|f| (f.name.as_str(), RULES.member_identifier(owner, &f.name))),
-        )
-    }
-
-    for (name, container) in registry {
-        let owner = &name.name;
-        match container {
-            ContainerFormat::Struct(fields, _) => {
-                check_fields(Owner::Container(owner), owner, fields)?;
-            }
-            ContainerFormat::Enum(variants, _, _) => {
-                let all_unit = Shape::of_container(container).all_unit();
-                check_distinct(
-                    &RULES,
-                    "variant",
-                    format_args!("`{owner}`"),
-                    "",
-                    variants.values().map(|v| {
-                        (
-                            v.name.as_str(),
-                            RULES.variant_identifier(owner, &v.name, all_unit),
-                        )
-                    }),
-                )?;
-                for variant in variants.values() {
-                    if let VariantFormat::Struct(fields) = &variant.value {
-                        check_fields(
-                            Owner::Variant(owner, &variant.name),
-                            &format!("{owner}::{}", variant.name),
-                            fields,
-                        )?;
-                    }
-                }
-            }
-            ContainerFormat::UnitStruct(_)
-            | ContainerFormat::NewTypeStruct(..)
-            | ContainerFormat::TupleStruct(..) => {}
-        }
-    }
-    Ok(())
+    crate::generation::naming::check_identifiers(registry, &naming::RULES, &naming::IDENTIFIERS)
 }
 
 impl Emitter<Kotlin> for Format {

@@ -11,8 +11,12 @@ use regex::Regex;
 
 use crate::{
     generation::{
+        collision::{TypeName, VariantName},
         config::CodeGeneratorConfig,
-        naming::{EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, Owner, qualify},
+        naming::{
+            EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
+            distinct_variants, qualify,
+        },
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -317,6 +321,24 @@ fn type_case(name: &str) -> String {
 fn member_case(name: &str) -> String {
     name.to_upper_camel_case()
 }
+
+/// The owner of two names in the error of the identifier check: the type, or
+/// the variant of the enum, each with its namespace.
+fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
+    match variant {
+        None => TypeName(name).to_string(),
+        Some(variant) => VariantName(name, variant).to_string(),
+    }
+}
+
+/// The parts of the identifier check that are C#'s.
+pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
+    owner: identifier_owner,
+    field: "the property ",
+    unit_variant: "the enum member ",
+    variant: "the record ",
+    variants: distinct_variants,
+};
 
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {

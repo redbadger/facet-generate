@@ -15,11 +15,11 @@ use crate::{
     generation::{
         config::CodeGeneratorConfig,
         naming::{
-            EscapeStyle, ForbiddenNames, FormatBoundNames, NamingRules, Owner, qualify,
-            sanitize_identifier,
+            EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
+            distinct_variants, qualify, sanitize_identifier,
         },
     },
-    reflection::format::Format,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 /// Kotlin hard keywords, sorted.
@@ -352,6 +352,24 @@ fn variant_identifier(_enum_name: &str, variant: &str, all_unit: bool) -> String
         class_identifier(variant)
     }
 }
+
+/// The owner of two names in the error of the identifier check: `` `Type` ``
+/// or `` `Enum::Variant` ``.
+fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
+    match variant {
+        None => format!("`{}`", name.name),
+        Some(variant) => format!("`{}::{variant}`", name.name),
+    }
+}
+
+/// The parts of the identifier check that are Kotlin's.
+pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
+    owner: identifier_owner,
+    field: "",
+    unit_variant: "",
+    variant: "",
+    variants: distinct_variants,
+};
 
 /// The naming rules for this language.
 pub(crate) const RULES: NamingRules = NamingRules {

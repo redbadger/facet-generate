@@ -70,16 +70,13 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter,
-        collision::{TypeName, VariantName},
+        collision::TypeName,
         indent::{IndentWrite, Newlines},
         module::Module,
-        naming::{Distinct, Owner, check_distinct},
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
-    reflection::format::{
-        ContainerFormat, Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
-    },
+    reflection::format::{Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat},
 };
 
 /// Language tag for C#.
@@ -780,9 +777,9 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// and [`variant_properties`], so this check sees each rename that they make.
 /// Both `keys` and `keys_` become `Keys`. In `struct Keys`, the field `keys`
 /// becomes `Keys_`, because it has the name of its struct, and `keys_` becomes
-/// `Keys_` too. C# rejects a class with two members of the same name (CS0102). The
-/// backing fields of the properties come from the same names, so this check
-/// covers them too.
+/// `Keys_` too. C# rejects a class with two members of the same name
+/// (CS0102). The backing fields of the properties come from the same names, so
+/// this check covers them too.
 ///
 /// The record names come from
 /// [`variant_record_name`](naming::variant_record_name). In `enum Event`, the
@@ -794,6 +791,10 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// of its enum, so in `enum Color`, the variants `Color` and `Color_` both
 /// become the member `Color`.
 ///
+/// The check is [`check_identifiers`](crate::generation::naming::check_identifiers),
+/// as for Kotlin: for an enum, it checks all the variants first, and then the
+/// fields of each struct variant.
+///
 /// Run before anything is written, so a registry that fails produces no
 /// output.
 ///
@@ -804,70 +805,7 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// the type or the struct variant that holds them, and the namespace of that
 /// type or of the enum.
 pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
-    use naming::RULES;
-
-    fn check_fields(
-        owner: Owner<'_>,
-        display: impl std::fmt::Display,
-        fields: &[Named<Format>],
-    ) -> Result<()> {
-        check_distinct(
-            &RULES,
-            "field",
-            display,
-            "the property ",
-            fields
-                .iter()
-                .map(|f| (f.name.as_str(), RULES.member_identifier(owner, &f.name))),
-        )
-    }
-
-    for (name, container) in registry {
-        let owner = &name.name;
-        match container {
-            ContainerFormat::Struct(fields, _) => {
-                check_fields(Owner::Container(owner), TypeName(name), fields)?;
-            }
-            ContainerFormat::Enum(variants, _, _) => {
-                if Shape::of_container(container).all_unit() {
-                    // A unit enum is a C# `enum`, not a record hierarchy.
-                    check_distinct(
-                        &RULES,
-                        "variant",
-                        TypeName(name),
-                        "the enum member ",
-                        variants.values().map(|v| {
-                            (
-                                v.name.as_str(),
-                                RULES.variant_identifier(owner, &v.name, true),
-                            )
-                        }),
-                    )?;
-                    continue;
-                }
-                // The fields of a struct variant are checked as soon as its
-                // record is, before the records of the variants after it.
-                let mut records = Distinct::new(&RULES, "variant", TypeName(name), "the record ");
-                for variant in variants.values() {
-                    records.check(
-                        &variant.name,
-                        RULES.variant_identifier(owner, &variant.name, false),
-                    )?;
-                    if let VariantFormat::Struct(fields) = &variant.value {
-                        check_fields(
-                            Owner::Variant(owner, &variant.name),
-                            VariantName(name, &variant.name),
-                            fields,
-                        )?;
-                    }
-                }
-            }
-            ContainerFormat::UnitStruct(_)
-            | ContainerFormat::NewTypeStruct(..)
-            | ContainerFormat::TupleStruct(..) => {}
-        }
-    }
-    Ok(())
+    crate::generation::naming::check_identifiers(registry, &naming::RULES, &naming::IDENTIFIERS)
 }
 
 /// Whether the C# type of `format` is a value type — a primitive, `Guid`, a
