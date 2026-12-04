@@ -1409,6 +1409,148 @@ pub mod empty_tuples {
 }
 
 // ---------------------------------------------------------------------------
+// Skipped variants: shared by the runtime tests (#332).
+//
+// serde does not use the same variant index on the two sides of the wire
+// (serde#2614). `Serialize` writes the declaration index, which counts the
+// skipped variants. `Deserialize` reads the position among the variants that
+// are not skipped. So the generated code must read the declaration index and
+// write the position.
+// ---------------------------------------------------------------------------
+
+pub mod skipped_variants {
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub levels: Vec<Level>,
+        pub messages: Vec<Message>,
+        pub modes: Vec<Mode>,
+    }
+
+    /// A unit-only enum with a skipped variant between kept variants.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Level {
+        Low,
+        #[facet(skip)]
+        #[serde(skip)]
+        Hidden,
+        Mid,
+        High,
+    }
+
+    /// An enum with data and a skipped variant between kept variants.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Message {
+        Text(String),
+        #[facet(skip)]
+        #[serde(skip)]
+        Internal(u32),
+        Point {
+            x: u8,
+            y: u8,
+        },
+        Count(u8),
+    }
+
+    /// A unit-only enum whose first variant is skipped.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Mode {
+        #[facet(skip)]
+        #[serde(skip)]
+        Internal,
+        On,
+        Off,
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    /// Each kept variant once, in an order that differs from the declaration.
+    pub fn sample() -> Holder {
+        Holder {
+            levels: vec![Level::High, Level::Low, Level::Mid],
+            messages: vec![
+                Message::Count(9),
+                Message::Text("t".to_string()),
+                Message::Point { x: 1, y: 2 },
+            ],
+            modes: vec![Mode::Off, Mode::On],
+        }
+    }
+
+    /// The bytes that Rust writes for [`sample`]: each variant index is the
+    /// declaration index.
+    pub fn rust_writes() -> Vec<u8> {
+        bincode::serialize(&sample()).unwrap()
+    }
+
+    /// The bytes that Rust reads as [`sample`]: each variant index is the
+    /// position among the variants that are not skipped.
+    ///
+    /// # Panics
+    ///
+    /// Panics if Rust does not read these bytes as [`sample`].
+    pub fn rust_reads() -> Vec<u8> {
+        let bytes = bincode::serialize(&kept::sample()).unwrap();
+        let value: Holder = bincode::deserialize(&bytes).unwrap();
+        assert_eq!(value, sample(), "Rust does not read the kept positions");
+        bytes
+    }
+
+    /// The same types without the skipped variants. bincode writes each
+    /// variant index of these types as a position among the kept variants.
+    mod kept {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        pub struct Holder {
+            pub levels: Vec<Level>,
+            pub messages: Vec<Message>,
+            pub modes: Vec<Mode>,
+        }
+
+        #[derive(Serialize)]
+        pub enum Level {
+            Low,
+            Mid,
+            High,
+        }
+
+        #[derive(Serialize)]
+        pub enum Message {
+            Text(String),
+            Point { x: u8, y: u8 },
+            Count(u8),
+        }
+
+        #[derive(Serialize)]
+        pub enum Mode {
+            On,
+            Off,
+        }
+
+        pub fn sample() -> Holder {
+            Holder {
+                levels: vec![Level::High, Level::Low, Level::Mid],
+                messages: vec![
+                    Message::Count(9),
+                    Message::Text("t".to_string()),
+                    Message::Point { x: 1, y: 2 },
+                ],
+                modes: vec![Mode::Off, Mode::On],
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Renames that are not identifiers — shared by the compilation and runtime
 // tests (#233).
 //

@@ -359,6 +359,43 @@ Deno.test("empty tuples round-trip through bincode", () => {{
     project.run();
 }
 
+/// Reads the variants of enums with a skipped variant from Rust's bincode, and
+/// writes them so that Rust reads them back. Rust writes the declaration index
+/// and reads the position among the kept variants (#332).
+#[test]
+fn test_typescript_runtime_bincode_skipped_variants() {
+    use common::skipped_variants::{get_registry, rust_reads, rust_writes};
+
+    let mut project = TsProject::new(&get_registry());
+    let rust_writes = to_byte_list(&rust_writes());
+    let rust_reads = to_byte_list(&rust_reads());
+
+    project.write_test(&format!(
+        r#"
+Deno.test("skipped variants use Rust's indexes", () => {{
+  const rustWrites = new Uint8Array([{rust_writes}]);
+  const rustReads = new Uint8Array([{rust_reads}]);
+  const expected = new Holder(
+    [levelHigh(), levelLow(), levelMid()],
+    [messageCount(9), messageText("t"), messagePoint(1, 2)],
+    [modeOff(), modeOn()],
+  );
+
+  const actual = Holder.deserialize(new BincodeDeserializer(rustWrites));
+  assertEquals(actual, expected);
+
+  for (const value of [actual, expected]) {{
+    const serializer = new BincodeSerializer();
+    value.serialize(serializer);
+    assertEquals(serializer.getBytes(), rustReads);
+  }}
+}});
+"#
+    ));
+
+    project.run();
+}
+
 #[test]
 fn test_typescript_runtime_i64_i128_low_limb_high_bit_roundtrip() {
     const LARGE_I64: i64 = 1_785_688_513_662;

@@ -295,6 +295,13 @@ pub enum ContainerFormat {
     Struct(Vec<Named<Format>>, Doc),
     /// An enum, that is, an enumeration of variants.
     /// Each variant has a unique name and index within the enum.
+    ///
+    /// The key of a variant is its declaration index, which counts the
+    /// variants that `#[facet(skip)]` leaves out. So the keys can have gaps.
+    /// serde's `Serialize` writes this index. serde's `Deserialize` reads the
+    /// position of the variant in the map, which is its position among the
+    /// variants that are not skipped
+    /// ([serde#2614](https://github.com/serde-rs/serde/issues/2614)).
     Enum(BTreeMap<u32, Named<VariantFormat>>, EnumTagging, Doc),
 }
 

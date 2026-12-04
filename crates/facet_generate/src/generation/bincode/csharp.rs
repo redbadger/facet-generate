@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::BincodePlugin;
+use super::{BincodePlugin, wire_indexes};
 
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
@@ -297,13 +297,12 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             if is_all_unit_enum(ctx.container.format) {
                 return Ok(());
             }
-            let variants: Vec<Named<VariantFormat>> = variants_map.values().cloned().collect();
             let scope = Scope::new(ctx.config).with_members(
-                variants
-                    .iter()
+                variants_map
+                    .values()
                     .map(|v| (naming::variant_record_name(ctx.name(), &v.name), None)),
             );
-            write_record_bincode_helpers(w, ctx.name(), &variants, &scope)
+            write_record_bincode_helpers(w, ctx.name(), variants_map, &scope)
         } else {
             let fields = ctx.fields();
             let properties = naming::struct_properties(ctx.name(), &fields);
@@ -586,7 +585,7 @@ fn write_class_bincode_methods(
 fn write_record_bincode_helpers(
     w: &mut dyn IndentWrite,
     enum_name: &str,
-    variants: &[Named<VariantFormat>],
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     // The record is declared with this name. `enum_name` stays the Rust name,
@@ -595,7 +594,7 @@ fn write_record_bincode_helpers(
     writeln!(w, "public abstract void Serialize(ISerializer serializer);")?;
     writeln!(w)?;
 
-    for (index, variant) in variants.iter().enumerate() {
+    for (write, _, variant) in wire_indexes(variants) {
         let variant_name = naming::variant_record_name(enum_name, &variant.name);
 
         writeln!(
@@ -612,7 +611,7 @@ fn write_record_bincode_helpers(
             writeln!(w, "public override void Serialize(ISerializer serializer)")?;
             with_block(w, Newlines::BOTH, |w| {
                 writeln!(w, "serializer.IncreaseContainerDepth();")?;
-                writeln!(w, "serializer.SerializeVariantIndex({index});")?;
+                writeln!(w, "serializer.SerializeVariantIndex({write});")?;
                 serializer_variant_body_write(
                     w,
                     enum_name,
@@ -636,9 +635,9 @@ fn write_record_bincode_helpers(
         writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
         writeln!(w, "{base_name} value = index switch")?;
         with_block(w, Newlines::BOTH, |w| {
-            for (index, variant) in variants.iter().enumerate() {
+            for (_, read, variant) in wire_indexes(variants) {
                 let variant_name = naming::variant_record_name(enum_name, &variant.name);
-                writeln!(w, "{index} => Deserialize{variant_name}(deserializer),")?;
+                writeln!(w, "{read} => Deserialize{variant_name}(deserializer),")?;
             }
             writeln!(
                 w,
@@ -732,11 +731,11 @@ fn write_enum_bincode_helpers(
             writeln!(w, "deserializer.DecreaseContainerDepth();")?;
             writeln!(w, "return index switch")?;
             with_block(w, Newlines::BOTH, |w| {
-                for (index, variant) in variants.values().enumerate() {
+                for (_, read, variant) in wire_indexes(variants) {
                     writeln!(
                         w,
                         "{} => {}.{},",
-                        index,
+                        read,
                         enum_name,
                         variant.name.to_upper_camel_case()
                     )?;

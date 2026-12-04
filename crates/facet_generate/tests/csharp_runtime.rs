@@ -2295,6 +2295,67 @@ Console.WriteLine("Empty tuples roundtrip: PASSED");
     dotnet_run(&dir);
 }
 
+/// Reads the variants of enums with a skipped variant from Rust's bincode, and
+/// writes them so that Rust reads them back. Rust writes the declaration index
+/// and reads the position among the kept variants (#332). `Level` and `Mode`
+/// are unit-only enums, which C# declares as an `enum`.
+#[test]
+fn test_csharp_bincode_runtime_on_skipped_variants() {
+    use common::skipped_variants::{get_registry, rust_reads, rust_writes};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Example;
+
+static void Assert(bool condition, string message)
+{{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}}
+
+byte[] rustWrites = {rust_writes};
+byte[] rustReads = {rust_reads};
+
+var value = Holder.BincodeDeserialize(rustWrites);
+Assert(value.Levels.SequenceEqual(new[] {{ Level.High, Level.Low, Level.Mid }}), "levels");
+Assert(value.Messages.Count == 3, "messages");
+Assert(value.Messages[0] is Message.Count {{ Value: 9 }}, "Count");
+Assert(value.Messages[1] is Message.Text {{ Value: "t" }}, "Text");
+Assert(value.Messages[2] is Message.Point {{ X: 1, Y: 2 }}, "Point");
+Assert(value.Modes.SequenceEqual(new[] {{ Mode.Off, Mode.On }}), "modes");
+Assert(rustReads.SequenceEqual(value.BincodeSerialize()), "decoded value wrote bytes that Rust does not read");
+
+var expected = new Holder
+{{
+    Levels = new ObservableCollection<Level> {{ Level.High, Level.Low, Level.Mid }},
+    Messages = new ObservableCollection<Message> {{ new Message.Count(9), new Message.Text("t"), new Message.Point(1, 2) }},
+    Modes = new ObservableCollection<Mode> {{ Mode.Off, Mode.On }},
+}};
+Assert(rustReads.SequenceEqual(expected.BincodeSerialize()), "built value wrote bytes that Rust does not read");
+
+Console.WriteLine("Skipped variants: PASSED");
+"#,
+            rust_writes = quote_bytes(&rust_writes()),
+            rust_reads = quote_bytes(&rust_reads()),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
 /// Tuple structs and a tuple variant with no fields left round trip through
 /// JSON, which writes each as `[]`, as `serde_json` does (#315).
 #[test]

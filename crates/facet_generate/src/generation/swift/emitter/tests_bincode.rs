@@ -3546,3 +3546,219 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     }
     "#);
 }
+
+/// A skipped variant between kept variants. The generated code reads the
+/// declaration index, which Rust writes, and writes the position among the
+/// kept variants, which Rust reads (#332).
+#[test]
+fn enum_with_a_skipped_unit_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Level {
+        Low,
+        #[facet(skip)]
+        Hidden,
+        Mid,
+        High,
+    }
+
+    let actual = emit!(Level as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum Level: Hashable, Equatable {
+        case low
+        case mid
+        case high
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .low:
+                try serializer.serialize_variant_index(value: 0)
+            case .mid:
+                try serializer.serialize_variant_index(value: 1)
+            case .high:
+                try serializer.serialize_variant_index(value: 2)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Level {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 0:
+                try deserializer.decrease_container_depth()
+                return .low
+            case 2:
+                try deserializer.decrease_container_depth()
+                return .mid
+            case 3:
+                try deserializer.decrease_container_depth()
+                return .high
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for Level: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Level {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A skipped variant between kept variants of an enum with data (#332).
+#[test]
+fn enum_with_data_and_a_skipped_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Message {
+        Text(String),
+        #[facet(skip)]
+        Internal(u32),
+        Point {
+            x: u8,
+            y: u8,
+        },
+        Count(u8),
+    }
+
+    let actual = emit!(Message as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum Message: Hashable, Equatable {
+        case text(String)
+        case point(x: UInt8, y: UInt8)
+        case count(UInt8)
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .text(let x):
+                try serializer.serialize_variant_index(value: 0)
+                try serializer.serialize_str(value: x)
+            case .point(let x, let y):
+                try serializer.serialize_variant_index(value: 1)
+                try serializer.serialize_u8(value: x)
+                try serializer.serialize_u8(value: y)
+            case .count(let x):
+                try serializer.serialize_variant_index(value: 2)
+                try serializer.serialize_u8(value: x)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Message {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 0:
+                let x = try deserializer.deserialize_str()
+                try deserializer.decrease_container_depth()
+                return .text(x)
+            case 2:
+                let x = try deserializer.deserialize_u8()
+                let y = try deserializer.deserialize_u8()
+                try deserializer.decrease_container_depth()
+                return .point(x: x, y: y)
+            case 3:
+                let x = try deserializer.deserialize_u8()
+                try deserializer.decrease_container_depth()
+                return .count(x)
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for Message: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Message {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
+/// A skipped first variant, so that no kept variant has the index 0 (#332).
+#[test]
+fn enum_with_a_skipped_first_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mode {
+        #[facet(skip)]
+        Internal,
+        On,
+        Off,
+    }
+
+    let actual = emit!(Mode as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum Mode: Hashable, Equatable {
+        case on
+        case off
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .on:
+                try serializer.serialize_variant_index(value: 0)
+            case .off:
+                try serializer.serialize_variant_index(value: 1)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Mode {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 1:
+                try deserializer.decrease_container_depth()
+                return .on
+            case 2:
+                try deserializer.decrease_container_depth()
+                return .off
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for Mode: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Mode {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}

@@ -31,7 +31,7 @@ use crate::generation::{
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
-use super::BincodePlugin;
+use super::{BincodePlugin, wire_indexes};
 
 /// Rewrite the builtin type names in a module-level helper snippet to their
 /// `globalThis` form where the generated module shadows them.
@@ -441,11 +441,11 @@ fn write_enum_standalone_functions(
     with_block(w, Newlines::BOTH, |w| {
         write!(w, "switch (value.{tag_field}) ")?;
         with_block(w, Newlines::BOTH, |w| {
-            for (index, variant) in variants {
+            for (write, _, variant) in wire_indexes(variants) {
                 let vname = &variant.name;
                 write!(w, r#"case "{vname}": "#)?;
                 with_block(w, Newlines::BOTH, |w| {
-                    writeln!(w, "serializer.serializeVariantIndex({index});")?;
+                    writeln!(w, "serializer.serializeVariantIndex({write});")?;
                     write_serialize_variant_fields(w, tagging, &variant.value, config)?;
                     writeln!(w, "break;")
                 })?;
@@ -467,8 +467,8 @@ fn write_enum_standalone_functions(
         writeln!(w, "const index = deserializer.deserializeVariantIndex();")?;
         write!(w, "switch (index) ")?;
         with_block(w, Newlines::BOTH, |w| {
-            for (index, variant) in variants {
-                write!(w, "case {index}: ")?;
+            for (_, read, variant) in wire_indexes(variants) {
+                write!(w, "case {read}: ")?;
                 with_block(w, Newlines::BOTH, |w| {
                     write_deserialize_variant_return(
                         w,

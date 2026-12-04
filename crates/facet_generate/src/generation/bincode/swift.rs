@@ -39,7 +39,7 @@ use crate::generation::{
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
-use super::BincodePlugin;
+use super::{BincodePlugin, wire_indexes};
 
 /// Rewrite the builtin type names in a module-level helper snippet to their
 /// fully qualified form where the generated module shadows them.
@@ -412,8 +412,8 @@ fn write_enum_type_body(
         write!(w, "switch self ")?;
         with_block(w, Newlines::BOTH, |w| {
             w.unindent();
-            for (i, variant) in variants.values().enumerate() {
-                write_variant_serialize_case(w, variant, i)?;
+            for (write, _, variant) in wire_indexes(variants) {
+                write_variant_serialize_case(w, variant, write)?;
             }
             w.indent();
             Ok(())
@@ -436,8 +436,8 @@ fn write_enum_type_body(
         write!(w, "switch index ")?;
         with_block(w, Newlines::BOTH, |w| {
             w.unindent();
-            for (i, variant) in variants.values().enumerate() {
-                write_variant_deserialize_case(w, variant, i)?;
+            for (_, read, variant) in wire_indexes(variants) {
+                write_variant_deserialize_case(w, variant, read)?;
             }
             writeln!(
                 w,
@@ -528,7 +528,7 @@ fn case_format(format: &VariantFormat) -> &VariantFormat {
 fn write_variant_deserialize_case(
     w: &mut dyn IndentWrite,
     variant: &Named<VariantFormat>,
-    index: usize,
+    index: u32,
 ) -> io::Result<()> {
     let name = case_name(&variant.name);
     writeln!(w, "case {index}:")?;

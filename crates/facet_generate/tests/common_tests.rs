@@ -444,3 +444,44 @@ fn test_bincode_get_positive_samples() {
         assert!(bincode::deserialize::<common::SerdeData>(&sample).is_ok());
     }
 }
+
+/// Pins serde's two variant indexes for an enum with a skipped variant
+/// (serde#2614). `Serialize` writes the declaration index, and `Deserialize`
+/// reads the position among the variants that are not skipped. The generated
+/// code mirrors this: it reads the declaration index and writes the position
+/// (#332).
+#[test]
+fn test_bincode_skipped_variants_use_two_indexes() {
+    use common::skipped_variants::{Level, Mode};
+
+    const SERDE_CHANGED: &str = "serde changed how it numbers the variants of an enum \
+        with a skipped variant (serde#2614). The generated code reads the declaration \
+        index and writes the position among the kept variants (#332). If serde now \
+        uses one index on both sides, change the write side of the generated code too";
+
+    assert_eq!(
+        bincode::serialize(&Level::Mid).unwrap(),
+        [2, 0, 0, 0],
+        "Serialize: {SERDE_CHANGED}"
+    );
+    assert_eq!(
+        bincode::deserialize::<Level>(&[1, 0, 0, 0]).unwrap(),
+        Level::Mid,
+        "Deserialize: {SERDE_CHANGED}"
+    );
+    assert!(
+        bincode::deserialize::<Level>(&[3, 0, 0, 0]).is_err(),
+        "Deserialize: {SERDE_CHANGED}"
+    );
+
+    assert_eq!(
+        bincode::serialize(&Mode::On).unwrap(),
+        [1, 0, 0, 0],
+        "Serialize: {SERDE_CHANGED}"
+    );
+    assert_eq!(
+        bincode::deserialize::<Mode>(&[0, 0, 0, 0]).unwrap(),
+        Mode::On,
+        "Deserialize: {SERDE_CHANGED}"
+    );
+}
