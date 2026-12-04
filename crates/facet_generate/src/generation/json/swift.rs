@@ -56,7 +56,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_name, field_name, naming, render_type},
+    swift::{Swift, case_name, field_name, naming, render_type, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -229,19 +229,9 @@ const FEATURE_CHAR: &str = r#"extension Serde.JsonChar {
 /// The key type of objects whose keys are computed at run time.
 const JSON_KEY: &str = "Serde.JsonKey";
 
-/// A Swift string literal holding `value`.
-fn literal(value: &str) -> String {
-    crate::generation::literal::string(
-        value,
-        crate::generation::literal::UnicodeEscape::Braced,
-        &[],
-        &[],
-    )
-}
-
 /// `Serde.JsonKey("…")`, the key spelled `name`.
 fn json_key(name: &str) -> String {
-    format!("{JSON_KEY}({})", literal(name))
+    format!("{JSON_KEY}({})", string_literal(name))
 }
 
 // ---------------------------------------------------------------------------
@@ -449,7 +439,7 @@ fn write_encode(
                     "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
                     names.encoding_error,
                     slot.coding_path(),
-                    literal(&format!(
+                    string_literal(&format!(
                         "A JSON object key cannot be a {}",
                         names.render(key)
                     )),
@@ -621,7 +611,7 @@ fn write_decode(
                     "throw {}.dataCorrupted(.init(codingPath: {}, debugDescription: {}))",
                     names.decoding_error,
                     slot.coding_path(),
-                    literal(&format!(
+                    string_literal(&format!(
                         "A JSON object key cannot be a {}",
                         names.render(key)
                     )),
@@ -811,7 +801,7 @@ fn write_coding_key_case(w: &mut dyn IndentWrite, case: &str, wire: &str) -> io:
     if case.trim_matches('`') == wire {
         writeln!(w, "case {case}")
     } else {
-        writeln!(w, "case {case} = {}", literal(wire))
+        writeln!(w, "case {case} = {}", string_literal(wire))
     }
 }
 
@@ -1018,7 +1008,7 @@ fn write_enum(
                 w,
                 "throw {}.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: {}))",
                 names.decoding_error,
-                literal(&format!("{name} has no variants")),
+                string_literal(&format!("{name} has no variants")),
             )
         })?;
         return write_encode_to(w, names, |w| writeln!(w, "switch self {{}}"));
@@ -1080,7 +1070,7 @@ fn write_external_enum(
                 with_block(w, Newlines::BOTH, |w| {
                     w.unindent();
                     for variant in &units {
-                        writeln!(w, "case {}:", literal(&variant.name))?;
+                        writeln!(w, "case {}:", string_literal(&variant.name))?;
                         w.indent();
                         writeln!(w, "self = .{}", case_name(&variant.name))?;
                         w.unindent();
@@ -1112,7 +1102,7 @@ fn write_external_enum(
                 w,
                 "throw {}.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: {}))",
                 names.decoding_error,
-                literal(&format!("Expected exactly one variant of {name}")),
+                string_literal(&format!("Expected exactly one variant of {name}")),
             )
         })?;
         write!(w, "switch key ")?;
@@ -1139,7 +1129,7 @@ fn write_external_enum(
                 w.indent();
                 if let VariantFormat::Unit = variant.value {
                     writeln!(w, "var container = encoder.singleValueContainer()")?;
-                    writeln!(w, "try container.encode({})", literal(&variant.name))?;
+                    writeln!(w, "try container.encode({})", string_literal(&variant.name))?;
                 } else {
                     writeln!(
                         w,
@@ -1354,7 +1344,7 @@ fn write_internal_enum(
         with_block(w, Newlines::BOTH, |w| {
             w.unindent();
             for variant in variants {
-                writeln!(w, "case {}:", literal(&variant.name))?;
+                writeln!(w, "case {}:", string_literal(&variant.name))?;
                 w.indent();
                 match &variant.value {
                     VariantFormat::Variable(_) => {
@@ -1370,7 +1360,7 @@ fn write_internal_enum(
                         w,
                         "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
                         names.decoding_error,
-                        literal(&unsupported_internal(name, &variant.name)),
+                        string_literal(&unsupported_internal(name, &variant.name)),
                     )?,
                     VariantFormat::Struct(fields) => {
                         let keys = variant_keys_type(variant, fields);
@@ -1424,7 +1414,7 @@ fn write_internal_enum(
                         writeln!(
                             w,
                             "try tagContainer.encode({}, forKey: {tag_key})",
-                            literal(&variant.name)
+                            string_literal(&variant.name)
                         )?;
                         match format {
                             // The payload's fields join the tag in its object.
@@ -1475,7 +1465,7 @@ fn write_unsupported_internal_encode(
         w,
         "throw {}.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: {}))",
         names.encoding_error,
-        literal(&unsupported_internal(name, &variant.name)),
+        string_literal(&unsupported_internal(name, &variant.name)),
     )
 }
 
@@ -1504,7 +1494,7 @@ fn write_adjacent_enum(
         with_block(w, Newlines::BOTH, |w| {
             w.unindent();
             for variant in variants {
-                writeln!(w, "case {}:", literal(&variant.name))?;
+                writeln!(w, "case {}:", string_literal(&variant.name))?;
                 w.indent();
                 write_payload_decode(w, variant, "container", &content_key, names)?;
                 w.unindent();
@@ -1528,7 +1518,7 @@ fn write_adjacent_enum(
                 writeln!(
                     w,
                     "try container.encode({}, forKey: {tag_key})",
-                    literal(&variant.name)
+                    string_literal(&variant.name)
                 )?;
                 write_payload_encode(w, variant, "container", &content_key, names)?;
                 w.unindent();
@@ -1670,9 +1660,12 @@ mod tests {
 
     #[test]
     fn literals_are_escaped() {
-        assert_eq!(literal(r#"a"b\c"#), r#""a\"b\\c""#);
-        assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u{1}b\u{7f}""#);
+        assert_eq!(string_literal(r#"a"b\c"#), r#""a\"b\\c""#);
+        assert_eq!(string_literal("a\u{1}b\u{7f}"), r#""a\u{1}b\u{7f}""#);
         // A Swift string literal can contain LINE SEPARATOR and PARAGRAPH SEPARATOR.
-        assert_eq!(literal("a\u{2028}b\u{2029}"), "\"a\u{2028}b\u{2029}\"");
+        assert_eq!(
+            string_literal("a\u{2028}b\u{2029}"),
+            "\"a\u{2028}b\u{2029}\""
+        );
     }
 }

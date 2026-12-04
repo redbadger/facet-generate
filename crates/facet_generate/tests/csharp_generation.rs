@@ -893,3 +893,46 @@ fn test_that_csharp_code_with_an_external_serde_package_compiles() {
         .unwrap();
     dotnet_build_with(root.join("Json"), &["-warnaserror:CS0436"]);
 }
+
+/// A `Path` package in a directory whose name has `&`, `'`, `$(x)` and `;`
+/// builds: the `.csproj` escapes its path for `MSBuild` and then for XML
+/// (#333). With the XML escape alone, `MSBuild` expands `$(x)`, splits the
+/// path at `;` and only warns that the project does not exist (MSB9008).
+/// Thus the build makes this warning an error.
+#[test]
+fn test_that_a_project_reference_with_special_characters_builds() {
+    #[derive(Facet)]
+    struct Order {
+        id: u32,
+    }
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let library = root.join("Lib &'$(x);");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(
+        library.join("Lib.csproj"),
+        r#"<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+"#,
+    )
+    .unwrap();
+
+    let registry = reflect!(Order).unwrap();
+    csharp::Installer::new("Orders", root.join("Orders"))
+        .plugin(BincodePlugin)
+        .external_packages(&[ExternalPackage {
+            for_namespace: "lib".to_string(),
+            module_name: None,
+            location: PackageLocation::Path("../Lib &'$(x);/Lib.csproj".to_string()),
+            version: None,
+        }])
+        .generate(&registry)
+        .unwrap();
+
+    dotnet_build_with(root.join("Orders"), &["-warnaserror:MSB9008"]);
+}

@@ -647,6 +647,13 @@ impl Installer {
     /// namespace when the URL names none. Its version is its
     /// [`version`](ExternalPackage::version), or the version in its URL, or
     /// `1.0.0`.
+    ///
+    /// The manifest escapes each value that the caller gives (the root
+    /// namespace, and the path, package ID and version of an external
+    /// package) first for `MSBuild` and then for XML. The `MSBuild` escape
+    /// changes `%`, `$`, `@`, `'`, `;`, `?` and `*` to `%xx`, because `MSBuild`
+    /// expands `$(…)` and `@(…)`, splits an item at `;` and reads `?` and `*`
+    /// as wildcards. The XML escape changes `&`, `<`, `>` and `"`.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let mut package_references = vec![
@@ -658,7 +665,10 @@ impl Installer {
         for external_package in self.external_packages.values() {
             match &external_package.location {
                 PackageLocation::Path(path) => {
-                    project_references.push(format!("    <ProjectReference Include=\"{path}\" />"));
+                    project_references.push(format!(
+                        "    <ProjectReference Include=\"{}\" />",
+                        msbuild_text(path)
+                    ));
                 }
                 PackageLocation::Url(url) => {
                     let from_url = NuGetUrl::parse(url);
@@ -675,7 +685,9 @@ impl Installer {
                         .unwrap_or("1.0.0");
 
                     package_references.push(format!(
-                        "    <PackageReference Include=\"{package_name}\" Version=\"{version}\" />"
+                        "    <PackageReference Include=\"{}\" Version=\"{}\" />",
+                        msbuild_text(package_name),
+                        msbuild_text(version)
                     ));
                 }
             }
@@ -693,6 +705,7 @@ impl Installer {
         package_references.retain(|line| seen.insert(line.clone()));
 
         let package_refs = package_references.join("\n");
+        let root_namespace = msbuild_text(package_name);
         let mut manifest = String::new();
         writedoc!(
             &mut manifest,
@@ -702,7 +715,7 @@ impl Installer {
                 <TargetFramework>net10.0</TargetFramework>
                 <ImplicitUsings>enable</ImplicitUsings>
                 <Nullable>enable</Nullable>
-                <RootNamespace>{package_name}</RootNamespace>
+                <RootNamespace>{root_namespace}</RootNamespace>
               </PropertyGroup>
 
               <ItemGroup>
@@ -885,6 +898,35 @@ impl<'a> NuGetUrl<'a> {
 fn strip_suffix_ignore_case<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
     let at = s.len().checked_sub(suffix.len())?;
     (s.is_char_boundary(at) && s[at..].eq_ignore_ascii_case(suffix)).then(|| &s[..at])
+}
+
+/// `value` as text in a `.csproj`: in an attribute or in the text of an
+/// element.
+///
+/// Two escapes are necessary. First the `MSBuild` escape changes `%`, `$`,
+/// `@`, `'`, `;`, `?` and `*` to `%xx` (the hex code of the character).
+/// The function reads each character one time, so it does not escape the
+/// `%` of an escape again. `MSBuild` reads the text
+/// of a property and the attributes of an item after it parses the XML: it
+/// expands `$(…)`, `@(…)` and `%(…)`, splits an item at `;`, and reads `?`
+/// and `*` as wildcards. Then the XML escape changes `&`, `<`, `>` and `"`
+/// to entities, so that the file is XML that is correct. Letters, digits,
+/// `.`, `-`, `/` and `+` do not change.
+pub(crate) fn msbuild_text(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.chars() {
+        match c {
+            '%' | '$' | '@' | '\'' | ';' | '?' | '*' => {
+                write!(out, "%{:02X}", u32::from(c)).expect("writing to String cannot fail");
+            }
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Whether `s` is a `NuGet` package version: one to four dot-separated
