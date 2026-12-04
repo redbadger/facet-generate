@@ -4396,3 +4396,357 @@ mod format_of {
         );
     }
 }
+
+/// `#[facet(fg::bytes)]` on a field of a type that can't be bytes is an error, in each field
+/// position (#305). The error names the container, the field and the field type.
+mod bytes_misuse {
+    use super::*;
+
+    /// The message of the error that `add_type::<T>` returns.
+    fn error_of<'a, T: Facet<'a>>() -> String {
+        RegistryBuilder::new()
+            .add_type::<T>()
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_named_field() {
+        #[derive(Facet)]
+        struct BytesBad {
+            #[facet(fg::bytes)]
+            n: u32,
+        }
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `n` of `BytesBad` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_tuple_struct_field() {
+        #[derive(Facet)]
+        struct BytesBad(u8, #[facet(fg::bytes)] Vec<u16>);
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `1` of `BytesBad` has `#[facet(fg::bytes)]`, but its type `Vec<u16>` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_the_field_of_a_newtype_struct() {
+        #[derive(Facet)]
+        struct BytesBad(#[facet(fg::bytes)] String);
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `0` of `BytesBad` has `#[facet(fg::bytes)]`, but its type `String` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_struct_variant_field() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum BytesBad {
+            V {
+                #[facet(fg::bytes)]
+                n: Option<u32>,
+            },
+        }
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `n` of `BytesBad::V` has `#[facet(fg::bytes)]`, but its type `Option<u32>` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_tuple_variant_field() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum BytesBad {
+            V(u8, #[facet(fg::bytes)] u32),
+        }
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `1` of `BytesBad::V` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_newtype_variant_payload() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum BytesBad {
+            V(#[facet(fg::bytes)] u32),
+        }
+
+        insta::assert_snapshot!(error_of::<BytesBad>(), @"field `0` of `BytesBad::V` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    /// The field of a transparent wrapper is read as bytes where a field holds the wrapper. If
+    /// that field has the wrong type, the error names the wrapper and its field.
+    #[test]
+    #[ignore = "#305"]
+    fn on_the_field_of_a_transparent_wrapper() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Wrapper(#[facet(fg::bytes)] u32);
+
+        #[derive(Facet)]
+        struct Holder {
+            wrapped: Wrapper,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `0` of `Wrapper` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    /// The attribute on a field whose type is a transparent wrapper is an error, also if the
+    /// field of the wrapper has `fg::bytes`. Without the attribute, such a field is bytes.
+    #[test]
+    #[ignore = "#305"]
+    fn on_a_field_of_a_bytes_wrapper() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Wrapper(#[facet(fg::bytes)] Vec<u8>);
+
+        #[derive(Facet)]
+        struct Holder {
+            #[facet(fg::bytes)]
+            wrapped: Wrapper,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `wrapped` of `Holder` has `#[facet(fg::bytes)]`, but its type `Wrapper` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field");
+    }
+
+    /// Reflection does not read the attributes of a skipped field.
+    #[test]
+    fn on_a_skipped_field_is_not_read() {
+        #[derive(Facet)]
+        struct Holder {
+            kept: u8,
+            #[facet(skip, fg::bytes)]
+            skipped: u32,
+        }
+
+        let registry = reflect!(Holder).unwrap();
+        let ContainerFormat::Struct(fields, _) =
+            &registry[&QualifiedTypeName::root("Holder".to_string())]
+        else {
+            panic!("not a struct");
+        };
+        let names: Vec<_> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["kept"]);
+    }
+}
+
+/// A field that is opaque (`#[facet(opaque)]` on the field or on its type) and not skipped is an
+/// error, in each field position (#317). serde writes such a field, so the generated type can't
+/// leave it out. A field that is opaque and skipped is left out.
+mod opaque_field {
+    use super::*;
+    use crate::reflection::format::Doc;
+
+    struct WithoutFacet;
+
+    /// A type that is opaque to reflection through its own `#[facet(opaque)]`.
+    #[derive(Facet)]
+    #[facet(opaque)]
+    #[allow(dead_code)]
+    pub struct OpaqueType {
+        pub value: u8,
+    }
+
+    /// The message of the error that `add_type::<T>` returns.
+    fn error_of<'a, T: Facet<'a>>() -> String {
+        RegistryBuilder::new()
+            .add_type::<T>()
+            .unwrap_err()
+            .to_string()
+    }
+
+    /// The container `name` in ROOT, in the registry of `T`.
+    fn root<'a, T: Facet<'a>>(name: &str) -> ContainerFormat {
+        let mut registry = RegistryBuilder::new()
+            .add_type::<T>()
+            .unwrap()
+            .build()
+            .unwrap();
+        registry
+            .remove(&QualifiedTypeName::root(name.to_string()))
+            .unwrap()
+    }
+
+    #[test]
+    #[ignore = "#317"]
+    fn on_a_named_field_without_skip_is_an_error() {
+        #[derive(Facet)]
+        struct Holder {
+            kept: u8,
+            #[facet(opaque)]
+            hidden: WithoutFacet,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    #[test]
+    #[ignore = "#317"]
+    fn on_a_tuple_struct_field_without_skip_is_an_error() {
+        #[derive(Facet)]
+        struct Holder(u8, #[facet(opaque)] WithoutFacet);
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    #[test]
+    #[ignore = "#317"]
+    fn on_a_struct_variant_field_without_skip_is_an_error() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Holder {
+            V {
+                kept: u8,
+                #[facet(opaque)]
+                hidden: WithoutFacet,
+            },
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    #[test]
+    #[ignore = "#317"]
+    fn on_a_tuple_variant_field_without_skip_is_an_error() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Holder {
+            V(u8, #[facet(opaque)] WithoutFacet),
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    /// The case of #317: the variant became a unit variant, but serde writes the payload.
+    #[test]
+    #[ignore = "#317"]
+    fn on_a_newtype_variant_payload_without_skip_is_an_error() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Holder {
+            Loaded(#[facet(opaque)] WithoutFacet),
+            Done,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `0` of `Holder::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    /// A field whose type has its own `#[facet(opaque)]` is opaque too, with no attribute on the
+    /// field.
+    #[test]
+    #[ignore = "#317"]
+    fn of_an_opaque_type_without_skip_is_an_error() {
+        #[derive(Facet)]
+        struct Holder {
+            hidden: OpaqueType,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    #[test]
+    fn on_a_named_field_with_skip_is_left_out() {
+        #[derive(Facet)]
+        struct Holder {
+            kept: u8,
+            #[facet(skip, opaque)]
+            hidden: WithoutFacet,
+            #[facet(skip)]
+            hidden_type: OpaqueType,
+        }
+
+        let ContainerFormat::Struct(fields, _) = root::<Holder>("Holder") else {
+            panic!("not a struct");
+        };
+        let names: Vec<_> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["kept"]);
+    }
+
+    #[test]
+    fn on_a_tuple_struct_field_with_skip_is_left_out() {
+        #[derive(Facet)]
+        struct Holder(u8, #[facet(skip, opaque)] WithoutFacet);
+
+        assert_eq!(
+            root::<Holder>("Holder"),
+            ContainerFormat::TupleStruct(vec![Format::U8], Doc::default()),
+        );
+    }
+
+    #[test]
+    fn on_variant_fields_with_skip_are_left_out() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Holder {
+            Struct {
+                kept: u8,
+                #[facet(skip, opaque)]
+                hidden: WithoutFacet,
+            },
+            Tuple(u8, #[facet(skip, opaque)] WithoutFacet),
+            NewType(#[facet(skip, opaque)] WithoutFacet),
+        }
+
+        let ContainerFormat::Enum(variants, _, _) = root::<Holder>("Holder") else {
+            panic!("not an enum");
+        };
+        let VariantFormat::Struct(fields) = &variants[&0].value else {
+            panic!("not a struct variant");
+        };
+        let names: Vec<_> = fields.iter().map(|field| field.name.as_str()).collect();
+        assert_eq!(names, ["kept"]);
+        assert_eq!(variants[&1].value, VariantFormat::Tuple(vec![Format::U8]));
+        // serde writes a newtype variant with a skipped payload as a unit variant.
+        assert_eq!(variants[&2].value, VariantFormat::Unit);
+    }
+
+    /// `skip` has no effect on the one field of a newtype struct, because serde writes that
+    /// field. So an opaque field there is an error with `skip` too, with the error of #307.
+    #[test]
+    fn on_the_field_of_a_newtype_struct_with_skip_is_still_an_error() {
+        #[derive(Facet)]
+        struct Op(#[facet(skip, opaque)] WithoutFacet);
+
+        let err = RegistryBuilder::new().add_type::<Op>().unwrap_err();
+        assert!(matches!(err, Error::ReflectionError { .. }), "{err}");
+    }
+
+    /// Reflection does not read a skipped variant, so an opaque field in it needs no `skip` of
+    /// its own. Crux has this form, for example `#[facet(skip)] Set(#[facet(opaque)] ...)`.
+    #[test]
+    fn in_a_skipped_variant_is_not_read() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Event {
+            Get,
+            #[facet(skip)]
+            Set(#[facet(opaque)] WithoutFacet),
+            #[facet(skip)]
+            Http {
+                #[facet(opaque)]
+                headers: WithoutFacet,
+            },
+            #[facet(skip)]
+            Pair(u8, #[facet(opaque)] OpaqueType),
+        }
+
+        let ContainerFormat::Enum(variants, _, _) = root::<Event>("Event") else {
+            panic!("not an enum");
+        };
+        assert_eq!(variants.keys().copied().collect::<Vec<_>>(), [0]);
+        assert_eq!(variants[&0].value, VariantFormat::Unit);
+    }
+}
