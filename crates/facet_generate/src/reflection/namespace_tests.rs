@@ -3,10 +3,7 @@ use std::collections::HashMap;
 use facet::Facet;
 
 use crate as fg;
-use crate::{
-    reflect,
-    reflection::{NamespaceAction, NamespaceContext, RegistryBuilder, format::Namespace},
-};
+use crate::{reflect, reflection::format::Namespace};
 
 // Tests type-level namespace annotation: `#[facet(fg::namespace = "ns")] struct Type { ... }`
 // This sets the namespace context for all fields within the type, propagating to nested types.
@@ -1474,7 +1471,7 @@ fn no_namespace_pollution() {
 
     insta::assert_snapshot!(
         err.root_cause(),
-        @r#"failed to add type RootContainer: ambiguous namespace inheritance: "SharedType" in both "alpha" and "beta""#
+        @r#"failed to add type RootContainer: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "alpha" and "beta". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -1910,49 +1907,9 @@ fn explicit_none_namespace() {
         simple_direct: SimpleType,
     }
 
-    let registry = reflect!(WrapperType).unwrap();
-    insta::assert_yaml_snapshot!(registry, @"
-    ? namespace: ROOT
-      name: ExplicitRootType
-    : STRUCT:
-        - - simple:
-              - TYPENAME:
-                  namespace: ROOT
-                  name: SimpleType
-              - []
-        - []
-    ? namespace: ROOT
-      name: SimpleType
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
-    ? namespace:
-        NAMED: wrapper
-      name: SimpleType
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
-    ? namespace:
-        NAMED: wrapper
-      name: WrapperType
-    : STRUCT:
-        - - explicit_root:
-              - TYPENAME:
-                  namespace: ROOT
-                  name: ExplicitRootType
-              - []
-          - simple_direct:
-              - TYPENAME:
-                  namespace:
-                    NAMED: wrapper
-                  name: SimpleType
-              - []
-        - []
-    ");
+    let err = reflect!(WrapperType).unwrap_err();
+
+    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type WrapperType: `facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "wrapper". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
 }
 
 // Tests the difference between `namespace = None` (clears context) and `namespace = "None"` (creates "None" namespace)
@@ -2010,40 +1967,9 @@ fn field_level_explicit_none_namespace() {
         normal_field: SimpleType,
     }
 
-    let registry = reflect!(Container).unwrap();
-    insta::assert_yaml_snapshot!(registry, @"
-    ? namespace: ROOT
-      name: SimpleType
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
-    ? namespace:
-        NAMED: container
-      name: Container
-    : STRUCT:
-        - - field:
-              - TYPENAME:
-                  namespace: ROOT
-                  name: SimpleType
-              - []
-          - normal_field:
-              - TYPENAME:
-                  namespace:
-                    NAMED: container
-                  name: SimpleType
-              - []
-        - []
-    ? namespace:
-        NAMED: container
-      name: SimpleType
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
-    ");
+    let err = reflect!(Container).unwrap_err();
+
+    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Container: `facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "container". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
 }
 
 #[test]
@@ -2208,7 +2134,7 @@ fn ambiguous_namespace_inheritance_should_error() {
 
     insta::assert_snapshot!(
         err.root_cause(),
-        @r#"failed to add type Root: ambiguous namespace inheritance: "SharedType" in both "namespace_a" and "namespace_b""#
+        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -2316,7 +2242,7 @@ fn ambiguous_namespace_inheritance_through_transparent_wrapper_should_error() {
 
     insta::assert_snapshot!(
         err.root_cause(),
-        @r#"failed to add type Root: ambiguous namespace inheritance: "SharedType" in both "namespace_a" and "namespace_b""#
+        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -2672,7 +2598,7 @@ fn same_type_with_different_field_level_overrides() {
 
     insta::assert_snapshot!(
         err.root_cause(),
-        @r#"failed to add type Root: ambiguous namespace inheritance: "SharedType" in both "namespace_a" and "namespace_b""#
+        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -2861,130 +2787,6 @@ fn enum_struct_variant_collection_inheritance() {
               - []
         - []
     ");
-}
-
-#[test]
-fn test_namespace_context_carries_causality() {
-    // Demonstrate how the new design captures the action that created each context
-
-    // Explicit context knows it was explicitly set
-    let explicit_ctx = NamespaceContext::explicit(Namespace::Named("test".to_string()));
-    assert!(explicit_ctx.is_explicit());
-    assert!(!explicit_ctx.is_cleared());
-    assert_eq!(explicit_ctx.namespace, Namespace::Named("test".to_string()));
-
-    // Test an explicit context in a named namespace
-    let named_ctx = NamespaceContext::explicit(Namespace::Named("named".to_string()));
-    assert!(named_ctx.is_explicit());
-    assert!(!named_ctx.is_cleared());
-    assert_eq!(named_ctx.namespace, Namespace::Named("named".to_string()));
-
-    // Cleared context knows it was cleared
-    let cleared_ctx = NamespaceContext::cleared();
-    assert!(cleared_ctx.is_explicit());
-    assert!(cleared_ctx.is_cleared());
-    assert_eq!(cleared_ctx.namespace, Namespace::Root);
-
-    // The context now eliminates the semantic duplication between
-    // Test that explicit context has the right properties
-    assert!(explicit_ctx.is_explicit());
-    assert_eq!(explicit_ctx.namespace, Namespace::Named("test".to_string()));
-
-    // Test that named context has the right properties
-    assert!(named_ctx.is_explicit());
-    assert_eq!(named_ctx.namespace, Namespace::Named("named".to_string()));
-
-    // Test that cleared context has the right properties
-    assert!(cleared_ctx.is_explicit());
-    assert!(cleared_ctx.is_cleared());
-    assert_eq!(cleared_ctx.namespace, Namespace::Root);
-}
-
-#[test]
-fn test_push_namespace_action_creates_context_with_causality() {
-    let mut builder = RegistryBuilder::new();
-
-    // Test that pushing an explicit action creates a context that knows it was explicit
-    builder.push_namespace(NamespaceAction::SetContext(NamespaceContext::explicit(
-        Namespace::Named("explicit".to_string()),
-    )));
-
-    let current_ctx = builder.current_namespace_context().unwrap();
-    assert!(current_ctx.is_explicit());
-    assert!(!current_ctx.is_cleared());
-    assert_eq!(
-        current_ctx.namespace,
-        Namespace::Named("explicit".to_string())
-    );
-
-    // Test inherit action - it should copy the current context
-    builder.push_namespace(NamespaceAction::Inherit);
-
-    let inherited_ctx = builder.current_namespace_context().unwrap();
-    // The inherited context should have the same namespace but different causality
-    assert_eq!(
-        inherited_ctx.namespace,
-        Namespace::Named("explicit".to_string())
-    );
-    // When we inherit, we get the exact same context (including its original causality)
-    assert!(inherited_ctx.is_explicit()); // Still explicit because we inherited an explicit context
-
-    builder.pop_namespace(); // Pop the inherited context
-
-    // Test clear action
-    builder.push_namespace(NamespaceAction::SetContext(NamespaceContext::cleared()));
-
-    // Clear action creates a context that registers as "no context"
-    let cleared_result = builder.current_namespace_context();
-    assert!(cleared_result.is_none()); // Should return None for cleared contexts
-
-    // But the actual context on the stack knows it was cleared
-    let actual_ctx = builder.namespace_context_stack.last().unwrap();
-    assert!(actual_ctx.is_cleared());
-
-    builder.pop_namespace(); // Clean up
-    builder.pop_namespace(); // Back to original explicit context
-}
-
-#[test]
-fn test_consistent_clear_action_for_namespace_none() {
-    // Test that both type-level and field-level namespace extraction
-    // consistently produce appropriate NamespaceAction
-
-    // This test would need actual Shape/Field objects with attributes to be meaningful
-    // For now, we can test the behavior directly
-
-    // Test that Clear action is explicit
-    let clear_action = NamespaceAction::SetContext(NamespaceContext::cleared());
-    assert!(clear_action.is_explicit());
-
-    // Test that Inherit action is not explicit
-    let inherit_action = NamespaceAction::Inherit;
-    assert!(!inherit_action.is_explicit());
-}
-
-#[test]
-fn test_namespace_action_helper_methods() {
-    // Test the helper methods on NamespaceAction
-
-    // Test is_explicit()
-    assert!(NamespaceAction::SetContext(NamespaceContext::explicit(Namespace::Root)).is_explicit());
-    assert!(
-        NamespaceAction::SetContext(NamespaceContext::explicit(Namespace::Named(
-            "test".to_string()
-        )))
-        .is_explicit()
-    );
-    assert!(NamespaceAction::SetContext(NamespaceContext::cleared()).is_explicit());
-    assert!(!NamespaceAction::Inherit.is_explicit());
-    // Note: inherited contexts are created through normal processing flow,
-    // not through direct construction, so we test explicit contexts here
-    assert!(
-        NamespaceAction::SetContext(NamespaceContext::explicit(Namespace::Named(
-            "test".to_string()
-        )))
-        .is_explicit()
-    );
 }
 
 // The positions below ignore a field's own `fg::namespace`. This is the behaviour of today, and
@@ -3246,7 +3048,7 @@ mod one_home {
         error::Error,
         reflection::{
             RegistryBuilder,
-            format::{Format, QualifiedTypeName},
+            format::{Format, Namespace, QualifiedTypeName},
         },
     };
 
@@ -3266,7 +3068,6 @@ mod one_home {
     /// The case of #306: a renamed type that a namespaced type holds. Each order of `add_type`
     /// gives the same error.
     #[test]
-    #[ignore = "#306"]
     fn a_renamed_type_reached_from_root_and_a_namespace_is_an_error_in_either_order() {
         #[derive(Facet)]
         #[facet(rename = "Kid")]
@@ -3283,12 +3084,22 @@ mod one_home {
         let child_first = add_two::<Child, Holder>().unwrap_err();
         let holder_first = add_two::<Holder, Child>().unwrap_err();
         assert_eq!(child_first, holder_first);
+        assert_eq!(
+            child_first,
+            Error::TwoNamespaces {
+                type_name: "Kid".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Child"
+                    .to_string(),
+                first: "ROOT".to_string(),
+                second: "api".to_string(),
+            }
+        );
+        insta::assert_snapshot!(child_first, @r#"`facet_generate::reflection::namespace_tests::one_home::Child` generates as "Kid" in two namespaces, "ROOT" and "api". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
     }
 
     /// An unannotated type that is reached from ROOT and from a namespace is an error, in each
     /// order of `add_type` and in one walk.
     #[test]
-    #[ignore = "#306"]
     fn an_unannotated_type_reached_from_root_and_a_namespace_is_an_error_in_either_order() {
         #[derive(Facet)]
         struct Child {
@@ -3323,7 +3134,6 @@ mod one_home {
     /// One instance of a generic type that is reached from two namespaces is an error, and each
     /// order of `add_type` gives the same error.
     #[test]
-    #[ignore = "#306"]
     fn a_generic_instance_reached_from_two_namespaces_is_an_error_in_either_order() {
         #[derive(Facet)]
         struct Generic<T> {
@@ -3350,7 +3160,6 @@ mod one_home {
     /// A transparent wrapper with its own namespace puts the type it wraps in that namespace. A
     /// direct reach of the same type from ROOT is an error, in each order.
     #[test]
-    #[ignore = "#306"]
     fn a_wrapper_namespace_and_a_direct_reach_from_root_are_an_error_in_either_order() {
         #[derive(Facet)]
         struct Leaf {
@@ -3379,7 +3188,6 @@ mod one_home {
     /// After `add_type`, `format_of` names a type in the namespace that it inherits, with its
     /// rename applied.
     #[test]
-    #[ignore = "#306"]
     fn format_of_gives_the_inherited_namespace_after_add_type() {
         #[derive(Facet)]
         struct Plain {
@@ -3533,5 +3341,184 @@ mod one_home {
                   - []
             - []
         ");
+    }
+
+    /// `add_type_in` adds an unannotated type in the namespace that it is given, with the
+    /// unannotated types that it reaches.
+    #[test]
+    fn add_type_in_puts_an_unannotated_type_in_the_namespace() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct Parent {
+            c: Child,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "own")]
+        struct Annotated {
+            c: Child,
+        }
+
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Parent>(Namespace::Named("api".to_string()))
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["api::Child", "api::Parent"]);
+
+        // A type with its own namespace keeps it, and its fields take that namespace.
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Annotated>(Namespace::Named("api".to_string()))
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["own::Annotated", "own::Child"]);
+
+        // ROOT is the namespace of `add_type`.
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Parent>(Namespace::Root)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Child", "ROOT::Parent"]);
+    }
+
+    /// A type added with `add_type_in` in one namespace and reached from another namespace is an
+    /// error, in each order.
+    #[test]
+    fn add_type_in_and_a_reach_from_another_namespace_is_an_error_in_either_order() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct RootHolder {
+            c: Child,
+        }
+
+        let in_first = RegistryBuilder::new()
+            .add_type_in::<Child>(Namespace::Named("api".to_string()))
+            .unwrap()
+            .add_type::<RootHolder>()
+            .unwrap_err();
+        let in_last = RegistryBuilder::new()
+            .add_type::<RootHolder>()
+            .unwrap()
+            .add_type_in::<Child>(Namespace::Named("api".to_string()))
+            .unwrap_err();
+        assert_eq!(in_first, in_last);
+        assert!(
+            matches!(in_first, Error::TwoNamespaces { .. }),
+            "{in_first:?}"
+        );
+    }
+
+    /// The shape of the types that Crux registers for an effect in a namespace. Crux adds each
+    /// operation and its output with `add_type_in` in the namespace of the effect, before the
+    /// effect enum. The enum reaches the same types in its namespace, so each type has one home.
+    #[test]
+    fn an_operation_added_in_the_namespace_of_its_effect_has_one_home() {
+        #[derive(Facet)]
+        struct RenderOperation;
+
+        #[derive(Facet)]
+        struct Output {
+            done: bool,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "Feature")]
+        #[repr(C)]
+        #[allow(unused)]
+        enum EffectFfi {
+            Render(RenderOperation),
+            Output(Output),
+        }
+
+        let feature = || Namespace::Named("Feature".to_string());
+        let registry = RegistryBuilder::new()
+            .add_type_in::<RenderOperation>(feature())
+            .unwrap()
+            .add_type_in::<Output>(feature())
+            .unwrap()
+            .add_type::<EffectFfi>()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(
+            keys(&registry),
+            [
+                "Feature::EffectFfi",
+                "Feature::Output",
+                "Feature::RenderOperation"
+            ]
+        );
+
+        // With `add_type`, the operation is in ROOT, and the effect reaches it in `Feature`.
+        let err = RegistryBuilder::new()
+            .add_type::<RenderOperation>()
+            .unwrap()
+            .add_type::<EffectFfi>()
+            .unwrap_err();
+        assert!(matches!(err, Error::TwoNamespaces { .. }), "{err:?}");
+    }
+
+    /// Before `add_type`, `format_of` names an unannotated type in ROOT. After `add_type_in`,
+    /// it names the type in its home.
+    #[test]
+    fn format_of_an_unannotated_type_is_root_until_it_is_added() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        let root = Format::TypeName(QualifiedTypeName::root("Child".to_string()));
+        let api = Format::TypeName(QualifiedTypeName::namespaced(
+            "api".to_string(),
+            "Child".to_string(),
+        ));
+        let builder = RegistryBuilder::new();
+        assert_eq!(builder.format_of::<Child>().unwrap(), root);
+        let builder = builder
+            .add_type_in::<Child>(Namespace::Named("api".to_string()))
+            .unwrap();
+        assert_eq!(builder.format_of::<Child>().unwrap(), api);
+    }
+
+    /// `#[facet(fg::namespace)]` on a field of a type in a named namespace puts an unannotated
+    /// type in ROOT. A type in ROOT that holds the same type agrees with it.
+    #[test]
+    fn a_field_root_pin_in_a_named_namespace_puts_the_type_in_root() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct ApiHolder {
+            #[facet(fg::namespace)]
+            c: Child,
+        }
+
+        #[derive(Facet)]
+        struct RootHolder {
+            c: Child,
+        }
+
+        for registry in [
+            add_two::<ApiHolder, RootHolder>().unwrap(),
+            add_two::<RootHolder, ApiHolder>().unwrap(),
+        ] {
+            assert_eq!(
+                keys(&registry),
+                ["ROOT::Child", "ROOT::RootHolder", "api::ApiHolder"]
+            );
+        }
     }
 }

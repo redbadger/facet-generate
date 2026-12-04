@@ -36,11 +36,19 @@ pub enum Error {
     InvalidNamespaceFormat,
     #[error("invalid namespace identifier")]
     InvalidNamespaceIdentifier,
-    #[error(r#"ambiguous namespace inheritance: "{type_name}" in both "{existing_namespace}" and "{new_namespace}""#)]
-    AmbiguousNamespaceInheritance {
+    /// One type that is reached in two namespaces. Each type has one home namespace. An
+    /// unannotated type takes the namespace of the type or field that holds it, so two holders
+    /// in different namespaces give two namespaces for one type. `first` and `second` are in a
+    /// fixed order (ROOT first, then by name), so the error does not depend on the order of
+    /// `add_type`.
+    #[error(
+        r#"`{rust_path}` generates as "{type_name}" in two namespaces, "{first}" and "{second}". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+    )]
+    TwoNamespaces {
         type_name: String,
-        existing_namespace: String,
-        new_namespace: String,
+        rust_path: String,
+        first: String,
+        second: String,
     },
     #[error(
         r#"two types generate as "{name}" in namespace "{namespace}": `{existing}` and `{new}`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#

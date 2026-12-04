@@ -320,6 +320,13 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   field, so either attribute keeps a field of an unsupported type out of the way. The field of a
   newtype struct is the exception for `skip`. The one field of a newtype struct cannot be opaque,
   because serde always writes that field. Reflection rejects such a struct (see below).
+- **`#[facet(fg::namespace = "...")]` on a type.** The type goes in that namespace, which is
+  generated as a separate module. `#[facet(fg::namespace)]` puts the type in ROOT. A type without
+  the attribute takes the namespace of the type or field that holds it. A type that
+  [`add_type`](crate::reflection::RegistryBuilder::add_type) adds is held by ROOT.
+  [`add_type_in`](crate::reflection::RegistryBuilder::add_type_in) adds a type in the namespace
+  that you give. Each type has one namespace. If two holders give one type two namespaces,
+  reflection rejects the type (see below). ROOT counts as a namespace here.
 - **`#[facet(fg::namespace = "...")]` on a field.** The type that the field refers to goes in
   that namespace, not in the namespace of the container. The attribute applies on a field of a
   struct with named fields, on a field of a struct variant, and on the payload of a newtype
@@ -358,8 +365,10 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   `unsupported generic type: Page<String>, the type may have already been used with different parameters`.
 - Two Rust types that would generate the same name in one namespace:
   `` two types generate as "Key" in namespace "ROOT": `app::Key` and `app::other::Key`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]` ``.
-- A type that would inherit two different namespaces:
-  `ambiguous namespace inheritance: "Row" in both "a" and "b"`.
+- One type that is reached in two namespaces
+  ([`TwoNamespaces`](crate::error::Error::TwoNamespaces)). The error is the same in each order of
+  `add_type`:
+  `` `app::Row` generates as "Row" in two namespaces, "ROOT" and "a". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it ``.
 - An `fg::namespace` value that is not an identifier (`invalid namespace identifier`), or not a
   string (`` bad attribute format: use `#[facet(fg::namespace = "my_ns")]` or `#[facet(fg::namespace)]` ``).
 - A reference to a type that is not in the registry

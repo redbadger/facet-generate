@@ -23,16 +23,18 @@
 //! - Mapping `facet` shapes (structs, enums, primitives, sequences, maps, pointers) to `Format` AST nodes
 //! - Resolving generic types (`Option`, `Vec`, `HashMap`, `Arc`, `Box`, etc.) into their format equivalents
 //! - Handling transparent wrappers and newtypes
-//! - Propagating and resolving namespace annotations via a context stack
-//! - Detecting conflicts: a generic type instantiated with different type parameters, or two
-//!   different Rust types that would generate the same name in the same namespace
+//! - Giving each type one home namespace: its own `fg::namespace`, else the namespace of the
+//!   type or field that holds it, kept on a stack during the walk
+//! - Detecting conflicts: a generic type instantiated with different type parameters, two
+//!   different Rust types that would generate the same name in the same namespace, or one type
+//!   reached in two namespaces
 
 pub mod format;
 #[cfg(test)]
 pub mod regression_tests;
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, hash_map::Entry},
     string::ToString,
     sync::LazyLock,
 };
@@ -65,16 +67,6 @@ const SUPPORTED_GENERIC_TYPES: [&str; 10] = [
 struct Claim {
     id: ConstTypeId,
     rust_path: String,
-}
-
-/// A recorded rename, together with the Rust type it applies to.
-///
-/// The key is the unrenamed name, which another type of the same name would also produce, so the
-/// mapping is only applied to the type that registered it.
-#[derive(Debug)]
-struct Mapping {
-    id: ConstTypeId,
-    renamed: QualifiedTypeName,
 }
 
 /// The Rust path of a type, for use in error messages.
@@ -151,7 +143,7 @@ impl FieldPosition {
 
     /// Whether the own `#[facet(fg::namespace)]` of `field`, a field at this position, applies.
     ///
-    /// If it does not apply, the field is made under the namespace context of its container.
+    /// If it does not apply, the field takes the namespace of its container.
     fn obeys_field_namespace(self, field: &Field) -> bool {
         match self {
             // A named struct field obeys it, except when the field type is an `Option`, an
@@ -169,9 +161,7 @@ impl FieldPosition {
             // A struct variant field and a newtype variant payload always obey it.
             Self::StructVariant | Self::NewTypeVariant => true,
             // A tuple struct field, a newtype struct field and a tuple variant field ignore it.
-            // A tuple variant field is made under the context that `format_enum` pushed for the
-            // enum. The walk reads only the top of the stack, so a second push of the namespace
-            // of the enum has no effect.
+            // A tuple variant field takes the namespace that `format_enum` pushed for the enum.
             Self::TupleStruct | Self::NewTypeStruct | Self::TupleVariant => false,
         }
     }
@@ -198,75 +188,21 @@ fn generated_shape(mut shape: &Shape) -> &Shape {
     shape
 }
 
-/// The type a chain of transparent wrappers is generated as, with the namespace context that the
-/// innermost wrapper with an `fg::namespace` of its own sets for it, if any.
+/// The type a chain of transparent wrappers is generated as, with the `fg::namespace` of the
+/// innermost wrapper that has one, if any.
 ///
-/// A shape that is not a transparent wrapper is returned as it is, with no context.
-fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<NamespaceContext>), Error> {
-    let mut context = None;
+/// A shape that is not a transparent wrapper is returned as it is, with no namespace.
+fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<Namespace>), Error> {
+    let mut namespace = None;
     while is_transparent_shape(shape)
         && let Some(inner) = shape.inner
     {
-        if let NamespaceAction::SetContext(wrapper) = extract_namespace_from_shape(shape)? {
-            context = Some(wrapper);
+        if let Some(wrapper) = extract_namespace_from_shape(shape)? {
+            namespace = Some(wrapper);
         }
         shape = inner;
     }
-    Ok((shape, context))
-}
-
-/// A namespace context with its source information
-#[derive(Debug, Clone, PartialEq)]
-struct NamespaceContext {
-    namespace: Namespace,
-    explicit: bool, // true = explicitly set, false = inherited
-}
-
-impl NamespaceContext {
-    /// Creates a cleared namespace context (explicit root)
-    const fn cleared() -> Self {
-        Self {
-            namespace: Namespace::Root,
-            explicit: true,
-        }
-    }
-
-    /// Creates an explicitly set namespace context
-    const fn explicit(namespace: Namespace) -> Self {
-        Self {
-            namespace,
-            explicit: true,
-        }
-    }
-
-    /// Checks if this context is explicit
-    const fn is_explicit(&self) -> bool {
-        self.explicit
-    }
-
-    /// Checks if this context was cleared (explicit root)
-    const fn is_cleared(&self) -> bool {
-        self.explicit && matches!(self.namespace, Namespace::Root)
-    }
-}
-
-/// Action to take with namespace context
-#[derive(Debug, Clone, PartialEq)]
-enum NamespaceAction {
-    /// Set a specific namespace context
-    SetContext(NamespaceContext),
-    /// Inherit the current context unchanged (push current context again)
-    Inherit,
-}
-
-impl NamespaceAction {
-    /// Returns true if this action represents an explicit namespace setting
-    const fn is_explicit(&self) -> bool {
-        match self {
-            Self::SetContext(ctx) => ctx.is_explicit(),
-            Self::Inherit => false, // Inheriting is not explicit
-        }
-    }
+    Ok((shape, namespace))
 }
 
 /// The bridge between `facet` compile-time type metadata and the [`Registry`] consumed by
@@ -281,19 +217,15 @@ impl NamespaceAction {
 pub struct RegistryBuilder {
     pub registry: Registry,
     processed: HashMap<QualifiedTypeName, Claim>,
-    name_mappings: BTreeMap<QualifiedTypeName, Mapping>,
+    /// The name of each type that the builder reached, with its home namespace and any rename.
+    /// The key is the id of the type as generated (see [`generated_shape`]). See
+    /// [`Self::home_name`].
+    names: HashMap<ConstTypeId, QualifiedTypeName>,
     generic_type_params: BTreeMap<DeclId, String>,
-    namespace_context_stack: Vec<NamespaceContext>,
-    type_namespace_sources: HashMap<QualifiedTypeName, NamespaceSource>,
-}
-
-/// How a type came to be in the namespace it was registered under, and which Rust type it is.
-#[derive(Debug, Clone, Copy)]
-struct NamespaceSource {
-    /// The Rust type, as generated (see [`generated_shape`]).
-    id: ConstTypeId,
-    /// `true` if the namespace was set explicitly, `false` if inherited.
-    explicit: bool,
+    /// The namespace that an unannotated type takes when the walk reaches it. The top is the
+    /// namespace of the field, of the container or of the transparent wrapper being walked. If
+    /// the stack is empty, the namespace is ROOT.
+    namespace_stack: Vec<Namespace>,
 }
 
 impl RegistryBuilder {
@@ -328,18 +260,69 @@ impl RegistryBuilder {
         Ok(self.registry)
     }
 
-    /// Reflect a type into the registry.
+    /// Reflect a type into the registry, as a type that ROOT reaches.
+    ///
+    /// If `T` has no `#[facet(fg::namespace)]` of its own, it goes in ROOT. Each type has one
+    /// namespace (its home). An unannotated type that `T` reaches takes the namespace of the
+    /// type or field that holds it. To add a type in a named namespace, use
+    /// [`add_type_in`](Self::add_type_in).
     ///
     /// # Errors
     /// Will return an error if:
     /// * there is a problem building the registry,
     /// * non-special generic types are used with different type parameters,
     /// * there is an unsupported layout,
-    /// * namespaces are conflicting,
+    /// * a type is reached in two namespaces ([`Error::TwoNamespaces`]),
     /// * namespaces have invalid names, or
     /// * attributes are malformed.
     pub fn add_type<'a, T: Facet<'a>>(mut self) -> Result<Self, Error> {
         self.register_reachable(T::SHAPE)?;
+        Ok(self)
+    }
+
+    /// Reflect a type into the registry, as a type that `namespace` reaches.
+    ///
+    /// This is [`add_type`](Self::add_type), but an unannotated `T` goes in `namespace`, not in
+    /// ROOT. So the unannotated types that `T` reaches also go in `namespace`. Use it for a
+    /// type that only a type in `namespace` refers to, so that the type has the same home in
+    /// each order of `add_type`. A type with its own `#[facet(fg::namespace)]` keeps its own
+    /// namespace.
+    ///
+    /// **Rust**
+    /// ```rust
+    /// use facet::Facet;
+    /// use facet_generate::reflection::{
+    ///     RegistryBuilder,
+    ///     format::{Format, Namespace, QualifiedTypeName},
+    /// };
+    ///
+    /// #[derive(Facet)]
+    /// struct Request {
+    ///     id: u32,
+    /// }
+    ///
+    /// #[derive(Facet)]
+    /// #[facet(facet_generate::namespace = "api")]
+    /// #[repr(C)]
+    /// enum Effect {
+    ///     Send(Request),
+    /// }
+    ///
+    /// let builder = RegistryBuilder::new()
+    ///     .add_type_in::<Request>(Namespace::Named("api".to_string()))?
+    ///     .add_type::<Effect>()?;
+    /// let api_request = QualifiedTypeName::namespaced("api".to_string(), "Request".to_string());
+    /// assert_eq!(builder.format_of::<Request>()?, Format::TypeName(api_request));
+    /// # Ok::<(), facet_generate::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    /// The same errors as [`add_type`](Self::add_type). If `T` was already reached in a
+    /// different namespace, the error is [`Error::TwoNamespaces`].
+    pub fn add_type_in<'a, T: Facet<'a>>(mut self, namespace: Namespace) -> Result<Self, Error> {
+        self.namespace_stack.push(namespace);
+        self.register_reachable(T::SHAPE)?;
+        self.namespace_stack.pop();
         Ok(self)
     }
 
@@ -360,10 +343,13 @@ impl RegistryBuilder {
     ///   tuples, smart pointers and primitives become the corresponding
     ///   structural [`Format`], recursively.
     ///
-    /// `T`'s container types should have been added with
-    /// [`add_type`](Self::add_type) first: renames applied while reflecting a
-    /// container are recorded on the builder, and a type this builder has
-    /// never seen is named from its own attributes alone.
+    /// Add `T`'s container types with [`add_type`](Self::add_type) or
+    /// [`add_type_in`](Self::add_type_in) first. Then each container has the
+    /// name and the namespace that the registry gives it, including a
+    /// namespace that it takes from the type or field that holds it. A container that
+    /// this builder has not reached is named from its own attributes and from
+    /// the `fg::namespace` of a transparent wrapper around it. If it has
+    /// neither, it is in ROOT.
     ///
     /// Field-level attributes have no analogue here — `format_of::<Vec<u8>>()`
     /// is `Seq(U8)`, not `Bytes`, because `#[facet(fg::bytes)]` is a property
@@ -388,76 +374,80 @@ impl RegistryBuilder {
     }
 
     /// Read-only counterpart of [`Self::reference_to`], used by [`format_of`](Self::format_of).
+    ///
+    /// A container that the builder reached has the name in [`Self::names`]. Any other container
+    /// has the name from its own attributes, in the namespace of a transparent wrapper around it
+    /// if it has no namespace of its own, else in ROOT.
     fn format_of_shape(&self, shape: &Shape) -> Result<Format, Error> {
         reference_format(shape, None, &mut |shape, wrapper| {
-            self.mapped_name(shape, wrapper)
+            if let Some(name) = self.names.get(&generated_shape(shape).id) {
+                return Ok(name.clone());
+            }
+            let name = get_name(shape)?;
+            match wrapper {
+                Some(namespace) if extract_namespace_from_shape(shape)?.is_none() => {
+                    Ok(QualifiedTypeName {
+                        namespace: namespace.clone(),
+                        name: name.name,
+                    })
+                }
+                _ => Ok(name),
+            }
         })
         .map_err(Error::from)
-    }
-
-    /// Read-only counterpart of [`Self::get_name_with_mappings`].
-    ///
-    /// Namespace *contexts* are a property of an in-progress walk, and the
-    /// stack is empty once the types have been added, so only the recorded
-    /// rename mappings, the type's own attributes and the namespace of a
-    /// transparent wrapper around it (`wrapper`) contribute.
-    fn mapped_name(
-        &self,
-        shape: &Shape,
-        wrapper: Option<&NamespaceContext>,
-    ) -> Result<QualifiedTypeName, Error> {
-        let base_key = QualifiedTypeName::root(shape.type_identifier.to_string());
-        if let Some(mapping) = self.name_mappings.get(&base_key)
-            && mapping.id == generated_shape(shape).id
-        {
-            return Ok(mapping.renamed.clone());
-        }
-        let name = get_name(shape)?;
-        match wrapper {
-            Some(context) if !extract_namespace_from_shape(shape)?.is_explicit() => {
-                Ok(QualifiedTypeName {
-                    namespace: context.namespace.clone(),
-                    name: name.name,
-                })
-            }
-            _ => Ok(name),
-        }
     }
 }
 
 impl RegistryBuilder {
-    /// Records the namespace of the container `shape` under its name `name`.
+    /// The name of `shape` in its home namespace, and the namespace for the fields of `shape`.
     ///
-    /// The point in the walk at which a container makes this call decides which error a registry
-    /// gives, so a struct makes it before its fields and an enum after its variants.
+    /// Each type has one home namespace. The candidate is the type's own `fg::namespace` (ROOT
+    /// for `#[facet(fg::namespace)]`). If the type has none, the candidate is the top of
+    /// [`Self::namespace_stack`], else ROOT. The first reach of the type records the name in
+    /// [`Self::names`]. Each later reach must give the same name. So the home does not depend on
+    /// the order of `add_type`.
+    ///
+    /// A `type_tag` names the type in ROOT, also if the type has its own namespace. The fields of
+    /// the type still take the type's own namespace.
     ///
     /// # Errors
-    /// [`Error::AmbiguousNamespaceInheritance`] if the namespace conflicts with an earlier one
-    /// (see [`Self::check_namespace_ambiguity`]).
-    fn check_container_namespace(
-        &mut self,
-        name: &QualifiedTypeName,
-        shape: &Shape,
-    ) -> Result<(), Error> {
-        let is_explicit = extract_namespace_from_shape(shape)?.is_explicit();
-
-        // Check for conflicts: type name in multiple namespaces with mixed explicit/inherited sources
-        self.check_namespace_ambiguity(name, is_explicit, shape)
-    }
-
-    fn register_type_mapping(
-        &mut self,
-        original: QualifiedTypeName,
-        renamed: QualifiedTypeName,
-        shape: &Shape,
-    ) {
-        self.name_mappings.insert(
-            original,
-            Mapping {
-                id: generated_shape(shape).id,
-                renamed,
-            },
-        );
+    /// [`Error::TwoNamespaces`] if an earlier reach gave the type a different namespace.
+    fn home_name(&mut self, shape: &Shape) -> Result<(QualifiedTypeName, Namespace), Error> {
+        let own = get_name(shape)?;
+        let (name, fields_namespace) = if let Some(namespace) = extract_namespace_from_shape(shape)?
+        {
+            (own, namespace)
+        } else {
+            let namespace = self
+                .namespace_stack
+                .last()
+                .cloned()
+                .unwrap_or(Namespace::Root);
+            let name = QualifiedTypeName {
+                namespace: namespace.clone(),
+                name: own.name,
+            };
+            (name, namespace)
+        };
+        let shape = generated_shape(shape);
+        match self.names.entry(shape.id) {
+            Entry::Occupied(home) if *home.get() == name => {}
+            Entry::Occupied(home) => {
+                let mut namespaces = [home.get().namespace.clone(), name.namespace];
+                namespaces.sort();
+                let [first, second] = namespaces;
+                return Err(Error::TwoNamespaces {
+                    type_name: name.name,
+                    rust_path: rust_path(shape),
+                    first: first.to_string(),
+                    second: second.to_string(),
+                });
+            }
+            Entry::Vacant(home) => {
+                home.insert(name.clone());
+            }
+        }
+        Ok((name, fields_namespace))
     }
 
     /// Claims a generated name for a Rust type.
@@ -539,7 +529,7 @@ impl RegistryBuilder {
     }
 
     fn format_struct(&mut self, struct_type: &StructType, shape: &Shape) -> Result<(), Error> {
-        let struct_name = self.get_name_with_mappings(shape)?;
+        let (struct_name, fields_namespace) = self.home_name(shape)?;
 
         // Check if already processed using the full namespaced name. This is the recursion case:
         // the reference to the struct was made by `reference_to`, so there is nothing to update.
@@ -547,24 +537,8 @@ impl RegistryBuilder {
             return Ok(());
         }
 
-        // Register name mapping if it's different from original
-        if struct_name.name != shape.type_identifier {
-            let name = QualifiedTypeName {
-                namespace: struct_name.namespace.clone(),
-                name: shape.type_identifier.to_string(),
-            };
-            self.register_type_mapping(name, struct_name.clone(), shape);
-        }
-
-        // Extract namespace from this enum if it has one
-        let type_level_namespace = extract_namespace_from_shape(shape)?;
-
-        // Handle namespace context for the enum processing
-        self.push_namespace(type_level_namespace);
-
-        // The namespace is recorded before the fields are walked, but the struct goes into the
-        // registry only when it is complete.
-        self.check_container_namespace(&struct_name, shape)?;
+        // The struct goes into the registry only when it is complete.
+        self.namespace_stack.push(fields_namespace);
 
         let owner = FieldOwner::of(shape);
         let container = match struct_type.kind {
@@ -610,7 +584,7 @@ impl RegistryBuilder {
         };
         self.registry.insert(struct_name, container);
 
-        self.pop_namespace();
+        self.namespace_stack.pop();
         Ok(())
     }
 
@@ -674,17 +648,19 @@ impl RegistryBuilder {
         if !position.obeys_field_namespace(field) {
             return self.field_format(owner, field);
         }
-        let field_namespace = extract_namespace_from_field_attributes(field)?;
-        self.push_namespace(field_namespace);
+        let Some(field_namespace) = extract_namespace_from_field_attributes(field)? else {
+            return self.field_format(owner, field);
+        };
+        self.namespace_stack.push(field_namespace);
         let format = self.field_format(owner, field);
-        self.pop_namespace();
+        self.namespace_stack.pop();
         format
     }
 
     /// The format of `field`, a field of `owner`, once the containers it reaches are registered,
     /// or `None` if the field is opaque and so left out (see [`Self::get_user_type_format`]).
     ///
-    /// The reference and the registration are made under the same namespace context, so they
+    /// The reference and the registration are made with the same namespace stack, so they
     /// agree. The container being built is not in the registry yet, so the registration cannot
     /// change it.
     ///
@@ -705,8 +681,8 @@ impl RegistryBuilder {
             }
             Err(ReferenceError::Other(err)) => return Err(err),
         };
-        // Register every container that the reference reaches, under the namespace context in
-        // force: the one that `reference_to` named them under.
+        // Register every container that the reference reaches, with the namespace stack with
+        // which `reference_to` named them.
         self.register_reachable(field_shape)?;
         Ok(Some(format))
     }
@@ -718,34 +694,18 @@ impl RegistryBuilder {
             return Err(Error::UntaggedEnum(shape.to_string()));
         }
 
-        let enum_name = self.get_name_with_mappings(shape)?;
+        let (enum_name, variants_namespace) = self.home_name(shape)?;
 
         // Check if already processed using the full namespaced name
         if self.claim(&enum_name, shape)? {
             return Ok(());
         }
 
-        // Register name mapping if it's different from original
-        if enum_name.name != shape.type_identifier {
-            let name = QualifiedTypeName {
-                namespace: enum_name.namespace.clone(),
-                name: shape.type_identifier.to_string(),
-            };
-            self.register_type_mapping(name, enum_name.clone(), shape);
-        }
-
-        // Extract namespace from this enum if it has one
-        let type_level_namespace = extract_namespace_from_shape(shape)?;
-
-        // Handle namespace context for the enum processing
-        self.push_namespace(type_level_namespace);
-
+        self.namespace_stack.push(variants_namespace);
         let variants = self.process_enum_variants(enum_type, shape)?;
         let container = ContainerFormat::Enum(variants, extract_enum_tagging(shape), shape.into());
-        self.check_container_namespace(&enum_name, shape)?;
         self.registry.insert(enum_name, container);
-
-        self.pop_namespace();
+        self.namespace_stack.pop();
         Ok(())
     }
 
@@ -850,55 +810,22 @@ impl RegistryBuilder {
         Ok(VariantFormat::Tuple(formats))
     }
 
-    /// Push a namespace action onto the stack (always pushes something)
-    fn push_namespace(&mut self, action: NamespaceAction) {
-        let context = match action {
-            NamespaceAction::SetContext(ctx) => ctx,
-            NamespaceAction::Inherit => {
-                // Push the current context again (or cleared context if none exists)
-                self.namespace_context_stack
-                    .last()
-                    .cloned()
-                    .unwrap_or_else(NamespaceContext::cleared)
-            }
-        };
-        self.namespace_context_stack.push(context);
-    }
-
-    /// Pop the current namespace context from the stack
-    fn pop_namespace(&mut self) {
-        self.namespace_context_stack.pop();
-    }
-
-    /// Get the current namespace context (top of stack)
-    fn current_namespace_context(&self) -> Option<&NamespaceContext> {
-        match self.namespace_context_stack.last() {
-            Some(ctx) if ctx.is_cleared() => {
-                // This is a "cleared context" marker, so return None
-                None
-            }
-            Some(ctx) => Some(ctx),
-            None => None,
-        }
-    }
-
     /// The format of a reference to `shape` from the container being built.
     ///
     /// Every container that the reference reaches, however deeply it is nested, is named by
-    /// [`Self::get_name_with_mappings`] under the namespace context in force, or under a
-    /// transparent wrapper's own namespace (see [`reference_format`]). That is how the container is
-    /// named when it is registered, by [`Self::register_reachable`] under the same context, so the
-    /// reference names what is registered: an explicit namespace or ROOT pin is the container's
-    /// own, and an unannotated container takes the context's namespace.
+    /// [`Self::home_name`], with the namespace of a transparent wrapper around it on the stack
+    /// (see [`reference_format`]). [`Self::register_reachable`] names the container in the same
+    /// way when it registers it, so the reference names what is registered. Each reach is
+    /// checked against the type's one home.
     fn reference_to(&mut self, shape: &Shape) -> Result<Format, ReferenceError> {
         reference_format(shape, None, &mut |shape, wrapper| {
-            let Some(context) = wrapper else {
-                return self.get_name_with_mappings(shape);
+            let Some(namespace) = wrapper else {
+                return Ok(self.home_name(shape)?.0);
             };
-            self.push_namespace(NamespaceAction::SetContext(context.clone()));
-            let name = self.get_name_with_mappings(shape);
-            self.pop_namespace();
-            name
+            self.namespace_stack.push(namespace.clone());
+            let name = self.home_name(shape);
+            self.namespace_stack.pop();
+            Ok(name?.0)
         })
     }
 
@@ -932,12 +859,12 @@ impl RegistryBuilder {
     /// if it has one, as [`reference_format`] names it.
     fn register_reachable(&mut self, shape: &Shape) -> Result<(), Error> {
         let (shape, wrapper) = strip_transparent(shape)?;
-        let Some(context) = wrapper else {
+        let Some(namespace) = wrapper else {
             return self.register_structure(shape);
         };
-        self.push_namespace(NamespaceAction::SetContext(context));
+        self.namespace_stack.push(namespace);
         let result = self.register_structure(shape);
-        self.pop_namespace();
+        self.namespace_stack.pop();
         result
     }
 
@@ -979,105 +906,6 @@ impl RegistryBuilder {
             }) => self.register_reachable(pointee),
             _ => Ok(()),
         }
-    }
-
-    fn get_name_with_mappings(&mut self, shape: &Shape) -> Result<QualifiedTypeName, Error> {
-        // First check if there's a mapping for this type
-        let base_key = QualifiedTypeName::root(shape.type_identifier.to_string());
-        if let Some(mapping) = self.name_mappings.get(&base_key)
-            && mapping.id == generated_shape(shape).id
-        {
-            return Ok(mapping.renamed.clone());
-        }
-
-        // Get the original name (which includes explicit namespace annotations)
-        let original_name = get_name(shape)?;
-
-        // Check if the type has an explicit namespace annotation (type-level explicit)
-        let has_explicit_namespace = extract_namespace_from_shape(shape)?.is_explicit();
-
-        if has_explicit_namespace {
-            // Type-level explicit namespace annotation overrides everything (including field-level explicit)
-            self.check_namespace_ambiguity(&original_name, true, shape)?;
-            return Ok(original_name);
-        }
-
-        // If no type-level explicit namespace annotation, apply current context if available
-        if let Some(namespace_context) = self.current_namespace_context() {
-            match &namespace_context.namespace {
-                Namespace::Root => {
-                    // Context is explicitly root, use root namespace
-                    let root_name = QualifiedTypeName::root(original_name.name.clone());
-                    self.check_namespace_ambiguity(
-                        &root_name,
-                        namespace_context.is_explicit(),
-                        shape,
-                    )?;
-                    return Ok(root_name);
-                }
-                Namespace::Named(context_ns) => {
-                    // Apply the context namespace
-                    let namespaced_name = QualifiedTypeName::namespaced(
-                        context_ns.clone(),
-                        original_name.name.clone(),
-                    );
-
-                    self.check_namespace_ambiguity(
-                        &namespaced_name,
-                        namespace_context.is_explicit(),
-                        shape,
-                    )?;
-
-                    return Ok(namespaced_name);
-                }
-            }
-        }
-
-        // Fall back to the original name (which will be root if no annotation)
-        Ok(original_name)
-    }
-
-    /// Checks that one Rust type is not placed in two named namespaces where at least one of them
-    /// is inherited, which would leave it unclear which namespace the type belongs in.
-    ///
-    /// Only the same Rust type (compared as generated, so a transparent wrapper counts as the type
-    /// it wraps) can be ambiguous: two different types that share an identifier are simply two
-    /// types, in their own namespaces.
-    fn check_namespace_ambiguity(
-        &mut self,
-        new_name: &QualifiedTypeName,
-        new_has_explicit_namespace: bool,
-        shape: &Shape,
-    ) -> Result<(), Error> {
-        let new_id = generated_shape(shape).id;
-        for (existing_name, existing) in &self.type_namespace_sources {
-            if existing.id == new_id
-                && existing_name.name == new_name.name
-                && existing_name.namespace != new_name.namespace
-                && (!matches!(existing_name.namespace, Namespace::Root)
-                    && !matches!(new_name.namespace, Namespace::Root))
-            {
-                let at_least_one_namespace_inherited =
-                    !new_has_explicit_namespace || !existing.explicit;
-                if at_least_one_namespace_inherited {
-                    return Err(Error::AmbiguousNamespaceInheritance {
-                        type_name: new_name.name.clone(),
-                        existing_namespace: existing_name.namespace.to_string(),
-                        new_namespace: new_name.namespace.to_string(),
-                    });
-                }
-            }
-        }
-
-        self.type_namespace_sources.insert(
-            new_name.clone(),
-            NamespaceSource {
-                id: new_id,
-                explicit: new_has_explicit_namespace,
-            },
-        );
-
-        Ok(())
     }
 }
 
@@ -1177,13 +1005,11 @@ fn get_name(shape: &Shape) -> Result<QualifiedTypeName, Error> {
         ToString::to_string,
     );
 
-    // Apply namespace - only use explicit namespace annotations, no inheritance
-    Ok(match shape_namespace {
-        NamespaceAction::SetContext(ctx) => match &ctx.namespace {
-            Namespace::Root => QualifiedTypeName::root(base_name),
-            Namespace::Named(name) => QualifiedTypeName::namespaced(name.clone(), base_name),
-        },
-        NamespaceAction::Inherit => QualifiedTypeName::root(base_name),
+    // The type's own namespace only. The namespace that an unannotated type inherits is
+    // applied by `RegistryBuilder::home_name`.
+    Ok(QualifiedTypeName {
+        namespace: shape_namespace.unwrap_or(Namespace::Root),
+        name: base_name,
     })
 }
 
@@ -1290,22 +1116,24 @@ fn extract_enum_tagging(shape: &Shape) -> EnumTagging {
     }
 }
 
-fn extract_namespace_from_shape(shape: &Shape) -> Result<NamespaceAction, Error> {
+/// The own `fg::namespace` of `shape`, or `None` if it has none.
+fn extract_namespace_from_shape(shape: &Shape) -> Result<Option<Namespace>, Error> {
     for attr in shape.attributes {
-        if let Some(action) = extract_namespace_from_attr(attr)? {
-            return Ok(action);
+        if let Some(namespace) = extract_namespace_from_attr(attr)? {
+            return Ok(Some(namespace));
         }
     }
-    Ok(NamespaceAction::Inherit)
+    Ok(None)
 }
 
-fn extract_namespace_from_field_attributes(field: &Field) -> Result<NamespaceAction, Error> {
+/// The own `fg::namespace` of `field`, or `None` if it has none.
+fn extract_namespace_from_field_attributes(field: &Field) -> Result<Option<Namespace>, Error> {
     for attr in field.attributes {
-        if let Some(action) = extract_namespace_from_attr(attr)? {
-            return Ok(action);
+        if let Some(namespace) = extract_namespace_from_attr(attr)? {
+            return Ok(Some(namespace));
         }
     }
-    Ok(NamespaceAction::Inherit)
+    Ok(None)
 }
 
 /// Returns the display name for a field, respecting `#[facet(rename = "...")]`.
@@ -1322,12 +1150,12 @@ fn variant_display_name(variant: &facet::Variant) -> String {
     variant.rename.unwrap_or(variant.name).to_string()
 }
 
-/// Extract a namespace action from a single `fg::namespace` extension attribute.
+/// Extract a namespace from a single `fg::namespace` extension attribute.
 ///
-/// - `#[facet(fg::namespace = "MyNs")]` → `SetContext(explicit(Named("MyNs")))`
-/// - `#[facet(fg::namespace)]` (no value) → `SetContext(cleared())`
+/// - `#[facet(fg::namespace = "MyNs")]` → `Some(Named("MyNs"))`
+/// - `#[facet(fg::namespace)]` (no value) → `Some(Root)`
 /// - Any other attribute → `None` (not a namespace attr)
-fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<NamespaceAction>, Error> {
+fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<Namespace>, Error> {
     if attr.ns != Some("fg") || attr.key != "namespace" {
         return Ok(None);
     }
@@ -1344,13 +1172,9 @@ fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<NamespaceAct
             if !VALID_IDENT.is_match(ns_str) {
                 return Err(Error::InvalidNamespaceIdentifier);
             }
-            Ok(Some(NamespaceAction::SetContext(
-                NamespaceContext::explicit(Namespace::Named(ns_str.to_string())),
-            )))
+            Ok(Some(Namespace::Named(ns_str.to_string())))
         }
-        fg::Attr::Namespace(None) => Ok(Some(NamespaceAction::SetContext(
-            NamespaceContext::cleared(),
-        ))),
+        fg::Attr::Namespace(None) => Ok(Some(Namespace::Root)),
         _ => Ok(None),
     }
 }
@@ -1481,9 +1305,8 @@ impl From<ReferenceError> for Error {
     }
 }
 
-/// Names a container, given the namespace context of a transparent wrapper around it, if any.
-type NameOf<'a> =
-    dyn FnMut(&Shape, Option<&NamespaceContext>) -> Result<QualifiedTypeName, Error> + 'a;
+/// Names a container, given the namespace of a transparent wrapper around it, if any.
+type NameOf<'a> = dyn FnMut(&Shape, Option<&Namespace>) -> Result<QualifiedTypeName, Error> + 'a;
 
 /// The [`Format`] of a reference to `shape`, naming every container it reaches with `name_of`.
 ///
@@ -1492,12 +1315,12 @@ type NameOf<'a> =
 /// however deeply a container is nested its name comes from one place.
 ///
 /// A transparent wrapper is referred to as the type it wraps, however long the chain of wrappers.
-/// The innermost wrapper with an `fg::namespace` of its own sets the namespace context for that
-/// type and everything within it, just as a container's own namespace does for its fields, so
-/// `name_of` is given that context (`wrapper`) along with the container to name.
+/// The innermost wrapper with an `fg::namespace` of its own sets the namespace for that type and
+/// everything within it, as a container's own namespace does for its fields, so `name_of` is
+/// given that namespace (`wrapper`) along with the container to name.
 fn reference_format(
     shape: &Shape,
-    wrapper: Option<&NamespaceContext>,
+    wrapper: Option<&Namespace>,
     name_of: &mut NameOf,
 ) -> Result<Format, ReferenceError> {
     let (shape, inner_wrapper) = strip_transparent(shape)?;
