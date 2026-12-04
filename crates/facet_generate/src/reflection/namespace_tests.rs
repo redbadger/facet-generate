@@ -3233,3 +3233,305 @@ fn ignored_field_namespace_is_not_parsed() {
 
     insta::assert_snapshot!(reflect!(NamedField).unwrap_err(), @"failed to add type NamedField: invalid namespace identifier");
 }
+
+// One home for each type (#306). Each type is registered in one namespace only. The namespace
+// does not depend on the order of `add_type`, and a type that is reached in two namespaces is an
+// error.
+mod one_home {
+    use facet::Facet;
+
+    use crate as fg;
+    use crate::{
+        Registry,
+        error::Error,
+        reflection::{
+            RegistryBuilder,
+            format::{Format, QualifiedTypeName},
+        },
+    };
+
+    /// The registry of `T` and then `U`, added in that order.
+    fn add_two<'a, T: Facet<'a>, U: Facet<'a>>() -> Result<Registry, Error> {
+        RegistryBuilder::new()
+            .add_type::<T>()?
+            .add_type::<U>()?
+            .build()
+    }
+
+    /// The registry keys, as `namespace::name`.
+    fn keys(registry: &Registry) -> Vec<String> {
+        registry.keys().map(ToString::to_string).collect()
+    }
+
+    /// The case of #306: a renamed type that a namespaced type holds. Each order of `add_type`
+    /// gives the same error.
+    #[test]
+    #[ignore = "#306"]
+    fn a_renamed_type_reached_from_root_and_a_namespace_is_an_error_in_either_order() {
+        #[derive(Facet)]
+        #[facet(rename = "Kid")]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct Holder {
+            c: Child,
+        }
+
+        let child_first = add_two::<Child, Holder>().unwrap_err();
+        let holder_first = add_two::<Holder, Child>().unwrap_err();
+        assert_eq!(child_first, holder_first);
+    }
+
+    /// An unannotated type that is reached from ROOT and from a namespace is an error, in each
+    /// order of `add_type` and in one walk.
+    #[test]
+    #[ignore = "#306"]
+    fn an_unannotated_type_reached_from_root_and_a_namespace_is_an_error_in_either_order() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct ApiHolder {
+            c: Child,
+        }
+
+        #[derive(Facet)]
+        struct RootHolder {
+            c: Child,
+        }
+
+        #[derive(Facet)]
+        struct Both {
+            api: ApiHolder,
+            root: RootHolder,
+        }
+
+        let root_first = add_two::<RootHolder, ApiHolder>().unwrap_err();
+        let api_first = add_two::<ApiHolder, RootHolder>().unwrap_err();
+        assert_eq!(root_first, api_first);
+
+        let one_walk = RegistryBuilder::new().add_type::<Both>().unwrap_err();
+        assert_eq!(one_walk, root_first);
+    }
+
+    /// One instance of a generic type that is reached from two namespaces is an error, and each
+    /// order of `add_type` gives the same error.
+    #[test]
+    #[ignore = "#306"]
+    fn a_generic_instance_reached_from_two_namespaces_is_an_error_in_either_order() {
+        #[derive(Facet)]
+        struct Generic<T> {
+            value: T,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "a")]
+        struct HolderA {
+            g: Generic<u8>,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "b")]
+        struct HolderB {
+            g: Generic<u8>,
+        }
+
+        let a_first = add_two::<HolderA, HolderB>().unwrap_err();
+        let b_first = add_two::<HolderB, HolderA>().unwrap_err();
+        assert_eq!(a_first, b_first);
+    }
+
+    /// A transparent wrapper with its own namespace puts the type it wraps in that namespace. A
+    /// direct reach of the same type from ROOT is an error, in each order.
+    #[test]
+    #[ignore = "#306"]
+    fn a_wrapper_namespace_and_a_direct_reach_from_root_are_an_error_in_either_order() {
+        #[derive(Facet)]
+        struct Leaf {
+            id: u32,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent, fg::namespace = "wrappers")]
+        struct Wrapper(Leaf);
+
+        #[derive(Facet)]
+        struct Wrapped {
+            w: Wrapper,
+        }
+
+        #[derive(Facet)]
+        struct Direct {
+            l: Leaf,
+        }
+
+        let wrapped_first = add_two::<Wrapped, Direct>().unwrap_err();
+        let direct_first = add_two::<Direct, Wrapped>().unwrap_err();
+        assert_eq!(wrapped_first, direct_first);
+    }
+
+    /// After `add_type`, `format_of` names a type in the namespace that it inherits, with its
+    /// rename applied.
+    #[test]
+    #[ignore = "#306"]
+    fn format_of_gives_the_inherited_namespace_after_add_type() {
+        #[derive(Facet)]
+        struct Plain {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(rename = "Kid")]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct Holder {
+            plain: Plain,
+            child: Child,
+        }
+
+        let builder = RegistryBuilder::new().add_type::<Holder>().unwrap();
+        assert_eq!(
+            builder.format_of::<Plain>().unwrap(),
+            Format::TypeName(QualifiedTypeName::namespaced(
+                "api".to_string(),
+                "Plain".to_string()
+            ))
+        );
+        assert_eq!(
+            builder.format_of::<Child>().unwrap(),
+            Format::TypeName(QualifiedTypeName::namespaced(
+                "api".to_string(),
+                "Kid".to_string()
+            ))
+        );
+    }
+
+    /// A recursive type and two mutually recursive types in an inherited namespace are each
+    /// registered once, in that namespace.
+    #[test]
+    fn recursion_in_an_inherited_namespace_registers_each_type_once() {
+        #[derive(Facet)]
+        struct Node {
+            next: Option<Box<Node>>,
+        }
+
+        #[derive(Facet)]
+        struct Ping {
+            pong: Option<Box<Pong>>,
+        }
+
+        #[derive(Facet)]
+        struct Pong {
+            pings: Vec<Ping>,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct Holder {
+            node: Node,
+            ping: Ping,
+        }
+
+        let registry = add_two::<Holder, Holder>().unwrap();
+        assert_eq!(
+            keys(&registry),
+            ["api::Holder", "api::Node", "api::Ping", "api::Pong"]
+        );
+    }
+
+    /// A type that two holders reach in the same namespace, one through its own namespace and one
+    /// through a field namespace, is registered once.
+    #[test]
+    fn a_type_reached_twice_in_one_namespace_is_registered_once() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct ApiHolder {
+            c: Child,
+        }
+
+        #[derive(Facet)]
+        struct RootHolder {
+            #[facet(fg::namespace = "api")]
+            c: Child,
+        }
+
+        for registry in [
+            add_two::<ApiHolder, RootHolder>().unwrap(),
+            add_two::<RootHolder, ApiHolder>().unwrap(),
+        ] {
+            assert_eq!(
+                keys(&registry),
+                ["ROOT::RootHolder", "api::ApiHolder", "api::Child"]
+            );
+        }
+    }
+
+    /// A `type_tag` names a type in ROOT, and ignores the type's own namespace. The fields of the
+    /// type still take that namespace.
+    #[test]
+    fn a_type_tag_ignores_the_types_own_namespace() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(type_tag = "Tagged", fg::namespace = "own")]
+        struct Original {
+            child: Child,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct Holder {
+            tagged: Original,
+        }
+
+        let registry = add_two::<Holder, Original>().unwrap();
+        insta::assert_yaml_snapshot!(registry, @"
+        ? namespace: ROOT
+          name: Tagged
+        : STRUCT:
+            - - child:
+                  - TYPENAME:
+                      namespace:
+                        NAMED: own
+                      name: Child
+                  - []
+            - []
+        ? namespace:
+            NAMED: api
+          name: Holder
+        : STRUCT:
+            - - tagged:
+                  - TYPENAME:
+                      namespace: ROOT
+                      name: Tagged
+                  - []
+            - []
+        ? namespace:
+            NAMED: own
+          name: Child
+        : STRUCT:
+            - - a:
+                  - U8
+                  - []
+            - []
+        ");
+    }
+}
