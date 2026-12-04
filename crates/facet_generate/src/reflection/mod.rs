@@ -185,11 +185,6 @@ const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[fa
     to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or \
     `#[facet(opaque)]`";
 
-/// Whether the type of `field` is `()`.
-fn is_unit_field(field: &Field) -> bool {
-    field.shape().type_identifier == "()"
-}
-
 /// The type a shape is generated as.
 ///
 /// A transparent wrapper is generated as the type it wraps, under that type's name, so the two
@@ -662,8 +657,7 @@ impl RegistryBuilder {
     /// The format of `field`, a field of `owner` at `position`, or `None` if the field is left
     /// out.
     ///
-    /// The tests occur in this order: `skip`, then `fg::bytes`, then the `()` payload of a
-    /// newtype variant, then the format of the field type.
+    /// The tests occur in this order: `skip`, then `fg::bytes`, then the format of the field type.
     fn field_value(
         &mut self,
         owner: FieldOwner,
@@ -675,11 +669,6 @@ impl RegistryBuilder {
         }
         if let Some(value) = bytes_attribute_format(field) {
             return Ok(Some(value));
-        }
-        // A `()` payload of a newtype variant gets no namespace and no registration. The caller
-        // makes it a newtype of `Format::Unit`.
-        if position == FieldPosition::NewTypeVariant && is_unit_field(field) {
-            return Ok(Some(Format::Unit));
         }
         // An ignored `fg::namespace` is never parsed, so a malformed one gives no error.
         if !position.obeys_field_namespace(field) {
@@ -821,14 +810,12 @@ impl RegistryBuilder {
             .positional_fields(owner, variant.data.fields, FieldPosition::NewTypeVariant)?
             .pop();
         Ok(match payload {
-            // A `()` payload is a newtype of `Format::Unit`.
-            Some(Format::Unit) if is_unit_field(&variant.data.fields[0]) => {
-                VariantFormat::NewType(Box::new(Format::Unit))
-            }
             // A skipped or opaque payload, left out as a struct field would be, makes this a unit
             // variant. serde also writes and reads a newtype variant with a skipped payload as a
-            // unit variant. Any other payload of format `Format::Unit` does the same.
-            None | Some(Format::Unit) => VariantFormat::Unit,
+            // unit variant.
+            None => VariantFormat::Unit,
+            // Any other payload makes a newtype variant, also a payload of format `Format::Unit`
+            // such as `()` or `Box<()>`. serde writes each of them as a newtype variant.
             Some(format) => VariantFormat::NewType(Box::new(format)),
         })
     }
