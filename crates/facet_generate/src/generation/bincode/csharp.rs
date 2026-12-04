@@ -473,12 +473,12 @@ impl<'a> Scope<'a> {
 
     /// `UuidSerde` is emitted into every module's own namespace.
     fn uuid_serde(&self) -> String {
-        self.helper_target("UuidSerde", &namespace_name(self.cfg.module_name()))
+        self.helper_target("UuidSerde", &naming::namespace_name(self.cfg.module_name()))
     }
 
     /// `CharSerde` is emitted into every module's own namespace.
     fn char_serde(&self) -> String {
-        self.helper_target("CharSerde", &namespace_name(self.cfg.module_name()))
+        self.helper_target("CharSerde", &naming::namespace_name(self.cfg.module_name()))
     }
 }
 
@@ -1252,15 +1252,6 @@ fn option_deserialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> &'sta
 // ---------------------------------------------------------------------------
 // Type rendering helpers
 // ---------------------------------------------------------------------------
-
-/// Converts a dotted namespace string into `PascalCase` C# namespace segments.
-fn namespace_name(namespace: &str) -> String {
-    namespace
-        .split('.')
-        .map(str::to_upper_camel_case)
-        .collect::<Vec<_>>()
-        .join(".")
-}
 
 /// Returns `true` for C# value types (structs, primitives, tuples, and C-style
 /// enums) that use `SerializeOption` / `DeserializeOption` rather than the

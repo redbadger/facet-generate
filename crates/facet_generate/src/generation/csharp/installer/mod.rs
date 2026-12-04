@@ -327,7 +327,7 @@ impl Installer {
                     format_args!(
                         "the builtin `{builtin}`, which the generated code writes unqualified, \
                          so every module in `{}` would find the namespace instead",
-                        namespace_name(&self.package_name)
+                        naming::namespace_name(&self.package_name)
                     ),
                     Fix::ChooseNamespace,
                 )
@@ -460,7 +460,7 @@ impl Installer {
             }
         }
         for p in planned {
-            let namespace = namespace_name(p.config.module_name());
+            let namespace = naming::namespace_name(p.config.module_name());
             for name in p.registry.keys() {
                 declarations.insert(
                     format!("{namespace}.{}", name.name.to_upper_camel_case()),
@@ -512,11 +512,11 @@ impl Installer {
             if path.starts_with("global::") {
                 continue;
             }
-            let path = namespace_name(path);
+            let path = naming::namespace_name(path);
             let first = path.split('.').next().unwrap_or(&path);
             let subject = format!(
                 "`{}` refers to {} as `{path}.{}`, whose first segment is `{first}`",
-                namespace_name(config.module_name()),
+                naming::namespace_name(config.module_name()),
                 TypeName(&reference),
                 qualified.name.to_upper_camel_case(),
             );
@@ -919,20 +919,11 @@ fn namespaces<'c>(
             Namespace::Root => None,
             Namespace::Named(namespace) => Some((
                 namespace.as_str(),
-                namespace_name(config.module_name()),
+                naming::namespace_name(config.module_name()),
                 namespace.to_upper_camel_case(),
             )),
         })
         .collect()
-}
-
-/// The C# spelling of the dotted module name `name`, as the emitter declares
-/// and qualifies it: each segment in `UpperCamelCase`.
-fn namespace_name(name: &str) -> String {
-    name.split('.')
-        .map(str::to_upper_camel_case)
-        .collect::<Vec<_>>()
-        .join(".")
 }
 
 /// A CLR path and each of its namespace/type prefixes, at segment boundaries.
