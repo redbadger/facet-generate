@@ -157,6 +157,7 @@ fn struct_with_fields_of_primitive_types() {
     struct StructWithFields {
         /// unit type
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         /// boolean
         bool: bool,
         i8: i8,
@@ -183,6 +184,7 @@ fn struct_with_fields_of_primitive_types() {
     public struct StructWithFields {
         /// unit type
         public var unit: Void
+        public var phantom: Void
         /// boolean
         public var bool: Bool
         public var i8: Int8
@@ -200,8 +202,9 @@ fn struct_with_fields_of_primitive_types() {
         public var char: Character
         public var string: String
 
-        public init(unit: Void, bool: Bool, i8: Int8, i16: Int16, i32: Int32, i64: Int64, i128: Int128, u8: UInt8, u16: UInt16, u32: UInt32, u64: UInt64, u128: UInt128, f32: Float, f64: Double, char: Character, string: String) {
+        public init(unit: Void, phantom: Void, bool: Bool, i8: Int8, i16: Int16, i32: Int32, i64: Int64, i128: Int128, u8: UInt8, u16: UInt16, u32: UInt32, u64: UInt64, u128: UInt128, f32: Float, f64: Double, char: Character, string: String) {
             self.unit = unit
+            self.phantom = phantom
             self.bool = bool
             self.i8 = i8
             self.i16 = i16

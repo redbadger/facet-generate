@@ -1409,6 +1409,48 @@ pub mod empty_tuples {
 }
 
 // ---------------------------------------------------------------------------
+// `PhantomData`: shared by the runtime tests (#336).
+//
+// serde writes a `PhantomData` as it writes `()`: `null` in JSON and no bytes
+// in Bincode. So the generated code declares each `PhantomData` as the unit
+// type of the language, as it declares the `()` beside it.
+// ---------------------------------------------------------------------------
+
+pub mod phantom_data {
+    use std::marker::PhantomData;
+
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub unit: (),
+        pub phantom: PhantomData<u8>,
+        pub events: Vec<Event>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Event {
+        A(PhantomData<u8>),
+        Kept(u8),
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    pub fn sample() -> Holder {
+        Holder {
+            unit: (),
+            phantom: PhantomData,
+            events: vec![Event::A(PhantomData), Event::Kept(7)],
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Skipped variants: shared by the runtime tests (#332).
 //
 // serde does not use the same variant index on the two sides of the wire

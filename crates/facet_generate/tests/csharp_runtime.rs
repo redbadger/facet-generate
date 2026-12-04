@@ -2295,6 +2295,66 @@ Console.WriteLine("Empty tuples roundtrip: PASSED");
     dotnet_run(&dir);
 }
 
+/// A `PhantomData` field and payload round trip through Bincode, which writes
+/// no bytes for a `PhantomData`. So C# declares each as `Unit`, as it declares
+/// the `()` beside it (#336).
+#[test]
+fn test_csharp_bincode_runtime_on_phantom_data() {
+    use common::phantom_data::{get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Example;
+using Facet.Runtime.Serde;
+
+static void Assert(bool condition, string message)
+{{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}}
+
+byte[] input = {bytes};
+var value = Holder.BincodeDeserialize(input);
+Assert(value.Events.Count == 2, "events");
+Assert(value.Events[0] is Event.A, "PhantomData variant");
+Assert(value.Events[1] is Event.Kept {{ Value: 7 }}, "newtype variant");
+// `default` is a value of any type, so this checks that each is a `Unit`.
+Unit[] units = {{ value.Unit, value.Phantom, ((Event.A)value.Events[0]).Value }};
+Assert(units.Length == 3, "units");
+Assert(input.SequenceEqual(value.BincodeSerialize()), "decoded value did not roundtrip");
+
+var expected = new Holder
+{{
+    Unit = default,
+    Phantom = default,
+    Events = new ObservableCollection<Event> {{ new Event.A(default), new Event.Kept(7) }},
+}};
+Assert(input.SequenceEqual(expected.BincodeSerialize()), "built value did not serialize to Rust's bytes");
+
+Console.WriteLine("PhantomData roundtrip: PASSED");
+"#,
+            bytes = quote_bytes(&reference),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332). `Level` and `Mode`
@@ -2416,6 +2476,68 @@ var expected = new Holder
     Empty = new Empty(),
     Skipped = new Skipped(),
     Variants = new ObservableCollection<Remnant> { new Remnant.Gone(), new Remnant.Kept(7) },
+};
+Console.WriteLine("JSON:" + value.JsonSerialize());
+Console.WriteLine("JSON:" + expected.JsonSerialize());
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// A `PhantomData` field and payload round trip through JSON, which writes
+/// `null` for a `PhantomData`, as `serde_json` does. So C# declares each as
+/// `Unit`, as it declares the `()` beside it (#336).
+#[test]
+fn test_csharp_json_runtime_on_phantom_data() {
+    use common::phantom_data::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.Collections.ObjectModel;
+using System.IO;
+using Example;
+using Facet.Runtime.Json;
+using Facet.Runtime.Serde;
+
+static void Assert(bool condition, string message)
+{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}
+
+var value = Holder.JsonDeserialize(File.ReadAllText("input.json"));
+Assert(value.Events.Count == 2, "events");
+Assert(value.Events[0] is Event.A, "PhantomData variant");
+Assert(value.Events[1] is Event.Kept { Value: 7 }, "newtype variant");
+// `default` is a value of any type, so this checks that each is a `Unit`.
+Unit[] units = { value.Unit, value.Phantom, ((Event.A)value.Events[0]).Value };
+Assert(units.Length == 3, "units");
+
+var expected = new Holder
+{
+    Unit = default,
+    Phantom = default,
+    Events = new ObservableCollection<Event> { new Event.A(default), new Event.Kept(7) },
 };
 Console.WriteLine("JSON:" + value.JsonSerialize());
 Console.WriteLine("JSON:" + expected.JsonSerialize());

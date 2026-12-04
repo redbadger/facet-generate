@@ -2190,6 +2190,67 @@ fn tuple_variant_with_every_field_skipped_stays_empty_tuple() {
     );
 }
 
+/// serde writes a `PhantomData` as it writes `()`: `null` in JSON and no bytes in Bincode. So the
+/// registry must give a `PhantomData` as a unit, and not as a unit struct (#336).
+#[test]
+fn serde_writes_phantom_data_as_a_unit() {
+    use std::marker::PhantomData;
+
+    #[derive(Facet, serde::Serialize)]
+    struct Holder {
+        kept: u8,
+        phantom: PhantomData<u8>,
+    }
+
+    #[derive(Facet, serde::Serialize)]
+    struct A(PhantomData<u8>);
+
+    #[derive(Facet, serde::Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        A(PhantomData<u8>),
+        Tuple(u8, PhantomData<u8>),
+        Struct { phantom: PhantomData<u8> },
+    }
+
+    let holder = Holder {
+        kept: 7,
+        phantom: PhantomData,
+    };
+    let tuple = Event::Tuple(7, PhantomData);
+    let structure = Event::Struct {
+        phantom: PhantomData,
+    };
+
+    assert_eq!(
+        serde_json::to_string(&holder).unwrap(),
+        r#"{"kept":7,"phantom":null}"#
+    );
+    assert_eq!(serde_json::to_string(&A(PhantomData)).unwrap(), "null");
+    assert_eq!(
+        serde_json::to_string(&Event::A(PhantomData)).unwrap(),
+        r#"{"A":null}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&tuple).unwrap(),
+        r#"{"Tuple":[7,null]}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&structure).unwrap(),
+        r#"{"Struct":{"phantom":null}}"#
+    );
+
+    assert_eq!(bincode::serialize(&holder).unwrap(), [7]);
+    assert_eq!(bincode::serialize(&A(PhantomData)).unwrap(), [0u8; 0]);
+    assert_eq!(
+        bincode::serialize(&Event::A(PhantomData)).unwrap(),
+        [0, 0, 0, 0]
+    );
+    assert_eq!(bincode::serialize(&tuple).unwrap(), [1, 0, 0, 0, 7]);
+    assert_eq!(bincode::serialize(&structure).unwrap(), [2, 0, 0, 0]);
+}
+
 #[test]
 fn tuple_struct_and_variant_with_one_field_left_stay_tuples() {
     #[derive(Facet)]

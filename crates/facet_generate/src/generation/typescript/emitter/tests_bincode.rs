@@ -205,6 +205,7 @@ fn struct_with_fields_of_primitive_types() {
     #[derive(Facet)]
     struct StructWithFields {
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         bool: bool,
         i8: i8,
         i16: i16,
@@ -227,11 +228,12 @@ fn struct_with_fields_of_primitive_types() {
 
 
     export class StructWithFields {
-        constructor (public unit: unit, public bool: bool, public i8: int8, public i16: int16, public i32: int32, public i64: int64, public i128: int128, public u8: uint8, public u16: uint16, public u32: uint32, public u64: uint64, public u128: uint128, public f32: float32, public f64: float64, public char: char, public string: str) {
+        constructor (public unit: unit, public phantom: unit, public bool: bool, public i8: int8, public i16: int16, public i32: int32, public i64: int64, public i128: int128, public u8: uint8, public u16: uint16, public u32: uint32, public u64: uint64, public u128: uint128, public f32: float32, public f64: float64, public char: char, public string: str) {
         }
 
         public serialize(serializer: Serializer): void {
             serializer.serializeUnit(this.unit);
+            serializer.serializeUnit(this.phantom);
             serializer.serializeBool(this.bool);
             serializer.serializeI8(this.i8);
             serializer.serializeI16(this.i16);
@@ -251,6 +253,7 @@ fn struct_with_fields_of_primitive_types() {
 
         static deserialize(deserializer: Deserializer): StructWithFields {
             const unit = deserializer.deserializeUnit();
+            const phantom = deserializer.deserializeUnit();
             const bool = deserializer.deserializeBool();
             const i8 = deserializer.deserializeI8();
             const i16 = deserializer.deserializeI16();
@@ -266,7 +269,7 @@ fn struct_with_fields_of_primitive_types() {
             const f64 = deserializer.deserializeF64();
             const char = readChar(deserializer);
             const string = deserializer.deserializeStr();
-            return new StructWithFields(unit,bool,i8,i16,i32,i64,i128,u8,u16,u32,u64,u128,f32,f64,char,string);
+            return new StructWithFields(unit,phantom,bool,i8,i16,i32,i64,i128,u8,u16,u32,u64,u128,f32,f64,char,string);
         }
     }
     ");

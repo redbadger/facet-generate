@@ -290,6 +290,7 @@ fn struct_with_fields_of_primitive_types() {
     #[allow(clippy::struct_field_names)]
     struct StructWithFields {
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         bool: bool,
         i8: i8,
         i16: i16,
@@ -315,6 +316,9 @@ fn struct_with_fields_of_primitive_types() {
         [property: JsonPropertyName("unit")]
         [ObservableProperty]
         private Unit _unit;
+        [property: JsonPropertyName("phantom")]
+        [ObservableProperty]
+        private Unit _phantom;
         [property: JsonPropertyName("bool")]
         [ObservableProperty]
         private bool _bool;
@@ -374,21 +378,22 @@ fn struct_with_fields_of_primitive_types() {
 
     public sealed class StructWithFieldsJsonConverter : JsonConverter<StructWithFields> {
         private static readonly JsonConverter<Unit> _0 = FacetJson.Unit;
-        private static readonly JsonConverter<bool> _1 = FacetJson.Bool;
-        private static readonly JsonConverter<sbyte> _2 = FacetJson.I8;
-        private static readonly JsonConverter<short> _3 = FacetJson.I16;
-        private static readonly JsonConverter<int> _4 = FacetJson.I32;
-        private static readonly JsonConverter<long> _5 = FacetJson.I64;
-        private static readonly JsonConverter<Int128> _6 = FacetJson.I128;
-        private static readonly JsonConverter<byte> _7 = FacetJson.U8;
-        private static readonly JsonConverter<ushort> _8 = FacetJson.U16;
-        private static readonly JsonConverter<uint> _9 = FacetJson.U32;
-        private static readonly JsonConverter<ulong> _10 = FacetJson.U64;
-        private static readonly JsonConverter<UInt128> _11 = FacetJson.U128;
-        private static readonly JsonConverter<float> _12 = FacetJson.F32;
-        private static readonly JsonConverter<double> _13 = FacetJson.F64;
-        private static readonly JsonConverter<string> _14 = new JsonCharConverter();
-        private static readonly JsonConverter<string> _15 = FacetJson.Str;
+        private static readonly JsonConverter<Unit> _1 = FacetJson.Unit;
+        private static readonly JsonConverter<bool> _2 = FacetJson.Bool;
+        private static readonly JsonConverter<sbyte> _3 = FacetJson.I8;
+        private static readonly JsonConverter<short> _4 = FacetJson.I16;
+        private static readonly JsonConverter<int> _5 = FacetJson.I32;
+        private static readonly JsonConverter<long> _6 = FacetJson.I64;
+        private static readonly JsonConverter<Int128> _7 = FacetJson.I128;
+        private static readonly JsonConverter<byte> _8 = FacetJson.U8;
+        private static readonly JsonConverter<ushort> _9 = FacetJson.U16;
+        private static readonly JsonConverter<uint> _10 = FacetJson.U32;
+        private static readonly JsonConverter<ulong> _11 = FacetJson.U64;
+        private static readonly JsonConverter<UInt128> _12 = FacetJson.U128;
+        private static readonly JsonConverter<float> _13 = FacetJson.F32;
+        private static readonly JsonConverter<double> _14 = FacetJson.F64;
+        private static readonly JsonConverter<string> _15 = new JsonCharConverter();
+        private static readonly JsonConverter<string> _16 = FacetJson.Str;
 
         public override bool HandleNull => true;
 
@@ -397,36 +402,38 @@ fn struct_with_fields_of_primitive_types() {
             FacetJson.StartObject(ref reader, "StructWithFields");
             Unit f0 = default!;
             var has0 = false;
-            bool f1 = default!;
+            Unit f1 = default!;
             var has1 = false;
-            sbyte f2 = default!;
+            bool f2 = default!;
             var has2 = false;
-            short f3 = default!;
+            sbyte f3 = default!;
             var has3 = false;
-            int f4 = default!;
+            short f4 = default!;
             var has4 = false;
-            long f5 = default!;
+            int f5 = default!;
             var has5 = false;
-            Int128 f6 = default!;
+            long f6 = default!;
             var has6 = false;
-            byte f7 = default!;
+            Int128 f7 = default!;
             var has7 = false;
-            ushort f8 = default!;
+            byte f8 = default!;
             var has8 = false;
-            uint f9 = default!;
+            ushort f9 = default!;
             var has9 = false;
-            ulong f10 = default!;
+            uint f10 = default!;
             var has10 = false;
-            UInt128 f11 = default!;
+            ulong f11 = default!;
             var has11 = false;
-            float f12 = default!;
+            UInt128 f12 = default!;
             var has12 = false;
-            double f13 = default!;
+            float f13 = default!;
             var has13 = false;
-            string f14 = default!;
+            double f14 = default!;
             var has14 = false;
             string f15 = default!;
             var has15 = false;
+            string f16 = default!;
+            var has16 = false;
             while (FacetJson.NextField(ref reader, out var key))
             {
                 switch (key)
@@ -435,65 +442,69 @@ fn struct_with_fields_of_primitive_types() {
                         f0 = FacetJson.Read(_0, ref reader, options);
                         has0 = true;
                         break;
-                    case "bool":
+                    case "phantom":
                         f1 = FacetJson.Read(_1, ref reader, options);
                         has1 = true;
                         break;
-                    case "i8":
+                    case "bool":
                         f2 = FacetJson.Read(_2, ref reader, options);
                         has2 = true;
                         break;
-                    case "i16":
+                    case "i8":
                         f3 = FacetJson.Read(_3, ref reader, options);
                         has3 = true;
                         break;
-                    case "i32":
+                    case "i16":
                         f4 = FacetJson.Read(_4, ref reader, options);
                         has4 = true;
                         break;
-                    case "i64":
+                    case "i32":
                         f5 = FacetJson.Read(_5, ref reader, options);
                         has5 = true;
                         break;
-                    case "i128":
+                    case "i64":
                         f6 = FacetJson.Read(_6, ref reader, options);
                         has6 = true;
                         break;
-                    case "u8":
+                    case "i128":
                         f7 = FacetJson.Read(_7, ref reader, options);
                         has7 = true;
                         break;
-                    case "u16":
+                    case "u8":
                         f8 = FacetJson.Read(_8, ref reader, options);
                         has8 = true;
                         break;
-                    case "u32":
+                    case "u16":
                         f9 = FacetJson.Read(_9, ref reader, options);
                         has9 = true;
                         break;
-                    case "u64":
+                    case "u32":
                         f10 = FacetJson.Read(_10, ref reader, options);
                         has10 = true;
                         break;
-                    case "u128":
+                    case "u64":
                         f11 = FacetJson.Read(_11, ref reader, options);
                         has11 = true;
                         break;
-                    case "f32":
+                    case "u128":
                         f12 = FacetJson.Read(_12, ref reader, options);
                         has12 = true;
                         break;
-                    case "f64":
+                    case "f32":
                         f13 = FacetJson.Read(_13, ref reader, options);
                         has13 = true;
                         break;
-                    case "char":
+                    case "f64":
                         f14 = FacetJson.Read(_14, ref reader, options);
                         has14 = true;
                         break;
-                    case "string":
+                    case "char":
                         f15 = FacetJson.Read(_15, ref reader, options);
                         has15 = true;
+                        break;
+                    case "string":
+                        f16 = FacetJson.Read(_16, ref reader, options);
+                        has16 = true;
                         break;
                     default:
                         reader.Skip();
@@ -503,21 +514,22 @@ fn struct_with_fields_of_primitive_types() {
             return new StructWithFields
             {
                 Unit = FacetJson.Required(has0, f0, "unit", "StructWithFields"),
-                Bool = FacetJson.Required(has1, f1, "bool", "StructWithFields"),
-                I8 = FacetJson.Required(has2, f2, "i8", "StructWithFields"),
-                I16 = FacetJson.Required(has3, f3, "i16", "StructWithFields"),
-                I32 = FacetJson.Required(has4, f4, "i32", "StructWithFields"),
-                I64 = FacetJson.Required(has5, f5, "i64", "StructWithFields"),
-                I128 = FacetJson.Required(has6, f6, "i128", "StructWithFields"),
-                U8 = FacetJson.Required(has7, f7, "u8", "StructWithFields"),
-                U16 = FacetJson.Required(has8, f8, "u16", "StructWithFields"),
-                U32 = FacetJson.Required(has9, f9, "u32", "StructWithFields"),
-                U64 = FacetJson.Required(has10, f10, "u64", "StructWithFields"),
-                U128 = FacetJson.Required(has11, f11, "u128", "StructWithFields"),
-                F32 = FacetJson.Required(has12, f12, "f32", "StructWithFields"),
-                F64 = FacetJson.Required(has13, f13, "f64", "StructWithFields"),
-                Char = FacetJson.Required(has14, f14, "char", "StructWithFields"),
-                String = FacetJson.Required(has15, f15, "string", "StructWithFields"),
+                Phantom = FacetJson.Required(has1, f1, "phantom", "StructWithFields"),
+                Bool = FacetJson.Required(has2, f2, "bool", "StructWithFields"),
+                I8 = FacetJson.Required(has3, f3, "i8", "StructWithFields"),
+                I16 = FacetJson.Required(has4, f4, "i16", "StructWithFields"),
+                I32 = FacetJson.Required(has5, f5, "i32", "StructWithFields"),
+                I64 = FacetJson.Required(has6, f6, "i64", "StructWithFields"),
+                I128 = FacetJson.Required(has7, f7, "i128", "StructWithFields"),
+                U8 = FacetJson.Required(has8, f8, "u8", "StructWithFields"),
+                U16 = FacetJson.Required(has9, f9, "u16", "StructWithFields"),
+                U32 = FacetJson.Required(has10, f10, "u32", "StructWithFields"),
+                U64 = FacetJson.Required(has11, f11, "u64", "StructWithFields"),
+                U128 = FacetJson.Required(has12, f12, "u128", "StructWithFields"),
+                F32 = FacetJson.Required(has13, f13, "f32", "StructWithFields"),
+                F64 = FacetJson.Required(has14, f14, "f64", "StructWithFields"),
+                Char = FacetJson.Required(has15, f15, "char", "StructWithFields"),
+                String = FacetJson.Required(has16, f16, "string", "StructWithFields"),
             };
         }
 
@@ -525,21 +537,22 @@ fn struct_with_fields_of_primitive_types() {
         {
             writer.WriteStartObject();
             FacetJson.WriteField(writer, "unit", _0, value.Unit, options);
-            FacetJson.WriteField(writer, "bool", _1, value.Bool, options);
-            FacetJson.WriteField(writer, "i8", _2, value.I8, options);
-            FacetJson.WriteField(writer, "i16", _3, value.I16, options);
-            FacetJson.WriteField(writer, "i32", _4, value.I32, options);
-            FacetJson.WriteField(writer, "i64", _5, value.I64, options);
-            FacetJson.WriteField(writer, "i128", _6, value.I128, options);
-            FacetJson.WriteField(writer, "u8", _7, value.U8, options);
-            FacetJson.WriteField(writer, "u16", _8, value.U16, options);
-            FacetJson.WriteField(writer, "u32", _9, value.U32, options);
-            FacetJson.WriteField(writer, "u64", _10, value.U64, options);
-            FacetJson.WriteField(writer, "u128", _11, value.U128, options);
-            FacetJson.WriteField(writer, "f32", _12, value.F32, options);
-            FacetJson.WriteField(writer, "f64", _13, value.F64, options);
-            FacetJson.WriteField(writer, "char", _14, value.Char, options);
-            FacetJson.WriteField(writer, "string", _15, value.String, options);
+            FacetJson.WriteField(writer, "phantom", _1, value.Phantom, options);
+            FacetJson.WriteField(writer, "bool", _2, value.Bool, options);
+            FacetJson.WriteField(writer, "i8", _3, value.I8, options);
+            FacetJson.WriteField(writer, "i16", _4, value.I16, options);
+            FacetJson.WriteField(writer, "i32", _5, value.I32, options);
+            FacetJson.WriteField(writer, "i64", _6, value.I64, options);
+            FacetJson.WriteField(writer, "i128", _7, value.I128, options);
+            FacetJson.WriteField(writer, "u8", _8, value.U8, options);
+            FacetJson.WriteField(writer, "u16", _9, value.U16, options);
+            FacetJson.WriteField(writer, "u32", _10, value.U32, options);
+            FacetJson.WriteField(writer, "u64", _11, value.U64, options);
+            FacetJson.WriteField(writer, "u128", _12, value.U128, options);
+            FacetJson.WriteField(writer, "f32", _13, value.F32, options);
+            FacetJson.WriteField(writer, "f64", _14, value.F64, options);
+            FacetJson.WriteField(writer, "char", _15, value.Char, options);
+            FacetJson.WriteField(writer, "string", _16, value.String, options);
             writer.WriteEndObject();
         }
     }

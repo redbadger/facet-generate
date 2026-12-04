@@ -18,11 +18,53 @@ use crate::{
     },
 };
 
+/// Calls `f` for each top-level format in `registry`, with the name of the container that holds it
+/// and its location in that container.
+fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, String, &Format)) {
+    for (container_name, container) in registry {
+        match container {
+            ContainerFormat::UnitStruct(_) => {}
+            ContainerFormat::NewTypeStruct(format, _) => f(container_name, "0".to_string(), format),
+            ContainerFormat::TupleStruct(formats, _) => {
+                for (index, format) in formats.iter().enumerate() {
+                    f(container_name, index.to_string(), format);
+                }
+            }
+            ContainerFormat::Struct(fields, _) => {
+                for field in fields {
+                    f(container_name, field.name.clone(), &field.value);
+                }
+            }
+            ContainerFormat::Enum(variants, _, _) => {
+                for variant in variants.values() {
+                    match &variant.value {
+                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                        VariantFormat::NewType(format) => {
+                            f(container_name, variant.name.clone(), format);
+                        }
+                        VariantFormat::Tuple(formats) => {
+                            for (index, format) in formats.iter().enumerate() {
+                                f(container_name, format!("{}.{index}", variant.name), format);
+                            }
+                        }
+                        VariantFormat::Struct(fields) => {
+                            for field in fields {
+                                let location = format!("{}.{}", variant.name, field.name);
+                                f(container_name, location, &field.value);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Every reference in `registry` to a type called `name`, as `(referring container, location,
 /// the name referred to)`.
 fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, QualifiedTypeName)> {
     let mut found = vec![];
-    let mut collect = |container: &QualifiedTypeName, location: String, format: &Format| {
+    for_each_format(registry, |container, location, format| {
         format
             .visit(&mut |format| {
                 if let Format::TypeName(qualified) = format
@@ -33,50 +75,23 @@ fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, Qualif
                 Ok(())
             })
             .unwrap();
-    };
-    for (container_name, container) in registry {
-        match container {
-            ContainerFormat::UnitStruct(_) => {}
-            ContainerFormat::NewTypeStruct(format, _) => {
-                collect(container_name, "0".to_string(), format);
-            }
-            ContainerFormat::TupleStruct(formats, _) => {
-                for (index, format) in formats.iter().enumerate() {
-                    collect(container_name, index.to_string(), format);
+    });
+    found
+}
+
+/// Every `Format::Unit` in `registry`, at any depth, as `"container.location"`.
+fn units_in(registry: &Registry) -> Vec<String> {
+    let mut found = vec![];
+    for_each_format(registry, |container, location, format| {
+        format
+            .visit(&mut |format| {
+                if *format == Format::Unit {
+                    found.push(format!("{}.{location}", container.name));
                 }
-            }
-            ContainerFormat::Struct(fields, _) => {
-                for field in fields {
-                    collect(container_name, field.name.clone(), &field.value);
-                }
-            }
-            ContainerFormat::Enum(variants, _, _) => {
-                for variant in variants.values() {
-                    match &variant.value {
-                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
-                        VariantFormat::NewType(format) => {
-                            collect(container_name, variant.name.clone(), format);
-                        }
-                        VariantFormat::Tuple(formats) => {
-                            for (index, format) in formats.iter().enumerate() {
-                                collect(
-                                    container_name,
-                                    format!("{}.{index}", variant.name),
-                                    format,
-                                );
-                            }
-                        }
-                        VariantFormat::Struct(fields) => {
-                            for field in fields {
-                                let location = format!("{}.{}", variant.name, field.name);
-                                collect(container_name, location, &field.value);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+                Ok(())
+            })
+            .unwrap();
+    });
     found
 }
 
@@ -504,48 +519,56 @@ fn a_range_in_an_enum_newtype_variant_is_a_container() {
     ");
 }
 
+/// Defines, in a module `$name`, the types that hold a `$t` in each of the 11 positions that a
+/// reference can be in, and an `App` that holds them all.
+macro_rules! holders_of {
+    ($name:ident: $t:ty) => {
+        mod $name {
+            #![allow(dead_code)]
+            use super::*;
+
+            #[derive(Facet)]
+            pub struct Holder {
+                pub direct: $t,
+                pub option: Option<$t>,
+                pub seq: Vec<Option<$t>>,
+                pub map: BTreeMap<String, $t>,
+                pub tuple: ($t, u8),
+            }
+
+            #[derive(Facet)]
+            pub struct NewType(pub $t);
+
+            #[derive(Facet)]
+            pub struct Pair(pub u8, pub Vec<$t>);
+
+            #[derive(Facet)]
+            #[repr(C)]
+            pub enum Event {
+                NewType($t),
+                Option(Option<$t>),
+                Tuple(Vec<$t>, u8),
+                Struct { value: Option<$t> },
+            }
+
+            #[derive(Facet)]
+            pub struct App {
+                pub holder: Holder,
+                pub new_type: NewType,
+                pub pair: Pair,
+                pub event: Event,
+            }
+        }
+    };
+}
+
 /// The std types that facet exposes as user structs with `Def::Scalar` are containers from every
 /// position a reference can be in, not only the direct ones.
 #[test]
 fn std_user_structs_with_a_scalar_def_are_containers_everywhere() {
     macro_rules! positions {
         ($($name:ident: $t:ty => $container:literal),* $(,)?) => {$(
-            mod $name {
-                #![allow(dead_code)]
-                use super::*;
-
-                #[derive(Facet)]
-                pub struct Holder {
-                    pub direct: $t,
-                    pub option: Option<$t>,
-                    pub seq: Vec<Option<$t>>,
-                    pub map: BTreeMap<String, $t>,
-                    pub tuple: ($t, u8),
-                }
-
-                #[derive(Facet)]
-                pub struct NewType(pub $t);
-
-                #[derive(Facet)]
-                pub struct Pair(pub u8, pub Vec<$t>);
-
-                #[derive(Facet)]
-                #[repr(C)]
-                pub enum Event {
-                    NewType($t),
-                    Option(Option<$t>),
-                    Tuple(Vec<$t>, u8),
-                    Struct { value: Option<$t> },
-                }
-
-                #[derive(Facet)]
-                pub struct App {
-                    pub holder: Holder,
-                    pub new_type: NewType,
-                    pub pair: Pair,
-                    pub event: Event,
-                }
-            }
+            holders_of!($name: $t);
 
             {
                 use $name::App;
@@ -564,9 +587,175 @@ fn std_user_structs_with_a_scalar_def_are_containers_everywhere() {
 
     positions!(
         range: std::ops::Range<u32> => "Range",
-        phantom: std::marker::PhantomData<u8> => "PhantomData",
         infallible: std::convert::Infallible => "Infallible",
     );
+}
+
+/// The registry key for a type called `name` in the root namespace.
+fn root(name: &str) -> QualifiedTypeName {
+    QualifiedTypeName::root(name.to_string())
+}
+
+/// A `PhantomData` is a unit from each position that a reference can be in, as `()` is. serde
+/// writes it as a unit. facet gives it as a unit struct, but the registry has no `PhantomData`
+/// (#336).
+#[test]
+fn phantom_data_is_a_unit_everywhere() {
+    holders_of!(phantom: std::marker::PhantomData<u8>);
+    use phantom::App;
+
+    let registry = reflect!(App).unwrap();
+    let mut units = units_in(&registry);
+    units.sort();
+    assert_eq!(
+        units,
+        [
+            "Event.NewType",
+            "Event.Option",
+            "Event.Struct.value",
+            "Event.Tuple.0",
+            "Holder.direct",
+            "Holder.map",
+            "Holder.option",
+            "Holder.seq",
+            "Holder.tuple",
+            "NewType.0",
+            "Pair.1",
+        ],
+    );
+    assert_eq!(references_to(&registry, "PhantomData"), []);
+    assert!(
+        !registry.contains_key(&root("PhantomData")),
+        "{registry:#?}"
+    );
+}
+
+/// A newtype struct that holds a `PhantomData` is a newtype of unit (#336).
+#[test]
+fn a_newtype_struct_of_phantom_data_is_a_newtype_of_unit() {
+    #[derive(Facet)]
+    pub struct A(pub std::marker::PhantomData<u8>);
+
+    let registry = reflect!(A).unwrap();
+    assert_eq!(
+        registry,
+        BTreeMap::from([(
+            root("A"),
+            ContainerFormat::NewTypeStruct(Box::new(Format::Unit), Doc::default()),
+        )]),
+    );
+}
+
+/// A `PhantomData` is a unit in a named field, in a tuple struct, in each kind of variant and in an
+/// `Option` (#336).
+#[test]
+fn a_phantom_data_field_or_payload_is_a_unit() {
+    use std::marker::PhantomData;
+
+    fn field<T>(name: &str, value: T) -> Named<T> {
+        Named {
+            name: name.to_string(),
+            doc: Doc::default(),
+            value,
+        }
+    }
+
+    #[derive(Facet)]
+    pub struct Fields {
+        pub kept: u8,
+        pub phantom: PhantomData<u8>,
+        pub optional: Option<PhantomData<u8>>,
+    }
+
+    #[derive(Facet)]
+    pub struct Pair(pub u8, pub PhantomData<u8>);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Event {
+        NewType(PhantomData<u8>),
+        Tuple(u8, PhantomData<u8>),
+        Struct { phantom: PhantomData<u8> },
+    }
+
+    let registry = reflect!(Fields, Pair, Event).unwrap();
+    assert_eq!(
+        registry,
+        BTreeMap::from([
+            (
+                root("Fields"),
+                ContainerFormat::Struct(
+                    vec![
+                        field("kept", Format::U8),
+                        field("phantom", Format::Unit),
+                        field("optional", Format::Option(Box::new(Format::Unit))),
+                    ],
+                    Doc::default(),
+                ),
+            ),
+            (
+                root("Pair"),
+                ContainerFormat::TupleStruct(vec![Format::U8, Format::Unit], Doc::default()),
+            ),
+            (
+                root("Event"),
+                ContainerFormat::Enum(
+                    BTreeMap::from([
+                        (
+                            0,
+                            field("NewType", VariantFormat::NewType(Box::new(Format::Unit)))
+                        ),
+                        (
+                            1,
+                            field(
+                                "Tuple",
+                                VariantFormat::Tuple(vec![Format::U8, Format::Unit])
+                            )
+                        ),
+                        (
+                            2,
+                            field(
+                                "Struct",
+                                VariantFormat::Struct(vec![field("phantom", Format::Unit)]),
+                            ),
+                        ),
+                    ]),
+                    crate::reflection::format::EnumTagging::External,
+                    Doc::default(),
+                ),
+            ),
+        ]),
+    );
+}
+
+/// Two `PhantomData` types with different type parameters are both units. They do not collide as
+/// one name (#336).
+#[test]
+fn phantom_data_with_different_type_parameters_do_not_collide() {
+    use std::marker::PhantomData;
+
+    #[derive(Facet)]
+    pub struct Two {
+        pub number: PhantomData<u8>,
+        pub text: PhantomData<String>,
+    }
+
+    let registry = reflect!(Two).unwrap();
+    assert_eq!(units_in(&registry), ["Two.number", "Two.text"]);
+    assert_eq!(registry.len(), 1, "{registry:#?}");
+}
+
+/// A `PhantomData` on its own is a unit, as `()` is: `add_type` registers nothing, and `format_of`
+/// gives `Format::Unit` (#336).
+#[test]
+fn phantom_data_on_its_own_is_a_unit() {
+    type Phantom = std::marker::PhantomData<u8>;
+
+    let builder = RegistryBuilder::new();
+    assert_eq!(builder.format_of::<Phantom>().unwrap(), Format::Unit);
+    let registry = builder.add_type::<Phantom>().unwrap().build().unwrap();
+    assert_eq!(registry, Registry::new());
 }
 
 /// The error from reflecting `T`, which must be an [`Error::UnsupportedFieldType`], as
@@ -746,7 +935,7 @@ fn an_unsupported_field_error_message() {
 
 /// A field of an unsupported type is still left out, without an error, if it is marked
 /// `#[facet(skip)]`, with or without `opaque`, in a struct and in every kind of variant. A
-/// `PhantomData` field is not unsupported: it is a unit struct.
+/// `PhantomData` field is not unsupported: it is a unit.
 #[test]
 fn a_skipped_field_of_an_unsupported_type_is_left_out() {
     #[derive(Facet)]

@@ -149,6 +149,7 @@ fn struct_with_fields_of_primitive_types() {
     struct StructWithFields {
         /// unit type
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         /// boolean
         bool: bool,
         i8: i8,
@@ -177,6 +178,7 @@ fn struct_with_fields_of_primitive_types() {
     data class StructWithFields(
         /** unit type */
         val unit: Unit,
+        val phantom: Unit,
         /** boolean */
         val bool: Boolean,
         val i8: Byte,
