@@ -14,7 +14,7 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
 
     @Serializable
     @SerialName("anonymousStruct")
-    data class AnonymousStruct(val foo: Int, val bar: String) : InternallyTagged
+    data class AnonymousStruct(val count: Int, val bar: String) : InternallyTagged
 
     @Serializable @SerialName("emptyStruct") data object EmptyStruct : InternallyTagged
 
@@ -106,9 +106,9 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
                     variant ==
                             KeyPathElement.Variant("anonymousStruct", VariantTagType.INTERNAL) -> {
                 when (field) {
-                    KeyPathElement.Field("foo") -> {
-                        val newValue = this.foo.patching(patch, keyPath.drop(2))
-                        this.copy(foo = newValue)
+                    KeyPathElement.Field("count") -> {
+                        val newValue = this.count.patching(patch, keyPath.drop(2))
+                        this.copy(count = newValue)
                     }
                     KeyPathElement.Field("bar") -> {
                         val newValue = this.bar.patching(patch, keyPath.drop(2))
@@ -151,7 +151,7 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
 
 @Serializable(with = ExternallyTagged.Serializer::class)
 sealed interface ExternallyTagged : KeyPathMutable<ExternallyTagged> {
-    @Serializable data class AnonymousStruct(val foo: Int, val bar: String) : ExternallyTagged
+    @Serializable data class AnonymousStruct(val count: Int, val bar: String) : ExternallyTagged
 
     @Serializable data class Tuple(val value: String) : ExternallyTagged
 
@@ -214,9 +214,9 @@ sealed interface ExternallyTagged : KeyPathMutable<ExternallyTagged> {
                     variant ==
                             KeyPathElement.Variant("anonymousStruct", VariantTagType.EXTERNAL) -> {
                 when (field) {
-                    KeyPathElement.Field("foo") -> {
-                        val newValue = this.foo.patching(patch, keyPath.drop(1))
-                        this.copy(foo = newValue)
+                    KeyPathElement.Field("count") -> {
+                        val newValue = this.count.patching(patch, keyPath.drop(1))
+                        this.copy(count = newValue)
                     }
                     KeyPathElement.Field("bar") -> {
                         val newValue = this.bar.patching(patch, keyPath.drop(1))
@@ -261,7 +261,7 @@ sealed interface ExternallyTagged : KeyPathMutable<ExternallyTagged> {
 
 @Serializable
 enum class Unit : KeyPathMutable<Unit> {
-    @SerialName("foo") FOO,
+    @SerialName("count") FOO,
     @SerialName("bar") BAR;
 
     val serialName: String
@@ -285,7 +285,7 @@ enum class Unit : KeyPathMutable<Unit> {
 
 @Serializable(with = Generic<T>.Serializer::class)
 sealed interface Generic<T> : KeyPathMutable<Generic<T>> {
-    @Serializable data class AnonymousStruct<T>(val foo: T) : Generic<T>
+    @Serializable data class AnonymousStruct<T>(val count: T) : Generic<T>
 
     @Serializable data class Tuple<T>(val value: T) : Generic<T>
 
@@ -343,9 +343,9 @@ sealed interface Generic<T> : KeyPathMutable<Generic<T>> {
                     variant ==
                             KeyPathElement.Variant("anonymousStruct", VariantTagType.EXTERNAL) -> {
                 when (field) {
-                    KeyPathElement.Field("foo") -> {
-                        val newValue = this.foo.patching(patch, keyPath.drop(1))
-                        this.copy(foo = newValue)
+                    KeyPathElement.Field("count") -> {
+                        val newValue = this.count.patching(patch, keyPath.drop(1))
+                        this.copy(count = newValue)
                     }
                     else ->
                             throw IllegalStateException(
