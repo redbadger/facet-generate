@@ -650,7 +650,7 @@ print("PhantomData roundtrip: PASSED")
 /// Round-trips a transparent wrapper whose field has `fg::bytes` through
 /// bincode between Rust and the generated Swift, directly, in an `Optional`, in
 /// an array and as a dictionary value (#341). Swift declares bytes and a
-/// sequence of `u8` both as `[UInt8]`, so this passes before the fix too.
+/// sequence of `u8` both as `[UInt8]`.
 #[test]
 fn test_swift_bincode_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{get_registry, sample};
@@ -1481,7 +1481,7 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
 /// Round-trips a transparent wrapper whose field has `fg::bytes` through JSON
 /// between `serde_json` and the generated Swift, directly, in an `Optional`, in
 /// an array and as a dictionary value (#341). Swift declares bytes and a
-/// sequence of `u8` both as `[UInt8]`, so this passes before the fix too.
+/// sequence of `u8` both as `[UInt8]`.
 #[test]
 fn test_swift_json_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{Holder, get_registry, sample};

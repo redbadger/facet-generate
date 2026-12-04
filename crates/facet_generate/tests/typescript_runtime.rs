@@ -392,7 +392,6 @@ Deno.test("PhantomData round-trips through bincode", () => {{
 /// bincode. TypeScript declares the wrapper as `bytes` (a `Uint8Array`)
 /// directly, in an `Optional`, in a `Seq` and as a map value (#341).
 #[test]
-#[ignore = "#341: the wrapper in a container is `Seq<uint8>`, so a `Uint8Array` doesn't type-check there"]
 fn test_typescript_runtime_bincode_bytes_wrappers_roundtrip() {
     use common::bytes_wrappers::{get_registry, sample};
 
@@ -1574,7 +1573,6 @@ console.log("JSON:" + Holder.jsonSerialize(expected));
 /// wrapper as `bytes` (a `Uint8Array`) directly, in an `Optional`, in a `Seq`
 /// and as a map value (#341).
 #[test]
-#[ignore = "#341: the wrapper in a container is `Seq<uint8>`, so a `Uint8Array` doesn't type-check there"]
 fn test_typescript_json_runtime_bytes_wrappers_round_trip() {
     use common::bytes_wrappers::{Holder, get_registry, sample};
 

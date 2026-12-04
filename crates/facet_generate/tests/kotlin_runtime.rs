@@ -696,7 +696,6 @@ fun main() {{
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
 /// `Bytes` compares its `ByteArray` by identity, so the test compares the bytes.
 #[test]
-#[ignore = "#341: the wrapper in a container is `List<UByte>`, so `Bytes` doesn't compile there"]
 fn test_kotlin_bincode_runtime_on_bytes_wrappers() {
     if !kotlinc_available() {
         return;
@@ -1638,7 +1637,6 @@ fun main() {
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
 /// `Bytes` compares its `ByteArray` by identity, so Rust compares the JSON.
 #[test]
-#[ignore = "#341: the wrapper in a container is `List<UByte>`, so `Bytes` doesn't compile there"]
 fn test_kotlin_json_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{Holder, get_registry, sample};
 

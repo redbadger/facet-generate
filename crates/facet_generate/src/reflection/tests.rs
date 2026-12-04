@@ -4658,7 +4658,6 @@ mod bytes_through_wrappers {
 
     /// An `Option` of the wrapper is an `Option` of bytes.
     #[test]
-    #[ignore = "#341: the wrapper in an `Option` is `Option(Seq(U8))`"]
     fn an_option_of_the_wrapper_is_an_option_of_bytes() {
         #[derive(Facet)]
         struct Holder {
@@ -4670,7 +4669,6 @@ mod bytes_through_wrappers {
 
     /// A sequence of the wrapper is a sequence of bytes.
     #[test]
-    #[ignore = "#341: the wrapper in a `Vec` is `Seq(Seq(U8))`"]
     fn a_vec_of_the_wrapper_is_a_sequence_of_bytes() {
         #[derive(Facet)]
         struct Holder {
@@ -4685,7 +4683,6 @@ mod bytes_through_wrappers {
 
     /// The wrapper as the value of a map is bytes, in a `HashMap` and in a `BTreeMap`.
     #[test]
-    #[ignore = "#341: the wrapper as a map value is `Seq(U8)`"]
     fn the_wrapper_as_a_map_value_is_bytes() {
         #[derive(Facet)]
         struct Holder {
@@ -4703,7 +4700,6 @@ mod bytes_through_wrappers {
 
     /// The wrapper as an element of a tuple is bytes.
     #[test]
-    #[ignore = "#341: the wrapper in a tuple is `Seq(U8)`"]
     fn the_wrapper_in_a_tuple_is_bytes() {
         #[derive(Facet)]
         struct Holder {
@@ -4718,7 +4714,6 @@ mod bytes_through_wrappers {
 
     /// The wrapper in a `Box` is bytes.
     #[test]
-    #[ignore = "#341: the wrapper in a `Box` is `Seq(U8)`"]
     fn the_wrapper_in_a_box_is_bytes() {
         #[derive(Facet)]
         struct Holder {
@@ -4731,7 +4726,6 @@ mod bytes_through_wrappers {
     /// A chain of transparent wrappers is bytes if the innermost wrapper is bytes, directly and in
     /// an `Option`.
     #[test]
-    #[ignore = "#341: a chain of wrappers is `Seq(U8)`"]
     fn a_chain_of_wrappers_is_bytes() {
         #[derive(Facet)]
         #[facet(transparent)]
@@ -4750,7 +4744,6 @@ mod bytes_through_wrappers {
     /// A wrapper whose field is an `Option` of bytes is an `Option` of bytes, directly and in a
     /// sequence.
     #[test]
-    #[ignore = "#341: a `Vec` of the wrapper is `Seq(Option(Seq(U8)))`"]
     fn a_wrapper_of_an_option_of_bytes_is_an_option_of_bytes() {
         #[derive(Facet)]
         #[facet(transparent)]
@@ -4771,7 +4764,6 @@ mod bytes_through_wrappers {
 
     /// `format_of` gives bytes for an `Option` of the wrapper, as a field of that type has.
     #[test]
-    #[ignore = "#341: `format_of` gives `Option(Seq(U8))`"]
     fn format_of_an_option_of_the_wrapper_is_an_option_of_bytes() {
         let builder = RegistryBuilder::new();
 
@@ -4794,7 +4786,6 @@ mod bytes_through_wrappers {
 
     /// An `Option` of a wrapper that can't be bytes is an error.
     #[test]
-    #[ignore = "#341: an `Option` of the wrapper is `Option(U32)`, with no error"]
     fn an_option_of_a_bad_wrapper_is_an_error() {
         #[derive(Facet)]
         struct Holder {
@@ -4807,7 +4798,6 @@ mod bytes_through_wrappers {
     /// A wrapper that can't be bytes is an error when it is added itself, with no field that
     /// holds it.
     #[test]
-    #[ignore = "#341: `add_type` of the wrapper gives no error"]
     fn adding_a_bad_wrapper_is_an_error() {
         assert_eq!(error_of::<Bad>(), bad_field());
         assert_eq!(error_of::<Option<Bad>>(), bad_field());
@@ -4816,7 +4806,6 @@ mod bytes_through_wrappers {
     /// A wrapper whose field has `fg::bytes` and `fg::namespace` is a namespace error, directly
     /// and in an `Option`. The namespace check comes first.
     #[test]
-    #[ignore = "#341: a field of the wrapper is `Bytes`, with no error"]
     fn a_namespace_on_the_field_of_a_bytes_wrapper_is_an_error() {
         #[derive(Facet)]
         #[facet(transparent)]
@@ -4842,7 +4831,6 @@ mod bytes_through_wrappers {
     /// The `fg::namespace` of a field is checked before the wrapper that the field holds. So a
     /// namespace that is not an identifier is the error, not the bytes field of the wrapper.
     #[test]
-    #[ignore = "#341: the bytes field of the wrapper is checked first"]
     fn the_namespace_of_a_field_is_checked_before_a_bad_wrapper() {
         #[derive(Facet)]
         struct Holder {

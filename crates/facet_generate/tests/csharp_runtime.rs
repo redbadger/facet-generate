@@ -2561,7 +2561,6 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
 /// `ObservableCollection` and as a dictionary value (#341). A `byte[]` compares
 /// by reference, so the test compares the bytes.
 #[test]
-#[ignore = "#341: the wrapper in a container is `ObservableCollection<byte>`, so `byte[]` doesn't compile there"]
 fn test_csharp_bincode_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{get_registry, sample};
 
@@ -2619,7 +2618,6 @@ Console.WriteLine("Bytes wrappers roundtrip: PASSED");
 /// an `Option`, in an `ObservableCollection` and as a dictionary value (#341).
 /// A `byte[]` compares by reference, so Rust compares the JSON.
 #[test]
-#[ignore = "#341: the wrapper in a container is `ObservableCollection<byte>`, so `byte[]` doesn't compile there"]
 fn test_csharp_json_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{Holder, get_registry, sample};
 
