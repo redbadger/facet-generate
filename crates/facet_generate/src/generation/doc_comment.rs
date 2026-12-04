@@ -2,7 +2,9 @@
 //!
 //! Rust doc comments arrive as one string per `///` line. Each language module
 //! writes them in its own doc-comment syntax (for example `kotlin::write_doc`),
-//! and uses the functions here to prepare the lines first.
+//! and uses the functions here to prepare the lines first. Kotlin and
+//! TypeScript use the same block syntax, `/** ... */`, so [`write_block`]
+//! writes it for both.
 //!
 //! # Links
 //!
@@ -37,7 +39,10 @@
 //! after another definition. A line that continues a paragraph is not a
 //! definition. A link can continue on the next line of a paragraph.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    io::{Result, Write},
+};
 
 /// How [`lines`] writes a link to a URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +137,39 @@ pub(crate) fn lines<S: AsRef<str>>(comments: &[S], links: Links) -> Vec<String> 
 )]
 pub(crate) fn is_blank<S: AsRef<str>>(comments: &[S]) -> bool {
     lines(comments, Links::Text).is_empty()
+}
+
+/// Writes `comments` as a `/** ... */` block doc comment, the syntax of
+/// Kotlin and TypeScript.
+///
+/// The function prepares the lines with [`lines`], with Markdown links. If no
+/// text remains, it writes nothing. A doc of one line becomes `/** Text. */`.
+/// A longer doc puts `/**` and `*/` on their own lines and starts each line of
+/// text with ` * `. A blank line becomes ` *`.
+///
+/// The function applies `escape` to each line of text, so that the text
+/// cannot close the comment. Each language gives its own escape.
+#[cfg_attr(not(any(feature = "kotlin", feature = "typescript")), allow(dead_code))]
+pub(crate) fn write_block<W: Write + ?Sized, S: AsRef<str>>(
+    w: &mut W,
+    comments: &[S],
+    escape: impl Fn(&str) -> String,
+) -> Result<()> {
+    match lines(comments, Links::Markdown).as_slice() {
+        [] => Ok(()),
+        [line] => writeln!(w, "/** {} */", escape(line)),
+        lines => {
+            writeln!(w, "/**")?;
+            for line in lines {
+                if line.is_empty() {
+                    writeln!(w, " *")?;
+                } else {
+                    writeln!(w, " * {}", escape(line))?;
+                }
+            }
+            writeln!(w, " */")
+        }
+    }
 }
 
 /// Marks each line that is part of a fenced code block, fences included. A

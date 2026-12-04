@@ -374,6 +374,15 @@ pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
         .any(|declared| declared.to_upper_camel_case() == name)
 }
 
+/// The C# spelling of the dotted module name or namespace `name`, as the
+/// emitter declares and qualifies it: each segment in `UpperCamelCase`.
+pub(crate) fn namespace_name(name: &str) -> String {
+    name.split('.')
+        .map(str::to_upper_camel_case)
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
 /// `name`, a type of `namespace` as the emitter writes it, spelled through
 /// `global::` so no member of an enclosing type can hide it. A bare name is a
 /// type of the module's own namespace; any other is already written from the
@@ -388,13 +397,7 @@ pub(crate) fn global_name(
     }
     match namespace {
         Namespace::Root => {
-            let module = config
-                .module_name()
-                .split('.')
-                .map(str::to_upper_camel_case)
-                .collect::<Vec<_>>()
-                .join(".");
-            format!("global::{module}.{name}")
+            format!("global::{}.{name}", namespace_name(config.module_name()))
         }
         Namespace::Named(_) => format!("global::{name}"),
     }
@@ -519,11 +522,7 @@ pub(crate) fn format_qualified_type_name(name: &QualifiedTypeName) -> String {
             let namespace = if namespace.starts_with("global::") {
                 namespace.clone()
             } else {
-                namespace
-                    .split('.')
-                    .map(str::to_upper_camel_case)
-                    .collect::<Vec<_>>()
-                    .join(".")
+                namespace_name(namespace)
             };
             format!("{namespace}.{type_name}")
         }

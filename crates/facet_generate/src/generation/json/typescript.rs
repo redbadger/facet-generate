@@ -45,7 +45,7 @@ use crate::generation::{
     CodeGeneratorConfig, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    typescript::{TypeScript, naming, render_type},
+    typescript::{TypeScript, naming, render_type, tag_field_name},
 };
 use crate::reflection::format::{
     ContainerFormat, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
@@ -505,10 +505,7 @@ impl Codec<'_> {
         variants: &[&Named<VariantFormat>],
         tagging: &EnumTagging,
     ) -> io::Result<()> {
-        let tag_field = match tagging {
-            EnumTagging::External => "kind",
-            EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. } => tag.as_str(),
-        };
+        let tag_field = tag_field_name(tagging);
         let what = literal(name);
 
         writeln!(w)?;

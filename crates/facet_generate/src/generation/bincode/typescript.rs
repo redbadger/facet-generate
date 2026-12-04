@@ -27,7 +27,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    typescript::{TypeScript, naming, param_name, render_type},
+    typescript::{TypeScript, naming, param_name, render_type, tag_field_name},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -431,10 +431,7 @@ fn write_enum_standalone_functions(
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    let tag_field = match tagging {
-        EnumTagging::External => "kind",
-        EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. } => tag.as_str(),
-    };
+    let tag_field = tag_field_name(tagging);
 
     writeln!(w)?;
     write!(
@@ -561,10 +558,7 @@ fn write_deserialize_variant_return(
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    let tag_field = match tagging {
-        EnumTagging::External => "kind",
-        EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. } => tag.as_str(),
-    };
+    let tag_field = tag_field_name(tagging);
 
     // Each variant is read in its own `case` block, with its own locals.
     let mut locals = Locals::new(match variant {

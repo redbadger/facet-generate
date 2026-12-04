@@ -363,13 +363,10 @@ impl<'a> Converter<'a> {
         let hidden: Vec<String> = INHERITED.iter().map(ToString::to_string).collect();
         let bare = name.to_upper_camel_case();
         let type_name = if hidden.contains(&bare) {
-            let module = config
-                .module_name()
-                .split('.')
-                .map(ToUpperCamelCase::to_upper_camel_case)
-                .collect::<Vec<_>>()
-                .join(".");
-            format!("global::{module}.{bare}")
+            format!(
+                "global::{}.{bare}",
+                naming::namespace_name(config.module_name())
+            )
         } else {
             bare
         };

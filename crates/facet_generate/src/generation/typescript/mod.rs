@@ -27,6 +27,7 @@
 //!    `package.json` manifest.
 
 pub use doc::write_doc;
+pub(crate) use emitter::tag_field_name;
 pub use emitter::{
     TypeScript, is_reserved_word, param_name, render_type, requalify, requalify_format,
 };

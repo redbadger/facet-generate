@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.0] - unreleased
+
+### 🚀 Features
+
+- **Kotlin: the installer can set the package version.** The Kotlin `Installer` wrote the fixed version `1.0.0` in `build.gradle.kts`, as the project `version` and as the `Implementation-Version` of the JAR. The new builder method `version` sets a different version, for example `.version("2.1.0")`. If the version is empty or has only whitespace, `generate` fails before it writes anything. The default stays `1.0.0`, so the output does not change [#224](https://github.com/redbadger/facet-generate/issues/224)
+
 ## [0.22.7] - 2026-12-04
 
 This release has small fixes from a code review of 0.22.6. A Kotlin module with a type named `Throws` now builds with `BincodePlugin`. A field with `fg::bytes` keeps its doc comment. The C# Bincode `Deserialize` of a data enum counts container depth, as `Serialize` does. The doc tests build with any feature set. A newtype variant with a skipped payload is a unit variant, as in serde. A newtype struct with an opaque field gives a clear error when it is added. `Named` reads back what it writes. The Kotlin and C# installers write nothing when a plugin references a type that is not in the registry. They also do not check a namespace that an external package provides. A Kotlin plugin sees the real format of each variant. A tuple struct or a tuple variant with no fields left now builds in Kotlin and Swift. The Swift and TypeScript installers reject two names that become one identifier, as the Kotlin and C# installers do. With `BincodePlugin`, two Swift structs that hold each other by value now build. `CodeGeneratorConfig` has new methods that read its fields. Some public items are now deprecated, because version 0.23 removes them or makes them private. The generated C# changes for each enum with data, with no change in behaviour. `facet` stays pinned at `=0.46.5`, and this release works with `facet-generate-attrs` 0.18.0 and 0.18.1.

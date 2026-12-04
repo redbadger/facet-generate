@@ -775,6 +775,78 @@ fn package_manifest_can_be_left_out() {
     assert_eq!(without_manifest, expected);
 }
 
+/// `version` sets the package version in the `build.gradle.kts` that
+/// `generate` writes, in the project `version` and in the
+/// `Implementation-Version` attribute. Without it, the version is `1.0.0`.
+#[test]
+fn version_sets_the_package_version() {
+    #[derive(Facet)]
+    struct MyStruct {
+        id: u32,
+    }
+
+    let registry = reflect!(MyStruct).unwrap();
+
+    let read_manifest =
+        |dir: &std::path::Path| std::fs::read_to_string(dir.join("build.gradle.kts")).unwrap();
+
+    let default_dir = tempfile::tempdir().unwrap();
+    Installer::new("com.example", default_dir.path())
+        .generate(&registry)
+        .unwrap();
+    let manifest = read_manifest(default_dir.path());
+    assert!(manifest.contains(r#"version = "1.0.0""#));
+    assert!(manifest.contains(r#"attributes["Implementation-Version"] = "1.0.0""#));
+
+    let custom_dir = tempfile::tempdir().unwrap();
+    Installer::new("com.example", custom_dir.path())
+        .version("2.1.0-beta.1")
+        .generate(&registry)
+        .unwrap();
+    let manifest = read_manifest(custom_dir.path());
+    assert!(manifest.contains(r#"version = "2.1.0-beta.1""#));
+    assert!(manifest.contains(r#"attributes["Implementation-Version"] = "2.1.0-beta.1""#));
+    assert!(!manifest.contains("1.0.0"));
+}
+
+/// An empty or whitespace-only `version` is rejected before anything is
+/// written, also when `build.gradle.kts` is not written.
+#[test]
+fn empty_version_is_rejected_before_writing() {
+    use crate::generation::Error;
+
+    #[derive(Facet)]
+    struct MyStruct {
+        id: u32,
+    }
+
+    let registry = reflect!(MyStruct).unwrap();
+
+    for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let Error::Io(error) = Installer::new("com.example", dir.path())
+            .plugin(BincodePlugin)
+            .package_manifest(package_manifest)
+            .version(version)
+            .generate(&registry)
+            .unwrap_err()
+        else {
+            panic!("expected an I/O error");
+        };
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(
+            error.to_string(),
+            "Kotlin: the version of the package is empty or has only whitespace. Give \
+             `version` a version, for example \"1.0.0\""
+        );
+        assert!(
+            std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+            "nothing is written"
+        );
+    }
+}
+
 /// A type named like an import of the generated code is rejected before
 /// anything is written, not even the runtime, in the root module or in a
 /// namespace (#250). A module that an external package supplies is not

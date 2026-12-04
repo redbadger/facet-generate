@@ -304,7 +304,7 @@ impl Emitter<TypeScript> for Format {
                 content.write(w, lang)?;
                 write!(w, "]>")
             }
-            Self::Variable(_) => panic!("unexpected value"),
+            Self::Variable(_) => unreachable!("placeholders should not get this far"),
         }
     }
 }
@@ -534,10 +534,38 @@ fn output_struct_or_variant<W: IndentWrite>(
     Ok(())
 }
 
-fn tag_field_name(tagging: &EnumTagging) -> &str {
+/// Returns the name of the tag property of an enum with `tagging`. The name is
+/// the `tag` of an internally or adjacently tagged enum, and `kind` for an
+/// externally tagged enum.
+pub(crate) fn tag_field_name(tagging: &EnumTagging) -> &str {
     match tagging {
         EnumTagging::External => "kind",
         EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. } => tag.as_str(),
+    }
+}
+
+/// How the union members of an enum hold the tag and the content of a variant.
+#[derive(Clone, Copy)]
+struct Tagging<'a> {
+    /// The name of the tag property. See [`tag_field_name`].
+    tag_field: &'a str,
+    /// The name of the content property of an adjacently tagged enum.
+    content_field: Option<&'a str>,
+    /// True for an internally tagged enum, which puts the tag property in
+    /// the object of the variant.
+    is_internal: bool,
+}
+
+impl<'a> Tagging<'a> {
+    fn new(tagging: &'a EnumTagging) -> Self {
+        Self {
+            tag_field: tag_field_name(tagging),
+            content_field: match tagging {
+                EnumTagging::Adjacent { content, .. } => Some(content.as_str()),
+                _ => None,
+            },
+            is_internal: matches!(tagging, EnumTagging::Internal { .. }),
+        }
     }
 }
 
@@ -545,11 +573,14 @@ fn write_variant_type_expr<W: std::io::Write>(
     w: &mut W,
     variant_name: &str,
     variant: &VariantFormat,
-    tag_field: &str,
-    content_field: Option<&str>,
-    is_internal: bool,
+    tagging: Tagging<'_>,
     lang: &TypeScript,
 ) -> Result<()> {
+    let Tagging {
+        tag_field,
+        content_field,
+        is_internal,
+    } = tagging;
     match variant {
         VariantFormat::Unit => {
             write!(w, r#"{{ {tag_field}: "{variant_name}" }}"#)?;
@@ -611,7 +642,7 @@ fn write_variant_type_expr<W: std::io::Write>(
                 write!(w, " }}")?;
             }
         }
-        VariantFormat::Variable(_) => panic!("unexpected variable format"),
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     }
     Ok(())
 }
@@ -635,11 +666,14 @@ fn variant_has_doc(variant: &Named<VariantFormat>) -> bool {
 fn write_documented_variant_type_expr<W: IndentWrite>(
     w: &mut W,
     variant: &Named<VariantFormat>,
-    tag_field: &str,
-    content_field: Option<&str>,
-    is_internal: bool,
+    tagging: Tagging<'_>,
     lang: &TypeScript,
 ) -> Result<()> {
+    let Tagging {
+        tag_field,
+        content_field,
+        is_internal,
+    } = tagging;
     let mut intersection = None;
     {
         let mut w = w.block(Newlines::OPEN)?;
@@ -691,7 +725,7 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
                     write_fields(&mut w)?;
                 }
             }
-            VariantFormat::Variable(_) => panic!("unexpected variable format"),
+            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         }
     }
     if let Some(type_str) = intersection {
@@ -700,18 +734,20 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn write_variant_constructor<W: std::io::Write>(
     w: &mut W,
     enum_name: &str,
     variant_name: &str,
     variant: &VariantFormat,
-    tag_field: &str,
-    content_field: Option<&str>,
-    is_internal: bool,
+    tagging: Tagging<'_>,
     all_unit: bool,
     lang: &TypeScript,
 ) -> Result<()> {
+    let Tagging {
+        tag_field,
+        content_field,
+        is_internal,
+    } = tagging;
     let fn_name = naming::RULES.variant_identifier(enum_name, variant_name, all_unit);
     let binding = |field: &Named<Format>| {
         naming::RULES.member_identifier(Owner::Variant(enum_name, variant_name), &field.name)
@@ -784,7 +820,7 @@ fn write_variant_constructor<W: std::io::Write>(
             };
             (params.join(", "), obj)
         }
-        VariantFormat::Variable(_) => panic!("unexpected variable format"),
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     };
 
     writeln!(
@@ -826,12 +862,7 @@ fn output_enum_container<W: IndentWrite>(
     doc: &Doc,
     lang: &TypeScript,
 ) -> Result<()> {
-    let tag_field = tag_field_name(tagging);
-    let content_field: Option<&str> = match tagging {
-        EnumTagging::Adjacent { content, .. } => Some(content.as_str()),
-        _ => None,
-    };
-    let is_internal = matches!(tagging, EnumTagging::Internal { .. });
+    let tagging = Tagging::new(tagging);
 
     writeln!(w)?;
     doc.write(w, lang)?;
@@ -843,26 +874,11 @@ fn output_enum_container<W: IndentWrite>(
         if variant_has_doc(variant) {
             w.indent();
             write!(w, "| ")?;
-            write_documented_variant_type_expr(
-                w,
-                variant,
-                tag_field,
-                content_field,
-                is_internal,
-                lang,
-            )?;
+            write_documented_variant_type_expr(w, variant, tagging, lang)?;
             w.unindent();
         } else {
             write!(w, "    | ")?;
-            write_variant_type_expr(
-                w,
-                &variant.name,
-                &variant.value,
-                tag_field,
-                content_field,
-                is_internal,
-                lang,
-            )?;
+            write_variant_type_expr(w, &variant.name, &variant.value, tagging, lang)?;
         }
     }
     writeln!(w, ";")?;
@@ -877,9 +893,7 @@ fn output_enum_container<W: IndentWrite>(
             name,
             &variant.name,
             &variant.value,
-            tag_field,
-            content_field,
-            is_internal,
+            tagging,
             all_unit,
             lang,
         )?;
@@ -887,7 +901,7 @@ fn output_enum_container<W: IndentWrite>(
 
     // 3. Match function
     writeln!(w)?;
-    write_match_function(w, name, variants, tag_field)?;
+    write_match_function(w, name, variants, tagging.tag_field)?;
 
     // 4. Plugin after_type hook (for standalone serialize/deserialize functions)
     let ctx = EmitContext::top_level(container, &lang.config);

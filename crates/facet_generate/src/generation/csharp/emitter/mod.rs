@@ -55,7 +55,8 @@
 //! ```
 
 use super::naming::{
-    self, backing_field, builtin, format_qualified_type_name, global_name, variant_properties,
+    self, backing_field, builtin, format_qualified_type_name, global_name, namespace_name,
+    variant_properties,
 };
 use std::{
     borrow::Cow,
@@ -895,14 +896,6 @@ fn csharp_type_in(format: &Format, config: &CodeGeneratorConfig, nested: &[Strin
         }
         Format::TupleArray { content, size: _ } => format!("{}[]", render(content)),
     }
-}
-
-fn namespace_name(namespace: &str) -> String {
-    namespace
-        .split('.')
-        .map(str::to_upper_camel_case)
-        .collect::<Vec<_>>()
-        .join(".")
 }
 
 #[cfg(test)]
