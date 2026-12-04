@@ -3,7 +3,11 @@ use std::collections::HashMap;
 use facet::Facet;
 
 use crate as fg;
-use crate::{reflect, reflection::format::Namespace};
+use crate::{
+    error::Error,
+    reflect,
+    reflection::{RegistryBuilder, format::Namespace},
+};
 
 // Tests type-level namespace annotation: `#[facet(fg::namespace = "ns")] struct Type { ... }`
 // This sets the namespace context for all fields within the type, propagating to nested types.
@@ -2789,11 +2793,11 @@ fn enum_struct_variant_collection_inheritance() {
     ");
 }
 
-// The positions below ignore a field's own `fg::namespace`. This is the behaviour of today, and
-// issue #313 plans to change it. The referenced type takes the namespace of the container.
+// A field's own `fg::namespace` applies in every field position, and through an `Option`, an
+// anonymous tuple and a transparent wrapper (#313). The referenced type goes in that namespace.
 
 #[test]
-fn tuple_variant_field_ignores_its_own_namespace() {
+fn tuple_variant_field_obeys_its_own_namespace() {
     #[derive(Facet)]
     struct Child {
         value: String,
@@ -2806,15 +2810,7 @@ fn tuple_variant_field_ignores_its_own_namespace() {
         Value(#[facet(fg::namespace = "other_namespace")] Child, u8),
     }
 
-    // Today the attribute has no effect. Issue #313 plans to change this.
     insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
-    ? namespace: ROOT
-      name: Child
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
     ? namespace: ROOT
       name: Parent
     : ENUM:
@@ -2822,17 +2818,26 @@ fn tuple_variant_field_ignores_its_own_namespace() {
             Value:
               - TUPLE:
                   - TYPENAME:
-                      namespace: ROOT
+                      namespace:
+                        NAMED: other_namespace
                       name: Child
                   - U8
               - []
         - EXTERNAL
         - []
+    ? namespace:
+        NAMED: other_namespace
+      name: Child
+    : STRUCT:
+        - - value:
+              - STR
+              - []
+        - []
     ");
 }
 
 #[test]
-fn tuple_struct_field_ignores_its_own_namespace() {
+fn tuple_struct_field_obeys_its_own_namespace() {
     #[derive(Facet)]
     struct Child {
         value: String,
@@ -2841,28 +2846,29 @@ fn tuple_struct_field_ignores_its_own_namespace() {
     #[derive(Facet)]
     struct Parent(#[facet(fg::namespace = "other_namespace")] Child, u8);
 
-    // Today the attribute has no effect. Issue #313 plans to change this.
     insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
     ? namespace: ROOT
+      name: Parent
+    : TUPLESTRUCT:
+        - - TYPENAME:
+              namespace:
+                NAMED: other_namespace
+              name: Child
+          - U8
+        - []
+    ? namespace:
+        NAMED: other_namespace
       name: Child
     : STRUCT:
         - - value:
               - STR
               - []
         - []
-    ? namespace: ROOT
-      name: Parent
-    : TUPLESTRUCT:
-        - - TYPENAME:
-              namespace: ROOT
-              name: Child
-          - U8
-        - []
     ");
 }
 
 #[test]
-fn newtype_struct_field_ignores_its_own_namespace() {
+fn newtype_struct_field_obeys_its_own_namespace() {
     #[derive(Facet)]
     struct Child {
         value: String,
@@ -2871,27 +2877,28 @@ fn newtype_struct_field_ignores_its_own_namespace() {
     #[derive(Facet)]
     struct Parent(#[facet(fg::namespace = "other_namespace")] Child);
 
-    // Today the attribute has no effect. Issue #313 plans to change this.
     insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
     ? namespace: ROOT
+      name: Parent
+    : NEWTYPESTRUCT:
+        - TYPENAME:
+            namespace:
+              NAMED: other_namespace
+            name: Child
+        - []
+    ? namespace:
+        NAMED: other_namespace
       name: Child
     : STRUCT:
         - - value:
               - STR
               - []
         - []
-    ? namespace: ROOT
-      name: Parent
-    : NEWTYPESTRUCT:
-        - TYPENAME:
-            namespace: ROOT
-            name: Child
-        - []
     ");
 }
 
 #[test]
-fn struct_field_of_a_wrapping_type_ignores_its_own_namespace() {
+fn struct_field_of_a_wrapping_type_obeys_its_own_namespace() {
     #[derive(Facet)]
     struct Child {
         value: String,
@@ -2911,84 +2918,89 @@ fn struct_field_of_a_wrapping_type_ignores_its_own_namespace() {
         wrapped: Wrapper,
     }
 
-    // Today the attribute has no effect on a field whose type is an `Option`, an anonymous tuple
-    // or a transparent wrapper. Issue #313 plans to change this.
     insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
-    ? namespace: ROOT
-      name: Child
-    : STRUCT:
-        - - value:
-              - STR
-              - []
-        - []
     ? namespace: ROOT
       name: Parent
     : STRUCT:
         - - optional:
               - OPTION:
                   TYPENAME:
-                    namespace: ROOT
+                    namespace:
+                      NAMED: other_namespace
                     name: Child
               - []
           - tuple:
               - TUPLE:
                   - TYPENAME:
-                      namespace: ROOT
+                      namespace:
+                        NAMED: other_namespace
                       name: Child
                   - U8
               - []
           - wrapped:
               - TYPENAME:
-                  namespace: ROOT
+                  namespace:
+                    NAMED: other_namespace
                   name: Child
               - []
         - []
-    ");
-}
-
-#[test]
-fn variant_ignores_its_own_namespace() {
-    #[derive(Facet)]
-    struct Child {
-        value: String,
-    }
-
-    #[derive(Facet)]
-    #[repr(C)]
-    #[allow(unused)]
-    enum Parent {
-        #[facet(fg::namespace = "other_namespace")]
-        Value(Child),
-    }
-
-    // Today the attribute has no effect on a variant. Issue #313 plans to change this.
-    insta::assert_yaml_snapshot!(reflect!(Parent).unwrap(), @"
-    ? namespace: ROOT
+    ? namespace:
+        NAMED: other_namespace
       name: Child
     : STRUCT:
         - - value:
               - STR
               - []
         - []
-    ? namespace: ROOT
-      name: Parent
-    : ENUM:
-        - 0:
-            Value:
-              - NEWTYPE:
-                  TYPENAME:
-                    namespace: ROOT
-                    name: Child
-              - []
-        - EXTERNAL
-        - []
     ");
 }
 
-// Reflection does not parse an ignored `fg::namespace`, so a value that is not an identifier
-// gives no error in an ignored position. In a position that obeys it, the same value is an error.
+// `fg::namespace` on a variant is an error, whatever the kind of the variant (#313).
 #[test]
-fn ignored_field_namespace_is_not_parsed() {
+fn variant_namespace_is_an_error() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum UnitVariant {
+        #[facet(fg::namespace = "other_namespace")]
+        Value,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum StructVariant {
+        Kept(u8),
+        #[facet(fg::namespace)]
+        Value {
+            value: String,
+        },
+    }
+
+    assert_eq!(
+        RegistryBuilder::new()
+            .add_type::<UnitVariant>()
+            .unwrap_err(),
+        Error::NamespaceOnVariant {
+            enum_name: "UnitVariant".to_string(),
+            variant: "Value".to_string(),
+        }
+    );
+    assert_eq!(
+        RegistryBuilder::new()
+            .add_type::<StructVariant>()
+            .unwrap_err(),
+        Error::NamespaceOnVariant {
+            enum_name: "StructVariant".to_string(),
+            variant: "Value".to_string(),
+        }
+    );
+}
+
+// Reflection reads a field's own `fg::namespace` in every field position, so a value that is not
+// an identifier is an error in each of them.
+#[test]
+fn field_namespace_is_parsed_in_every_position() {
     #[derive(Facet)]
     struct Child {
         value: String,
@@ -3012,11 +3024,19 @@ fn ignored_field_namespace_is_not_parsed() {
     }
 
     #[derive(Facet)]
-    struct WrappingFields {
+    struct Optional {
         #[facet(fg::namespace = "not an identifier")]
         optional: Option<Child>,
+    }
+
+    #[derive(Facet)]
+    struct Tuple {
         #[facet(fg::namespace = "not an identifier")]
         tuple: (Child, u8),
+    }
+
+    #[derive(Facet)]
+    struct Wrapped {
         #[facet(fg::namespace = "not an identifier")]
         wrapped: Wrapper,
     }
@@ -3027,13 +3047,22 @@ fn ignored_field_namespace_is_not_parsed() {
         child: Child,
     }
 
-    // Today these give no error. Issue #313 plans to change this.
-    assert!(reflect!(TupleStruct).is_ok());
-    assert!(reflect!(NewTypeStruct).is_ok());
-    assert!(reflect!(TupleVariant).is_ok());
-    assert!(reflect!(WrappingFields).is_ok());
-
-    insta::assert_snapshot!(reflect!(NamedField).unwrap_err(), @"failed to add type NamedField: invalid namespace identifier");
+    for error in [
+        reflect!(TupleStruct).unwrap_err(),
+        reflect!(NewTypeStruct).unwrap_err(),
+        reflect!(TupleVariant).unwrap_err(),
+        reflect!(Optional).unwrap_err(),
+        reflect!(Tuple).unwrap_err(),
+        reflect!(Wrapped).unwrap_err(),
+        reflect!(NamedField).unwrap_err(),
+    ] {
+        assert!(
+            error
+                .to_string()
+                .ends_with(": invalid namespace identifier"),
+            "{error}"
+        );
+    }
 }
 
 // One home for each type (#306). Each type is registered in one namespace only. The namespace
@@ -3627,7 +3656,6 @@ mod field_namespace {
     struct Wrapper(Child);
 
     #[test]
-    #[ignore = "#313"]
     fn a_named_field_obeys_its_namespace_through_an_option() {
         #[derive(Facet)]
         struct Parent {
@@ -3679,7 +3707,6 @@ mod field_namespace {
     }
 
     #[test]
-    #[ignore = "#313"]
     fn a_named_field_obeys_its_namespace_through_a_tuple() {
         #[derive(Facet)]
         struct Parent {
@@ -3704,7 +3731,6 @@ mod field_namespace {
     }
 
     #[test]
-    #[ignore = "#313"]
     fn a_named_field_obeys_its_namespace_through_an_unannotated_wrapper() {
         #[derive(Facet)]
         struct Parent {
@@ -3717,7 +3743,6 @@ mod field_namespace {
     }
 
     #[test]
-    #[ignore = "#313"]
     fn a_named_field_obeys_its_namespace_through_nested_structures() {
         #[derive(Facet)]
         struct Parent {
@@ -3814,7 +3839,6 @@ mod field_namespace {
 
     /// An `Option<Child>` field and a `Child` field with the same namespace give `Child` one home.
     #[test]
-    #[ignore = "#313"]
     fn an_option_field_and_a_direct_field_with_one_namespace_give_one_home() {
         #[derive(Facet)]
         struct Parent {
@@ -3831,7 +3855,6 @@ mod field_namespace {
     /// A std struct can't have its own namespace. A field namespace on a tuple that holds it, and
     /// a type in that namespace that holds it, give it one home, in each order of `add_type`.
     #[test]
-    #[ignore = "#313"]
     fn a_std_struct_in_a_tuple_field_and_in_the_namespace_has_one_home() {
         #[derive(Facet)]
         struct Parent {
@@ -3857,7 +3880,6 @@ mod field_namespace {
     }
 
     #[test]
-    #[ignore = "#313"]
     fn a_namespace_on_a_variant_is_an_error() {
         #[derive(Facet)]
         #[repr(C)]
@@ -3871,7 +3893,6 @@ mod field_namespace {
     }
 
     #[test]
-    #[ignore = "#313"]
     fn a_namespace_on_the_field_of_a_transparent_wrapper_is_an_error() {
         #[derive(Facet)]
         #[facet(transparent)]

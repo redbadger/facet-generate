@@ -327,15 +327,15 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   [`add_type_in`](crate::reflection::RegistryBuilder::add_type_in) adds a type in the namespace
   that you give. Each type has one namespace. If two holders give one type two namespaces,
   reflection rejects the type (see below). ROOT counts as a namespace here.
-- **`#[facet(fg::namespace = "...")]` on a field.** The type that the field refers to goes in
-  that namespace, not in the namespace of the container. The attribute applies on a field of a
-  struct with named fields, on a field of a struct variant, and on the payload of a newtype
-  variant. It has no effect in these positions, and reflection does not read its value there:
-  - a field of a struct with named fields, if the field type is an `Option`, an anonymous tuple
-    or a transparent wrapper
-  - a field of a tuple struct or a newtype struct
-  - a field of a tuple variant
-  - a variant
+- **`#[facet(fg::namespace = "...")]` on a field.** The types that the field refers to go in
+  that namespace, not in the namespace of the container. The attribute applies on each kind of
+  field: a field of a struct or a tuple struct, the field of a newtype struct, a field of a struct
+  variant or a tuple variant, and the payload of a newtype variant. It applies through each
+  structure in the field type, such as an `Option`, a `Vec`, a map, a tuple, a `Box` or a
+  transparent wrapper. A type with its own `fg::namespace`, and a transparent wrapper with its own
+  `fg::namespace`, keep their own namespace. Reflection does not read the attribute on a skipped
+  field. The attribute is an error on a variant and on the field of a transparent wrapper (see
+  below).
 - **Standard types that are structs.** A type facet describes as a plain struct is generated as
   one, under its Rust name: `Range<u32>` becomes a struct `Range` with `start` and `end`,
   `PhantomData<T>` a unit struct `PhantomData`, and `NonZeroU32` a newtype struct `NonZero`.
@@ -369,6 +369,16 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   ([`TwoNamespaces`](crate::error::Error::TwoNamespaces)). The error is the same in each order of
   `add_type`:
   `` `app::Row` generates as "Row" in two namespaces, "ROOT" and "a". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it ``.
+- `fg::namespace` on a variant
+  ([`NamespaceOnVariant`](crate::error::Error::NamespaceOnVariant)). Put the attribute on a field
+  of the variant, or on the type that the field refers to:
+  `` variant `Value` of `Parent` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to ``.
+  Reflection does not read the attributes of a skipped variant.
+- `fg::namespace` on the field of a transparent wrapper
+  ([`NamespaceOnTransparentField`](crate::error::Error::NamespaceOnTransparentField)). Reflection
+  replaces the wrapper with the type it wraps, so the attribute would have no effect. Put the
+  attribute on the wrapper, or on a field that holds the wrapper:
+  `` the field of the transparent wrapper `Id` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper ``.
 - An `fg::namespace` value that is not an identifier (`invalid namespace identifier`), or not a
   string (`` bad attribute format: use `#[facet(fg::namespace = "my_ns")]` or `#[facet(fg::namespace)]` ``).
 - A reference to a type that is not in the registry

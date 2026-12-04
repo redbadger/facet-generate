@@ -140,31 +140,6 @@ impl FieldPosition {
     const fn obeys_skip(self) -> bool {
         !matches!(self, Self::NewTypeStruct)
     }
-
-    /// Whether the own `#[facet(fg::namespace)]` of `field`, a field at this position, applies.
-    ///
-    /// If it does not apply, the field takes the namespace of its container.
-    fn obeys_field_namespace(self, field: &Field) -> bool {
-        match self {
-            // A named struct field obeys it, except when the field type is an `Option`, an
-            // anonymous tuple or a transparent wrapper.
-            Self::Struct => {
-                let field_shape = field.shape();
-                let wrapped = match &field_shape.ty {
-                    Type::User(UserType::Struct(struct_type)) => {
-                        struct_type.kind == StructKind::Tuple || is_transparent_shape(field_shape)
-                    }
-                    _ => matches!(field_shape.def, Def::Option(_)),
-                };
-                !wrapped
-            }
-            // A struct variant field and a newtype variant payload always obey it.
-            Self::StructVariant | Self::NewTypeVariant => true,
-            // A tuple struct field, a newtype struct field and a tuple variant field ignore it.
-            // A tuple variant field takes the namespace that `format_enum` pushed for the enum.
-            Self::TupleStruct | Self::NewTypeStruct | Self::TupleVariant => false,
-        }
-    }
 }
 
 /// The message of the [`Error::ReflectionError`] for a newtype struct whose one field is
@@ -192,11 +167,25 @@ fn generated_shape(mut shape: &Shape) -> &Shape {
 /// innermost wrapper that has one, if any.
 ///
 /// A shape that is not a transparent wrapper is returned as it is, with no namespace.
+///
+/// # Errors
+/// [`Error::NamespaceOnTransparentField`] if the field of a wrapper has an `fg::namespace`.
+/// Reflection never visits that field as a field, so the attribute would have no effect.
 fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<Namespace>), Error> {
     let mut namespace = None;
     while is_transparent_shape(shape)
         && let Some(inner) = shape.inner
     {
+        if let Type::User(UserType::Struct(struct_type)) = &shape.ty
+            && struct_type
+                .fields
+                .iter()
+                .any(|field| field.attributes.iter().any(is_namespace_attr))
+        {
+            return Err(Error::NamespaceOnTransparentField {
+                wrapper: shape.to_string(),
+            });
+        }
         if let Some(wrapper) = extract_namespace_from_shape(shape)? {
             namespace = Some(wrapper);
         }
@@ -657,10 +646,8 @@ impl RegistryBuilder {
         if let Some(value) = bytes_attribute_format(field) {
             return Ok(Some(value));
         }
-        // An ignored `fg::namespace` is never parsed, so a malformed one gives no error.
-        if !position.obeys_field_namespace(field) {
-            return self.field_format(owner, field);
-        }
+        // The field's own `fg::namespace` applies in each position, and through each structure
+        // in the field type, such as an `Option`, a tuple or a transparent wrapper.
         let Some(field_namespace) = extract_namespace_from_field_attributes(field)? else {
             return self.field_format(owner, field);
         };
@@ -738,6 +725,12 @@ impl RegistryBuilder {
                 .any(|attr| attr.key == "skip" && attr.is_builtin());
             if skip {
                 continue;
+            }
+            if variant.attributes.iter().any(is_namespace_attr) {
+                return Err(Error::NamespaceOnVariant {
+                    enum_name: shape.to_string(),
+                    variant: variant.name.to_string(),
+                });
             }
 
             let variant_format = self.process_single_variant(variant, shape)?;
@@ -1163,13 +1156,18 @@ fn variant_display_name(variant: &facet::Variant) -> String {
     variant.rename.unwrap_or(variant.name).to_string()
 }
 
+/// Whether `attr` is an `fg::namespace` attribute, whatever its value.
+fn is_namespace_attr(attr: &facet::Attr) -> bool {
+    attr.ns == Some("fg") && attr.key == "namespace"
+}
+
 /// Extract a namespace from a single `fg::namespace` extension attribute.
 ///
 /// - `#[facet(fg::namespace = "MyNs")]` → `Some(Named("MyNs"))`
 /// - `#[facet(fg::namespace)]` (no value) → `Some(Root)`
 /// - Any other attribute → `None` (not a namespace attr)
 fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<Namespace>, Error> {
-    if attr.ns != Some("fg") || attr.key != "namespace" {
+    if !is_namespace_attr(attr) {
         return Ok(None);
     }
 

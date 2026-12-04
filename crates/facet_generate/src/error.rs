@@ -50,6 +50,19 @@ pub enum Error {
         first: String,
         second: String,
     },
+    /// A variant with `#[facet(fg::namespace)]`. The attribute applies to a type or to a field,
+    /// not to a variant. Put it on a field of the variant, or on the type that the field refers to.
+    #[error(
+        "variant `{variant}` of `{enum_name}` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to"
+    )]
+    NamespaceOnVariant { enum_name: String, variant: String },
+    /// The field of a `#[facet(transparent)]` wrapper with `#[facet(fg::namespace)]`. Reflection
+    /// replaces the wrapper with the type it wraps, so the field is never reflected as a field.
+    /// Put the attribute on the wrapper, or on a field that holds the wrapper.
+    #[error(
+        "the field of the transparent wrapper `{wrapper}` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper"
+    )]
+    NamespaceOnTransparentField { wrapper: String },
     #[error(
         r#"two types generate as "{name}" in namespace "{namespace}": `{existing}` and `{new}`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#
     )]
