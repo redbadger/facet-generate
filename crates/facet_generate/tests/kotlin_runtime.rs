@@ -646,7 +646,6 @@ fun main() {{
 /// and the generated Kotlin. Rust writes no bytes for a `PhantomData`, so
 /// Kotlin declares it as `Unit`, as it declares the `()` beside it (#336).
 #[test]
-#[ignore = "#336: Kotlin declares the PhantomData field as a PhantomData object, not Unit"]
 fn test_kotlin_bincode_runtime_on_phantom_data() {
     if !kotlinc_available() {
         return;
@@ -1536,7 +1535,6 @@ fun main() {
 /// `PhantomData`, so Kotlin declares it as `Unit`, as it declares the `()`
 /// beside it (#336).
 #[test]
-#[ignore = "#336: Kotlin declares the PhantomData field as a PhantomData object, not Unit"]
 fn test_kotlin_json_runtime_on_phantom_data() {
     use common::phantom_data::{Holder, get_registry, sample};
 

@@ -363,7 +363,6 @@ Deno.test("empty tuples round-trip through bincode", () => {{
 /// no bytes for a `PhantomData`, so TypeScript declares it as `unit`, as it
 /// declares the `()` beside it (#336).
 #[test]
-#[ignore = "#336: TypeScript declares the PhantomData field as a PhantomData class, not unit"]
 fn test_typescript_runtime_bincode_phantom_data_roundtrip() {
     use common::phantom_data::{get_registry, sample};
 
@@ -1496,7 +1495,6 @@ console.log("JSON:" + Holder.jsonSerialize(expected));
 /// `PhantomData`, so TypeScript declares it as `unit`, as it declares the `()`
 /// beside it (#336).
 #[test]
-#[ignore = "#336: TypeScript declares the PhantomData field as a PhantomData class, not unit"]
 fn test_typescript_json_runtime_phantom_data_round_trip() {
     use common::phantom_data::{Holder, get_registry, sample};
 

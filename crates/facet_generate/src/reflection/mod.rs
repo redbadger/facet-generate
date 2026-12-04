@@ -79,6 +79,15 @@ fn rust_path(shape: &Shape) -> String {
         .map_or_else(|| shape.to_string(), |path| format!("{path}::{shape}"))
 }
 
+/// Whether `shape` is `PhantomData<T>`, for any `T`.
+///
+/// facet gives `PhantomData` as a unit struct, but serde writes it as a unit, as it writes `()`
+/// (`null` in JSON, no bytes in Bincode). So a reference to it is a [`Format::Unit`], and the
+/// registry has no `PhantomData` container (#336).
+fn is_phantom_data(shape: &Shape) -> bool {
+    shape.type_identifier == "PhantomData" && shape.module_path == Some("core::marker")
+}
+
 /// The container, or enum variant, that a field belongs to, for use in error messages.
 #[derive(Clone, Copy)]
 struct FieldOwner<'a> {
@@ -876,6 +885,10 @@ impl RegistryBuilder {
 
     /// [`Self::register_reachable`] for a shape that is not a transparent wrapper.
     fn register_structure(&mut self, shape: &Shape) -> Result<(), Error> {
+        // serde writes a `PhantomData` as a unit, so nothing is registered for it.
+        if is_phantom_data(shape) {
+            return Ok(());
+        }
         if let Def::Option(option_def) = shape.def {
             return self.register_reachable(option_def.t());
         }
@@ -1340,10 +1353,15 @@ fn reference_format(
     let (shape, inner_wrapper) = strip_transparent(shape)?;
     let wrapper = inner_wrapper.as_ref().or(wrapper);
 
+    // serde writes a `PhantomData` as a unit, as it writes `()`, although facet gives it as a unit
+    // struct.
+    if is_phantom_data(shape) {
+        return Ok(Format::Unit);
+    }
+
     // A struct or enum is a container whatever its `Def`, as `format_container` registers it:
-    // facet gives some std types that are user structs, such as `Range` and `PhantomData`,
-    // `Def::Scalar`. Only `Option` (an enum with `Def::Option`) and anonymous tuples are
-    // structural.
+    // facet gives some std types that are user structs, such as `Range`, `Def::Scalar`. Only
+    // `Option` (an enum with `Def::Option`) and anonymous tuples are structural.
     let is_container = match &shape.ty {
         Type::User(UserType::Struct(struct_type)) => struct_type.kind != StructKind::Tuple,
         Type::User(UserType::Enum(_)) => !matches!(shape.def, Def::Option(_)),

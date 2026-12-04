@@ -2299,7 +2299,6 @@ Console.WriteLine("Empty tuples roundtrip: PASSED");
 /// no bytes for a `PhantomData`. So C# declares each as `Unit`, as it declares
 /// the `()` beside it (#336).
 #[test]
-#[ignore = "#336: C# declares the PhantomData field as a PhantomData class, not Unit"]
 fn test_csharp_bincode_runtime_on_phantom_data() {
     use common::phantom_data::{get_registry, sample};
 
@@ -2499,7 +2498,6 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
 /// `null` for a `PhantomData`, as `serde_json` does. So C# declares each as
 /// `Unit`, as it declares the `()` beside it (#336).
 #[test]
-#[ignore = "#336: C# declares the PhantomData field as a PhantomData class, not Unit"]
 fn test_csharp_json_runtime_on_phantom_data() {
     use common::phantom_data::{Holder, get_registry, sample};
 

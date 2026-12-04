@@ -222,6 +222,7 @@ fn struct_with_fields_of_primitive_types() {
     struct StructWithFields {
         /// unit type
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         /// boolean
         bool: bool,
         i8: i8,
@@ -251,6 +252,7 @@ fn struct_with_fields_of_primitive_types() {
     data class StructWithFields(
         /** unit type */
         val unit: Unit,
+        val phantom: Unit,
         /** boolean */
         val bool: Boolean,
         val i8: Byte,
@@ -273,6 +275,7 @@ fn struct_with_fields_of_primitive_types() {
             toJson = { value ->
                 obj(
                     "unit" to encode(JsonUnitSerializer, value.unit),
+                    "phantom" to encode(JsonUnitSerializer, value.phantom),
                     "bool" to encode(Boolean.serializer(), value.bool),
                     "i8" to encode(Byte.serializer(), value.i8),
                     "i16" to encode(Short.serializer(), value.i16),
@@ -294,6 +297,7 @@ fn struct_with_fields_of_primitive_types() {
                 val fields = fields(element)
                 StructWithFields(
                     unit = decode(JsonUnitSerializer, fields.required("unit")),
+                    phantom = decode(JsonUnitSerializer, fields.required("phantom")),
                     bool = decode(Boolean.serializer(), fields.required("bool")),
                     i8 = decode(Byte.serializer(), fields.required("i8")),
                     i16 = decode(Short.serializer(), fields.required("i16")),

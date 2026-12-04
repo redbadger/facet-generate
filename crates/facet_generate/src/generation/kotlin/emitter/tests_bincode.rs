@@ -342,6 +342,7 @@ fn struct_with_fields_of_primitive_types() {
     struct StructWithFields {
         /// unit type
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         /// boolean
         bool: bool,
         i8: i8,
@@ -370,6 +371,7 @@ fn struct_with_fields_of_primitive_types() {
     data class StructWithFields(
         /** unit type */
         val unit: Unit,
+        val phantom: Unit,
         /** boolean */
         val bool: Boolean,
         val i8: Byte,
@@ -390,6 +392,7 @@ fn struct_with_fields_of_primitive_types() {
         fun serialize(serializer: Serializer) {
             serializer.increase_container_depth()
             serializer.serialize_unit(unit)
+            serializer.serialize_unit(phantom)
             serializer.serialize_bool(bool)
             serializer.serialize_i8(i8)
             serializer.serialize_i16(i16)
@@ -418,6 +421,7 @@ fn struct_with_fields_of_primitive_types() {
             fun deserialize(deserializer: Deserializer): StructWithFields {
                 deserializer.increase_container_depth()
                 val unit = deserializer.deserialize_unit()
+                val phantom = deserializer.deserialize_unit()
                 val bool = deserializer.deserialize_bool()
                 val i8 = deserializer.deserialize_i8()
                 val i16 = deserializer.deserialize_i16()
@@ -434,7 +438,7 @@ fn struct_with_fields_of_primitive_types() {
                 val char = deserializer.deserializeChar()
                 val string = deserializer.deserialize_str()
                 deserializer.decrease_container_depth()
-                return StructWithFields(unit, bool, i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, f32, f64, char, string)
+                return StructWithFields(unit, phantom, bool, i8, i16, i32, i64, i128, u8, u16, u32, u64, u128, f32, f64, char, string)
             }
 
             @Throws(DeserializationError::class)

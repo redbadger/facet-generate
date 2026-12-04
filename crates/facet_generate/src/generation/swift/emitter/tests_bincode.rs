@@ -321,6 +321,7 @@ fn struct_with_fields_of_primitive_types() {
     struct StructWithFields {
         /// unit type
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         /// boolean
         bool: bool,
         i8: i8,
@@ -347,6 +348,7 @@ fn struct_with_fields_of_primitive_types() {
     public struct StructWithFields {
         /// unit type
         public var unit: Void
+        public var phantom: Void
         /// boolean
         public var bool: Bool
         public var i8: Int8
@@ -364,8 +366,9 @@ fn struct_with_fields_of_primitive_types() {
         public var char: Character
         public var string: String
 
-        public init(unit: Void, bool: Bool, i8: Int8, i16: Int16, i32: Int32, i64: Int64, i128: Int128, u8: UInt8, u16: UInt16, u32: UInt32, u64: UInt64, u128: UInt128, f32: Float, f64: Double, char: Character, string: String) {
+        public init(unit: Void, phantom: Void, bool: Bool, i8: Int8, i16: Int16, i32: Int32, i64: Int64, i128: Int128, u8: UInt8, u16: UInt16, u32: UInt32, u64: UInt64, u128: UInt128, f32: Float, f64: Double, char: Character, string: String) {
             self.unit = unit
+            self.phantom = phantom
             self.bool = bool
             self.i8 = i8
             self.i16 = i16
@@ -386,6 +389,7 @@ fn struct_with_fields_of_primitive_types() {
         public func serialize<S: Serializer>(serializer: S) throws {
             try serializer.increase_container_depth()
             try serializer.serialize_unit(value: self.unit)
+            try serializer.serialize_unit(value: self.phantom)
             try serializer.serialize_bool(value: self.bool)
             try serializer.serialize_i8(value: self.i8)
             try serializer.serialize_i16(value: self.i16)
@@ -413,6 +417,7 @@ fn struct_with_fields_of_primitive_types() {
         public static func deserialize<D: Deserializer>(deserializer: D) throws -> StructWithFields {
             try deserializer.increase_container_depth()
             let unit = try deserializer.deserialize_unit()
+            let phantom = try deserializer.deserialize_unit()
             let bool = try deserializer.deserialize_bool()
             let i8 = try deserializer.deserialize_i8()
             let i16 = try deserializer.deserialize_i16()
@@ -429,7 +434,7 @@ fn struct_with_fields_of_primitive_types() {
             let char = try deserializer.deserializeChar()
             let string = try deserializer.deserialize_str()
             try deserializer.decrease_container_depth()
-            return StructWithFields(unit: unit, bool: bool, i8: i8, i16: i16, i32: i32, i64: i64, i128: i128, u8: u8, u16: u16, u32: u32, u64: u64, u128: u128, f32: f32, f64: f64, char: char, string: string)
+            return StructWithFields(unit: unit, phantom: phantom, bool: bool, i8: i8, i16: i16, i32: i32, i64: i64, i128: i128, u8: u8, u16: u16, u32: u32, u64: u64, u128: u128, f32: f32, f64: f64, char: char, string: string)
         }
 
         public static func bincodeDeserialize(input: [UInt8]) throws -> StructWithFields {

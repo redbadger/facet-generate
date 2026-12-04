@@ -615,7 +615,6 @@ print("Empty tuples roundtrip: PASSED")
 /// declares it as `()`, as it declares the `()` beside it (#336). A struct that
 /// holds `()` is not `Equatable`, so the test compares the bytes.
 #[test]
-#[ignore = "#336: Swift declares the PhantomData field as a PhantomData struct, not ()"]
 fn test_swift_bincode_runtime_on_phantom_data() {
     use common::phantom_data::{get_registry, sample};
 
@@ -1394,7 +1393,6 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
 /// `PhantomData`, so Swift declares it as `()`, as it declares the `()` beside
 /// it (#336).
 #[test]
-#[ignore = "#336: Swift declares the PhantomData field as a PhantomData struct, not ()"]
 fn test_swift_json_runtime_on_phantom_data() {
     use common::phantom_data::{Holder, get_registry, sample};
 

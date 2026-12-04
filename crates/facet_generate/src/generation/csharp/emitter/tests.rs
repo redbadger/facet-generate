@@ -121,6 +121,7 @@ fn struct_with_fields_of_primitive_types() {
     #[allow(clippy::struct_field_names)]
     struct StructWithFields {
         unit: (),
+        phantom: std::marker::PhantomData<u8>,
         bool: bool,
         i8: i8,
         i16: i16,
@@ -144,6 +145,8 @@ fn struct_with_fields_of_primitive_types() {
     public partial class StructWithFields : ObservableObject {
         [ObservableProperty]
         private Unit _unit;
+        [ObservableProperty]
+        private Unit _phantom;
         [ObservableProperty]
         private bool _bool;
         [ObservableProperty]

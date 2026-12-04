@@ -600,7 +600,6 @@ fn root(name: &str) -> QualifiedTypeName {
 /// writes it as a unit. facet gives it as a unit struct, but the registry has no `PhantomData`
 /// (#336).
 #[test]
-#[ignore = "#336: PhantomData is a reference to a registered unit struct"]
 fn phantom_data_is_a_unit_everywhere() {
     holders_of!(phantom: std::marker::PhantomData<u8>);
     use phantom::App;
@@ -633,7 +632,6 @@ fn phantom_data_is_a_unit_everywhere() {
 
 /// A newtype struct that holds a `PhantomData` is a newtype of unit (#336).
 #[test]
-#[ignore = "#336: PhantomData is a reference to a registered unit struct"]
 fn a_newtype_struct_of_phantom_data_is_a_newtype_of_unit() {
     #[derive(Facet)]
     pub struct A(pub std::marker::PhantomData<u8>);
@@ -651,7 +649,6 @@ fn a_newtype_struct_of_phantom_data_is_a_newtype_of_unit() {
 /// A `PhantomData` is a unit in a named field, in a tuple struct, in each kind of variant and in an
 /// `Option` (#336).
 #[test]
-#[ignore = "#336: PhantomData is a reference to a registered unit struct"]
 fn a_phantom_data_field_or_payload_is_a_unit() {
     use std::marker::PhantomData;
 
@@ -735,7 +732,6 @@ fn a_phantom_data_field_or_payload_is_a_unit() {
 /// Two `PhantomData` types with different type parameters are both units. They do not collide as
 /// one name (#336).
 #[test]
-#[ignore = "#336: two PhantomData types collide as one name"]
 fn phantom_data_with_different_type_parameters_do_not_collide() {
     use std::marker::PhantomData;
 
@@ -753,7 +749,6 @@ fn phantom_data_with_different_type_parameters_do_not_collide() {
 /// A `PhantomData` on its own is a unit, as `()` is: `add_type` registers nothing, and `format_of`
 /// gives `Format::Unit` (#336).
 #[test]
-#[ignore = "#336: PhantomData is a registered unit struct"]
 fn phantom_data_on_its_own_is_a_unit() {
     type Phantom = std::marker::PhantomData<u8>;
 
