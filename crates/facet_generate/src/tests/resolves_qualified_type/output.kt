@@ -14,5 +14,5 @@ data class QualifiedTypes(
         val qualified_vec: List<String>,
         val qualified_hashmap: Map<String, String>,
         val qualified_optional: String? = null,
-        val qualfied_optional_hashmap_vec: Map<String, List<String>>? = null
+        val qualified_optional_hashmap_vec: Map<String, List<String>>? = null
 )

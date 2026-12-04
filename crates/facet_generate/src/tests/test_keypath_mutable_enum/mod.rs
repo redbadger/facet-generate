@@ -11,7 +11,7 @@ use facet::Facet;
 #[repr(C)]
 pub enum InternallyTagged {
     Unit,
-    AnonymousStruct { foor: isize, bar: String },
+    AnonymousStruct { count: isize, bar: String },
     EmptyStruct {},
     Tuple(String),
 }
@@ -20,7 +20,7 @@ pub enum InternallyTagged {
 #[facet(rename_all = "camelCase")]
 #[repr(C)]
 pub enum ExternallyTagged {
-    AnonymousStruct { foor: isize, bar: String },
+    AnonymousStruct { count: isize, bar: String },
     Tuple(String),
 }
 
@@ -37,6 +37,6 @@ pub enum Unit {
 // #[facet(rename_all = "camelCase")]
 // #[repr(C)]
 // pub enum Generic<T> {
-//     AnonymousStruct { foo: T },
+//     AnonymousStruct { count: T },
 //     Tuple(T),
 // }
