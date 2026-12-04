@@ -54,7 +54,7 @@ use crate::{
             emitter::base_imports,
             foundation_types::FOUNDATION_TYPES,
             generator::{ModulePlan, SwiftCodeGenerator},
-            naming,
+            naming, string_literal,
         },
     },
     reflection::format::QualifiedTypeName,
@@ -779,6 +779,13 @@ impl Installer {
     /// of a module and its dependencies. The installer records the `Serde`
     /// target when it writes the runtime. Call this function after those
     /// calls.
+    ///
+    /// Each value that the caller gives (the package name, and the path, URL
+    /// and version of an external package) is in a Swift string literal that
+    /// escapes `"`, `\` and control characters. Because it escapes `\`, Swift
+    /// does not read a `\(…)` as an interpolation. The platforms and the
+    /// plugin dependencies are Swift expressions, which the manifest writes as
+    /// they are.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let all_targets = self.all_targets_with_package(package_name);
@@ -789,22 +796,22 @@ impl Installer {
         let dependencies_section = self.dependencies_section();
         let platforms_section = self.platforms_section();
 
-        formatdoc! {r#"
+        formatdoc! {r"
             // swift-tools-version: 5.8
             import PackageDescription
 
             let package = Package(
-                name: "{package}",{platforms}
+                name: {package},{platforms}
                 products: [
                     .library(
-                        name: "{package}",
+                        name: {package},
                         targets: [{library_targets}]
                     )
                 ],{dependencies}
                 targets: [{targets}]
             )
-            "#,
-            package = self.package_name,
+            ",
+            package = string_literal(&self.package_name),
             platforms = platforms_section,
             library_targets = library_targets_str,
             dependencies = dependencies_section,
@@ -975,7 +982,7 @@ impl Installer {
 
         library_targets
             .iter()
-            .map(|t| format!(r#""{t}""#))
+            .map(|t| string_literal(t))
             .collect::<Vec<_>>()
             .join(", ")
     }

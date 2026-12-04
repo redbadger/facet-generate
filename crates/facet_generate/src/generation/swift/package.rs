@@ -1,7 +1,7 @@
 use indent::indent_all_with;
 use indoc::formatdoc;
 
-use crate::generation::{ExternalPackage, PackageLocation};
+use crate::generation::{ExternalPackage, PackageLocation, swift::string_literal};
 
 impl ExternalPackage {
     #[must_use]
@@ -9,22 +9,23 @@ impl ExternalPackage {
         let indent_str = " ".repeat(4 * level);
         let base_string = match self.location {
             PackageLocation::Path(location) => {
-                let location = super::normalize_path(&location);
-                formatdoc! {r#"
+                let location = string_literal(&super::normalize_path(&location));
+                formatdoc! {r"
                 .package(
-                    path: "{location}"
-                )"#}
+                    path: {location}
+                )"}
             }
             PackageLocation::Url(location) => {
                 // The installer rejects a URL package with no version before
                 // writing anything, as `from: ""` is no requirement.
-                let version = self.version.unwrap_or_default();
+                let location = string_literal(&location);
+                let version = string_literal(&self.version.unwrap_or_default());
 
-                formatdoc! {r#"
+                formatdoc! {r"
                 .package(
-                    url: "{location}",
-                    from: "{version}"
-                )"#}
+                    url: {location},
+                    from: {version}
+                )"}
             }
         };
 

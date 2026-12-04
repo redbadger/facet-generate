@@ -183,7 +183,6 @@ fn trimmed_lines(manifest: &str) -> Vec<&str> {
 /// evaluates the text of a property, so the XML escape alone is not
 /// sufficient.
 #[test]
-#[ignore = "#333: the .csproj does not escape the root namespace"]
 fn root_namespace_is_escaped() {
     let installer = Installer::new("Example.Types", "/tmp");
     let raw_namespace = "A&B<C>D$(x)@(y);%z'?*";
@@ -204,7 +203,6 @@ fn root_namespace_is_escaped() {
 /// version of a `Url` package. The package ID comes from the module name or
 /// from the URL (#333).
 #[test]
-#[ignore = "#333: the .csproj does not escape external package values"]
 fn external_package_values_are_escaped() {
     let installer = Installer::new("Example.Types", "/tmp").external_packages(&[
         ExternalPackage {

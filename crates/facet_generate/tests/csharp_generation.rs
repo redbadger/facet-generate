@@ -900,7 +900,6 @@ fn test_that_csharp_code_with_an_external_serde_package_compiles() {
 /// path at `;` and only warns that the project does not exist (MSB9008).
 /// Thus the build makes this warning an error.
 #[test]
-#[ignore = "#333: the .csproj does not escape the path of a project reference"]
 fn test_that_a_project_reference_with_special_characters_builds() {
     #[derive(Facet)]
     struct Order {

@@ -906,7 +906,6 @@ const SPECIAL_PACKAGE_NAME: &str = "My\"Pkg\\(x)\u{1}";
 /// in the `name:` of the package and of its library product. The escaped `\`
 /// also stops a `\(…)` interpolation (#333).
 #[test]
-#[ignore = "#333: Package.swift does not escape the package name"]
 fn package_name_is_escaped() {
     let install_dir = tempfile::tempdir().unwrap();
     let installer = Installer::new(SPECIAL_PACKAGE_NAME, install_dir.path());
@@ -940,7 +939,6 @@ fn package_target_name_has_no_special_characters() {
 /// The manifest escapes `"`, `\` and control characters in the URL and the
 /// version of a `Url` package, and in the path of a `Path` package (#333).
 #[test]
-#[ignore = "#333: Package.swift does not escape external package values"]
 fn external_package_values_are_escaped() {
     let install_dir = tempfile::tempdir().unwrap();
     let installer = Installer::new("MyPackage", install_dir.path()).external_packages(&[

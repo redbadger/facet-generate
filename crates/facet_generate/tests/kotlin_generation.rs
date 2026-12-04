@@ -344,7 +344,6 @@ fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
 /// each Kotlin string literal that holds it (#333). The group is the Kotlin
 /// package of the sources, so it cannot hold these characters.
 #[test]
-#[ignore = "#333: build.gradle.kts does not escape the version"]
 fn test_that_a_version_with_special_characters_builds() {
     let registry = common::get_registry();
 

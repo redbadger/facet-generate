@@ -40,3 +40,16 @@ pub use emitter::{
 };
 pub use generator::KotlinCodeGenerator;
 pub use installer::Installer;
+
+/// A Kotlin string literal that holds `value`.
+///
+/// The literal escapes `"`, `\`, `$` and control characters. Thus Kotlin
+/// reads `value` back without a change, and does not interpolate a `$`.
+pub(crate) fn string_literal(value: &str) -> String {
+    crate::generation::literal::string(
+        value,
+        crate::generation::literal::UnicodeEscape::FourDigits,
+        &['$'],
+        &[],
+    )
+}

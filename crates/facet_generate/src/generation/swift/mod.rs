@@ -44,6 +44,19 @@ pub use emitter::{
 pub use generator::SwiftCodeGenerator;
 pub use installer::Installer;
 
+/// A Swift string literal that holds `value`.
+///
+/// The literal escapes `"`, `\` and control characters. Because it escapes
+/// `\`, Swift does not read a `\(…)` in `value` as an interpolation.
+pub(crate) fn string_literal(value: &str) -> String {
+    crate::generation::literal::string(
+        value,
+        crate::generation::literal::UnicodeEscape::Braced,
+        &[],
+        &[],
+    )
+}
+
 /// Normalize a path string for use in Swift string literals.
 /// On Windows, replaces backslashes with forward slashes to avoid
 /// Swift interpreting them as escape sequences.

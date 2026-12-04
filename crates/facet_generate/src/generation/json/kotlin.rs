@@ -51,7 +51,10 @@ use std::io;
 use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::IndentWrite,
-    kotlin::{Kotlin, enum_constant_name, field_name, naming, render_type, variant_class_name},
+    kotlin::{
+        Kotlin, enum_constant_name, field_name, naming, render_type, string_literal,
+        variant_class_name,
+    },
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
@@ -303,7 +306,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             annotations.push("@OptIn(ExperimentalSerializationApi::class)".to_string());
         }
         annotations.push("@Serializable".to_string());
-        annotations.push(format!("@SerialName({})", literal(name)));
+        annotations.push(format!("@SerialName({})", string_literal(name)));
         annotations
     }
 
@@ -317,7 +320,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         }
         match ctx.container.format {
             ContainerFormat::Struct(..) if !has_serializer(ctx.container.format) => {
-                let mut annotations = vec![format!("@SerialName({})", literal(&field.name))];
+                let mut annotations = vec![format!("@SerialName({})", string_literal(&field.name))];
                 if is_optional(&field.value) {
                     annotations.push("@EncodeDefault".to_string());
                 }
@@ -339,7 +342,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// This preserves the original Rust variant name as the serialized tag,
     /// while Kotlin's convention uppercases the entry identifier.
     fn enum_variant_annotations(&self, name: &str) -> Vec<String> {
-        vec![format!("@SerialName({})", literal(name))]
+        vec![format!("@SerialName({})", string_literal(name))]
     }
 
     /// A `data class` or `data object` needs a body for its `JsonSerializer`.
@@ -541,16 +544,6 @@ impl<'a> Names<'a> {
     }
 }
 
-/// A Kotlin string literal holding `value`.
-fn literal(value: &str) -> String {
-    crate::generation::literal::string(
-        value,
-        crate::generation::literal::UnicodeEscape::FourDigits,
-        &['$'],
-        &[],
-    )
-}
-
 // ---------------------------------------------------------------------------
 // Serializers
 // ---------------------------------------------------------------------------
@@ -567,13 +560,13 @@ fn write_element_serializer(
 ) -> io::Result<()> {
     writeln!(w, "object {SERIALIZER} : JsonElementSerializer<{name}>(")?;
     w.indent();
-    writeln!(w, "{},", literal(name))?;
+    writeln!(w, "{},", string_literal(name))?;
     match tagging {
         None | Some(EnumTagging::External) => {}
-        Some(EnumTagging::Internal { tag }) => writeln!(w, "tag = {},", literal(tag))?,
+        Some(EnumTagging::Internal { tag }) => writeln!(w, "tag = {},", string_literal(tag))?,
         Some(EnumTagging::Adjacent { tag, content }) => {
-            writeln!(w, "tag = {},", literal(tag))?;
-            writeln!(w, "content = {},", literal(content))?;
+            writeln!(w, "tag = {},", string_literal(tag))?;
+            writeln!(w, "content = {},", string_literal(content))?;
         }
     }
     write_lambda(w, "toJson", "value", to_json)?;
@@ -636,7 +629,7 @@ fn encode_fields(fields: &[Named<Format>], value: &str, names: &Names) -> Vec<St
             let property = format!("{value}.{}", field_name(&field.name));
             format!(
                 "{} to {}",
-                literal(&field.name),
+                string_literal(&field.name),
                 encode(&field.value, &property, names)
             )
         })
@@ -654,7 +647,7 @@ fn decode_fields(fields: &[Named<Format>], names: &Names) -> Vec<String> {
             } else {
                 "required"
             };
-            let element = format!("fields.{lookup}({})", literal(&field.name));
+            let element = format!("fields.{lookup}({})", string_literal(&field.name));
             format!(
                 "{} = {}",
                 field_name(&field.name),
@@ -808,7 +801,7 @@ fn write_enum(
             writeln!(w, "when (value) {{")?;
             w.indent();
             for variant in variants.values() {
-                let wire = literal(&variant.name);
+                let wire = string_literal(&variant.name);
                 let kotlin = kotlin_name(&variant.name);
                 let case = if unit_enum {
                     kotlin
@@ -852,7 +845,7 @@ fn write_enum(
             writeln!(w, "when (tag) {{")?;
             w.indent();
             for variant in variants.values() {
-                let wire = literal(&variant.name);
+                let wire = string_literal(&variant.name);
                 let kotlin = kotlin_name(&variant.name);
                 match &variant.value {
                     VariantFormat::Variable(_) => {
@@ -986,10 +979,13 @@ mod tests {
 
     #[test]
     fn literal_escapes_kotlin_templates() {
-        assert_eq!(literal(r#"$ref "a\b""#), r#""\$ref \"a\\b\"""#);
-        assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
+        assert_eq!(string_literal(r#"$ref "a\b""#), r#""\$ref \"a\\b\"""#);
+        assert_eq!(string_literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
         // A Kotlin string literal can contain LINE SEPARATOR and PARAGRAPH SEPARATOR.
-        assert_eq!(literal("a\u{2028}b\u{2029}"), "\"a\u{2028}b\u{2029}\"");
+        assert_eq!(
+            string_literal("a\u{2028}b\u{2029}"),
+            "\"a\u{2028}b\u{2029}\""
+        );
     }
 
     #[test]

@@ -290,7 +290,6 @@ fn test_that_swift_code_with_chars_beside_types_named_like_builtins_compiles() {
 /// toolchain does not handle for a name with `\` or `(`. The unit tests
 /// check that the name is escaped.
 #[test]
-#[ignore = "#333: Package.swift does not escape the path"]
 fn test_that_a_package_with_special_characters_builds() {
     #[derive(Facet)]
     struct Order {

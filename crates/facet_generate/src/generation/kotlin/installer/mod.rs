@@ -40,7 +40,7 @@ use crate::{
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
         install,
-        kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan},
+        kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan, string_literal},
         module::{self, Module},
         plugin::EmitterPlugin,
         registry_references,
@@ -134,9 +134,10 @@ impl Installer {
 
     /// Set the version of the package in `build.gradle.kts`.
     ///
-    /// The default is `1.0.0`. The installer writes `version` as it is, in
-    /// two places: the project `version`, and the `Implementation-Version`
-    /// attribute of the JAR manifest.
+    /// The default is `1.0.0`. The installer writes `version` in two places:
+    /// the project `version`, and the `Implementation-Version` attribute of
+    /// the JAR manifest. Each is a Kotlin string literal that escapes `"`,
+    /// `\`, `$` and control characters.
     ///
     /// Do not give an empty version. If `version` is empty or has only
     /// whitespace, [`generate`](Self::generate) fails before it writes
@@ -490,9 +491,15 @@ impl Installer {
     /// `implementation(files(…))` or `implementation("artifact:version")` for
     /// each configured external package. The package version is the one that
     /// [`version`](Self::version) sets.
+    ///
+    /// Each value that the caller gives (the group, the version, and the path,
+    /// artifact name and version of an external package) is in a Kotlin
+    /// string literal that escapes `"`, `\`, `$` and control characters. Thus
+    /// the build script compiles, and Gradle does not interpolate a `$`.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
-        let package_version = &self.version;
+        let group = string_literal(package_name);
+        let package_version = string_literal(&self.version);
 
         // Collect manifest dependencies from active plugins. For example,
         // JsonPlugin contributes the kotlinx-serialization-json dependency.
@@ -506,7 +513,10 @@ impl Installer {
         for external_package in self.external_packages.values() {
             match &external_package.location {
                 PackageLocation::Path(path) => {
-                    dependencies.push(format!(r#"    implementation(files("{path}"))"#));
+                    dependencies.push(format!(
+                        "    implementation(files({}))",
+                        string_literal(path)
+                    ));
                 }
                 PackageLocation::Url(url) => {
                     let default_version = "1.0.0".to_string();
@@ -524,7 +534,8 @@ impl Installer {
                         .unwrap_or(&external_package.for_namespace);
 
                     dependencies.push(format!(
-                        r#"    implementation("{artifact_name}:{version}")"#
+                        "    implementation({})",
+                        string_literal(&format!("{artifact_name}:{version}"))
                     ));
                 }
             }
@@ -549,8 +560,8 @@ impl Installer {
             r#"
                 {plugins}
 
-                group = "{package_name}"
-                version = "{package_version}"
+                group = {group}
+                version = {package_version}
 
                 repositories {{
                     mavenCentral()
@@ -560,8 +571,8 @@ impl Installer {
 
                 tasks.withType<Jar> {{
                     manifest {{
-                        attributes["Implementation-Title"] = "{package_name}"
-                        attributes["Implementation-Version"] = "{package_version}"
+                        attributes["Implementation-Title"] = {group}
+                        attributes["Implementation-Version"] = {package_version}
                     }}
                 }}
             "#

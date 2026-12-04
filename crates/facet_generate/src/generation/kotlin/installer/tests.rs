@@ -171,7 +171,6 @@ fn trimmed_lines(manifest: &str) -> Vec<&str> {
 /// The manifest escapes `"`, `\`, `$` and control characters in the group
 /// and in the version, in each Kotlin string literal that holds them (#333).
 #[test]
-#[ignore = "#333: build.gradle.kts does not escape the group and the version"]
 fn group_and_version_are_escaped() {
     let installer = Installer::new("com.example", "/tmp").version("1.0\"${x}\\y\u{1}");
     let manifest = installer.make_manifest("com.\"$g\\h");
@@ -193,7 +192,6 @@ fn group_and_version_are_escaped() {
 /// The manifest escapes `"`, `\` and `$` in the path of a `Path` package,
 /// and in the artifact name and the version of a `Url` package (#333).
 #[test]
-#[ignore = "#333: build.gradle.kts does not escape external package values"]
 fn external_package_values_are_escaped() {
     let installer = Installer::new("com.example", "/tmp").external_packages(&[
         ExternalPackage {
