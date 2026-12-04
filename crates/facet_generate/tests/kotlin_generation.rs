@@ -339,3 +339,22 @@ fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
 
     assert_gradle_project_compiles(&dir, "a companion file with its own imports");
 }
+
+/// A version with `"`, `$` and `\` builds: `build.gradle.kts` escapes it in
+/// each Kotlin string literal that holds it (#333). The group is the Kotlin
+/// package of the sources, so it cannot hold these characters.
+#[test]
+#[ignore = "#333: build.gradle.kts does not escape the version"]
+fn test_that_a_version_with_special_characters_builds() {
+    let registry = common::get_registry();
+
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .version("1.0\"$x\\y")
+        .generate(&registry)
+        .unwrap();
+
+    assert_gradle_project_compiles(&dir, "a version with special characters");
+}

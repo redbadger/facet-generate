@@ -894,6 +894,108 @@ fn manifest_with_platforms() {
     "#);
 }
 
+/// The trimmed lines of `manifest`.
+fn trimmed_lines(manifest: &str) -> Vec<&str> {
+    manifest.lines().map(str::trim).collect()
+}
+
+/// A package name with `"`, `\`, `\(…)` and a control character.
+const SPECIAL_PACKAGE_NAME: &str = "My\"Pkg\\(x)\u{1}";
+
+/// The manifest escapes `"`, `\` and control characters in the package name,
+/// in the `name:` of the package and of its library product. The escaped `\`
+/// also stops a `\(…)` interpolation (#333).
+#[test]
+#[ignore = "#333: Package.swift does not escape the package name"]
+fn package_name_is_escaped() {
+    let install_dir = tempfile::tempdir().unwrap();
+    let installer = Installer::new(SPECIAL_PACKAGE_NAME, install_dir.path());
+    let manifest = installer.make_manifest(SPECIAL_PACKAGE_NAME);
+    let lines = trimmed_lines(&manifest);
+
+    let expected = r#"name: "My\"Pkg\\(x)\u{1}","#;
+    assert_eq!(
+        lines.iter().filter(|line| **line == expected).count(),
+        2,
+        "no two `{expected}` in {manifest}"
+    );
+    let raw = "name: \"My\"Pkg\\(x)\u{1}\",";
+    assert!(!lines.contains(&raw), "unescaped `{raw}` in {manifest}");
+}
+
+/// The target name of the package is the package name in upper camel case,
+/// which drops each character that is not a letter or a digit. Thus it
+/// needs no escape.
+#[test]
+fn package_target_name_has_no_special_characters() {
+    let install_dir = tempfile::tempdir().unwrap();
+    let installer = Installer::new(SPECIAL_PACKAGE_NAME, install_dir.path());
+    let manifest = installer.make_manifest(SPECIAL_PACKAGE_NAME);
+    let lines = trimmed_lines(&manifest);
+
+    assert!(lines.contains(&r#"targets: ["MyPkgX"]"#), "{manifest}");
+    assert!(lines.contains(&r#"name: "MyPkgX","#), "{manifest}");
+}
+
+/// The manifest escapes `"`, `\` and control characters in the URL and the
+/// version of a `Url` package, and in the path of a `Path` package (#333).
+#[test]
+#[ignore = "#333: Package.swift does not escape external package values"]
+fn external_package_values_are_escaped() {
+    let install_dir = tempfile::tempdir().unwrap();
+    let installer = Installer::new("MyPackage", install_dir.path()).external_packages(&[
+        ExternalPackage {
+            for_namespace: "Local".to_string(),
+            location: PackageLocation::Path("../a\"b\u{1}".to_string()),
+            module_name: None,
+            version: None,
+        },
+        ExternalPackage {
+            for_namespace: "Remote".to_string(),
+            location: PackageLocation::Url(r#"https://example.com/a"b\(c)"#.to_string()),
+            module_name: None,
+            version: Some(r#"1.0"\(v)"#.to_string()),
+        },
+    ]);
+    let manifest = installer.make_manifest("MyPackage");
+    let lines = trimmed_lines(&manifest);
+
+    for expected in [
+        r#"path: "../a\"b\u{1}""#,
+        r#"url: "https://example.com/a\"b\\(c)","#,
+        r#"from: "1.0\"\\(v)""#,
+    ] {
+        assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    }
+    for raw in [
+        "path: \"../a\"b\u{1}\"",
+        r#"url: "https://example.com/a"b\(c)","#,
+        r#"from: "1.0"\(v)""#,
+    ] {
+        assert!(!lines.contains(&raw), "unescaped `{raw}` in {manifest}");
+    }
+}
+
+/// The path of a `Path` package uses `/` for each `\`, so it has no `\` to
+/// escape.
+#[test]
+fn path_package_backslashes_become_slashes() {
+    let install_dir = tempfile::tempdir().unwrap();
+    let installer =
+        Installer::new("MyPackage", install_dir.path()).external_packages(&[ExternalPackage {
+            for_namespace: "Local".to_string(),
+            location: PackageLocation::Path(r"..\libs\(x)".to_string()),
+            module_name: None,
+            version: None,
+        }]);
+    let manifest = installer.make_manifest("MyPackage");
+
+    assert!(
+        trimmed_lines(&manifest).contains(&r#"path: "../libs/(x)""#),
+        "{manifest}"
+    );
+}
+
 #[test]
 fn companion_file_is_written_beside_the_module() {
     #[derive(Facet)]

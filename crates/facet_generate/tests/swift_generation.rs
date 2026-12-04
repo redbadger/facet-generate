@@ -284,6 +284,63 @@ fn test_that_swift_code_with_chars_beside_types_named_like_builtins_compiles() {
     assert!(status.success());
 }
 
+/// A `Path` package in a directory whose name has `"` builds: `Package.swift`
+/// escapes the path in its string literal (#333). The package name is plain,
+/// because `SwiftPM` puts it in a build directory name, which the Linux
+/// toolchain does not handle for a name with `\` or `(`. The unit tests
+/// check that the name is escaped.
+#[test]
+#[ignore = "#333: Package.swift does not escape the path"]
+fn test_that_a_package_with_special_characters_builds() {
+    #[derive(Facet)]
+    struct Order {
+        id: u32,
+    }
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    let library = root.join("Lib\"x");
+    std::fs::create_dir_all(library.join("Sources/Lib")).unwrap();
+    std::fs::write(
+        library.join("Package.swift"),
+        r#"// swift-tools-version: 5.8
+import PackageDescription
+
+let package = Package(
+    name: "Lib",
+    products: [.library(name: "Lib", targets: ["Lib"])],
+    targets: [.target(name: "Lib")]
+)
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        library.join("Sources/Lib/Lib.swift"),
+        "public struct Lib {}\n",
+    )
+    .unwrap();
+
+    let package = root.join("Package");
+    SwiftInstaller::new("MyPkg", &package)
+        .plugin(BincodePlugin)
+        .external_packages(&[ExternalPackage {
+            for_namespace: "lib".to_string(),
+            location: PackageLocation::Path("../Lib\"x".to_string()),
+            module_name: None,
+            version: None,
+        }])
+        .generate(&reflect!(Order).unwrap())
+        .unwrap();
+
+    let status = Command::new("swift")
+        .current_dir(&package)
+        .args(["build", "--disable-index-store"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 // ---------------------------------------------------------------------------
 // Error-case tests: non-Hashable types used as Set elements / Map keys
 // ---------------------------------------------------------------------------

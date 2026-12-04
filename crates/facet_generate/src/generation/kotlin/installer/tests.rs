@@ -163,6 +163,69 @@ fn test_make_manifest_with_path_dependency() {
     assert!(manifest.contains(r#"files("../local-lib")"#));
 }
 
+/// The trimmed lines of `manifest`.
+fn trimmed_lines(manifest: &str) -> Vec<&str> {
+    manifest.lines().map(str::trim).collect()
+}
+
+/// The manifest escapes `"`, `\`, `$` and control characters in the group
+/// and in the version, in each Kotlin string literal that holds them (#333).
+#[test]
+#[ignore = "#333: build.gradle.kts does not escape the group and the version"]
+fn group_and_version_are_escaped() {
+    let installer = Installer::new("com.example", "/tmp").version("1.0\"${x}\\y\u{1}");
+    let manifest = installer.make_manifest("com.\"$g\\h");
+    let lines = trimmed_lines(&manifest);
+
+    for expected in [
+        r#"group = "com.\"\$g\\h""#,
+        r#"version = "1.0\"\${x}\\y\u0001""#,
+        r#"attributes["Implementation-Title"] = "com.\"\$g\\h""#,
+        r#"attributes["Implementation-Version"] = "1.0\"\${x}\\y\u0001""#,
+    ] {
+        assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    }
+    for raw in ["group = \"com.\"$g\\h\"", "version = \"1.0\"${x}\\y\u{1}\""] {
+        assert!(!lines.contains(&raw), "unescaped `{raw}` in {manifest}");
+    }
+}
+
+/// The manifest escapes `"`, `\` and `$` in the path of a `Path` package,
+/// and in the artifact name and the version of a `Url` package (#333).
+#[test]
+#[ignore = "#333: build.gradle.kts does not escape external package values"]
+fn external_package_values_are_escaped() {
+    let installer = Installer::new("com.example", "/tmp").external_packages(&[
+        ExternalPackage {
+            for_namespace: "local".to_string(),
+            module_name: None,
+            location: PackageLocation::Path(r#"C:\libs\"$p"#.to_string()),
+            version: None,
+        },
+        ExternalPackage {
+            for_namespace: "remote".to_string(),
+            module_name: None,
+            location: PackageLocation::Url(r#"https://example.com/sha"pe$s"#.to_string()),
+            version: Some(r#"2.0"$v\w"#.to_string()),
+        },
+    ]);
+    let manifest = installer.make_manifest("com.example");
+    let lines = trimmed_lines(&manifest);
+
+    for expected in [
+        r#"implementation(files("C:\\libs\\\"\$p"))"#,
+        r#"implementation("sha\"pe\$s:2.0\"\$v\\w")"#,
+    ] {
+        assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    }
+    for raw in [
+        r#"implementation(files("C:\libs\"$p"))"#,
+        r#"implementation("sha"pe$s:2.0"$v\w")"#,
+    ] {
+        assert!(!lines.contains(&raw), "unescaped `{raw}` in {manifest}");
+    }
+}
+
 /// A plugin standing in for one that bridges to an FFI package: it contributes
 /// a companion source file that needs an import of its own.
 #[derive(Debug)]

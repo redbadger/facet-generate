@@ -172,6 +172,110 @@ fn test_make_manifest_with_external_packages() {
     "#);
 }
 
+/// The trimmed lines of `manifest`.
+fn trimmed_lines(manifest: &str) -> Vec<&str> {
+    manifest.lines().map(str::trim).collect()
+}
+
+/// The manifest escapes the root namespace for `MSBuild` and then for XML
+/// (#333). The `MSBuild` escape changes `%`, `$`, `@`, `'`, `;`, `?` and `*`
+/// to `%xx`. The XML escape changes `&`, `<`, `>` and `"`. `MSBuild`
+/// evaluates the text of a property, so the XML escape alone is not
+/// sufficient.
+#[test]
+#[ignore = "#333: the .csproj does not escape the root namespace"]
+fn root_namespace_is_escaped() {
+    let installer = Installer::new("Example.Types", "/tmp");
+    let raw_namespace = "A&B<C>D$(x)@(y);%z'?*";
+    let manifest = installer.make_manifest(raw_namespace);
+    let lines = trimmed_lines(&manifest);
+
+    let expected = "<RootNamespace>A&amp;B&lt;C&gt;D%24(x)%40(y)%3B%25z%27%3F%2A</RootNamespace>";
+    assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    let raw = format!("<RootNamespace>{raw_namespace}</RootNamespace>");
+    assert!(
+        !lines.contains(&raw.as_str()),
+        "unescaped `{raw}` in {manifest}"
+    );
+}
+
+/// The manifest escapes each value of an external package for `MSBuild` and
+/// then for XML: the path of a `Path` package, and the package ID and the
+/// version of a `Url` package. The package ID comes from the module name or
+/// from the URL (#333).
+#[test]
+#[ignore = "#333: the .csproj does not escape external package values"]
+fn external_package_values_are_escaped() {
+    let installer = Installer::new("Example.Types", "/tmp").external_packages(&[
+        ExternalPackage {
+            for_namespace: "local".to_string(),
+            module_name: None,
+            location: PackageLocation::Path(r#"../a&b/"x'<y>$(p)@(q);%r*.csproj"#.to_string()),
+            version: None,
+        },
+        ExternalPackage {
+            for_namespace: "named".to_string(),
+            module_name: Some(r#"Acme&"Co'<>$(n);%?*"#.to_string()),
+            location: PackageLocation::Url("https://nuget.org/packages/Ignored".to_string()),
+            version: Some(r#"1.0"&'<>@(v)"#.to_string()),
+        },
+        ExternalPackage {
+            for_namespace: "unnamed".to_string(),
+            module_name: None,
+            location: PackageLocation::Url(
+                r#"https://nuget.org/packages/B&"C'<>$(i);%"#.to_string(),
+            ),
+            version: Some("2.0.0".to_string()),
+        },
+    ]);
+    let manifest = installer.make_manifest("Example.Types");
+    let lines = trimmed_lines(&manifest);
+
+    for expected in [
+        r#"<ProjectReference Include="../a&amp;b/&quot;x%27&lt;y&gt;%24(p)%40(q)%3B%25r%2A.csproj" />"#,
+        r#"<PackageReference Include="Acme&amp;&quot;Co%27&lt;&gt;%24(n)%3B%25%3F%2A" Version="1.0&quot;&amp;%27&lt;&gt;%40(v)" />"#,
+        r#"<PackageReference Include="B&amp;&quot;C%27&lt;&gt;%24(i)%3B%25" Version="2.0.0" />"#,
+    ] {
+        assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    }
+    for raw in [
+        r#"<ProjectReference Include="../a&b/"x'<y>$(p)@(q);%r*.csproj" />"#,
+        r#"<PackageReference Include="Acme&"Co'<>$(n);%?*" Version="1.0"&'<>@(v)" />"#,
+        r#"<PackageReference Include="B&"C'<>$(i);%" Version="2.0.0" />"#,
+    ] {
+        assert!(!lines.contains(&raw), "unescaped `{raw}` in {manifest}");
+    }
+}
+
+/// Letters, digits, `.`, `-`, `/` and `+` do not change in the manifest.
+#[test]
+fn plain_values_are_not_escaped() {
+    let installer = Installer::new("Example.Types", "/tmp").external_packages(&[
+        ExternalPackage {
+            for_namespace: "local".to_string(),
+            module_name: None,
+            location: PackageLocation::Path("../Lib-2/Lib.Core-2.csproj".to_string()),
+            version: None,
+        },
+        ExternalPackage {
+            for_namespace: "remote".to_string(),
+            module_name: Some("Acme.Contracts-X".to_string()),
+            location: PackageLocation::Url("https://nuget.org/packages/Ignored".to_string()),
+            version: Some("1.0.0-beta.1+build.5".to_string()),
+        },
+    ]);
+    let manifest = installer.make_manifest("Example.Types2");
+    let lines = trimmed_lines(&manifest);
+
+    for expected in [
+        "<RootNamespace>Example.Types2</RootNamespace>",
+        r#"<ProjectReference Include="../Lib-2/Lib.Core-2.csproj" />"#,
+        r#"<PackageReference Include="Acme.Contracts-X" Version="1.0.0-beta.1+build.5" />"#,
+    ] {
+        assert!(lines.contains(&expected), "no `{expected}` in {manifest}");
+    }
+}
+
 #[test]
 fn test_generate_bincode_installs_runtime_files() {
     let install_dir = tempfile::tempdir().unwrap();
