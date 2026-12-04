@@ -61,6 +61,22 @@ impl fmt::Display for Namespace {
     }
 }
 
+/// A string gives a [`Named`](Namespace::Named) namespace. The string `"ROOT"` is a named
+/// namespace too. Use [`Namespace::Root`] for the root namespace.
+impl From<&str> for Namespace {
+    fn from(name: &str) -> Self {
+        Self::Named(name.to_string())
+    }
+}
+
+/// A string gives a [`Named`](Namespace::Named) namespace. The string `"ROOT"` is a named
+/// namespace too. Use [`Namespace::Root`] for the root namespace.
+impl From<String> for Namespace {
+    fn from(name: String) -> Self {
+        Self::Named(name)
+    }
+}
+
 /// The key used to identify types in the [`Registry`](crate::Registry) — a type name
 /// paired with its [`Namespace`].
 ///

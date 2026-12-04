@@ -36,12 +36,33 @@ pub enum Error {
     InvalidNamespaceFormat,
     #[error("invalid namespace identifier")]
     InvalidNamespaceIdentifier,
-    #[error(r#"ambiguous namespace inheritance: "{type_name}" in both "{existing_namespace}" and "{new_namespace}""#)]
-    AmbiguousNamespaceInheritance {
+    /// One type that is reached in two namespaces. Each type has one home namespace. An
+    /// unannotated type takes the namespace of the type or field that holds it, so two holders
+    /// in different namespaces give two namespaces for one type. `first` and `second` are in a
+    /// fixed order (ROOT first, then by name), so the error does not depend on the order of
+    /// `add_type`.
+    #[error(
+        r#"`{rust_path}` generates as "{type_name}" in two namespaces, "{first}" and "{second}". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+    )]
+    TwoNamespaces {
         type_name: String,
-        existing_namespace: String,
-        new_namespace: String,
+        rust_path: String,
+        first: String,
+        second: String,
     },
+    /// A variant with `#[facet(fg::namespace)]`. The attribute applies to a type or to a field,
+    /// not to a variant. Put it on a field of the variant, or on the type that the field refers to.
+    #[error(
+        "variant `{variant}` of `{enum_name}` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to"
+    )]
+    NamespaceOnVariant { enum_name: String, variant: String },
+    /// The field of a `#[facet(transparent)]` wrapper with `#[facet(fg::namespace)]`. Reflection
+    /// replaces the wrapper with the type it wraps, so the field is never reflected as a field.
+    /// Put the attribute on the wrapper, or on a field that holds the wrapper.
+    #[error(
+        "the field of the transparent wrapper `{wrapper}` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper"
+    )]
+    NamespaceOnTransparentField { wrapper: String },
     #[error(
         r#"two types generate as "{name}" in namespace "{namespace}": `{existing}` and `{new}`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#
     )]

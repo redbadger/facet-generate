@@ -681,7 +681,8 @@ fn test_swift_code_with_external_definitions() {
     #[repr(C)]
     pub enum TestData {
         Tree(#[facet(fg::namespace = "foo")] Tree<Box<SwiftSerdeData>>),
-        Data(SwiftSerdeData),
+        // The tree holds `SwiftSerdeData` in `foo`, so this field must also put it in `foo`.
+        Data(#[facet(fg::namespace = "foo")] SwiftSerdeData),
     }
 
     let registry = reflect!(TestData).unwrap();

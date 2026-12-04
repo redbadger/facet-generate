@@ -170,7 +170,8 @@ fn test_csharp_code_with_external_definitions() {
     #[repr(C)]
     pub enum TestData {
         Tree(#[facet(fg::namespace = "foo")] common::Tree<Box<common::SerdeData>>),
-        SerdeData(common::SerdeData),
+        // The tree holds `SerdeData` in `foo`, so this field must also put it in `foo`.
+        SerdeData(#[facet(fg::namespace = "foo")] common::SerdeData),
     }
 
     let registry = reflect!(TestData).unwrap();

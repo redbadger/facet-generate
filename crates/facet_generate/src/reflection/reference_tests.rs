@@ -858,10 +858,7 @@ fn an_error_naming_a_field_type_is_not_an_unsupported_field() {
         .unwrap()
         .add_type::<Other>()
         .unwrap_err();
-    assert!(
-        matches!(err, Error::AmbiguousNamespaceInheritance { .. }),
-        "{err:?}"
-    );
+    assert!(matches!(err, Error::TwoNamespaces { .. }), "{err:?}");
 }
 
 /// A chain of transparent wrappers is referred to as the type it finally wraps, wherever the

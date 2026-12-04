@@ -142,7 +142,7 @@
 //! | Attribute | Effect |
 //! |---|---|
 //! | `#[facet(fg::bytes)]` | Emit `Vec<u8>` / `&[u8]` / `[u8; N]` / `Bytes` as a native byte-array type (`[UInt8]`, `Bytes`, `bytes`, `byte[]`) |
-//! | `#[facet(fg::namespace = "ns")]` | Group a type, transitively, into a named namespace, emitted as a separate module |
+//! | `#[facet(fg::namespace = "ns")]` | Group a type, transitively, into a named namespace, emitted as a separate module. Each type has one namespace, and a type reached in two namespaces is an error |
 //! | `#[facet(fg::namespace)]` | Group a type, transitively, into the ROOT namespace |
 //! | `#[facet(rename = "Name")]` | Override the generated name of a type, field, or variant |
 //! | `#[facet(rename_all = "camelCase")]` | Apply a naming convention across all fields or variants. Options are `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE` |
