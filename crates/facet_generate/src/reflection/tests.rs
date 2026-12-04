@@ -1970,6 +1970,120 @@ fn newtype_variant_with_skipped_payload_agrees_with_serde() {
     );
 }
 
+/// A payload that holds `()` behind a pointer or a transparent wrapper is a newtype of
+/// `Format::Unit`, as a `()` payload is. The wrapper is not registered.
+#[test]
+fn newtype_variant_with_wrapped_unit_payload_is_newtype() {
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct UnitWrapper(());
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        Unit(()),
+        Boxed(Box<()>),
+        Arced(Arc<()>),
+        Rced(std::rc::Rc<()>),
+        Wrapped(UnitWrapper),
+        Borrowed(&'static ()),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            Unit:
+              - NEWTYPE: UNIT
+              - []
+          1:
+            Boxed:
+              - NEWTYPE: UNIT
+              - []
+          2:
+            Arced:
+              - NEWTYPE: UNIT
+              - []
+          3:
+            Rced:
+              - NEWTYPE: UNIT
+              - []
+          4:
+            Wrapped:
+              - NEWTYPE: UNIT
+              - []
+          5:
+            Borrowed:
+              - NEWTYPE: UNIT
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+/// serde writes a newtype variant whose payload holds `()` behind a pointer or a transparent
+/// wrapper as it writes a `()` payload: as a newtype variant. The generated code agrees with it
+/// only if the registry has a newtype variant.
+#[test]
+fn newtype_variant_with_wrapped_unit_payload_agrees_with_serde() {
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[serde(transparent)]
+    struct UnitWrapper(());
+
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    enum MyEnum {
+        Unit(()),
+        Boxed(Box<()>),
+        Wrapped(UnitWrapper),
+    }
+
+    #[derive(serde::Serialize)]
+    enum Borrowed {
+        Borrowed(&'static ()),
+    }
+
+    for (value, json, unit_json) in [
+        (MyEnum::Unit(()), r#"{"Unit":null}"#, r#""Unit""#),
+        (
+            MyEnum::Boxed(Box::new(())),
+            r#"{"Boxed":null}"#,
+            r#""Boxed""#,
+        ),
+        (
+            MyEnum::Wrapped(UnitWrapper(())),
+            r#"{"Wrapped":null}"#,
+            r#""Wrapped""#,
+        ),
+    ] {
+        assert_eq!(serde_json::to_string(&value).unwrap(), json);
+        assert_eq!(serde_json::from_str::<MyEnum>(json).unwrap(), value);
+        // serde does not read the JSON of a unit variant as this newtype variant
+        assert!(serde_json::from_str::<MyEnum>(unit_json).is_err());
+    }
+    assert_eq!(
+        serde_json::to_string(&Borrowed::Borrowed(&())).unwrap(),
+        r#"{"Borrowed":null}"#
+    );
+}
+
+/// A newtype struct whose one field holds `()` behind a pointer is a newtype of `Format::Unit`,
+/// as a newtype struct of `()` is.
+#[test]
+fn newtype_struct_with_boxed_unit_is_newtype_of_unit() {
+    #[derive(Facet)]
+    struct MyNewType(Box<()>);
+
+    insta::assert_yaml_snapshot!(reflect!(MyNewType).unwrap(), @"
+    ? namespace: ROOT
+      name: MyNewType
+    : NEWTYPESTRUCT:
+        - UNIT
+        - []
+    ");
+}
+
 /// `skip` on the one field of a newtype struct has no effect, on purpose. When serde serializes a
 /// newtype struct, it ignores `#[serde(skip)]` on the field and writes the field. So the registry
 /// keeps the field, and the generated code agrees with serde.

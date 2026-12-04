@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### 💥 Breaking Changes
 
 - **The registry key of an enum variant is its declaration index.** Reflection numbered only the variants that it kept, from 0. A variant with `#[facet(skip)]` moved the key of each variant after it. Now the key of each variant is its index in the Rust declaration, which counts the skipped variants. So the keys of an enum with a skipped variant can have gaps, for example `0, 2, 3`. A plugin or a tool that reads the keys as the positions `0` to `n - 1` must use the position of the variant in the map. `VariantInfo::index` is still the position. The keys of an enum without a skipped variant do not change [#332](https://github.com/redbadger/facet-generate/issues/332)
+- **`error::Error` is `#[non_exhaustive]`.** A `match` on `Error` outside this crate must now have a wildcard arm (`_`). So a new variant in a later release is not a breaking change. The variants and their messages do not change [#313](https://github.com/redbadger/facet-generate/issues/313)
 
 ### 🚀 Features
 
@@ -15,6 +16,7 @@ All notable changes to this project will be documented in this file.
 ### 🐛 Bug Fixes
 
 - **Bincode: the generated code reads a variant after a skipped variant.** serde numbers the variants of an enum with a skipped variant in two ways ([serde#2614](https://github.com/serde-rs/serde/issues/2614)). `Serialize` writes the declaration index, which counts the skipped variants. `Deserialize` reads the position among the variants that are not skipped. The generated code wrote and read the position. So Rust read what the generated code wrote, but the generated code read a different variant from Rust's bytes, or failed with "Unknown variant index". The generated code now mirrors the Rust side: it reads the declaration index and writes the position, in all four languages. For TypeScript, the code that writes changes from the registry key to the position, which gives the same bytes. The generated code still does not read bytes that the generated code wrote for such a variant, so do not send them from one generated language to another. The output changes only for an enum that has a skipped variant before a kept variant. [#332](https://github.com/redbadger/facet-generate/issues/332)
+- **A newtype variant with a boxed `()` payload is a newtype variant.** Reflection made a variant such as `A(Box<()>)` a unit variant. serde writes such a variant as a newtype variant, for example `{"A":null}` in JSON, as it writes `A(())`. So the generated code did not agree with Rust. Reflection now makes the variant a newtype of `Format::Unit`, as it does for `A(())`. This also applies to `Arc<()>`, `Rc<()>`, `&()` and a transparent wrapper around `()`. The generated code changes for such a variant. A skipped or opaque payload still makes a unit variant [#313](https://github.com/redbadger/facet-generate/issues/313)
 
 ## [0.22.7] - 2026-12-04
 

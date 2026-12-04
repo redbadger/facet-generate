@@ -1,6 +1,7 @@
 use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Error {
     #[error("problem reflecting type '{type_name}': {message}")]
     ReflectionError { type_name: String, message: String },
