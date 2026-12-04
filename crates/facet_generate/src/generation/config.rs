@@ -41,6 +41,14 @@ use crate::{
 /// Code generation options meant to be supported by all languages.
 #[derive(Clone, Debug)]
 pub struct CodeGeneratorConfig {
+    /// The name of the module, for example `shared` or `shared.kit`.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`module_name()`](Self::module_name()).
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 makes this field private. Read it with `module_name()`"
+    )]
     pub module_name: String,
     /// The package this module was nested under by [`with_parent`](Self::with_parent),
     /// if any.
@@ -68,20 +76,47 @@ pub struct CodeGeneratorConfig {
     pub namespace: Namespace,
     pub external_definitions: ExternalDefinitions,
     pub external_packages: ExternalPackages,
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads this field. The generators take each doc comment from the `Doc` of its format"
+    )]
+    #[allow(deprecated)]
     pub comments: DocComments,
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads this field. Use the `package_manifest` builder of the `Installer` of each language"
+    )]
     pub package_manifest: bool,
+    /// The [`Feature`] flags of the module's registry.
+    ///
+    /// Populated by `update_from`. This field becomes private in 0.23. Read
+    /// it with [`has_feature`](Self::has_feature) or
+    /// [`features()`](Self::features()).
     pub features: BTreeSet<Feature>,
     /// The indentation style used when writing generated source code.
     ///
     /// Defaults to `IndentConfig::Space(4)`. Pass a custom value via
     /// [`with_indent`](Self::with_indent) if a different style is required
     /// (e.g. tabs, or a different space width).
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`indent()`](Self::indent()).
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 makes this field private. Read it with `indent()`"
+    )]
     pub indent: IndentConfig,
     /// Which primitive/leaf format types are used in the registry.
     /// Populated by `update_from`. Used by TypeScript to emit type aliases.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`used_format_types()`](Self::used_format_types()).
     pub used_format_types: BTreeSet<String>,
     /// External namespaces actually referenced via `Format::TypeName` in the registry.
     /// Populated by `update_from`. Used to generate namespace import statements.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`referenced_namespaces()`](Self::referenced_namespaces()).
     pub referenced_namespaces: BTreeSet<String>,
     /// Every enum whose variants are all unit variants, in whichever module
     /// of the registry it lives.
@@ -94,6 +129,9 @@ pub struct CodeGeneratorConfig {
     /// it appears in the registry the emitter sees. Used by the C# Bincode
     /// plugin to dispatch enum-typed fields through
     /// `{TypeName}Bincode.Serialize(...)` helpers.
+    ///
+    /// This field becomes private in 0.23. Ask it with
+    /// [`is_unit_enum`](Self::is_unit_enum).
     pub unit_variant_enums: BTreeSet<QualifiedTypeName>,
     /// Every enum type, in whichever module of the registry it lives.
     ///
@@ -102,6 +140,9 @@ pub struct CodeGeneratorConfig {
     /// bincode/json plugins to branch `Format::TypeName` serialization: enums
     /// use standalone `serializeX(value, serializer)` functions while structs
     /// use `.serialize(serializer)`.
+    ///
+    /// This field becomes private in 0.23. Ask it with
+    /// [`is_enum`](Self::is_enum).
     pub enum_type_names: BTreeSet<QualifiedTypeName>,
     /// Every type name the generated module declares, in raw registry spelling:
     /// each container name, plus the variant names of every enum that has at
@@ -111,6 +152,9 @@ pub struct CodeGeneratorConfig {
     /// Populated by `update_from`. Used to decide whether a builtin type name
     /// the generated code would otherwise write bare (`Set`, `Map`, `String`,
     /// …) is shadowed by a declaration and must be written fully qualified.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`declared_type_names()`](Self::declared_type_names()).
     pub declared_type_names: BTreeSet<String>,
     /// Every container in the registry this module was split from, in raw
     /// registry spelling (unlike the enum sets, these keys are not respelled).
@@ -120,6 +164,9 @@ pub struct CodeGeneratorConfig {
     /// a C# namespace sees the types of its enclosing namespace, and a Swift
     /// module sees those of every module it imports — to decide whether it
     /// shadows a builtin type name.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`registry_type_names()`](Self::registry_type_names()).
     pub registry_type_names: BTreeSet<QualifiedTypeName>,
 }
 
@@ -159,6 +206,10 @@ pub type ExternalPackages =
     BTreeMap</* module */ String, /* import from */ ExternalPackage>;
 
 /// Track documentation to be attached to particular definitions.
+#[deprecated(
+    since = "0.22.7",
+    note = "nothing reads this type. The generators take each doc comment from the `Doc` of its format"
+)]
 pub type DocComments = BTreeMap</* qualified name */ Vec<String>, /* comment */ String>;
 
 /// Errors that can occur during code generation and installation.
@@ -204,12 +255,15 @@ impl CodeGeneratorConfig {
     #[must_use]
     pub const fn new(module_name: String) -> Self {
         Self {
+            #[allow(deprecated)]
             module_name,
             parent: None,
             namespace: Namespace::Root,
             external_definitions: BTreeMap::new(),
             external_packages: BTreeMap::new(),
+            #[allow(deprecated)]
             comments: BTreeMap::new(),
+            #[allow(deprecated)]
             package_manifest: true,
             features: BTreeSet::new(),
             used_format_types: BTreeSet::new(),
@@ -218,11 +272,13 @@ impl CodeGeneratorConfig {
             enum_type_names: BTreeSet::new(),
             declared_type_names: BTreeSet::new(),
             registry_type_names: BTreeSet::new(),
+            #[allow(deprecated)]
             indent: IndentConfig::Space(4),
         }
     }
 
     #[must_use]
+    #[allow(deprecated)]
     pub fn module_name(&self) -> &str {
         &self.module_name
     }
@@ -235,7 +291,10 @@ impl CodeGeneratorConfig {
         }
 
         self.parent = Some(parent.to_string());
-        self.module_name = format!("{}.{}", parent, self.module_name());
+        #[allow(deprecated)]
+        {
+            self.module_name = format!("{}.{}", parent, self.module_name());
+        }
         self
     }
 
@@ -246,7 +305,7 @@ impl CodeGeneratorConfig {
     /// namespace packages live.
     #[must_use]
     pub fn root_package(&self) -> &str {
-        self.parent.as_deref().unwrap_or(&self.module_name)
+        self.parent.as_deref().unwrap_or(self.module_name())
     }
 
     /// Whether this module is the one that generates the type `name`, in
@@ -306,7 +365,7 @@ impl CodeGeneratorConfig {
     pub(crate) fn is_own_namespace(&self, namespace: &str) -> bool {
         if let (Namespace::Root, Some(parent)) = (&self.namespace, &self.parent) {
             return self
-                .module_name
+                .module_name()
                 .strip_prefix(parent.as_str())
                 .and_then(|rest| rest.strip_prefix('.'))
                 == Some(namespace);
@@ -320,7 +379,10 @@ impl CodeGeneratorConfig {
     /// Which indentation style to use when writing generated source code.
     #[must_use]
     pub const fn with_indent(mut self, indent: IndentConfig) -> Self {
-        self.indent = indent;
+        #[allow(deprecated)]
+        {
+            self.indent = indent;
+        }
         self
     }
 
@@ -333,6 +395,11 @@ impl CodeGeneratorConfig {
 
     /// Comments attached to particular entity.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads the comments. The generators take each doc comment from the `Doc` of its format"
+    )]
+    #[allow(deprecated)]
     pub fn with_comments(mut self, mut comments: DocComments) -> Self {
         // Make sure comments end with a (single) newline.
         for comment in comments.values_mut() {
@@ -344,8 +411,15 @@ impl CodeGeneratorConfig {
 
     /// Generate a package manifest file for the target language.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads the flag. Use the `package_manifest` builder of the `Installer` of each language"
+    )]
     pub const fn with_package_manifest(mut self, package_manifest: bool) -> Self {
-        self.package_manifest = package_manifest;
+        #[allow(deprecated)]
+        {
+            self.package_manifest = package_manifest;
+        }
         self
     }
 
@@ -355,6 +429,7 @@ impl CodeGeneratorConfig {
     ///
     /// Panics if the registry is not properly formatted.
     pub fn update_from(&mut self, registry: &Registry) {
+        let module_name = self.module_name().to_owned();
         for format in registry.values() {
             format
                 .visit(&mut |f| {
@@ -395,7 +470,7 @@ impl CodeGeneratorConfig {
                     // Track external namespaces actually referenced in format types.
                     if let Format::TypeName(qualified_name) = f
                         && let Namespace::Named(ns) = &qualified_name.namespace
-                        && ns != &self.module_name
+                        && ns != &module_name
                     {
                         self.referenced_namespaces.insert(ns.clone());
                     }
@@ -438,7 +513,7 @@ impl CodeGeneratorConfig {
 
         for (name, format) in registry {
             if let Namespace::Named(ns) = &name.namespace
-                && ns != &self.module_name
+                && ns != self.module_name()
             {
                 let entry = self.external_definitions.entry(ns.to_owned()).or_default();
                 entry.push(name.name.clone());
@@ -477,7 +552,7 @@ impl CodeGeneratorConfig {
     pub(crate) fn reference_types(&mut self, names: &[QualifiedTypeName]) {
         for name in names {
             if let Namespace::Named(ns) = &name.namespace
-                && ns != &self.module_name
+                && ns != self.module_name()
             {
                 self.referenced_namespaces.insert(ns.clone());
                 let known = self.external_definitions.entry(ns.clone()).or_default();
@@ -565,6 +640,65 @@ impl CodeGeneratorConfig {
     #[must_use]
     pub fn is_unit_enum(&self, name: &QualifiedTypeName) -> bool {
         self.unit_variant_enums.contains(name)
+    }
+
+    /// Whether the module's registry uses `feature` (see
+    /// [`features`](Self::features())).
+    #[must_use]
+    pub fn has_feature(&self, feature: Feature) -> bool {
+        self.features.contains(&feature)
+    }
+
+    /// The [`Feature`] flags of the module's registry, which
+    /// [`update_from`](Self::update_from) records.
+    #[must_use]
+    pub const fn features(&self) -> &BTreeSet<Feature> {
+        &self.features
+    }
+
+    /// The indentation style for the generated source code.
+    #[must_use]
+    #[allow(deprecated)]
+    pub const fn indent(&self) -> IndentConfig {
+        self.indent
+    }
+
+    /// The keys of the leaf formats that the module's registry uses (for
+    /// example `"bool"`, `"uint32"` or `"seq"`), which
+    /// [`update_from`](Self::update_from) records.
+    #[must_use]
+    pub const fn used_format_types(&self) -> &BTreeSet<String> {
+        &self.used_format_types
+    }
+
+    /// The named namespaces, other than the module's own, that the module
+    /// references. The names are in registry spelling.
+    ///
+    /// [`update_from`](Self::update_from) records each namespace that a
+    /// `Format::TypeName` in the registry references. The generators also
+    /// record the namespaces of the types that a plugin references.
+    #[must_use]
+    pub const fn referenced_namespaces(&self) -> &BTreeSet<String> {
+        &self.referenced_namespaces
+    }
+
+    /// The names of the types that the module declares, in registry spelling
+    /// and without a namespace.
+    ///
+    /// Each container name is in the set. The variant names of each enum that
+    /// has a variant with data are in the set too, because Kotlin and C# nest
+    /// those variants as classes and records.
+    #[must_use]
+    pub const fn declared_type_names(&self) -> &BTreeSet<String> {
+        &self.declared_type_names
+    }
+
+    /// Every container in the registry from which the module was split, in
+    /// registry spelling. Unlike the names that [`is_enum`](Self::is_enum)
+    /// takes, these names are not respelled.
+    #[must_use]
+    pub const fn registry_type_names(&self) -> &BTreeSet<QualifiedTypeName> {
+        &self.registry_type_names
     }
 }
 
@@ -712,13 +846,17 @@ mod tests {
 
         let root_config = CodeGeneratorConfig::new(root_package.to_string());
 
-        let actual = root_config.with_parent(root_package).module_name;
+        let actual = root_config
+            .with_parent(root_package)
+            .module_name()
+            .to_owned();
         let expected = root_package;
         assert_eq!(&actual, expected);
 
         let actual = CodeGeneratorConfig::new(child_package.to_string())
             .with_parent(root_package)
-            .module_name;
+            .module_name()
+            .to_owned();
         let expected = format!("{root_package}.{child_package}");
         assert_eq!(&actual, &expected);
     }
@@ -777,6 +915,49 @@ mod tests {
         // Container names, plus the variants of the data-carrying enum — but
         // not `UnitOnly`, which becomes an enum constant rather than a type.
         assert_eq!(names, ["DataEnum", "Err", "Ok", "Set", "UnitEnum"]);
+    }
+
+    #[test]
+    fn accessors_read_the_derived_sets() {
+        let other_status = QualifiedTypeName::namespaced("other".to_string(), "Status".to_string());
+        let item = QualifiedTypeName::root("Item".to_string());
+        let registry = Registry::from([(
+            item.clone(),
+            ContainerFormat::Struct(
+                vec![
+                    Named::new(&Format::Uuid, "id".to_string()),
+                    Named::new(&Format::Seq(Box::new(Format::U32)), "counts".to_string()),
+                    Named::new(&Format::TypeName(other_status), "status".to_string()),
+                ],
+                Doc::default(),
+            ),
+        )]);
+
+        let mut config =
+            CodeGeneratorConfig::new("test".to_string()).with_indent(IndentConfig::Tab);
+        config.update_from(&registry);
+
+        assert!(config.has_feature(Feature::Uuid));
+        assert!(config.has_feature(Feature::ListOfT));
+        assert!(!config.has_feature(Feature::MapOfT));
+        assert_eq!(config.features(), &config.features);
+        assert!(matches!(config.indent(), IndentConfig::Tab));
+        assert_eq!(
+            config.used_format_types().iter().collect::<Vec<_>>(),
+            ["seq", "uint32", "uuid"]
+        );
+        assert_eq!(
+            config.referenced_namespaces().iter().collect::<Vec<_>>(),
+            ["other"]
+        );
+        assert_eq!(
+            config.declared_type_names().iter().collect::<Vec<_>>(),
+            ["Item"]
+        );
+        assert_eq!(
+            config.registry_type_names().iter().collect::<Vec<_>>(),
+            [&item]
+        );
     }
 
     fn unit_enum() -> ContainerFormat {

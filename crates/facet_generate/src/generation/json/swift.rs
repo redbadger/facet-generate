@@ -106,7 +106,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.features.contains(&Feature::Char) {
+        if config.has_feature(Feature::Char) {
             writeln!(w)?;
             write!(
                 w,
@@ -1587,7 +1587,7 @@ mod tests {
         let ctx = EmitContext::top_level(&container, &cfg);
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();

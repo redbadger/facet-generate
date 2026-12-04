@@ -239,6 +239,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn a_placeholder_variant_has_no_shape() {
         let format = VariantFormat::unknown();
         assert!(Shape::of_variant(&format).is_none());

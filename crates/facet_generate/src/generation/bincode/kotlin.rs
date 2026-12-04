@@ -891,7 +891,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         ];
 
         // Feature-driven imports
-        for feature in &config.features {
+        for feature in config.features() {
             match feature {
                 // A UUID is written through `Bytes`; `import java.util.UUID`
                 // is the emitter's.
@@ -935,7 +935,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        for feature in &config.features {
+        for feature in config.features() {
             match feature {
                 Feature::ListOfT => {
                     write!(w, "{}", qualified(FEATURE_LIST_OF_T, config))?;
@@ -1125,7 +1125,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin.module_helpers(&mut w, &cfg).unwrap();
         }
 
@@ -1182,7 +1182,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body_preamble(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1221,7 +1221,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body_preamble(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1248,7 +1248,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1282,7 +1282,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1325,7 +1325,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();

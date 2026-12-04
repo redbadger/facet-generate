@@ -1169,7 +1169,7 @@ impl crate::generation::plugin::EmitterPlugin<Swift> for FooterProbe {
         w: &mut dyn crate::generation::IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> std::io::Result<()> {
-        writeln!(w, "// module_footer: {}", config.module_name)
+        writeln!(w, "// module_footer: {}", config.module_name())
     }
 }
 

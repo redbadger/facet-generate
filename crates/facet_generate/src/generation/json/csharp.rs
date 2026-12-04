@@ -123,7 +123,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             "using System.Text.Json;".to_string(),
             "using System.Text.Json.Serialization;".to_string(),
         ];
-        if config.features.contains(&Feature::Uuid) {
+        if config.has_feature(Feature::Uuid) {
             imports.push("using System;".to_string());
         }
         imports
@@ -135,7 +135,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.features.contains(&Feature::Char) {
+        if config.has_feature(Feature::Char) {
             write!(w, "{FEATURE_CHAR}")?;
             writeln!(w)?;
         }
@@ -144,12 +144,12 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let mut names: Vec<_> = config
-            .registry_type_names
+            .registry_type_names()
             .iter()
             .filter(|name| config.generates(name))
             .map(|name| converter_name(&name.name))
             .collect();
-        if config.features.contains(&Feature::Char) {
+        if config.has_feature(Feature::Char) {
             names.push("JsonCharConverter".to_string());
         }
         names

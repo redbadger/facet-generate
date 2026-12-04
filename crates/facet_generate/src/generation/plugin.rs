@@ -117,8 +117,11 @@ pub struct EmitContext<'a> {
     /// The fully-populated [`CodeGeneratorConfig`] for the current module.
     ///
     /// Available to plugins so they can read derived data (e.g.
-    /// `unit_variant_enums`, `features`, `external_packages`) without
-    /// needing to cache it at construction time.
+    /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum),
+    /// [`has_feature`](CodeGeneratorConfig::has_feature), `external_packages`)
+    /// without needing to cache it at construction time. Read the derived
+    /// sets with the methods of `CodeGeneratorConfig`, because their fields
+    /// become private in 0.23.
     pub config: &'a CodeGeneratorConfig,
 
     /// When the current emission site is a variant inside an enum /
@@ -675,7 +678,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// comparing the module name, which each language spells differently).
     /// The config already holds everything derived from the module's
     /// registry, including the references *it* makes
-    /// ([`referenced_namespaces`](CodeGeneratorConfig::referenced_namespaces),
+    /// ([`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces()),
     /// [`external_definitions`](CodeGeneratorConfig::external_definitions)),
     /// but not yet the ones the plugins declare here.
     ///
@@ -1015,7 +1018,7 @@ pub(crate) fn referenced_types<L>(
     let mut names = Vec::new();
     for plugin in plugins {
         for name in plugin.referenced_types(config) {
-            if !config.registry_type_names.contains(&name) {
+            if !config.registry_type_names().contains(&name) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(

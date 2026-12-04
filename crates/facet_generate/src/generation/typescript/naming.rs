@@ -388,7 +388,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
 /// `name`.
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
     config
-        .declared_type_names
+        .declared_type_names()
         .iter()
         .any(|declared| declared.to_upper_camel_case() == name)
 }

@@ -356,7 +356,7 @@ impl Installer {
         let file = format!("{}.ts", config.module_name());
         let scope = emitter::module_scope(module_config, &self.plugins, &file)?;
         let mut bindings = BTreeMap::<String, &str>::new();
-        for name in &module_config.referenced_namespaces {
+        for name in module_config.referenced_namespaces() {
             let binding = name.to_upper_camel_case();
             let origin = Origin::of_module(name, &self.package_name);
             let subject = format!(

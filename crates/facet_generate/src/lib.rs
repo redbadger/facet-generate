@@ -230,7 +230,7 @@ macro_rules! emit {
             let mut cfg = CodeGeneratorConfig::new("test".to_string());
             let registry = $crate::reflect!($($ty),*)?;
             cfg.update_from(&registry);
-            let mut w = IndentedWriter::new(&mut out, cfg.indent);
+            let mut w = IndentedWriter::new(&mut out, cfg.indent());
             let lang = $language::new(&cfg, &registry)
                 $(.with_plugin(Arc::new($plugin)))*;
             for container in registry.iter().map(Container::from) {
@@ -295,7 +295,7 @@ macro_rules! emit_two_modules {
 
         let registry = reflect!($facet).unwrap();
         let mut modules: Vec<_> = module::split($root, &registry).into_iter().collect();
-        modules.sort_by(|a, b| a.0.config().module_name.cmp(&b.0.config().module_name));
+        modules.sort_by(|a, b| a.0.config().module_name().cmp(b.0.config().module_name()));
 
         let modules: [(Module, Registry); 2] = modules.try_into().expect("Two modules expected");
         let [(other_module, other_registry), (root_module, root_registry)] = modules;

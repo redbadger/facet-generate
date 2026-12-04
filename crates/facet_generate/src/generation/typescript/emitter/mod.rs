@@ -129,11 +129,6 @@ impl Module {
 
 impl Emitter<TypeScript> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
-        let CodeGeneratorConfig {
-            referenced_namespaces,
-            ..
-        } = self.config();
-
         // Plugin imports (e.g. `import type { Serializer, Deserializer }` from the
         // bincode or json plugin).
         for import in collect_from_plugins(lang.plugins(), |p| p.imports(self.config())) {
@@ -142,7 +137,7 @@ impl Emitter<TypeScript> for Module {
 
         // Write namespace imports (e.g. `import * as Foo from "./foo";`)
         let mut import_paths: BTreeMap<String, String> = BTreeMap::new();
-        for namespace in referenced_namespaces {
+        for namespace in self.config().referenced_namespaces() {
             let import_path = self.ts_namespace_import_path(namespace);
             import_paths.insert(namespace.to_upper_camel_case(), import_path);
         }
@@ -170,7 +165,7 @@ impl Emitter<TypeScript> for Module {
 fn type_aliases(config: &CodeGeneratorConfig) -> Vec<String> {
     let alias_map = BTreeMap::from(TYPE_ALIASES);
     config
-        .used_format_types
+        .used_format_types()
         .iter()
         .filter_map(|k| {
             alias_map.get(k.as_str()).map(|s| {
@@ -200,7 +195,7 @@ pub(crate) fn module_scope(
 ) -> Result<Vec<(String, String)>> {
     let mut helpers = Vec::new();
     {
-        let mut w = IndentedWriter::new(&mut helpers, config.indent);
+        let mut w = IndentedWriter::new(&mut helpers, config.indent());
         for plugin in plugins {
             plugin.module_helpers(&mut w, config)?;
         }

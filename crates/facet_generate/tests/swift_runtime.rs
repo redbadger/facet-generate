@@ -28,7 +28,7 @@ fn test_swift_bincode_runtime_on_simple_data() {
     let config = CodeGeneratorConfig::new("Testing".to_string());
     let registry = common::get_simple_registry();
     let mut installer =
-        swift::Installer::new(&config.module_name, dir.path()).plugin(BincodePlugin);
+        swift::Installer::new(config.module_name(), dir.path()).plugin(BincodePlugin);
     installer.install_module(&config, &registry).unwrap();
     installer.install_serde_runtime().unwrap();
 
@@ -124,7 +124,7 @@ fn test_swift_bincode_runtime_on_supported_types() {
     let config = CodeGeneratorConfig::new("Testing".to_string());
     let registry = common::get_swift_registry();
     let mut installer =
-        swift::Installer::new(&config.module_name, dir.path()).plugin(BincodePlugin);
+        swift::Installer::new(config.module_name(), dir.path()).plugin(BincodePlugin);
     installer.install_module(&config, &registry).unwrap();
     installer.install_serde_runtime().unwrap();
 
@@ -212,7 +212,7 @@ fn test_swift_bincode_runtime_on_uuid_data() {
     let config = CodeGeneratorConfig::new("Testing".to_string());
     let registry = common::get_uuid_registry();
     let mut installer =
-        swift::Installer::new(&config.module_name, dir.path()).plugin(BincodePlugin);
+        swift::Installer::new(config.module_name(), dir.path()).plugin(BincodePlugin);
     installer.install_module(&config, &registry).unwrap();
     installer.install_serde_runtime().unwrap();
 

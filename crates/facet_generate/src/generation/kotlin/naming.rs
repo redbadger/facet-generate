@@ -390,7 +390,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
 
 /// Returns `true` if the module declares a type spelled `name`.
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
-    config.declared_type_names.contains(name)
+    config.declared_type_names().contains(name)
 }
 
 /// The Kotlin spelling of the builtin type `name`: fully qualified when a

@@ -175,7 +175,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
                 .map(|name| format!("import {serde}.{name}")),
         );
 
-        let features = &config.features;
+        let features = config.features();
         if features.contains(&Feature::OptionOfT) {
             imports.extend([
                 "import kotlinx.serialization.EncodeDefault".to_string(),
@@ -254,15 +254,15 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.features.contains(&Feature::Bytes) {
+        if config.has_feature(Feature::Bytes) {
             write!(w, "{FEATURE_BYTES}")?;
             writeln!(w)?;
         }
-        if config.features.contains(&Feature::Uuid) {
+        if config.has_feature(Feature::Uuid) {
             write!(w, "{FEATURE_UUID}")?;
             writeln!(w)?;
         }
-        if config.features.contains(&Feature::BigInt) {
+        if config.has_feature(Feature::BigInt) {
             write!(w, "{FEATURE_BIGINT}")?;
             writeln!(w)?;
         }
@@ -272,10 +272,10 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// The `Bytes` and `UUID` aliases from [`module_helpers`](Self::module_helpers).
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         let mut names = vec![];
-        if config.features.contains(&Feature::Bytes) {
+        if config.has_feature(Feature::Bytes) {
             names.push("Bytes".to_string());
         }
-        if config.features.contains(&Feature::Uuid) {
+        if config.has_feature(Feature::Uuid) {
             names.push("UUID".to_string());
         }
         names
@@ -924,7 +924,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             use crate::generation::indent::IndentedWriter;
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin.module_helpers(&mut w, &cfg).unwrap();
         }
 
@@ -955,7 +955,7 @@ mod tests {
         let mut buf = Vec::new();
         {
             use crate::generation::indent::IndentedWriter;
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin.module_helpers(&mut w, &cfg).unwrap();
         }
 

@@ -163,11 +163,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     lang: &Kotlin,
     extra_imports: &[String],
 ) -> Result<()> {
-    let CodeGeneratorConfig {
-        module_name,
-        features,
-        ..
-    } = config;
+    let module_name = config.module_name();
 
     writeln!(w, "package {module_name}")?;
     writeln!(w)?;
@@ -180,13 +176,13 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     // `import java.math.BigInteger` is needed regardless of plugins, including
     // when no plugin runs. Plugin-specific BigInt imports (JSON KSerializer,
     // Bincode Int128) are added by their respective plugins.
-    if features.contains(&Feature::BigInt) {
+    if config.has_feature(Feature::BigInt) {
         imports.push("import java.math.BigInteger".to_string());
     }
 
     // The emitter, not a plugin, imports `UUID`, so that it's in scope with
     // no plugin (#191). JSON's `UUID` alias drops it below.
-    if features.contains(&Feature::Uuid) {
+    if config.has_feature(Feature::Uuid) {
         imports.push("import java.util.UUID".to_string());
     }
 
@@ -293,7 +289,7 @@ impl Emitter<Kotlin> for Module {
 
         // --- Feature helpers (non-plugin) ---
         let mut features_out = vec![];
-        if self.config().features.contains(&Feature::TupleArray) {
+        if self.config().has_feature(Feature::TupleArray) {
             // TupleArray is encoding-independent — stays in the emitter.
             write!(
                 features_out,
