@@ -288,12 +288,15 @@ impl RegistryBuilder {
     /// each order of `add_type`. A type with its own `#[facet(fg::namespace)]` keeps its own
     /// namespace.
     ///
+    /// `namespace` can be a [`Namespace`], a `&str` or a `String`. A string gives
+    /// [`Namespace::Named`].
+    ///
     /// **Rust**
     /// ```rust
     /// use facet::Facet;
     /// use facet_generate::reflection::{
     ///     RegistryBuilder,
-    ///     format::{Format, Namespace, QualifiedTypeName},
+    ///     format::{Format, QualifiedTypeName},
     /// };
     ///
     /// #[derive(Facet)]
@@ -309,7 +312,7 @@ impl RegistryBuilder {
     /// }
     ///
     /// let builder = RegistryBuilder::new()
-    ///     .add_type_in::<Request>(Namespace::Named("api".to_string()))?
+    ///     .add_type_in::<Request>("api")?
     ///     .add_type::<Effect>()?;
     /// let api_request = QualifiedTypeName::namespaced("api".to_string(), "Request".to_string());
     /// assert_eq!(builder.format_of::<Request>()?, Format::TypeName(api_request));
@@ -318,8 +321,18 @@ impl RegistryBuilder {
     ///
     /// # Errors
     /// The same errors as [`add_type`](Self::add_type). If `T` was already reached in a
-    /// different namespace, the error is [`Error::TwoNamespaces`].
-    pub fn add_type_in<'a, T: Facet<'a>>(mut self, namespace: Namespace) -> Result<Self, Error> {
+    /// different namespace, the error is [`Error::TwoNamespaces`]. If `namespace` is a named
+    /// namespace with a name that is not a valid identifier, the error is
+    /// [`Error::InvalidNamespaceIdentifier`]. The rule is the same as for
+    /// `#[facet(fg::namespace = "...")]`, and an empty name is not valid.
+    pub fn add_type_in<'a, T: Facet<'a>>(
+        mut self,
+        namespace: impl Into<Namespace>,
+    ) -> Result<Self, Error> {
+        let namespace = namespace.into();
+        if let Namespace::Named(name) = &namespace {
+            check_namespace_identifier(name)?;
+        }
         self.namespace_stack.push(namespace);
         self.register_reachable(T::SHAPE)?;
         self.namespace_stack.pop();
@@ -1167,15 +1180,25 @@ fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<Namespace>, 
 
     match gen_attr {
         fg::Attr::Namespace(Some(ns_str)) => {
-            static VALID_IDENT: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(r"^[a-zA-Z_]\w*$").expect("Invalid regex"));
-            if !VALID_IDENT.is_match(ns_str) {
-                return Err(Error::InvalidNamespaceIdentifier);
-            }
+            check_namespace_identifier(ns_str)?;
             Ok(Some(Namespace::Named(ns_str.to_string())))
         }
         fg::Attr::Namespace(None) => Ok(Some(Namespace::Root)),
         _ => Ok(None),
+    }
+}
+
+/// Check that `name` is a valid name for a named namespace.
+///
+/// A valid name starts with a letter or `_`, and has only letters, digits and `_` after that.
+/// An empty name is not valid.
+fn check_namespace_identifier(name: &str) -> Result<(), Error> {
+    static VALID_IDENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[a-zA-Z_]\w*$").expect("Invalid regex"));
+    if VALID_IDENT.is_match(name) {
+        Ok(())
+    } else {
+        Err(Error::InvalidNamespaceIdentifier)
     }
 }
 

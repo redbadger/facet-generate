@@ -3364,7 +3364,7 @@ mod one_home {
         }
 
         let registry = RegistryBuilder::new()
-            .add_type_in::<Parent>(Namespace::Named("api".to_string()))
+            .add_type_in::<Parent>("api")
             .unwrap()
             .build()
             .unwrap();
@@ -3372,7 +3372,7 @@ mod one_home {
 
         // A type with its own namespace keeps it, and its fields take that namespace.
         let registry = RegistryBuilder::new()
-            .add_type_in::<Annotated>(Namespace::Named("api".to_string()))
+            .add_type_in::<Annotated>("api")
             .unwrap()
             .build()
             .unwrap();
@@ -3385,6 +3385,64 @@ mod one_home {
             .build()
             .unwrap();
         assert_eq!(keys(&registry), ["ROOT::Child", "ROOT::Parent"]);
+    }
+
+    /// `add_type_in` takes a `&str`, a `String` or a `Namespace`. A string gives a named
+    /// namespace.
+    #[test]
+    fn add_type_in_takes_a_str_a_string_or_a_namespace() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct Parent {
+            c: Child,
+        }
+
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Parent>("api")
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["api::Child", "api::Parent"]);
+
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Parent>("api".to_string())
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["api::Child", "api::Parent"]);
+
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Parent>(Namespace::Root)
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Child", "ROOT::Parent"]);
+    }
+
+    /// `add_type_in` uses the same rule for a namespace name as `fg::namespace`. A name that
+    /// is not a valid identifier is an error, and an empty name is an error too.
+    #[test]
+    fn add_type_in_with_an_invalid_namespace_name_is_an_error() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        for name in ["my-api", "1api", "api.v1", ""] {
+            let err = RegistryBuilder::new()
+                .add_type_in::<Child>(name)
+                .unwrap_err();
+            assert_eq!(err, Error::InvalidNamespaceIdentifier, "{name:?}");
+        }
+
+        let err = RegistryBuilder::new()
+            .add_type_in::<Child>(Namespace::Named(String::new()))
+            .unwrap_err();
+        assert_eq!(err, Error::InvalidNamespaceIdentifier);
     }
 
     /// A type added with `add_type_in` in one namespace and reached from another namespace is an
@@ -3402,14 +3460,14 @@ mod one_home {
         }
 
         let in_first = RegistryBuilder::new()
-            .add_type_in::<Child>(Namespace::Named("api".to_string()))
+            .add_type_in::<Child>("api")
             .unwrap()
             .add_type::<RootHolder>()
             .unwrap_err();
         let in_last = RegistryBuilder::new()
             .add_type::<RootHolder>()
             .unwrap()
-            .add_type_in::<Child>(Namespace::Named("api".to_string()))
+            .add_type_in::<Child>("api")
             .unwrap_err();
         assert_eq!(in_first, in_last);
         assert!(
@@ -3440,11 +3498,10 @@ mod one_home {
             Output(Output),
         }
 
-        let feature = || Namespace::Named("Feature".to_string());
         let registry = RegistryBuilder::new()
-            .add_type_in::<RenderOperation>(feature())
+            .add_type_in::<RenderOperation>("Feature")
             .unwrap()
-            .add_type_in::<Output>(feature())
+            .add_type_in::<Output>("Feature")
             .unwrap()
             .add_type::<EffectFfi>()
             .unwrap()
@@ -3484,9 +3541,7 @@ mod one_home {
         ));
         let builder = RegistryBuilder::new();
         assert_eq!(builder.format_of::<Child>().unwrap(), root);
-        let builder = builder
-            .add_type_in::<Child>(Namespace::Named("api".to_string()))
-            .unwrap();
+        let builder = builder.add_type_in::<Child>("api").unwrap();
         assert_eq!(builder.format_of::<Child>().unwrap(), api);
     }
 
