@@ -97,8 +97,7 @@ pub fn split(root: &str, registry: &Registry) -> BTreeMap<Module, Registry> {
         let mut all_external_definitions: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         for (_, format) in &types {
-            let format_clone = format.clone();
-            format_clone
+            format
                 .visit(&mut |format| {
                     if let Format::TypeName(qualified_name) = format
                         && let Namespace::Named(ns) = &qualified_name.namespace
