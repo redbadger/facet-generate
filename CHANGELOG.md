@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### 💥 Breaking Changes
 
 - **The registry key of an enum variant is its declaration index.** Reflection numbered only the variants that it kept, from 0. A variant with `#[facet(skip)]` moved the key of each variant after it. Now the key of each variant is its index in the Rust declaration, which counts the skipped variants. So the keys of an enum with a skipped variant can have gaps, for example `0, 2, 3`. A plugin or a tool that reads the keys as the positions `0` to `n - 1` must use the position of the variant in the map. `VariantInfo::index` is still the position. The keys of an enum without a skipped variant do not change [#332](https://github.com/redbadger/facet-generate/issues/332)
+- **`error::Error` is `#[non_exhaustive]`.** A `match` on `Error` outside this crate must now have a wildcard arm (`_`). So a new variant in a later release is not a breaking change. The variants and their messages do not change [#313](https://github.com/redbadger/facet-generate/issues/313)
 
 ### 🚀 Features
 
