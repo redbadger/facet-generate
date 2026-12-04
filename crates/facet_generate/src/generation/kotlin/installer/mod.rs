@@ -71,7 +71,12 @@ pub struct Installer {
     plugins: Vec<Arc<dyn EmitterPlugin<Kotlin>>>,
     /// Whether [`generate`](Self::generate) writes `build.gradle.kts`.
     package_manifest: bool,
+    /// The version of the package in `build.gradle.kts`.
+    version: String,
 }
+
+/// The default version of the package in `build.gradle.kts`.
+const DEFAULT_VERSION: &str = "1.0.0";
 
 impl Installer {
     /// Create a new installer for the given package name and output directory.
@@ -87,6 +92,7 @@ impl Installer {
             external_packages: ExternalPackages::new(),
             plugins: vec![],
             package_manifest: true,
+            version: DEFAULT_VERSION.to_string(),
         }
     }
 
@@ -126,6 +132,33 @@ impl Installer {
         self
     }
 
+    /// Set the version of the package in `build.gradle.kts`.
+    ///
+    /// The default is `1.0.0`. The installer writes `version` as it is, in
+    /// two places: the project `version`, and the `Implementation-Version`
+    /// attribute of the JAR manifest.
+    ///
+    /// Do not give an empty version. If `version` is empty or has only
+    /// whitespace, [`generate`](Self::generate) fails before it writes
+    /// anything. `generate` does this check also when
+    /// [`package_manifest`](Self::package_manifest) is `false`.
+    ///
+    /// **Rust**
+    /// ```rust
+    /// use facet_generate::generation::kotlin;
+    ///
+    /// let installer = kotlin::Installer::new("com.example", "output").version("2.1.0");
+    /// let manifest = installer.make_manifest("com.example");
+    ///
+    /// assert!(manifest.contains(r#"version = "2.1.0""#));
+    /// assert!(manifest.contains(r#"attributes["Implementation-Version"] = "2.1.0""#));
+    /// ```
+    #[must_use]
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = version.into();
+        self
+    }
+
     /// Generate all code for the given registry.
     ///
     /// This method:
@@ -153,7 +186,9 @@ impl Installer {
     /// as a type named like an import of the generated code. It also fails
     /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the serde runtime has no type, or when two variants
-    /// of an enum or two fields of a struct would get the same identifier.
+    /// of an enum or two fields of a struct would get the same identifier. It
+    /// also fails before writing anything when the [`version`](Self::version)
+    /// is empty or has only whitespace.
     pub fn generate(self, registry: &Registry) -> Result<(), Error> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
@@ -168,6 +203,7 @@ impl Installer {
         &self,
         modules: &'m BTreeMap<Module, Registry>,
     ) -> Result<Vec<Planned<'m>>, Error> {
+        self.check_version()?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
         self.check_namespaces(&generated)?;
@@ -210,6 +246,20 @@ impl Installer {
             self.install_manifest(&package_name)?;
         }
 
+        Ok(())
+    }
+
+    /// Fails when the [`version`](Self::version) is empty or has only
+    /// whitespace.
+    fn check_version(&self) -> Result<(), Error> {
+        if self.version.trim().is_empty() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Kotlin: the version of the package is empty or has only whitespace. Give \
+                 `version` a version, for example \"1.0.0\"",
+            )
+            .into());
+        }
         Ok(())
     }
 
@@ -438,11 +488,11 @@ impl Installer {
     /// Includes `kotlinx-serialization-json` when [`JsonPlugin`](crate::generation::json::JsonPlugin)
     /// is configured, as that plugin's manifest dependency, and adds
     /// `implementation(files(…))` or `implementation("artifact:version")` for
-    /// each configured external package.
+    /// each configured external package. The package version is the one that
+    /// [`version`](Self::version) sets.
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
-        // TODO: this should come from somewhere
-        const VERSION: &str = "1.0.0";
+        let package_version = &self.version;
 
         // Collect manifest dependencies from active plugins. For example,
         // JsonPlugin contributes the kotlinx-serialization-json dependency.
@@ -500,7 +550,7 @@ impl Installer {
                 {plugins}
 
                 group = "{package_name}"
-                version = "{VERSION}"
+                version = "{package_version}"
 
                 repositories {{
                     mavenCentral()
@@ -511,7 +561,7 @@ impl Installer {
                 tasks.withType<Jar> {{
                     manifest {{
                         attributes["Implementation-Title"] = "{package_name}"
-                        attributes["Implementation-Version"] = "{VERSION}"
+                        attributes["Implementation-Version"] = "{package_version}"
                     }}
                 }}
             "#
