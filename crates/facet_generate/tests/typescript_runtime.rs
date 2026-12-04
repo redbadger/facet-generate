@@ -359,6 +359,36 @@ Deno.test("empty tuples round-trip through bincode", () => {{
     project.run();
 }
 
+/// A `PhantomData` field and payload round-trip through bincode. Rust writes
+/// no bytes for a `PhantomData`, so TypeScript declares it as `unit`, as it
+/// declares the `()` beside it (#336).
+#[test]
+#[ignore = "#336: TypeScript declares the PhantomData field as a PhantomData class, not unit"]
+fn test_typescript_runtime_bincode_phantom_data_roundtrip() {
+    use common::phantom_data::{get_registry, sample};
+
+    let mut project = TsProject::new(&get_registry());
+    let bytes = to_byte_list(&bincode::serialize(&sample()).unwrap());
+
+    project.write_test(&format!(
+        r#"
+Deno.test("PhantomData round-trips through bincode", () => {{
+  const expectedBytes = new Uint8Array([{bytes}]);
+  const expected = new Holder(null, null, [eventA(null), eventKept(7)]);
+
+  const actual = Holder.deserialize(new BincodeDeserializer(expectedBytes));
+  assertEquals(actual, expected);
+
+  const serializer = new BincodeSerializer();
+  expected.serialize(serializer);
+  assertEquals(serializer.getBytes(), expectedBytes);
+}});
+"#
+    ));
+
+    project.run();
+}
+
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
@@ -1442,6 +1472,50 @@ assert.deepStrictEqual(value, expected, "decoded mismatch");
 for (const bad of ["{{}}", "null", "[1]"]) {{
     assert.throws(() => Empty.jsonDeserialize(bad), "accepted bad empty tuple: " + bad);
 }}
+
+console.log("JSON:" + Holder.jsonSerialize(value));
+console.log("JSON:" + Holder.jsonSerialize(expected));
+"#
+        ),
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read TypeScript's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// A `PhantomData` field and payload round-trip through JSON between
+/// `serde_json` and the generated TypeScript. Rust writes `null` for a
+/// `PhantomData`, so TypeScript declares it as `unit`, as it declares the `()`
+/// beside it (#336).
+#[test]
+#[ignore = "#336: TypeScript declares the PhantomData field as a PhantomData class, not unit"]
+fn test_typescript_json_runtime_phantom_data_round_trip() {
+    use common::phantom_data::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import {{ Holder, eventA, eventKept }} from "./example";
+{PRELUDE}
+const expected = new Holder(null, null, [eventA(null), eventKept(7)]);
+const value = Holder.jsonDeserialize(input);
+assert.deepStrictEqual(value, expected, "decoded mismatch");
 
 console.log("JSON:" + Holder.jsonSerialize(value));
 console.log("JSON:" + Holder.jsonSerialize(expected));
