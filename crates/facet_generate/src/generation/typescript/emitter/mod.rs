@@ -304,7 +304,7 @@ impl Emitter<TypeScript> for Format {
                 content.write(w, lang)?;
                 write!(w, "]>")
             }
-            Self::Variable(_) => panic!("unexpected value"),
+            Self::Variable(_) => unreachable!("placeholders should not get this far"),
         }
     }
 }
@@ -642,7 +642,7 @@ fn write_variant_type_expr<W: std::io::Write>(
                 write!(w, " }}")?;
             }
         }
-        VariantFormat::Variable(_) => panic!("unexpected variable format"),
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     }
     Ok(())
 }
@@ -725,7 +725,7 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
                     write_fields(&mut w)?;
                 }
             }
-            VariantFormat::Variable(_) => panic!("unexpected variable format"),
+            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         }
     }
     if let Some(type_str) = intersection {
@@ -820,7 +820,7 @@ fn write_variant_constructor<W: std::io::Write>(
             };
             (params.join(", "), obj)
         }
-        VariantFormat::Variable(_) => panic!("unexpected variable format"),
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     };
 
     writeln!(
