@@ -770,7 +770,7 @@ accepted, while an enum with both a `Bytes` variant and a `#[facet(bytes)]` fiel
 
 ### Skipping struct fields or enum variants
 
-You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. `#[facet(opaque)]` also leaves a field out, without reflecting its type, which is useful for a type the generator doesn't support.
+You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. Add `opaque` to a skipped field (`#[facet(skip, opaque)]`) if its type does not implement `Facet`. An opaque field that is not skipped is an error, because serde writes the field. Reflection does not read a skipped variant, so an opaque field in a skipped variant needs no `skip` of its own, as in the example below.
 
 ```rust
 #[derive(Facet)]

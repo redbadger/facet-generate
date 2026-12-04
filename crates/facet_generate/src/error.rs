@@ -12,16 +12,38 @@ pub enum Error {
     )]
     UnsupportedGenericType(String),
     /// A field whose type, or a type within it, can't be generated, such as `Result` or
-    /// `std::time::Duration`. Mark the field `#[facet(skip)]` or `#[facet(opaque)]` to leave it
-    /// out of the generated type.
+    /// `std::time::Duration`. Mark the field `#[facet(skip)]` to leave it out of the generated
+    /// type.
     #[error(
-        "field `{field}` of `{container}` has type `{field_type}`, which can't be generated because `{unsupported}` is not supported. Mark the field `#[facet(skip)]` or `#[facet(opaque)]` to leave it out, or change its type"
+        "field `{field}` of `{container}` has type `{field_type}`, which can't be generated because `{unsupported}` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change its type"
     )]
     UnsupportedFieldType {
         container: String,
         field: String,
         field_type: String,
         unsupported: String,
+    },
+    /// A field that is opaque and not skipped. A field is opaque if it has `#[facet(opaque)]`,
+    /// or if its type, or a type within it, has `#[facet(opaque)]`. Reflection can't see the type
+    /// of an opaque field, but serde writes the field. So the generated type can't agree with
+    /// Rust. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on
+    /// both sides.
+    ///
+    /// The one field of a newtype struct is the exception: `skip` has no effect there, so an
+    /// opaque field there is a [`ReflectionError`](Self::ReflectionError) with a different fix.
+    #[error(
+        "field `{field}` of `{container}` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque"
+    )]
+    OpaqueFieldNotSkipped { container: String, field: String },
+    /// A field with `#[facet(fg::bytes)]` whose type can't be bytes. The attribute applies to
+    /// `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them.
+    #[error(
+        "field `{field}` of `{container}` has `#[facet(fg::bytes)]`, but its type `{field_type}` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field"
+    )]
+    InvalidBytesField {
+        container: String,
+        field: String,
+        field_type: String,
     },
     /// An enum marked `#[facet(untagged)]`, which isn't supported.
     #[error(

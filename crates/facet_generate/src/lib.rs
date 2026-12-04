@@ -147,7 +147,7 @@
 //! | `#[facet(rename = "Name")]` | Override the generated name of a type, field, or variant |
 //! | `#[facet(rename_all = "camelCase")]` | Apply a naming convention across all fields or variants. Options are `PascalCase`, `camelCase`, `snake_case`, `SCREAMING_SNAKE_CASE`, `kebab-case`, `SCREAMING-KEBAB-CASE` |
 //! | `#[facet(skip)]` | Exclude a field or variant from the generated output |
-//! | `#[facet(opaque)]` | Exclude a field from the generated output without reflecting its type, as for a type that can't be generated |
+//! | `#[facet(skip, opaque)]` | Exclude a field from the generated output without reflecting its type, as for a type that doesn't implement `Facet`. An opaque field without `skip` is an error. Mark the field `#[serde(skip)]` too |
 //! | `#[facet(transparent)]` | Unwrap a newtype wrapper in the generated output |
 //!
 //! # Guide

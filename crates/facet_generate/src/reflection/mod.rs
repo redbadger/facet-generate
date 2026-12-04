@@ -147,8 +147,7 @@ impl FieldPosition {
 const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[facet(opaque)]`, \
     so the struct has no type to generate. serde always writes the field of a newtype struct, so \
     the generated type can't leave it out. Change the field to a type that can be generated. Or, \
-    to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or \
-    `#[facet(opaque)]`";
+    to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`";
 
 /// The type a shape is generated as.
 ///
@@ -368,7 +367,8 @@ impl RegistryBuilder {
     /// # Errors
     ///
     /// Returns an error if `T` (or a type reachable from it) cannot be
-    /// reflected — for example an unsupported scalar.
+    /// reflected — for example an unsupported scalar, or a type with
+    /// `#[facet(opaque)]`.
     ///
     /// [`EmitterPlugin`]: crate::generation::plugin::EmitterPlugin
     pub fn format_of<'a, T: Facet<'a>>(&self) -> Result<Format, Error> {
@@ -553,9 +553,9 @@ impl RegistryBuilder {
                     struct_type.fields,
                     FieldPosition::NewTypeStruct,
                 )?;
-                // The field is not left out by `skip`, so no format means that it is opaque. serde
-                // always writes the field of a newtype struct, so no generated type can agree
-                // with Rust, and the struct is an error.
+                // The field is not left out by `skip`, so no format means that it is opaque (see
+                // `Self::field_format`). serde always writes the field of a newtype struct, so no
+                // generated type can agree with Rust, and the struct is an error.
                 let Some(format) = formats.pop() else {
                     return Err(Error::ReflectionError {
                         type_name: struct_name.to_string(),
@@ -634,6 +634,10 @@ impl RegistryBuilder {
     /// out.
     ///
     /// The tests occur in this order: `skip`, then `fg::bytes`, then the format of the field type.
+    ///
+    /// # Errors
+    /// [`Error::InvalidBytesField`] if the field has `fg::bytes` on a type that can't be bytes,
+    /// and the errors of [`Self::field_format`].
     fn field_value(
         &mut self,
         owner: FieldOwner,
@@ -643,34 +647,54 @@ impl RegistryBuilder {
         if position.obeys_skip() && field.flags.contains(FieldFlags::SKIP) {
             return Ok(None);
         }
-        if let Some(value) = bytes_attribute_format(field) {
+        if let Some(value) = bytes_attribute_format(owner, field)? {
             return Ok(Some(value));
         }
         // The field's own `fg::namespace` applies in each position, and through each structure
         // in the field type, such as an `Option`, a tuple or a transparent wrapper.
         let Some(field_namespace) = extract_namespace_from_field_attributes(field)? else {
-            return self.field_format(owner, field);
+            return self.field_format(owner, field, position);
         };
         self.namespace_stack.push(field_namespace);
-        let format = self.field_format(owner, field);
+        let format = self.field_format(owner, field, position);
         self.namespace_stack.pop();
         format
     }
 
-    /// The format of `field`, a field of `owner`, once the containers it reaches are registered,
-    /// or `None` if the field is opaque and so left out (see [`Self::get_user_type_format`]).
+    /// The format of `field`, a field of `owner` at `position`, once the containers it reaches
+    /// are registered.
+    ///
+    /// The field is not skipped, so an opaque field (one that has `#[facet(opaque)]`, or whose
+    /// type holds a type that has it) is an error: serde writes the field, but reflection can't
+    /// see its type. At [`FieldPosition::NewTypeStruct`], where `skip` has no effect, the result
+    /// is `None`, and the caller reports the error of a newtype struct.
     ///
     /// The reference and the registration are made with the same namespace stack, so they
     /// agree. The container being built is not in the registry yet, so the registration cannot
     /// change it.
     ///
     /// # Errors
-    /// [`Error::UnsupportedFieldType`] if the field's type can't be generated.
-    fn field_format(&mut self, owner: FieldOwner, field: &Field) -> Result<Option<Format>, Error> {
+    /// * [`Error::UnsupportedFieldType`] if the field's type can't be generated.
+    /// * [`Error::OpaqueFieldNotSkipped`] if the field is opaque, except at
+    ///   [`FieldPosition::NewTypeStruct`].
+    fn field_format(
+        &mut self,
+        owner: FieldOwner,
+        field: &Field,
+        position: FieldPosition,
+    ) -> Result<Option<Format>, Error> {
         let field_shape = field.shape();
-        let format = match self.get_user_type_format(field_shape) {
-            Ok(Some(format)) => format,
-            Ok(None) => return Ok(None),
+        let format = match self.reference_to(field_shape) {
+            Ok(format) => format,
+            Err(ReferenceError::Opaque { .. }) if position == FieldPosition::NewTypeStruct => {
+                return Ok(None);
+            }
+            Err(ReferenceError::Opaque { .. }) => {
+                return Err(Error::OpaqueFieldNotSkipped {
+                    container: owner.to_string(),
+                    field: field.name.to_string(),
+                });
+            }
             Err(ReferenceError::Unsupported { type_name, .. }) => {
                 return Err(Error::UnsupportedFieldType {
                     container: owner.to_string(),
@@ -776,9 +800,9 @@ impl RegistryBuilder {
             .positional_fields(owner, variant.data.fields, FieldPosition::NewTypeVariant)?
             .pop();
         Ok(match payload {
-            // A skipped or opaque payload, left out as a struct field would be, makes this a unit
-            // variant. serde also writes and reads a newtype variant with a skipped payload as a
-            // unit variant.
+            // A skipped payload, left out as a struct field would be, makes this a unit variant.
+            // serde also writes and reads a newtype variant with a skipped payload as a unit
+            // variant.
             None => VariantFormat::Unit,
             // Any other payload makes a newtype variant, also a payload of format `Format::Unit`
             // such as `()` or `Box<()>`. serde writes each of them as a newtype variant.
@@ -833,30 +857,6 @@ impl RegistryBuilder {
             self.namespace_stack.pop();
             Ok(name?.0)
         })
-    }
-
-    /// The format of a field of type `field_shape`, or `None` if the field is `#[facet(opaque)]`
-    /// and so left out.
-    ///
-    /// # Errors
-    /// [`ReferenceError::Unsupported`] naming the unsupported type if there is one (such as
-    /// `Result`) anywhere within `field_shape`, or any error from naming a container it reaches.
-    fn get_user_type_format(
-        &mut self,
-        field_shape: &Shape,
-    ) -> Result<Option<Format>, ReferenceError> {
-        let shape = generated_shape(field_shape);
-        // `#[facet(opaque)]` fields use `Def::Undefined`, as user types and pointers also do.
-        let opaque = matches!(shape.def, Def::Undefined)
-            && !matches!(
-                shape.ty,
-                Type::User(UserType::Struct(_) | UserType::Enum(_))
-                    | Type::Pointer(PointerType::Reference(_) | PointerType::Raw(_))
-            );
-        if opaque {
-            return Ok(None);
-        }
-        self.reference_to(field_shape).map(Some)
     }
 
     /// Registers every container that `shape` reaches.
@@ -1207,92 +1207,78 @@ fn is_transparent_shape(shape: &Shape) -> bool {
         .any(|attr| attr.ns.is_none() && attr.key == "transparent")
 }
 
-fn bytes_attribute_format(field: &Field) -> Option<Format> {
-    let mut shape = field.shape();
-    let is_bytes_attr = |field: &Field| {
-        field
-            .attributes
-            .iter()
-            .any(|attr| attr.key == "bytes" && attr.ns == Some("fg"))
-    };
-    let mut is_transparent_bytes = || {
-        if is_transparent_shape(shape) {
-            match shape.ty {
-                Type::User(ty) => match ty {
-                    UserType::Struct(ty) => match ty.kind {
-                        StructKind::TupleStruct if ty.fields.len() == 1 => {
-                            let field = ty.fields[0];
-                            shape = field.shape();
-                            is_bytes_attr(&field)
-                        }
-                        _ => false,
-                    },
-                    UserType::Enum(_) | UserType::Union(_) | UserType::Opaque => false,
-                },
-                _ => false,
-            }
-        } else {
-            false
-        }
-    };
-    if !is_bytes_attr(field) && !is_transparent_bytes() {
-        return None;
-    }
+/// Whether `field` has `#[facet(fg::bytes)]`.
+///
+/// The attribute is read by its namespace and key. facet stores the data of a unit variant of
+/// the grammar, such as `fg::Attr::Bytes`, as `()`, not as a `fg::Attr`, so `get_as::<fg::Attr>()`
+/// gives `None` for it.
+fn has_bytes_attr(field: &Field) -> bool {
+    field
+        .attributes
+        .iter()
+        .any(|attr| attr.ns == Some("fg") && attr.key == "bytes")
+}
 
-    let (is_option, field_shape) = {
-        let base_shape = shape;
-        if let Def::Option(opt) = base_shape.def {
-            (true, opt.t)
-        } else {
-            (false, base_shape)
-        }
-    };
-
-    let format = || {
-        if is_option {
-            Format::Option(Box::new(Format::Bytes))
-        } else {
-            Format::Bytes
-        }
-    };
-
-    // Handle bytes attribute for Vec<u8>
-    if field_shape.type_identifier == "Vec" {
-        // Check if it's actually Vec<u8> by examining the definition
-        if let Def::List(list_def) = field_shape.def {
-            let inner_shape = list_def.t();
-            if inner_shape.type_identifier == "u8" {
-                return Some(format());
-            }
-        }
-    }
-
-    if field_shape.type_identifier == "Bytes" {
-        return Some(format());
-    }
-
-    // Handle fixed byte arrays
-    if let Def::Array(ArrayDef { t, .. }) = field_shape.def
-        && t.type_identifier == "u8"
+/// The format of `field`, a field of `owner`, if it is bytes, else `None`.
+///
+/// A field is bytes if it has `#[facet(fg::bytes)]`, or if its type is a transparent newtype
+/// whose field has it. The type with the attribute must be `Vec<u8>`, `&[u8]`, `[u8; N]`,
+/// `Bytes`, or an `Option` of one of them.
+///
+/// # Errors
+/// [`Error::InvalidBytesField`] if the type with the attribute can't be bytes. The error names
+/// the field with the attribute: `field` itself, or the field of the transparent newtype.
+fn bytes_attribute_format(owner: FieldOwner, field: &Field) -> Result<Option<Format>, Error> {
+    let field_shape = field.shape();
+    // The field with the attribute, and the name of its container for the error.
+    let (container, bytes_field) = if has_bytes_attr(field) {
+        (owner.to_string(), field)
+    } else if is_transparent_shape(field_shape)
+        && let Type::User(UserType::Struct(struct_type)) = field_shape.ty
+        && struct_type.kind == StructKind::TupleStruct
+        && let [inner] = struct_type.fields
+        && has_bytes_attr(inner)
     {
-        return Some(format());
-    }
+        (field_shape.to_string(), inner)
+    } else {
+        return Ok(None);
+    };
+    let declared = bytes_field.shape();
 
-    // Handle bytes attribute for &[u8] slices
-    if let Type::Pointer(PointerType::Reference(pd) | PointerType::Raw(pd)) = &field_shape.ty {
-        let target_shape = pd.target;
-        if let Def::Slice(slice_def) = target_shape.def {
-            let element_shape = slice_def.t();
-            if element_shape.type_identifier == "u8" {
-                return Some(format());
-            }
-        }
+    let (is_option, shape) = match declared.def {
+        Def::Option(option_def) => (true, option_def.t),
+        _ => (false, declared),
+    };
+    if !is_bytes_shape(shape) {
+        return Err(Error::InvalidBytesField {
+            container,
+            field: bytes_field.name.to_string(),
+            field_type: declared.to_string(),
+        });
     }
-    eprintln!(
-        "{} is not a valid bytes attribute",
-        field_shape.type_identifier
-    );
-    None
+    Ok(Some(if is_option {
+        Format::Option(Box::new(Format::Bytes))
+    } else {
+        Format::Bytes
+    }))
+}
+
+/// Whether `shape` can be bytes: `Vec<u8>`, `&[u8]`, `[u8; N]` or `Bytes`.
+fn is_bytes_shape(shape: &Shape) -> bool {
+    let is_u8 = |shape: &Shape| shape.type_identifier == "u8";
+    if shape.type_identifier == "Bytes" {
+        return true;
+    }
+    match shape.def {
+        Def::List(list_def) if shape.type_identifier == "Vec" => is_u8(list_def.t()),
+        Def::Array(ArrayDef { t, .. }) => is_u8(t),
+        _ => match &shape.ty {
+            Type::Pointer(PointerType::Reference(pointer) | PointerType::Raw(pointer)) => {
+                matches!(pointer.target.def, Def::Slice(slice_def) if is_u8(slice_def.t()))
+            }
+            _ => false,
+        },
+    }
 }
 
 /// Why [`reference_format`] gives no format for a reference.
@@ -1303,6 +1289,9 @@ fn bytes_attribute_format(field: &Field) -> Option<Format> {
 enum ReferenceError {
     /// A type within the reference that can't be generated, such as `Result`.
     Unsupported { type_name: String, message: String },
+    /// A type within the reference that is opaque, such as a type with `#[facet(opaque)]` or the
+    /// shape of a field with `#[facet(opaque)]`. Reflection can't see its type.
+    Opaque { type_name: String },
     /// Any other error, such as an error from naming a container.
     Other(Error),
 }
@@ -1321,6 +1310,10 @@ impl From<ReferenceError> for Error {
             ReferenceError::Unsupported { type_name, message } => {
                 Self::ReflectionError { type_name, message }
             }
+            ReferenceError::Opaque { type_name } => Self::ReflectionError {
+                type_name,
+                message: "the type is opaque (`#[facet(opaque)]`), so it has no format".to_string(),
+            },
             ReferenceError::Other(err) => err,
         }
     }
@@ -1411,7 +1404,12 @@ fn reference_format(
                 // For pointer types like &'static str, get the format of the target type
                 reference_format(pt.target, wrapper, name_of)?
             } else {
-                Format::TypeName(name_of(shape, wrapper)?)
+                // A shape with `Def::Undefined` that is not a struct, an enum or a pointer, such
+                // as the shape of a field or a type with `#[facet(opaque)]`. Reflection can't see
+                // its type.
+                return Err(ReferenceError::Opaque {
+                    type_name: shape.to_string(),
+                });
             }
         }
         Def::Slice(slice_def) => {
