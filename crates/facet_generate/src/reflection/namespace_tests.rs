@@ -3577,3 +3577,335 @@ mod one_home {
         }
     }
 }
+
+// `fg::namespace` on a field applies in every field position, and through each structure in the
+// field type (#313). On a variant, and on the field of a transparent wrapper, it is an error.
+mod field_namespace {
+    use std::collections::HashMap;
+
+    use facet::Facet;
+
+    use crate as fg;
+    use crate::{
+        Registry,
+        error::Error,
+        reflect,
+        reflection::{
+            RegistryBuilder,
+            format::{Format, QualifiedTypeName},
+        },
+    };
+
+    /// The registry of `T` and then `U`, added in that order.
+    fn add_two<'a, T: Facet<'a>, U: Facet<'a>>() -> Result<Registry, Error> {
+        RegistryBuilder::new()
+            .add_type::<T>()?
+            .add_type::<U>()?
+            .build()
+    }
+
+    /// The registry keys, as `namespace::name`.
+    fn keys(registry: &Registry) -> Vec<String> {
+        registry.keys().map(ToString::to_string).collect()
+    }
+
+    /// The type name `name` in the namespace `other`.
+    fn other(name: &str) -> Format {
+        Format::TypeName(QualifiedTypeName::namespaced(
+            "other".to_string(),
+            name.to_string(),
+        ))
+    }
+
+    #[derive(Facet)]
+    struct Child {
+        value: String,
+    }
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(Child);
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_named_field_obeys_its_namespace_through_an_option() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            child: Option<Child>,
+        }
+
+        let builder = RegistryBuilder::new().add_type::<Parent>().unwrap();
+        assert_eq!(
+            builder.format_of::<Option<Child>>().unwrap(),
+            Format::Option(Box::new(other("Child")))
+        );
+        assert_eq!(
+            keys(&builder.build().unwrap()),
+            ["ROOT::Parent", "other::Child"]
+        );
+    }
+
+    #[test]
+    fn a_named_field_obeys_its_namespace_through_a_vec() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            children: Vec<Child>,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    #[test]
+    fn a_named_field_obeys_its_namespace_through_a_map_key_and_value() {
+        #[derive(Facet, PartialEq, Eq, Hash)]
+        struct Key {
+            id: u32,
+        }
+
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            children: HashMap<Key, Child>,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(
+            keys(&registry),
+            ["ROOT::Parent", "other::Child", "other::Key"]
+        );
+    }
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_named_field_obeys_its_namespace_through_a_tuple() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            pair: (Child, u8),
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    #[test]
+    fn a_named_field_obeys_its_namespace_through_a_box() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            child: Box<Child>,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_named_field_obeys_its_namespace_through_an_unannotated_wrapper() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            wrapped: Wrapper,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_named_field_obeys_its_namespace_through_nested_structures() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            nested: Option<Vec<(Box<Child>, u8)>>,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    /// A struct variant field and a newtype variant payload obey the namespace through an
+    /// `Option`.
+    #[test]
+    fn variant_fields_obey_their_namespace_through_an_option() {
+        #[derive(Facet)]
+        struct Other {
+            value: String,
+        }
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(unused)]
+        enum Parent {
+            Struct {
+                #[facet(fg::namespace = "other")]
+                child: Option<Child>,
+            },
+            NewType(#[facet(fg::namespace = "other")] Option<Other>),
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(
+            keys(&registry),
+            ["ROOT::Parent", "other::Child", "other::Other"]
+        );
+    }
+
+    /// The own namespace of a transparent wrapper wins over the namespace of the field that holds
+    /// the wrapper.
+    #[test]
+    fn the_namespace_of_a_wrapper_wins_over_the_namespace_of_a_field() {
+        #[derive(Facet)]
+        #[facet(transparent, fg::namespace = "wrapper")]
+        struct NamedWrapper(Child);
+
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            wrapped: NamedWrapper,
+        }
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(unused)]
+        enum Holder {
+            Struct {
+                #[facet(fg::namespace = "other")]
+                wrapped: NamedWrapper,
+            },
+        }
+
+        let registry = add_two::<Parent, Holder>().unwrap();
+        assert_eq!(
+            keys(&registry),
+            ["ROOT::Holder", "ROOT::Parent", "wrapper::Child"]
+        );
+    }
+
+    /// The own namespace of a type wins over the namespace of the field that holds the type.
+    #[test]
+    fn the_namespace_of_a_type_wins_over_the_namespace_of_a_field() {
+        #[derive(Facet)]
+        #[facet(fg::namespace = "own")]
+        struct Annotated {
+            value: String,
+        }
+
+        #[derive(Facet)]
+        struct Named {
+            #[facet(fg::namespace = "other")]
+            annotated: Option<Annotated>,
+        }
+
+        #[derive(Facet)]
+        struct Tuple(#[facet(fg::namespace = "other")] Annotated, u8);
+
+        let registry = add_two::<Named, Tuple>().unwrap();
+        assert_eq!(
+            keys(&registry),
+            ["ROOT::Named", "ROOT::Tuple", "own::Annotated"]
+        );
+    }
+
+    /// An `Option<Child>` field and a `Child` field with the same namespace give `Child` one home.
+    #[test]
+    #[ignore = "#313"]
+    fn an_option_field_and_a_direct_field_with_one_namespace_give_one_home() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "other")]
+            optional: Option<Child>,
+            #[facet(fg::namespace = "other")]
+            direct: Child,
+        }
+
+        let registry = reflect!(Parent).unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Parent", "other::Child"]);
+    }
+
+    /// A std struct can't have its own namespace. A field namespace on a tuple that holds it, and
+    /// a type in that namespace that holds it, give it one home, in each order of `add_type`.
+    #[test]
+    #[ignore = "#313"]
+    fn a_std_struct_in_a_tuple_field_and_in_the_namespace_has_one_home() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(fg::namespace = "api")]
+            pair: (core::ops::Range<u32>, u8),
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "api")]
+        struct ApiHolder {
+            range: core::ops::Range<u32>,
+        }
+
+        for registry in [
+            add_two::<Parent, ApiHolder>().unwrap(),
+            add_two::<ApiHolder, Parent>().unwrap(),
+        ] {
+            assert_eq!(
+                keys(&registry),
+                ["ROOT::Parent", "api::ApiHolder", "api::Range"]
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_namespace_on_a_variant_is_an_error() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(unused)]
+        enum Parent {
+            #[facet(fg::namespace = "other")]
+            Value(Child),
+        }
+
+        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"failed to add type Parent: variant `Value` of `Parent` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to");
+    }
+
+    #[test]
+    #[ignore = "#313"]
+    fn a_namespace_on_the_field_of_a_transparent_wrapper_is_an_error() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Annotated(#[facet(fg::namespace = "other")] Child);
+
+        #[derive(Facet)]
+        struct Parent {
+            wrapped: Annotated,
+        }
+
+        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"failed to add type Parent: the field of the transparent wrapper `Annotated` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper");
+    }
+
+    /// Reflection does not read the `fg::namespace` of a skipped field or a skipped variant, so a
+    /// value that is not an identifier gives no error there.
+    #[test]
+    fn a_skipped_field_or_variant_is_not_read() {
+        #[derive(Facet)]
+        struct Parent {
+            #[facet(skip, fg::namespace = "not an identifier")]
+            skipped: Child,
+            kept: u8,
+        }
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(unused)]
+        enum Holder {
+            #[facet(skip, fg::namespace = "other")]
+            Skipped(Child),
+            Kept(u8),
+        }
+
+        let registry = add_two::<Parent, Holder>().unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Holder", "ROOT::Parent"]);
+    }
+}
