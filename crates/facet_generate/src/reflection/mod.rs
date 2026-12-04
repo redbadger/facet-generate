@@ -363,7 +363,9 @@ impl RegistryBuilder {
     ///
     /// Field-level attributes have no analogue here — `format_of::<Vec<u8>>()`
     /// is `Seq(U8)`, not `Bytes`, because `#[facet(fg::bytes)]` is a property
-    /// of the field, not of the type.
+    /// of the field, not of the type. A transparent wrapper whose field has
+    /// `fg::bytes` is bytes, so `format_of::<Option<Wrapper>>()` is
+    /// `Option(Bytes)`.
     ///
     /// The type names in the result are in registry spelling, as the registry
     /// keys are. The emitters rewrite every reference before emitting it, so
@@ -642,11 +644,14 @@ impl RegistryBuilder {
     /// The format of `field`, a field of `owner` at `position`, or `None` if the field is left
     /// out.
     ///
-    /// The tests occur in this order: `skip`, then `fg::bytes`, then the format of the field type.
+    /// The tests occur in this order: `skip`, then the field's own `fg::bytes`, then the field's
+    /// own `fg::namespace`, then the format of the field type. A transparent wrapper whose field
+    /// has `fg::bytes` is part of the format of the field type, so its errors come last.
     ///
     /// # Errors
     /// [`Error::InvalidBytesField`] if the field has `fg::bytes` on a type that can't be bytes,
-    /// and the errors of [`Self::field_format`].
+    /// [`Error::InvalidNamespaceIdentifier`] if its `fg::namespace` is not an identifier, and the
+    /// errors of [`Self::field_format`].
     fn field_value(
         &mut self,
         owner: FieldOwner,
@@ -871,9 +876,19 @@ impl RegistryBuilder {
     /// Registers every container that `shape` reaches.
     ///
     /// A transparent wrapper is registered as the type it wraps, under the wrapper's own namespace
-    /// if it has one, as [`reference_format`] names it.
+    /// if it has one, as [`reference_format`] names it. A chain of wrappers that is bytes (see
+    /// [`transparent_bytes`]) registers nothing.
+    ///
+    /// # Errors
+    /// The checks occur in the same order as in [`reference_format`]:
+    /// [`Error::NamespaceOnTransparentField`], then [`Error::InvalidBytesField`] for a wrapper
+    /// whose field can't be bytes, then the errors of the registration.
     fn register_reachable(&mut self, shape: &Shape) -> Result<(), Error> {
-        let (shape, wrapper) = strip_transparent(shape)?;
+        let (inner, wrapper) = strip_transparent(shape)?;
+        if transparent_bytes(shape)?.is_some() {
+            return Ok(());
+        }
+        let shape = inner;
         let Some(namespace) = wrapper else {
             return self.register_structure(shape);
         };
@@ -1232,32 +1247,31 @@ fn has_bytes_attr(field: &Field) -> bool {
         .any(|attr| attr.ns == Some("fg") && attr.key == "bytes")
 }
 
-/// The format of `field`, a field of `owner`, if it is bytes, else `None`.
+/// The format of `field`, a field of `owner`, if the field has `#[facet(fg::bytes)]`, else
+/// `None`.
 ///
-/// A field is bytes if it has `#[facet(fg::bytes)]`, or if its type is a transparent newtype
-/// whose field has it. The type with the attribute must be `Vec<u8>`, `&[u8]`, `[u8; N]`,
-/// `Bytes`, or an `Option` of one of them.
+/// Only the field's own attribute is read here. A field whose type is a transparent wrapper with
+/// a bytes field is bytes through the format of its type (see [`transparent_bytes`]).
 ///
 /// # Errors
-/// [`Error::InvalidBytesField`] if the type with the attribute can't be bytes. The error names
-/// the field with the attribute: `field` itself, or the field of the transparent newtype.
+/// [`Error::InvalidBytesField`] if the field has the attribute, but its type can't be bytes.
 fn bytes_attribute_format(owner: FieldOwner, field: &Field) -> Result<Option<Format>, Error> {
-    let field_shape = field.shape();
-    // The field with the attribute, and the name of its container for the error.
-    let (container, bytes_field) = if has_bytes_attr(field) {
-        (owner.to_string(), field)
-    } else if is_transparent_shape(field_shape)
-        && let Type::User(UserType::Struct(struct_type)) = field_shape.ty
-        && struct_type.kind == StructKind::TupleStruct
-        && let [inner] = struct_type.fields
-        && has_bytes_attr(inner)
-    {
-        (field_shape.to_string(), inner)
-    } else {
+    if !has_bytes_attr(field) {
         return Ok(None);
-    };
-    let declared = bytes_field.shape();
+    }
+    bytes_format(owner.to_string(), field).map(Some)
+}
 
+/// The format of `field`, a field of `container` that has `#[facet(fg::bytes)]`.
+///
+/// The type of the field must be `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes`, or an `Option` of one
+/// of them. The format is `Bytes`, or an `Option` of `Bytes`.
+///
+/// # Errors
+/// [`Error::InvalidBytesField`] if the type of the field can't be bytes. The error names
+/// `container`, the field and its type.
+fn bytes_format(container: String, field: &Field) -> Result<Format, Error> {
+    let declared = field.shape();
     let (is_option, shape) = match declared.def {
         Def::Option(option_def) => (true, option_def.t),
         _ => (false, declared),
@@ -1265,15 +1279,40 @@ fn bytes_attribute_format(owner: FieldOwner, field: &Field) -> Result<Option<For
     if !is_bytes_shape(shape) {
         return Err(Error::InvalidBytesField {
             container,
-            field: bytes_field.name.to_string(),
+            field: field.name.to_string(),
             field_type: declared.to_string(),
         });
     }
-    Ok(Some(if is_option {
+    Ok(if is_option {
         Format::Option(Box::new(Format::Bytes))
     } else {
         Format::Bytes
-    }))
+    })
+}
+
+/// The format of a chain of transparent wrappers that is bytes, else `None`.
+///
+/// The chain is bytes at the first wrapper whose one tuple field has `#[facet(fg::bytes)]`. The
+/// wrapper is then bytes wherever a type holds it, such as in an `Option`, a sequence or a map.
+/// A shape that is not a transparent wrapper gives `None`.
+///
+/// # Errors
+/// [`Error::InvalidBytesField`] if the type of that field can't be bytes. The error names the
+/// wrapper and its field.
+fn transparent_bytes(mut shape: &Shape) -> Result<Option<Format>, Error> {
+    while is_transparent_shape(shape)
+        && let Some(inner) = shape.inner
+    {
+        if let Type::User(UserType::Struct(struct_type)) = shape.ty
+            && struct_type.kind == StructKind::TupleStruct
+            && let [field] = struct_type.fields
+            && has_bytes_attr(field)
+        {
+            return bytes_format(shape.to_string(), field).map(Some);
+        }
+        shape = inner;
+    }
+    Ok(None)
 }
 
 /// Whether `shape` can be bytes: `Vec<u8>`, `&[u8]`, `[u8; N]` or `Bytes`.
@@ -1344,13 +1383,21 @@ type NameOf<'a> = dyn FnMut(&Shape, Option<&Namespace>) -> Result<QualifiedTypeN
 /// A transparent wrapper is referred to as the type it wraps, however long the chain of wrappers.
 /// The innermost wrapper with an `fg::namespace` of its own sets the namespace for that type and
 /// everything within it, as a container's own namespace does for its fields, so `name_of` is
-/// given that namespace (`wrapper`) along with the container to name.
+/// given that namespace (`wrapper`) along with the container to name. A chain of wrappers that is
+/// bytes (see [`transparent_bytes`]) is bytes at each depth.
+///
+/// The checks of a chain of wrappers occur in this order: [`strip_transparent`] (so
+/// [`Error::NamespaceOnTransparentField`] comes first), then [`transparent_bytes`].
 fn reference_format(
     shape: &Shape,
     wrapper: Option<&Namespace>,
     name_of: &mut NameOf,
 ) -> Result<Format, ReferenceError> {
-    let (shape, inner_wrapper) = strip_transparent(shape)?;
+    let (inner, inner_wrapper) = strip_transparent(shape)?;
+    if let Some(format) = transparent_bytes(shape)? {
+        return Ok(format);
+    }
+    let shape = inner;
     let wrapper = inner_wrapper.as_ref().or(wrapper);
 
     // serde writes a `PhantomData` as a unit, as it writes `()`, although facet gives it as a unit

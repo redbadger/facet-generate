@@ -1451,6 +1451,53 @@ pub mod phantom_data {
 }
 
 // ---------------------------------------------------------------------------
+// Bytes in a transparent wrapper: shared by the runtime tests (#341).
+//
+// A transparent wrapper whose field has `fg::bytes` is bytes wherever a type
+// holds it: directly, in an `Option`, in a sequence and as a map value. Bytes
+// and a sequence of `u8` are the same on the wire, in Bincode and in JSON. So
+// the generated code must declare each as the bytes type of the language for
+// the tests to see the difference.
+// ---------------------------------------------------------------------------
+
+pub mod bytes_wrappers {
+    use std::collections::BTreeMap;
+
+    use facet::Facet;
+    use facet_generate::{self as fg, Registry, reflect};
+    use maplit::btreemap;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub one: Blob,
+        pub some: Option<Blob>,
+        pub none: Option<Blob>,
+        pub many: Vec<Blob>,
+        pub named: BTreeMap<String, Blob>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[facet(transparent)]
+    #[serde(transparent)]
+    pub struct Blob(#[facet(fg::bytes)] pub Vec<u8>);
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    pub fn sample() -> Holder {
+        Holder {
+            one: Blob(vec![1, 2, 255]),
+            some: Some(Blob(vec![128])),
+            none: None,
+            many: vec![Blob(vec![]), Blob(vec![0, 200])],
+            named: btreemap! { "a".to_string() => Blob(vec![7]) },
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Skipped variants: shared by the runtime tests (#332).
 //
 // serde does not use the same variant index on the two sides of the wire

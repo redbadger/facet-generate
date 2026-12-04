@@ -647,6 +647,50 @@ print("PhantomData roundtrip: PASSED")
     );
 }
 
+/// Round-trips a transparent wrapper whose field has `fg::bytes` through
+/// bincode between Rust and the generated Swift, directly, in an `Optional`, in
+/// an array and as a dictionary value (#341). Swift declares bytes and a
+/// sequence of `u8` both as `[UInt8]`.
+#[test]
+fn test_swift_bincode_runtime_on_bytes_wrappers() {
+    use common::bytes_wrappers::{get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Holder.bincodeDeserialize(input: input)
+let expected = Holder(
+    one: [1, 2, 255],
+    some: [128],
+    none: nil,
+    many: [[], [0, 200]],
+    named: ["a": [7]]
+)
+precondition(value == expected, "mismatch: \(value)")
+for output in [try value.bincodeSerialize(), try expected.bincodeSerialize()] {{
+    precondition(output == input, "roundtrip failed:\n  \(input)\n  \(output)")
+}}
+
+print("Bytes wrappers roundtrip: PASSED")
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+}
+
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
@@ -1415,6 +1459,59 @@ import Example
 let input: [UInt8] = {input}
 let value = try Holder.jsonDeserialize(input: input)
 let expected = Holder(unit: (), phantom: (), events: [.a(()), .kept(7)])
+
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Round-trips a transparent wrapper whose field has `fg::bytes` through JSON
+/// between `serde_json` and the generated Swift, directly, in an `Optional`, in
+/// an array and as a dictionary value (#341). Swift declares bytes and a
+/// sequence of `u8` both as `[UInt8]`.
+#[test]
+fn test_swift_json_runtime_on_bytes_wrappers() {
+    use common::bytes_wrappers::{Holder, get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Holder.jsonDeserialize(input: input)
+let expected = Holder(
+    one: [1, 2, 255],
+    some: [128],
+    none: nil,
+    many: [[], [0, 200]],
+    named: ["a": [7]]
+)
+precondition(value == expected, "mismatch: \(value)")
 
 print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
 print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))

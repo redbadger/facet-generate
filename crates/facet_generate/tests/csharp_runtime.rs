@@ -2556,6 +2556,115 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
     }
 }
 
+/// A transparent wrapper whose field has `fg::bytes` round trips through
+/// Bincode. C# declares the wrapper as `byte[]` directly, in an `Option`, in an
+/// `ObservableCollection` and as a dictionary value (#341). A `byte[]` compares
+/// by reference, so the test compares the bytes.
+#[test]
+fn test_csharp_bincode_runtime_on_bytes_wrappers() {
+    use common::bytes_wrappers::{get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Example;
+
+static void Assert(bool condition, string message)
+{{
+    if (!condition) throw new Exception("Assertion failed: " + message);
+}}
+
+byte[] input = {bytes};
+var value = Holder.BincodeDeserialize(input);
+Assert(input.SequenceEqual(value.BincodeSerialize()), "decoded value did not roundtrip");
+
+var expected = new Holder
+{{
+    One = new byte[] {{ 1, 2, 255 }},
+    Some = new byte[] {{ 128 }},
+    None = null,
+    Many = new ObservableCollection<byte[]> {{ new byte[] {{ }}, new byte[] {{ 0, 200 }} }},
+    Named = new Dictionary<string, byte[]> {{ ["a"] = new byte[] {{ 7 }} }},
+}};
+Assert(input.SequenceEqual(expected.BincodeSerialize()), "built value did not serialize to Rust's bytes");
+
+Console.WriteLine("Bytes wrappers roundtrip: PASSED");
+"#,
+            bytes = quote_bytes(&reference),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// A transparent wrapper whose field has `fg::bytes` round trips through JSON,
+/// as `serde_json` writes it. C# declares the wrapper as `byte[]` directly, in
+/// an `Option`, in an `ObservableCollection` and as a dictionary value (#341).
+/// A `byte[]` compares by reference, so Rust compares the JSON.
+#[test]
+fn test_csharp_json_runtime_on_bytes_wrappers() {
+    use common::bytes_wrappers::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using Example;
+
+var value = Holder.JsonDeserialize(File.ReadAllText("input.json"));
+var expected = new Holder
+{
+    One = new byte[] { 1, 2, 255 },
+    Some = new byte[] { 128 },
+    None = null,
+    Many = new ObservableCollection<byte[]> { new byte[] { }, new byte[] { 0, 200 } },
+    Named = new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 } },
+};
+Console.WriteLine("JSON:" + value.JsonSerialize());
+Console.WriteLine("JSON:" + expected.JsonSerialize());
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
 /// A data enum whose Rust name is not in `UpperCamelCase` round trips through
 /// Bincode (#289). The record is `MyEvent`, and its Bincode methods return
 /// `MyEvent` too.

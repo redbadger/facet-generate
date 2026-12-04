@@ -120,9 +120,10 @@ supported (see [Rejected when reflecting](#rejected-when-reflecting)).
 
 A byte field is a sequence of `u8` unless it carries `#[facet(fg::bytes)]`, which gives it the
 language's byte-array type. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]` and
-`bytes::Bytes` (facet's `bytes` feature), and to an `Option` of any of them. A field whose type
-is a transparent wrapper with `fg::bytes` on its own field is bytes without the attribute. On a
-field of any other type, the attribute is an error (see
+`bytes::Bytes` (facet's `bytes` feature), and to an `Option` of any of them. A transparent
+wrapper with `fg::bytes` on its own field is bytes wherever it is used, without the attribute:
+as the type of a field, and in an `Option`, a `Vec`, a map, a tuple, a `Box` or another
+transparent wrapper. On a field of any other type, the attribute is an error (see
 [Rejected when reflecting](#rejected-when-reflecting)).
 
 | Rust | Swift | Kotlin | C# | TypeScript |
