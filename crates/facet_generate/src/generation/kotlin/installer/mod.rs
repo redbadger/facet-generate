@@ -45,7 +45,7 @@ use crate::{
         plugin::EmitterPlugin,
         registry_references,
     },
-    reflection::format::{Namespace, QualifiedTypeName},
+    reflection::format::Namespace,
 };
 
 /// The language name the collision errors begin with.
@@ -248,11 +248,11 @@ impl Installer {
     ) -> Result<(), Error> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
-        let root_types: Vec<&QualifiedTypeName> = generated
-            .iter()
-            .filter(|(config, _)| config.namespace == Namespace::Root)
-            .flat_map(|(_, registry)| registry.keys())
-            .collect();
+        let root_types = install::root_types(
+            generated
+                .iter()
+                .map(|(config, registry)| (config, *registry)),
+        );
 
         for (config, _) in generated {
             if let Namespace::Named(namespace) = &config.namespace
@@ -287,27 +287,39 @@ impl Installer {
         )?;
 
         for (config, registry) in generated {
-            for reference in registry_references(registry) {
-                let qualified = KotlinCodeGenerator::requalify(config, &reference);
-                let Namespace::Named(package) = &qualified.namespace else {
-                    continue;
-                };
-                let first = package.split('.').next().unwrap_or(package);
-                if let Some(hiding) = registry.keys().find(|t| t.name == first) {
-                    return Err(collision::error(
-                        LANGUAGE,
-                        format_args!(
-                            "package `{}` refers to {} as `{package}.{}`, whose first segment \
-                             is `{first}`",
-                            config.module_name(),
-                            TypeName(&reference),
-                            qualified.name,
-                        ),
-                        TypeName(hiding),
-                        Fix::RenameTypeOrPackage,
-                    )
-                    .into());
-                }
+            Self::check_qualified_references(config, registry)?;
+        }
+
+        Ok(())
+    }
+
+    /// Fails when `registry`'s module writes a qualified type reference whose
+    /// first segment is the name of a type that the module declares. Kotlin
+    /// would resolve the first segment to the type, not to the package.
+    fn check_qualified_references(
+        config: &CodeGeneratorConfig,
+        registry: &Registry,
+    ) -> Result<(), Error> {
+        for reference in registry_references(registry) {
+            let qualified = KotlinCodeGenerator::requalify(config, &reference);
+            let Namespace::Named(package) = &qualified.namespace else {
+                continue;
+            };
+            let first = package.split('.').next().unwrap_or(package);
+            if let Some(hiding) = registry.keys().find(|t| t.name == first) {
+                return Err(collision::error(
+                    LANGUAGE,
+                    format_args!(
+                        "package `{}` refers to {} as `{package}.{}`, whose first segment \
+                         is `{first}`",
+                        config.module_name(),
+                        TypeName(&reference),
+                        qualified.name,
+                    ),
+                    TypeName(hiding),
+                    Fix::RenameTypeOrPackage,
+                )
+                .into());
             }
         }
 

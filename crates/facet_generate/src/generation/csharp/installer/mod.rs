@@ -293,7 +293,7 @@ impl Installer {
         generated: &[(CodeGeneratorConfig, &Registry)],
     ) -> Result<(), Error> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
-        let root_types = root_types(
+        let root_types = install::root_types(
             generated
                 .iter()
                 .map(|(config, registry)| (config, *registry)),
@@ -367,7 +367,7 @@ impl Installer {
     ) -> Result<(), Error> {
         self.check_mapped_type_names(modules, planned)?;
 
-        let root_types = root_types(planned.iter().map(|p| (&p.config, p.registry)));
+        let root_types = install::root_types(planned.iter().map(|p| (&p.config, p.registry)));
         let namespaces = namespaces(planned.iter().map(|p| &p.config));
         for p in planned {
             self.check_qualified_references(&p.config, p.registry, &root_types, &namespaces)?;
@@ -907,17 +907,6 @@ fn is_version(s: &str) -> bool {
             .all(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
         && label.is_none_or(is_label)
         && metadata.is_none_or(is_label)
-}
-
-/// The types of the root module among `generated`, each module with the
-/// config of its generator. Every generated module has them in scope.
-fn root_types<'r>(
-    generated: impl Iterator<Item = (&'r CodeGeneratorConfig, &'r Registry)>,
-) -> Vec<&'r QualifiedTypeName> {
-    generated
-        .filter(|(config, _)| config.namespace == Namespace::Root)
-        .flat_map(|(_, registry)| registry.keys())
-        .collect()
 }
 
 /// Each namespace among the module configs `configs`, with the C# namespace

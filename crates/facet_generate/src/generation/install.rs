@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::{collections::BTreeSet, path::Path};
 
 #[cfg(any(feature = "kotlin", feature = "csharp"))]
-use crate::{Registry, generation::module::Module};
+use crate::{Registry, generation::module::Module, reflection::format::QualifiedTypeName};
 use crate::{
     generation::{CodeGeneratorConfig, ExternalPackages, plugin::RuntimeFile},
     reflection::format::Namespace,
@@ -45,6 +45,18 @@ pub(crate) fn flat_module_config(
         updated_config.parent = Some(package_name.to_string());
     }
     updated_config
+}
+
+/// The types of the root module among `generated`, each module with the
+/// config of its generator. Every generated module has them in scope.
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
+pub(crate) fn root_types<'r>(
+    generated: impl Iterator<Item = (&'r CodeGeneratorConfig, &'r Registry)>,
+) -> Vec<&'r QualifiedTypeName> {
+    generated
+        .filter(|(config, _)| config.namespace == Namespace::Root)
+        .flat_map(|(_, registry)| registry.keys())
+        .collect()
 }
 
 /// The modules that the Kotlin and C# installers generate, in the order of
