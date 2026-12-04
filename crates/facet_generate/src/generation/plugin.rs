@@ -174,8 +174,9 @@ impl<'a> EmitContext<'a> {
         }
     }
 
-    /// The variants of the container being emitted, keyed by discriminant,
-    /// or `None` when the container is not an enum.
+    /// The variants of the container being emitted, keyed by declaration
+    /// index, or `None` when the container is not an enum. The keys can have
+    /// gaps where a variant is skipped.
     ///
     /// This is the container's variants even inside a variant context — a
     /// plugin that needs the *current* variant should read
@@ -218,7 +219,14 @@ pub struct VariantInfo<'a> {
     /// The variant's own name (e.g. `"Ok"`, `"Err"`).
     pub name: &'a str,
 
-    /// Zero-based discriminant index used for binary serialization.
+    /// The variant index that the generated code writes: the position of the
+    /// variant among the variants that are not skipped. This is the index that
+    /// serde's `Deserialize` reads.
+    ///
+    /// The generated code reads a different index: the key of the variant in
+    /// [`EmitContext::variants`], which is its declaration index. The two
+    /// differ after a skipped variant (see
+    /// [`ContainerFormat::Enum`](crate::reflection::format::ContainerFormat::Enum)).
     pub index: usize,
 
     /// The variant's payload format, as the registry records it: `Unit`,

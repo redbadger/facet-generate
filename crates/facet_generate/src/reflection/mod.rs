@@ -766,9 +766,10 @@ impl RegistryBuilder {
         shape: &Shape,
     ) -> Result<BTreeMap<u32, Named<VariantFormat>>, Error> {
         let mut variants = BTreeMap::new();
-        let mut variant_index = 0u32;
 
-        for variant in enum_type.variants {
+        // The key is the declaration index, which counts the skipped
+        // variants, because serde writes this index. See `ContainerFormat::Enum`.
+        for (variant_index, variant) in (0u32..).zip(enum_type.variants) {
             let skip = variant
                 .attributes
                 .iter()
@@ -787,7 +788,6 @@ impl RegistryBuilder {
                     value: variant_format,
                 },
             );
-            variant_index += 1;
         }
 
         Ok(variants)

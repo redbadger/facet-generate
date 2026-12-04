@@ -230,6 +230,15 @@ const output = serializer.getBytes(); // the same bytes as `input`
   Kotlin, C# and TypeScript use for a `char`, can hold more; the generated code refuses to
   serialize one that isn't exactly one scalar value, and refuses bytes that aren't the UTF-8
   encoding of one.
+- **A skipped variant gives the variants after it two indexes.** serde numbers the variants of
+  an enum with a skipped variant in two ways
+  ([serde#2614](https://github.com/serde-rs/serde/issues/2614)). `Serialize` writes the
+  declaration index, which counts the skipped variants. `Deserialize` reads the position among
+  the variants that are not skipped. The generated code mirrors the Rust side: it reads the
+  declaration index and writes the position. So Rust and the generated code read each other's
+  bytes. But the generated code does not read bytes that the generated code wrote, if a skipped
+  variant comes before the variant. Do not send such a variant from one generated language to
+  another. Mark the variant `skip` in both `#[facet(...)]` and `#[serde(...)]`.
 
 ## JSON
 

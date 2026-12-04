@@ -363,7 +363,6 @@ Deno.test("empty tuples round-trip through bincode", () => {{
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
 #[test]
-#[ignore = "#332"]
 fn test_typescript_runtime_bincode_skipped_variants() {
     use common::skipped_variants::{get_registry, rust_reads, rust_writes};
 

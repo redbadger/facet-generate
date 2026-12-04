@@ -12,7 +12,7 @@ use std::io::{self, Result, Write};
 
 use indoc::writedoc;
 
-use super::BincodePlugin;
+use super::{BincodePlugin, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines},
@@ -793,9 +793,9 @@ fn write_enum_class_body<W: IndentWrite>(
             write!(w, "return when (index) ")?;
             {
                 let mut w = w.block(Newlines::BOTH)?;
-                for (i, variant) in variants {
+                for (_, read, variant) in wire_indexes(variants) {
                     let upper = enum_constant_name(&variant.name);
-                    writeln!(w, "{i} -> {upper}")?;
+                    writeln!(w, "{read} -> {upper}")?;
                 }
                 writeln!(
                     w,
@@ -830,9 +830,9 @@ fn write_sealed_interface_body<W: IndentWrite>(
             write!(w, "return when (index) ")?;
             {
                 let mut w = w.block(Newlines::BOTH)?;
-                for (i, variant) in variants {
+                for (_, read, variant) in wire_indexes(variants) {
                     let vname = variant_class_name(&variant.name);
-                    writeln!(w, "{i} -> {vname}.deserialize(deserializer)")?;
+                    writeln!(w, "{read} -> {vname}.deserialize(deserializer)")?;
                 }
                 writeln!(
                     w,

@@ -4,9 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [0.23.0] - unreleased
 
+### 💥 Breaking Changes
+
+- **The registry key of an enum variant is its declaration index.** Reflection numbered only the variants that it kept, from 0. A variant with `#[facet(skip)]` moved the key of each variant after it. Now the key of each variant is its index in the Rust declaration, which counts the skipped variants. So the keys of an enum with a skipped variant can have gaps, for example `0, 2, 3`. A plugin or a tool that reads the keys as the positions `0` to `n - 1` must use the position of the variant in the map. `VariantInfo::index` is still the position. The keys of an enum without a skipped variant do not change [#332](https://github.com/redbadger/facet-generate/issues/332)
+
 ### 🚀 Features
 
 - **Kotlin: the installer can set the package version.** The Kotlin `Installer` wrote the fixed version `1.0.0` in `build.gradle.kts`, as the project `version` and as the `Implementation-Version` of the JAR. The new builder method `version` sets a different version, for example `.version("2.1.0")`. If the version is empty or has only whitespace, `generate` fails before it writes anything. The default stays `1.0.0`, so the output does not change [#224](https://github.com/redbadger/facet-generate/issues/224)
+
+### 🐛 Bug Fixes
+
+- **Bincode: the generated code reads a variant after a skipped variant.** serde numbers the variants of an enum with a skipped variant in two ways ([serde#2614](https://github.com/serde-rs/serde/issues/2614)). `Serialize` writes the declaration index, which counts the skipped variants. `Deserialize` reads the position among the variants that are not skipped. The generated code wrote and read the position. So Rust read what the generated code wrote, but the generated code read a different variant from Rust's bytes, or failed with "Unknown variant index". The generated code now mirrors the Rust side: it reads the declaration index and writes the position, in all four languages. For TypeScript, the code that writes changes from the registry key to the position, which gives the same bytes. The generated code still does not read bytes that the generated code wrote for such a variant, so do not send them from one generated language to another. The output changes only for an enum that has a skipped variant before a kept variant. [#332](https://github.com/redbadger/facet-generate/issues/332)
 
 ## [0.22.7] - 2026-12-04
 

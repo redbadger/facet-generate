@@ -2078,7 +2078,6 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
 /// declaration index, which Rust writes, and writes the position among the
 /// kept variants, which Rust reads (#332).
 #[test]
-#[ignore = "#332"]
 fn enum_with_a_skipped_unit_variant() {
     #[derive(Facet)]
     #[repr(C)]
@@ -2153,7 +2152,6 @@ fn enum_with_a_skipped_unit_variant() {
 
 /// A skipped variant between kept variants of an enum with data (#332).
 #[test]
-#[ignore = "#332"]
 fn enum_with_data_and_a_skipped_variant() {
     #[derive(Facet)]
     #[repr(C)]
@@ -2277,7 +2275,6 @@ fn enum_with_data_and_a_skipped_variant() {
 
 /// A skipped first variant, so that no kept variant has the index 0 (#332).
 #[test]
-#[ignore = "#332"]
 fn enum_with_a_skipped_first_variant() {
     #[derive(Facet)]
     #[repr(C)]

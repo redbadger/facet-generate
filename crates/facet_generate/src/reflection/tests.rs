@@ -1904,7 +1904,7 @@ fn enum_with_skip_serializing() {
             Variant1:
               - UNIT
               - []
-          1:
+          2:
             Variant3:
               - UNIT
               - []
@@ -2472,15 +2472,15 @@ fn own_result_enum() {
     ? namespace: ROOT
       name: HttpError
     : ENUM:
-        - 0:
+        - 2:
             Url:
               - NEWTYPE: STR
               - []
-          1:
+          3:
             Io:
               - NEWTYPE: STR
               - []
-          2:
+          4:
             Timeout:
               - UNIT
               - []

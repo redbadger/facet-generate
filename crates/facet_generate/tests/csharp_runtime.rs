@@ -2300,7 +2300,6 @@ Console.WriteLine("Empty tuples roundtrip: PASSED");
 /// and reads the position among the kept variants (#332). `Level` and `Mode`
 /// are unit-only enums, which C# declares as an `enum`.
 #[test]
-#[ignore = "#332"]
 fn test_csharp_bincode_runtime_on_skipped_variants() {
     use common::skipped_variants::{get_registry, rust_reads, rust_writes};
 

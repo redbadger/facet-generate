@@ -646,7 +646,6 @@ fun main() {{
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
 #[test]
-#[ignore = "#332"]
 fn test_kotlin_bincode_runtime_on_skipped_variants() {
     use common::skipped_variants::{get_registry, rust_reads, rust_writes};
 

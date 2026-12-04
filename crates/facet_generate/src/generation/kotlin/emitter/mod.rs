@@ -938,8 +938,10 @@ fn enum_class<W: IndentWrite>(
     write!(w, "enum class {name} ")?;
     let mut w = w.block(Newlines::BOTH)?;
 
-    for (i, variant) in variants {
-        if *i > 0 {
+    // The keys can have gaps (a skipped variant keeps its index), so the
+    // position decides where a comma goes.
+    for (position, variant) in variants.values().enumerate() {
+        if position > 0 {
             writeln!(w, ",")?;
         }
 

@@ -782,6 +782,8 @@ pub enum Event {
 }
 ```
 
+Mark a skipped variant `#[serde(skip)]` too. With Bincode, a skipped variant gives each variant after it two indexes, because serde writes one and reads the other. The [Bincode limits](https://docs.rs/facet_generate/latest/facet_generate/guide/serialization/index.html#limits) tell what the generated code does.
+
 ### Transparent
 
 You can skip through (even successive layers) of newtyping by annotating the struct with `#[facet(transparent)]`.

@@ -311,7 +311,10 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   through any number of layers, and gets no declaration of its own.
 - **`#[facet(skip)]`.** The field or variant is left out. A newtype variant whose payload is
   skipped becomes a unit variant, as in serde. On the one field of a newtype struct, `skip` has
-  no effect, because serde also writes that field.
+  no effect, because serde also writes that field. A skipped variant keeps its index in the
+  registry, so the keys of the variants can have gaps. For Bincode, the variants after a skipped
+  variant have two indexes (see the
+  [Bincode limits](crate::guide::serialization#limits)).
 - **`#[facet(opaque)]`.** The field is left out, as with `skip`. A newtype variant whose payload
   is opaque becomes a unit variant. Reflection does not look at the type of a skipped or opaque
   field, so either attribute keeps a field of an unsupported type out of the way. The field of a
