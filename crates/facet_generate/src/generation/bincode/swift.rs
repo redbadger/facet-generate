@@ -901,7 +901,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin.module_helpers(&mut w, &cfg).unwrap();
         }
 
@@ -917,7 +917,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin.module_helpers(&mut w, &cfg).unwrap();
         }
 
@@ -963,7 +963,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1000,7 +1000,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1037,7 +1037,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();
@@ -1090,7 +1090,7 @@ mod tests {
 
         let mut buf = Vec::new();
         {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent);
+            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
             plugin
                 .type_body(&mut w as &mut dyn IndentWrite, &ctx)
                 .unwrap();

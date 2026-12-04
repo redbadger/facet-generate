@@ -473,12 +473,12 @@ impl<'a> Scope<'a> {
 
     /// `UuidSerde` is emitted into every module's own namespace.
     fn uuid_serde(&self) -> String {
-        self.helper_target("UuidSerde", &namespace_name(&self.cfg.module_name))
+        self.helper_target("UuidSerde", &namespace_name(self.cfg.module_name()))
     }
 
     /// `CharSerde` is emitted into every module's own namespace.
     fn char_serde(&self) -> String {
-        self.helper_target("CharSerde", &namespace_name(&self.cfg.module_name))
+        self.helper_target("CharSerde", &namespace_name(self.cfg.module_name()))
     }
 }
 

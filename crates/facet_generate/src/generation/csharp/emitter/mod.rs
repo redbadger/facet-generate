@@ -151,7 +151,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     lang: &CSharp,
     extra_imports: &[String],
 ) -> Result<()> {
-    let CodeGeneratorConfig { module_name, .. } = config;
+    let module_name = config.module_name();
     writeln!(w, "using CommunityToolkit.Mvvm.ComponentModel;")?;
     writeln!(w, "using Facet.Runtime.Serde;")?;
     writeln!(w, "using System.Collections.Generic;")?;

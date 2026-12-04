@@ -389,7 +389,7 @@ pub(crate) fn global_name(
     match namespace {
         Namespace::Root => {
             let module = config
-                .module_name
+                .module_name()
                 .split('.')
                 .map(str::to_upper_camel_case)
                 .collect::<Vec<_>>()

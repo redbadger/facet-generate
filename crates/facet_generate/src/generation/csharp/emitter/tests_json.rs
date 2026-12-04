@@ -4937,7 +4937,7 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
     cfg.update_from(&registry);
     let lang = CSharp::new(&cfg, &registry).with_plugin(Arc::new(JsonPlugin));
     let mut out = Vec::new();
-    let mut w = IndentedWriter::new(&mut out, cfg.indent);
+    let mut w = IndentedWriter::new(&mut out, cfg.indent());
     for container in registry.iter().map(Container::from) {
         writeln!(&mut w).unwrap();
         container.write(&mut w, &lang).unwrap();

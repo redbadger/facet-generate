@@ -8,6 +8,7 @@ use crate::reflection::format::{
 };
 
 #[test]
+#[allow(deprecated)]
 fn test_format_visiting() {
     use Format::*;
 

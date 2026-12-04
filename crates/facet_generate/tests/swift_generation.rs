@@ -501,7 +501,7 @@ fn assert_swift_conformance_runs(registry: &Registry, main_swift: &str) {
     let dir = tempdir().unwrap();
     let config = CodeGeneratorConfig::new("Testing".to_string());
 
-    let mut installer = SwiftInstaller::new(&config.module_name, dir.path()).plugin(BincodePlugin);
+    let mut installer = SwiftInstaller::new(config.module_name(), dir.path()).plugin(BincodePlugin);
     installer.install_module(&config, registry).unwrap();
     installer.install_serde_runtime().unwrap();
 

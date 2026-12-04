@@ -80,6 +80,12 @@ impl fmt::Display for QualifiedTypeName {
     }
 }
 
+/// Splits the name at the first `.` or `_`.
+///
+/// The part before the separator is the namespace. A name with no separator is in the root
+/// namespace. This conversion splits on `_` too, so `"my_type"` becomes `my::type`. Use
+/// [`QualifiedTypeName::root`] or [`QualifiedTypeName::namespaced`] instead. Version 0.23
+/// removes this conversion.
 impl From<&str> for QualifiedTypeName {
     fn from(value: &str) -> Self {
         if let Some((namespace, name)) = value.split_once(['.', '_']) {
@@ -187,12 +193,14 @@ impl From<&Variant> for Doc {
 #[serde(rename_all = "UPPERCASE")]
 #[non_exhaustive]
 pub enum Format {
-    /// A placeholder for a format not yet known at construction time. `Format::unknown()` creates
-    /// one of these, and it is also the `Default` value for `Format`. Fields start as variables
-    /// and are filled in as the [`RegistryBuilder`](super::RegistryBuilder) processes each type,
-    /// resolving to a concrete format (e.g. `U32`, `Str`, `TypeName(...)`). Not involved in code
-    /// generation — all variables must be resolved before
+    /// A placeholder for a format not yet known at construction time. The `Default` value for
+    /// `Format` is a placeholder. Fields start as variables and are filled in as the
+    /// [`RegistryBuilder`](super::RegistryBuilder) processes each type, resolving to a concrete
+    /// format (e.g. `U32`, `Str`, `TypeName(...)`). Not involved in code generation — all
+    /// variables must be resolved before
     /// [`RegistryBuilder::build`](super::RegistryBuilder::build) completes.
+    ///
+    /// Version 0.23 removes this variant.
     Variable(#[serde(with = "not_implemented")] Variable<Self>),
 
     /// A reference to a named container type in the [`Registry`](crate::Registry).
@@ -331,6 +339,9 @@ where
 /// that aren't known yet when the node is first created. The interior mutability
 /// (`Rc<RefCell<...>>`) allows the value to be resolved after the node is already
 /// embedded in a parent container.
+///
+/// Version 0.23 removes this type, together with [`Format::Variable`] and
+/// [`VariantFormat::Variable`].
 pub struct Variable<T>(Rc<RefCell<Option<T>>>);
 
 #[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
@@ -342,6 +353,8 @@ pub struct Variable<T>(Rc<RefCell<Option<T>>>);
 pub enum VariantFormat {
     /// A placeholder for a variant format not yet known at construction time.
     /// See [`Format::Variable`] for details.
+    ///
+    /// Version 0.23 removes this variant.
     Variable(#[serde(with = "not_implemented")] Variable<Self>),
     /// A variant without parameters, e.g. `A` in `enum X { A }`
     Unit,
@@ -373,6 +386,10 @@ pub trait FormatHolder {
     /// Finalize the formats within `self` by removing variables and making sure
     /// that all eligible tuples are compressed into a `TupleArray`. Return an error
     /// if any variable has an unknown value.
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing in the crate calls this method. Version 0.23 removes it"
+    )]
     fn normalize(&mut self) -> Result<()> {
         self.visit_mut(&mut |format: &mut Format| {
             let normalized = match format {
@@ -403,11 +420,19 @@ pub trait FormatHolder {
 
     /// Attempt to remove known variables within `self`. Silently abort
     /// if some variables have unknown values.
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing in the crate calls this method. Version 0.23 removes it"
+    )]
     fn reduce(&mut self) {
         self.visit_mut(&mut |_| Ok(())).unwrap_or(());
     }
 
     /// Whether this format is a variable with no known value yet.
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 removes the `Variable` variants, and this method with them"
+    )]
     fn is_unknown(&self) -> bool;
 }
 
@@ -459,6 +484,7 @@ impl FormatHolder for VariantFormat {
         Ok(())
     }
 
+    #[allow(deprecated)]
     fn is_unknown(&self) -> bool {
         if let Self::Variable(v) = self {
             return v.is_unknown();
@@ -544,6 +570,7 @@ where
             .map_or(Err(Error::UnknownFormat), |value| value.visit_mut(f))
     }
 
+    #[allow(deprecated)]
     fn is_unknown(&self) -> bool {
         self.borrow()
             .as_ref()
@@ -703,6 +730,7 @@ impl FormatHolder for Format {
         f(self)
     }
 
+    #[allow(deprecated)]
     fn is_unknown(&self) -> bool {
         if let Self::Variable(v) = self {
             return v.is_unknown();
@@ -714,6 +742,10 @@ impl FormatHolder for Format {
 impl Format {
     /// Return a format made of a fresh variable with no known value.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 removes the `Variable` variant that this function makes"
+    )]
     pub fn unknown() -> Self {
         Self::Variable(Variable::new(None))
     }
@@ -758,6 +790,10 @@ impl Format {
 impl VariantFormat {
     /// Return a format made of a fresh variable with no known value.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 removes the `Variable` variant that this function makes"
+    )]
     pub fn unknown() -> Self {
         Self::Variable(Variable::new(None))
     }
@@ -765,13 +801,13 @@ impl VariantFormat {
 
 impl Default for Format {
     fn default() -> Self {
-        Self::unknown()
+        Self::Variable(Variable::new(None))
     }
 }
 
 impl Default for VariantFormat {
     fn default() -> Self {
-        Self::unknown()
+        Self::Variable(Variable::new(None))
     }
 }
 

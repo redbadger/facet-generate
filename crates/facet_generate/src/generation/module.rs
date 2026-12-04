@@ -38,7 +38,7 @@ impl Module {
 
 impl std::hash::Hash for Module {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.0.module_name.hash(state);
+        self.0.module_name().hash(state);
     }
 }
 
@@ -46,7 +46,7 @@ impl Eq for Module {}
 
 impl PartialEq for Module {
     fn eq(&self, other: &Self) -> bool {
-        self.0.module_name == other.0.module_name
+        self.0.module_name() == other.0.module_name()
     }
 }
 
@@ -58,7 +58,7 @@ impl PartialOrd for Module {
 
 impl Ord for Module {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.0.module_name.cmp(&other.0.module_name)
+        self.0.module_name().cmp(other.0.module_name())
     }
 }
 

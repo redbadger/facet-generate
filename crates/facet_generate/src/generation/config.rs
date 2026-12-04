@@ -41,6 +41,14 @@ use crate::{
 /// Code generation options meant to be supported by all languages.
 #[derive(Clone, Debug)]
 pub struct CodeGeneratorConfig {
+    /// The name of the module, for example `shared` or `shared.kit`.
+    ///
+    /// This field becomes private in 0.23. Read it with
+    /// [`module_name()`](Self::module_name()).
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 makes this field private. Read it with `module_name()`"
+    )]
     pub module_name: String,
     /// The package this module was nested under by [`with_parent`](Self::with_parent),
     /// if any.
@@ -68,7 +76,16 @@ pub struct CodeGeneratorConfig {
     pub namespace: Namespace,
     pub external_definitions: ExternalDefinitions,
     pub external_packages: ExternalPackages,
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads this field. The generators take each doc comment from the `Doc` of its format"
+    )]
+    #[allow(deprecated)]
     pub comments: DocComments,
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads this field. Use the `package_manifest` builder of the `Installer` of each language"
+    )]
     pub package_manifest: bool,
     /// The [`Feature`] flags of the module's registry.
     ///
@@ -80,8 +97,14 @@ pub struct CodeGeneratorConfig {
     ///
     /// Defaults to `IndentConfig::Space(4)`. Pass a custom value via
     /// [`with_indent`](Self::with_indent) if a different style is required
-    /// (e.g. tabs, or a different space width). Read it with
+    /// (e.g. tabs, or a different space width).
+    ///
+    /// This field becomes private in 0.23. Read it with
     /// [`indent()`](Self::indent()).
+    #[deprecated(
+        since = "0.22.7",
+        note = "version 0.23 makes this field private. Read it with `indent()`"
+    )]
     pub indent: IndentConfig,
     /// Which primitive/leaf format types are used in the registry.
     /// Populated by `update_from`. Used by TypeScript to emit type aliases.
@@ -183,6 +206,10 @@ pub type ExternalPackages =
     BTreeMap</* module */ String, /* import from */ ExternalPackage>;
 
 /// Track documentation to be attached to particular definitions.
+#[deprecated(
+    since = "0.22.7",
+    note = "nothing reads this type. The generators take each doc comment from the `Doc` of its format"
+)]
 pub type DocComments = BTreeMap</* qualified name */ Vec<String>, /* comment */ String>;
 
 /// Errors that can occur during code generation and installation.
@@ -228,12 +255,15 @@ impl CodeGeneratorConfig {
     #[must_use]
     pub const fn new(module_name: String) -> Self {
         Self {
+            #[allow(deprecated)]
             module_name,
             parent: None,
             namespace: Namespace::Root,
             external_definitions: BTreeMap::new(),
             external_packages: BTreeMap::new(),
+            #[allow(deprecated)]
             comments: BTreeMap::new(),
+            #[allow(deprecated)]
             package_manifest: true,
             features: BTreeSet::new(),
             used_format_types: BTreeSet::new(),
@@ -242,11 +272,13 @@ impl CodeGeneratorConfig {
             enum_type_names: BTreeSet::new(),
             declared_type_names: BTreeSet::new(),
             registry_type_names: BTreeSet::new(),
+            #[allow(deprecated)]
             indent: IndentConfig::Space(4),
         }
     }
 
     #[must_use]
+    #[allow(deprecated)]
     pub fn module_name(&self) -> &str {
         &self.module_name
     }
@@ -259,7 +291,10 @@ impl CodeGeneratorConfig {
         }
 
         self.parent = Some(parent.to_string());
-        self.module_name = format!("{}.{}", parent, self.module_name());
+        #[allow(deprecated)]
+        {
+            self.module_name = format!("{}.{}", parent, self.module_name());
+        }
         self
     }
 
@@ -270,7 +305,7 @@ impl CodeGeneratorConfig {
     /// namespace packages live.
     #[must_use]
     pub fn root_package(&self) -> &str {
-        self.parent.as_deref().unwrap_or(&self.module_name)
+        self.parent.as_deref().unwrap_or(self.module_name())
     }
 
     /// Whether this module is the one that generates the type `name`, in
@@ -330,7 +365,7 @@ impl CodeGeneratorConfig {
     pub(crate) fn is_own_namespace(&self, namespace: &str) -> bool {
         if let (Namespace::Root, Some(parent)) = (&self.namespace, &self.parent) {
             return self
-                .module_name
+                .module_name()
                 .strip_prefix(parent.as_str())
                 .and_then(|rest| rest.strip_prefix('.'))
                 == Some(namespace);
@@ -344,7 +379,10 @@ impl CodeGeneratorConfig {
     /// Which indentation style to use when writing generated source code.
     #[must_use]
     pub const fn with_indent(mut self, indent: IndentConfig) -> Self {
-        self.indent = indent;
+        #[allow(deprecated)]
+        {
+            self.indent = indent;
+        }
         self
     }
 
@@ -357,6 +395,11 @@ impl CodeGeneratorConfig {
 
     /// Comments attached to particular entity.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads the comments. The generators take each doc comment from the `Doc` of its format"
+    )]
+    #[allow(deprecated)]
     pub fn with_comments(mut self, mut comments: DocComments) -> Self {
         // Make sure comments end with a (single) newline.
         for comment in comments.values_mut() {
@@ -368,8 +411,15 @@ impl CodeGeneratorConfig {
 
     /// Generate a package manifest file for the target language.
     #[must_use]
+    #[deprecated(
+        since = "0.22.7",
+        note = "nothing reads the flag. Use the `package_manifest` builder of the `Installer` of each language"
+    )]
     pub const fn with_package_manifest(mut self, package_manifest: bool) -> Self {
-        self.package_manifest = package_manifest;
+        #[allow(deprecated)]
+        {
+            self.package_manifest = package_manifest;
+        }
         self
     }
 
@@ -379,6 +429,7 @@ impl CodeGeneratorConfig {
     ///
     /// Panics if the registry is not properly formatted.
     pub fn update_from(&mut self, registry: &Registry) {
+        let module_name = self.module_name().to_owned();
         for format in registry.values() {
             format
                 .visit(&mut |f| {
@@ -419,7 +470,7 @@ impl CodeGeneratorConfig {
                     // Track external namespaces actually referenced in format types.
                     if let Format::TypeName(qualified_name) = f
                         && let Namespace::Named(ns) = &qualified_name.namespace
-                        && ns != &self.module_name
+                        && ns != &module_name
                     {
                         self.referenced_namespaces.insert(ns.clone());
                     }
@@ -462,7 +513,7 @@ impl CodeGeneratorConfig {
 
         for (name, format) in registry {
             if let Namespace::Named(ns) = &name.namespace
-                && ns != &self.module_name
+                && ns != self.module_name()
             {
                 let entry = self.external_definitions.entry(ns.to_owned()).or_default();
                 entry.push(name.name.clone());
@@ -501,7 +552,7 @@ impl CodeGeneratorConfig {
     pub(crate) fn reference_types(&mut self, names: &[QualifiedTypeName]) {
         for name in names {
             if let Namespace::Named(ns) = &name.namespace
-                && ns != &self.module_name
+                && ns != self.module_name()
             {
                 self.referenced_namespaces.insert(ns.clone());
                 let known = self.external_definitions.entry(ns.clone()).or_default();
@@ -607,6 +658,7 @@ impl CodeGeneratorConfig {
 
     /// The indentation style for the generated source code.
     #[must_use]
+    #[allow(deprecated)]
     pub const fn indent(&self) -> IndentConfig {
         self.indent
     }
@@ -794,13 +846,17 @@ mod tests {
 
         let root_config = CodeGeneratorConfig::new(root_package.to_string());
 
-        let actual = root_config.with_parent(root_package).module_name;
+        let actual = root_config
+            .with_parent(root_package)
+            .module_name()
+            .to_owned();
         let expected = root_package;
         assert_eq!(&actual, expected);
 
         let actual = CodeGeneratorConfig::new(child_package.to_string())
             .with_parent(root_package)
-            .module_name;
+            .module_name()
+            .to_owned();
         let expected = format!("{root_package}.{child_package}");
         assert_eq!(&actual, &expected);
     }

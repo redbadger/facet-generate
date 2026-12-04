@@ -187,6 +187,7 @@ mod tests {
 
     /// Test with enum variants that have unresolved Variables
     #[test]
+    #[allow(deprecated)]
     fn test_enum_with_unresolved_variant_caught() {
         let mut builder = RegistryBuilder::new();
 
@@ -220,6 +221,7 @@ mod tests {
 
     /// Test with struct fields that have unresolved Variables
     #[test]
+    #[allow(deprecated)]
     fn test_struct_with_unresolved_field_caught() {
         let mut builder = RegistryBuilder::new();
 
