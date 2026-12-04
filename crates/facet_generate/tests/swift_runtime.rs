@@ -610,6 +610,48 @@ print("Empty tuples roundtrip: PASSED")
     );
 }
 
+/// Reads the variants of enums with a skipped variant from Rust's bincode, and
+/// writes them so that Rust reads them back. Rust writes the declaration index
+/// and reads the position among the kept variants (#332).
+#[test]
+#[ignore = "#332"]
+fn test_swift_bincode_runtime_on_skipped_variants() {
+    use common::skipped_variants::{get_registry, rust_reads, rust_writes};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Serde
+import Example
+
+let rustWrites: [UInt8] = {rust_writes}
+let rustReads: [UInt8] = {rust_reads}
+let expected = Holder(
+    levels: [.high, .low, .mid],
+    messages: [.count(9), .text("t"), .point(x: 1, y: 2)],
+    modes: [.off, .on]
+)
+let value = try Holder.bincodeDeserialize(input: rustWrites)
+precondition(value == expected, "read Rust's bytes as: \(value)")
+for output in [try value.bincodeSerialize(), try expected.bincodeSerialize()] {{
+    precondition(output == rustReads, "wrote bytes that Rust does not read:\n  \(rustReads)\n  \(output)")
+}}
+
+print("Skipped variants: PASSED")
+"#,
+            rust_writes = quote_bytes(&rust_writes()),
+            rust_reads = quote_bytes(&rust_reads()),
+        ),
+    );
+}
+
 /// Two structs that hold each other by value. Only the `Option` in `Head`
 /// keeps the value finite, so Swift needs `@Indirect` on a member of the
 /// cycle (#309).

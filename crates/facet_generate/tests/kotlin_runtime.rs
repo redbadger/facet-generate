@@ -642,6 +642,63 @@ fun main() {{
     compile_and_run(&dir);
 }
 
+/// Reads the variants of enums with a skipped variant from Rust's bincode, and
+/// writes them so that Rust reads them back. Rust writes the declaration index
+/// and reads the position among the kept variants (#332).
+#[test]
+#[ignore = "#332"]
+fn test_kotlin_bincode_runtime_on_skipped_variants() {
+    use common::skipped_variants::{get_registry, rust_reads, rust_writes};
+
+    if !kotlinc_available() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    fs::write(
+        dir.join("Main.kt"),
+        format!(
+            r#"import com.example.testing.Holder
+import com.example.testing.Level
+import com.example.testing.Message
+import com.example.testing.Mode
+
+fun main() {{
+    val rustWrites = {rust_writes}
+    val rustReads = {rust_reads}
+    val expected = Holder(
+        levels = listOf(Level.HIGH, Level.LOW, Level.MID),
+        messages = listOf(Message.Count(9u), Message.Text("t"), Message.Point(1u, 2u)),
+        modes = listOf(Mode.OFF, Mode.ON),
+    )
+    val value = Holder.bincodeDeserialize(rustWrites)
+    check(value == expected) {{ "read Rust's bytes as: $value" }}
+
+    for (output in listOf(value.bincodeSerialize(), expected.bincodeSerialize())) {{
+        check(rustReads.contentEquals(output)) {{
+            "wrote bytes that Rust does not read:\n  ${{rustReads.toList()}}\n  ${{output.toList()}}"
+        }}
+    }}
+
+    println("Skipped variants: PASSED")
+}}
+"#,
+            rust_writes = quote_bytes_kotlin(&rust_writes()),
+            rust_reads = quote_bytes_kotlin(&rust_reads()),
+        ),
+    )
+    .unwrap();
+
+    compile_and_run(&dir);
+}
+
 // ---------------------------------------------------------------------------
 // JSON
 // ---------------------------------------------------------------------------

@@ -3288,3 +3288,256 @@ fn declared_throws_qualifies_the_annotation_on_enums() {
     }
     "#);
 }
+
+/// A skipped variant between kept variants. The generated code reads the
+/// declaration index, which Rust writes, and writes the position among the
+/// kept variants, which Rust reads (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_unit_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Level {
+        Low,
+        #[facet(skip)]
+        Hidden,
+        Mid,
+        High,
+    }
+
+    let actual = emit!(Level as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    enum class Level {
+        LOW,
+        MID,
+        HIGH;
+
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            serializer.serialize_variant_index(ordinal)
+            serializer.decrease_container_depth()
+        }
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Level {
+                deserializer.increase_container_depth()
+                val index = deserializer.deserialize_variant_index()
+                deserializer.decrease_container_depth()
+                return when (index) {
+                    0 -> LOW
+                    2 -> MID
+                    3 -> HIGH
+                    else -> throw DeserializationError("Unknown variant index for Level: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Level {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}
+
+/// A skipped variant between kept variants of an enum with data (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_data_and_a_skipped_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Message {
+        Text(String),
+        #[facet(skip)]
+        Internal(u32),
+        Point {
+            x: u8,
+            y: u8,
+        },
+        Count(u8),
+    }
+
+    let actual = emit!(Message as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    sealed interface Message {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data class Text(
+            val value: String,
+        ) : Message {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.serialize_str(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Text {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_str()
+                    deserializer.decrease_container_depth()
+                    return Text(value)
+                }
+            }
+        }
+
+        data class Point(
+            val x: UByte,
+            val y: UByte,
+        ) : Message {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                serializer.serialize_u8(x)
+                serializer.serialize_u8(y)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Point {
+                    deserializer.increase_container_depth()
+                    val x = deserializer.deserialize_u8()
+                    val y = deserializer.deserialize_u8()
+                    deserializer.decrease_container_depth()
+                    return Point(x, y)
+                }
+            }
+        }
+
+        data class Count(
+            val value: UByte,
+        ) : Message {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(2)
+                serializer.serialize_u8(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Count {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u8()
+                    deserializer.decrease_container_depth()
+                    return Count(value)
+                }
+            }
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Message {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> Text.deserialize(deserializer)
+                    2 -> Point.deserialize(deserializer)
+                    3 -> Count.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for Message: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Message {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}
+
+/// A skipped first variant, so that no kept variant has the index 0 (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_first_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mode {
+        #[facet(skip)]
+        Internal,
+        On,
+        Off,
+    }
+
+    let actual = emit!(Mode as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    enum class Mode {
+        ON,
+        OFF;
+
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            serializer.serialize_variant_index(ordinal)
+            serializer.decrease_container_depth()
+        }
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Mode {
+                deserializer.increase_container_depth()
+                val index = deserializer.deserialize_variant_index()
+                deserializer.decrease_container_depth()
+                return when (index) {
+                    1 -> ON
+                    2 -> OFF
+                    else -> throw DeserializationError("Unknown variant index for Mode: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Mode {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}

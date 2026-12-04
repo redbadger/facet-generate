@@ -2389,3 +2389,226 @@ fn fixed_size_arrays_module() {
     }
     "#);
 }
+
+/// A skipped variant between kept variants. The generated code reads the
+/// declaration index, which Rust writes, and writes the position among the
+/// kept variants, which Rust reads (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_unit_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Level {
+        Low,
+        #[facet(skip)]
+        Hidden,
+        Mid,
+        High,
+    }
+
+    let actual = emit!(Level as TypeScript with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Level =
+        | { kind: "Low" }
+        | { kind: "Mid" }
+        | { kind: "High" };
+
+    export const levelLow = (): Level => ({ kind: "Low" });
+
+    export const levelMid = (): Level => ({ kind: "Mid" });
+
+    export const levelHigh = (): Level => ({ kind: "High" });
+
+    export function matchLevel<R>(value: Level, cases: {
+        Low: (v: Extract<Level, { kind: "Low" }>) => R;
+        Mid: (v: Extract<Level, { kind: "Mid" }>) => R;
+        High: (v: Extract<Level, { kind: "High" }>) => R;
+    }): R {
+        return cases[value.kind as Level["kind"]](value as never);
+    }
+
+    export function serializeLevel(value: Level, serializer: Serializer): void {
+        switch (value.kind) {
+            case "Low": {
+                serializer.serializeVariantIndex(0);
+                break;
+            }
+            case "Mid": {
+                serializer.serializeVariantIndex(1);
+                break;
+            }
+            case "High": {
+                serializer.serializeVariantIndex(2);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeLevel(deserializer: Deserializer): Level {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 0: {
+                return { kind: "Low" };
+            }
+            case 2: {
+                return { kind: "Mid" };
+            }
+            case 3: {
+                return { kind: "High" };
+            }
+            default: throw new Error("Unknown variant index for Level: " + index);
+        }
+    }
+    "#);
+}
+
+/// A skipped variant between kept variants of an enum with data (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_data_and_a_skipped_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Message {
+        Text(String),
+        #[facet(skip)]
+        Internal(u32),
+        Point {
+            x: u8,
+            y: u8,
+        },
+        Count(u8),
+    }
+
+    let actual = emit!(Message as TypeScript with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Message =
+        | { kind: "Text"; value: str }
+        | { kind: "Point"; x: uint8; y: uint8 }
+        | { kind: "Count"; value: uint8 };
+
+    export const messageText = (value: str): Message => ({ kind: "Text", value });
+
+    export const messagePoint = (x: uint8, y: uint8): Message => ({ kind: "Point", x, y });
+
+    export const messageCount = (value: uint8): Message => ({ kind: "Count", value });
+
+    export function matchMessage<R>(value: Message, cases: {
+        Text: (v: Extract<Message, { kind: "Text" }>) => R;
+        Point: (v: Extract<Message, { kind: "Point" }>) => R;
+        Count: (v: Extract<Message, { kind: "Count" }>) => R;
+    }): R {
+        return cases[value.kind as Message["kind"]](value as never);
+    }
+
+    export function serializeMessage(value: Message, serializer: Serializer): void {
+        switch (value.kind) {
+            case "Text": {
+                serializer.serializeVariantIndex(0);
+                serializer.serializeStr(value.value);
+                break;
+            }
+            case "Point": {
+                serializer.serializeVariantIndex(1);
+                serializer.serializeU8(value.x);
+                serializer.serializeU8(value.y);
+                break;
+            }
+            case "Count": {
+                serializer.serializeVariantIndex(2);
+                serializer.serializeU8(value.value);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeMessage(deserializer: Deserializer): Message {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 0: {
+                const value = deserializer.deserializeStr();
+                return { kind: "Text", value };
+            }
+            case 2: {
+                const x = deserializer.deserializeU8();
+                const y = deserializer.deserializeU8();
+                return { kind: "Point", x, y };
+            }
+            case 3: {
+                const value = deserializer.deserializeU8();
+                return { kind: "Count", value };
+            }
+            default: throw new Error("Unknown variant index for Message: " + index);
+        }
+    }
+    "#);
+}
+
+/// A skipped first variant, so that no kept variant has the index 0 (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_first_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mode {
+        #[facet(skip)]
+        Internal,
+        On,
+        Off,
+    }
+
+    let actual = emit!(Mode as TypeScript with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Mode =
+        | { kind: "On" }
+        | { kind: "Off" };
+
+    export const modeOn = (): Mode => ({ kind: "On" });
+
+    export const modeOff = (): Mode => ({ kind: "Off" });
+
+    export function matchMode<R>(value: Mode, cases: {
+        On: (v: Extract<Mode, { kind: "On" }>) => R;
+        Off: (v: Extract<Mode, { kind: "Off" }>) => R;
+    }): R {
+        return cases[value.kind as Mode["kind"]](value as never);
+    }
+
+    export function serializeMode(value: Mode, serializer: Serializer): void {
+        switch (value.kind) {
+            case "On": {
+                serializer.serializeVariantIndex(0);
+                break;
+            }
+            case "Off": {
+                serializer.serializeVariantIndex(1);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeMode(deserializer: Deserializer): Mode {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 1: {
+                return { kind: "On" };
+            }
+            case 2: {
+                return { kind: "Off" };
+            }
+            default: throw new Error("Unknown variant index for Mode: " + index);
+        }
+    }
+    "#);
+}

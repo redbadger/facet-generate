@@ -2073,3 +2073,276 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
     }
     "#);
 }
+
+/// A skipped variant between kept variants. The generated code reads the
+/// declaration index, which Rust writes, and writes the position among the
+/// kept variants, which Rust reads (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_unit_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Level {
+        Low,
+        #[facet(skip)]
+        Hidden,
+        Mid,
+        High,
+    }
+
+    let actual = emit!(Level as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public enum Level {
+        Low,
+        Mid,
+        High
+    }
+
+    /// <summary>
+    /// Bincode serialization helpers for <see cref="Level"/>.
+    /// </summary>
+    public static class LevelBincode {
+        public static void Serialize(Level value, ISerializer serializer)
+        {
+            serializer.IncreaseContainerDepth();
+            serializer.SerializeVariantIndex((uint)value);
+            serializer.DecreaseContainerDepth();
+        }
+
+        public static Level Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            var index = deserializer.DeserializeVariantIndex();
+            deserializer.DecreaseContainerDepth();
+            return index switch
+            {
+                0 => Level.Low,
+                2 => Level.Mid,
+                3 => Level.High,
+                _ => throw new DeserializationError("Unknown variant index for Level: " + index),
+            }
+            ;
+        }
+
+        public static byte[] BincodeSerialize(Level value)
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(value, serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Level BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}
+
+/// A skipped variant between kept variants of an enum with data (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_data_and_a_skipped_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Message {
+        Text(String),
+        #[facet(skip)]
+        Internal(u32),
+        Point {
+            x: u8,
+            y: u8,
+        },
+        Count(u8),
+    }
+
+    let actual = emit!(Message as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record Message : IFacetSerializable, IFacetDeserializable<Message> {
+        public sealed partial record Text(string Value) : Message;
+
+        public sealed partial record Point(byte X, byte Y) : Message;
+
+        public sealed partial record Count(byte Value) : Message;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static Message DeserializeText(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeStr();
+            return new Text(value);
+        }
+
+        public sealed partial record Text
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.SerializeStr(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static Message DeserializePoint(IDeserializer deserializer)
+        {
+            var x = deserializer.DeserializeU8();
+            var y = deserializer.DeserializeU8();
+            return new Point(x, y);
+        }
+
+        public sealed partial record Point
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(1);
+                serializer.SerializeU8(X);
+                serializer.SerializeU8(Y);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static Message DeserializeCount(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeU8();
+            return new Count(value);
+        }
+
+        public sealed partial record Count
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(2);
+                serializer.SerializeU8(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static Message Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            var index = deserializer.DeserializeVariantIndex();
+            Message value = index switch
+            {
+                0 => DeserializeText(deserializer),
+                2 => DeserializePoint(deserializer),
+                3 => DeserializeCount(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for Message: " + index),
+            }
+            ;
+            deserializer.DecreaseContainerDepth();
+            return value;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Message BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}
+
+/// A skipped first variant, so that no kept variant has the index 0 (#332).
+#[test]
+#[ignore = "#332"]
+fn enum_with_a_skipped_first_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mode {
+        #[facet(skip)]
+        Internal,
+        On,
+        Off,
+    }
+
+    let actual = emit!(Mode as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public enum Mode {
+        On,
+        Off
+    }
+
+    /// <summary>
+    /// Bincode serialization helpers for <see cref="Mode"/>.
+    /// </summary>
+    public static class ModeBincode {
+        public static void Serialize(Mode value, ISerializer serializer)
+        {
+            serializer.IncreaseContainerDepth();
+            serializer.SerializeVariantIndex((uint)value);
+            serializer.DecreaseContainerDepth();
+        }
+
+        public static Mode Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            var index = deserializer.DeserializeVariantIndex();
+            deserializer.DecreaseContainerDepth();
+            return index switch
+            {
+                1 => Mode.On,
+                2 => Mode.Off,
+                _ => throw new DeserializationError("Unknown variant index for Mode: " + index),
+            }
+            ;
+        }
+
+        public static byte[] BincodeSerialize(Mode value)
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(value, serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Mode BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}
