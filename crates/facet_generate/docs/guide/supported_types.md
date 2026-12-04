@@ -120,7 +120,10 @@ supported (see [Rejected when reflecting](#rejected-when-reflecting)).
 
 A byte field is a sequence of `u8` unless it carries `#[facet(fg::bytes)]`, which gives it the
 language's byte-array type. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]` and
-`bytes::Bytes` (facet's `bytes` feature), and to an `Option` of any of them.
+`bytes::Bytes` (facet's `bytes` feature), and to an `Option` of any of them. A field whose type
+is a transparent wrapper with `fg::bytes` on its own field is bytes without the attribute. On a
+field of any other type, the attribute is an error (see
+[Rejected when reflecting](#rejected-when-reflecting)).
 
 | Rust | Swift | Kotlin | C# | TypeScript |
 |---|---|---|---|---|
@@ -315,11 +318,14 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   registry, so the keys of the variants can have gaps. For Bincode, the variants after a skipped
   variant have two indexes (see the
   [Bincode limits](crate::guide::serialization#limits)).
-- **`#[facet(opaque)]`.** The field is left out, as with `skip`. A newtype variant whose payload
-  is opaque becomes a unit variant. Reflection does not look at the type of a skipped or opaque
-  field, so either attribute keeps a field of an unsupported type out of the way. The field of a
-  newtype struct is the exception for `skip`. The one field of a newtype struct cannot be opaque,
-  because serde always writes that field. Reflection rejects such a struct (see below).
+- **`#[facet(opaque)]`.** facet does not reflect the type of an opaque field, so the type does
+  not need to implement `Facet`. Reflection can't generate an opaque field, but serde writes it.
+  So an opaque field must also be skipped: write `#[facet(skip, opaque)]` and `#[serde(skip)]`.
+  Reflection does not look at the type of a skipped field. A field is also opaque if its type,
+  or a type in it, has `#[facet(opaque)]`. An opaque field without `skip` is an error (see
+  below). Reflection does not read a skipped variant, so an opaque field in a skipped variant
+  needs no `skip` of its own. The one field of a newtype struct cannot be opaque, because serde
+  always writes that field, also with `skip`. Reflection rejects such a struct (see below).
 - **`#[facet(fg::namespace = "...")]` on a type.** The type goes in that namespace, which is
   generated as a separate module. `#[facet(fg::namespace)]` puts the type in ROOT. A type without
   the attribute takes the namespace of the type or field that holds it. A type that
@@ -351,15 +357,22 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   `Result`, `url::Url`, `chrono::NaiveDate`, `chrono::NaiveDateTime`,
   `chrono::DateTime<FixedOffset>`, `std::time::Duration`, `std::path::PathBuf` and
   `std::net::IpAddr`: the only opaque scalar types supported are `String`, `uuid::Uuid` and
-  `chrono::DateTime<Utc>`. Mark the field `#[facet(skip)]` or `#[facet(opaque)]` to leave it out:
-  `` field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because `Duration` is not supported. Mark the field `#[facet(skip)]` or `#[facet(opaque)]` to leave it out, or change its type ``.
+  `chrono::DateTime<Utc>`. Mark the field `#[facet(skip)]` to leave it out:
+  `` field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because `Duration` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change its type ``.
+- An opaque field that is not skipped, in a struct or in a variant
+  ([`OpaqueFieldNotSkipped`](crate::error::Error::OpaqueFieldNotSkipped)). serde writes the field,
+  so the generated type can't leave it out:
+  `` field `0` of `Event::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque ``.
+- A field with `#[facet(fg::bytes)]` whose type can't be bytes
+  ([`InvalidBytesField`](crate::error::Error::InvalidBytesField)):
+  `` field `n` of `Packet` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field ``.
 - An enum marked `#[facet(untagged)]`, whether it is added itself or reached through a field
   ([`UntaggedEnum`](crate::error::Error::UntaggedEnum)):
   ``enum `Value` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation``.
 - A newtype struct whose one field is `#[facet(opaque)]`, whether it is added itself or reached
   through a field ([`ReflectionError`](crate::error::Error::ReflectionError)). serde always
   writes the field of a newtype struct, so no generated type can agree with Rust:
-  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]` ``.
+  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` ``.
 
 - A generic type used with two sets of type arguments:
   `unsupported generic type: Page<String>, the type may have already been used with different parameters`.

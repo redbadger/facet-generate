@@ -1710,7 +1710,7 @@ fn struct_with_only_opaque() {
     struct WithoutFacet;
     #[derive(Facet)]
     struct WithFacet {
-        #[facet(opaque)]
+        #[facet(skip, opaque)]
         ignore: WithoutFacet,
     }
 
@@ -1729,7 +1729,7 @@ fn struct_variant_with_only_opaque() {
     #[allow(unused)]
     enum WithFacet {
         Ignore {
-            #[facet(opaque)]
+            #[facet(skip, opaque)]
             ignore: WithoutFacet,
         },
     }
@@ -1754,7 +1754,7 @@ fn tuple_variant_with_only_opaque() {
     #[repr(C)]
     #[allow(unused)]
     enum WithFacet {
-        Ignore(#[facet(opaque)] WithoutFacet),
+        Ignore(#[facet(skip, opaque)] WithoutFacet),
     }
 
     insta::assert_yaml_snapshot!(reflect!(WithFacet).unwrap(), @"
@@ -1776,7 +1776,7 @@ fn struct_with_opaque() {
     #[derive(Facet)]
     struct WithFacet {
         normal_field: u32,
-        #[facet(opaque)]
+        #[facet(skip, opaque)]
         ignore: WithoutFacet,
     }
 
@@ -1800,7 +1800,7 @@ fn struct_variant_with_opaque() {
     enum WithFacet {
         Ignore {
             normal_field: u32,
-            #[facet(opaque)]
+            #[facet(skip, opaque)]
             ignore: WithoutFacet,
         },
     }
@@ -1828,7 +1828,7 @@ fn tuple_variant_with_opaque() {
     #[repr(C)]
     #[allow(unused)]
     enum WithFacet {
-        Ignore(String, #[facet(opaque)] WithoutFacet),
+        Ignore(String, #[facet(skip, opaque)] WithoutFacet),
     }
 
     insta::assert_yaml_snapshot!(reflect!(WithFacet).unwrap(), @"
@@ -2121,11 +2121,11 @@ fn newtype_struct_with_opaque_field_is_an_error() {
     }
 
     let err = RegistryBuilder::new().add_type::<Op>().unwrap_err();
-    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]`");
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
 
     // The error is the same if the struct is reached through a field.
     let err = RegistryBuilder::new().add_type::<Holder>().unwrap_err();
-    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` or `#[facet(opaque)]`");
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
 }
 
 /// A tuple struct in which every field is skipped stays an empty `TupleStruct`, on purpose. serde
@@ -4411,7 +4411,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_a_named_field() {
         #[derive(Facet)]
         struct BytesBad {
@@ -4423,7 +4422,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_a_tuple_struct_field() {
         #[derive(Facet)]
         struct BytesBad(u8, #[facet(fg::bytes)] Vec<u16>);
@@ -4432,7 +4430,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_the_field_of_a_newtype_struct() {
         #[derive(Facet)]
         struct BytesBad(#[facet(fg::bytes)] String);
@@ -4441,7 +4438,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_a_struct_variant_field() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4457,7 +4453,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_a_tuple_variant_field() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4470,7 +4465,6 @@ mod bytes_misuse {
     }
 
     #[test]
-    #[ignore = "#305"]
     fn on_a_newtype_variant_payload() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4485,7 +4479,6 @@ mod bytes_misuse {
     /// The field of a transparent wrapper is read as bytes where a field holds the wrapper. If
     /// that field has the wrong type, the error names the wrapper and its field.
     #[test]
-    #[ignore = "#305"]
     fn on_the_field_of_a_transparent_wrapper() {
         #[derive(Facet)]
         #[facet(transparent)]
@@ -4502,7 +4495,6 @@ mod bytes_misuse {
     /// The attribute on a field whose type is a transparent wrapper is an error, also if the
     /// field of the wrapper has `fg::bytes`. Without the attribute, such a field is bytes.
     #[test]
-    #[ignore = "#305"]
     fn on_a_field_of_a_bytes_wrapper() {
         #[derive(Facet)]
         #[facet(transparent)]
@@ -4576,7 +4568,6 @@ mod opaque_field {
     }
 
     #[test]
-    #[ignore = "#317"]
     fn on_a_named_field_without_skip_is_an_error() {
         #[derive(Facet)]
         struct Holder {
@@ -4589,7 +4580,6 @@ mod opaque_field {
     }
 
     #[test]
-    #[ignore = "#317"]
     fn on_a_tuple_struct_field_without_skip_is_an_error() {
         #[derive(Facet)]
         struct Holder(u8, #[facet(opaque)] WithoutFacet);
@@ -4598,7 +4588,6 @@ mod opaque_field {
     }
 
     #[test]
-    #[ignore = "#317"]
     fn on_a_struct_variant_field_without_skip_is_an_error() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4615,7 +4604,6 @@ mod opaque_field {
     }
 
     #[test]
-    #[ignore = "#317"]
     fn on_a_tuple_variant_field_without_skip_is_an_error() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4629,7 +4617,6 @@ mod opaque_field {
 
     /// The case of #317: the variant became a unit variant, but serde writes the payload.
     #[test]
-    #[ignore = "#317"]
     fn on_a_newtype_variant_payload_without_skip_is_an_error() {
         #[derive(Facet)]
         #[repr(C)]
@@ -4645,7 +4632,6 @@ mod opaque_field {
     /// A field whose type has its own `#[facet(opaque)]` is opaque too, with no attribute on the
     /// field.
     #[test]
-    #[ignore = "#317"]
     fn of_an_opaque_type_without_skip_is_an_error() {
         #[derive(Facet)]
         struct Holder {
@@ -4653,6 +4639,79 @@ mod opaque_field {
         }
 
         insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    /// A field whose type holds an opaque type, at any depth, is opaque too. serde writes the
+    /// field, so the rule is the same. Before, such a field gave a reference to a type that was
+    /// never registered.
+    #[test]
+    fn that_holds_an_opaque_type_without_skip_is_an_error() {
+        #[derive(Facet)]
+        struct InOption {
+            hidden: Option<OpaqueType>,
+        }
+
+        #[derive(Facet)]
+        struct InVec(u8, Vec<OpaqueType>);
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum InMap {
+            V {
+                hidden: HashMap<String, Box<OpaqueType>>,
+            },
+        }
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum InTuple {
+            V((u8, OpaqueType)),
+        }
+
+        insta::assert_snapshot!(error_of::<InOption>(), @"field `hidden` of `InOption` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InVec>(), @"field `1` of `InVec` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InMap>(), @"field `hidden` of `InMap::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InTuple>(), @"field `0` of `InTuple::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    /// A transparent wrapper is replaced by the type it wraps. So a field that holds a wrapper
+    /// with an opaque field is opaque.
+    #[test]
+    fn that_holds_a_transparent_wrapper_of_an_opaque_field_is_an_error() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Wrapper(#[facet(opaque)] WithoutFacet);
+
+        #[derive(Facet)]
+        struct Holder {
+            wrapped: Wrapper,
+        }
+
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `wrapped` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+    }
+
+    /// The field of a newtype struct that holds an opaque type gives the error of #307, as an
+    /// opaque field there does.
+    #[test]
+    fn that_holds_an_opaque_type_in_a_newtype_struct_is_the_newtype_error() {
+        #[derive(Facet)]
+        struct Op(Option<OpaqueType>);
+
+        let err = RegistryBuilder::new().add_type::<Op>().unwrap_err();
+        assert!(
+            matches!(&err, Error::ReflectionError { type_name, .. } if type_name == "ROOT::Op"),
+            "{err}"
+        );
+    }
+
+    /// `format_of` an opaque type is an error, because the type has no format.
+    #[test]
+    fn format_of_an_opaque_type_is_an_error() {
+        let builder = RegistryBuilder::new();
+
+        insta::assert_snapshot!(builder.format_of::<Option<OpaqueType>>().unwrap_err(), @"problem reflecting type 'OpaqueType': the type is opaque (`#[facet(opaque)]`), so it has no format");
     }
 
     #[test]

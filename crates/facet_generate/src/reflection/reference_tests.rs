@@ -739,40 +739,40 @@ fn an_unsupported_field_error_message() {
     assert_eq!(
         err.to_string(),
         "field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because \
-         `Duration` is not supported. Mark the field `#[facet(skip)]` or `#[facet(opaque)]` to \
-         leave it out, or change its type",
+         `Duration` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change \
+         its type",
     );
 }
 
 /// A field of an unsupported type is still left out, without an error, if it is marked
-/// `#[facet(skip)]` or `#[facet(opaque)]`, in a struct and in every kind of variant. A
+/// `#[facet(skip)]`, with or without `opaque`, in a struct and in every kind of variant. A
 /// `PhantomData` field is not unsupported: it is a unit struct.
 #[test]
-fn a_skipped_or_opaque_field_of_an_unsupported_type_is_left_out() {
+fn a_skipped_field_of_an_unsupported_type_is_left_out() {
     #[derive(Facet)]
     pub struct Holder {
         pub kept: u8,
         #[facet(skip)]
         pub skipped: std::time::Duration,
-        #[facet(opaque)]
+        #[facet(skip, opaque)]
         pub opaque: Result<u8, String>,
         pub phantom: std::marker::PhantomData<u8>,
     }
 
     #[derive(Facet)]
-    pub struct Pair(pub u8, #[facet(opaque)] pub std::time::Duration);
+    pub struct Pair(pub u8, #[facet(skip, opaque)] pub std::time::Duration);
 
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
     pub enum Event {
-        Newtype(#[facet(opaque)] std::time::Duration),
-        Tuple(u8, #[facet(opaque)] Result<u8, String>),
+        Newtype(#[facet(skip, opaque)] std::time::Duration),
+        Tuple(u8, #[facet(skip, opaque)] Result<u8, String>),
         Struct {
             kept: u8,
             #[facet(skip)]
             skipped: std::time::Duration,
-            #[facet(opaque)]
+            #[facet(skip, opaque)]
             opaque: url::Url,
         },
     }
