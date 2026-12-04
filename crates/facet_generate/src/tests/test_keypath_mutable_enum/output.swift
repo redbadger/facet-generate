@@ -2,7 +2,7 @@ import Foundation
 
 enum InternallyTagged: Codable, KeyPathMutable {
     case unit
-    case anonymousStruct(foor: Int, bar: String)
+    case anonymousStruct(foo: Int, bar: String)
     case emptyStruct
     case tuple(String)
 
@@ -24,7 +24,7 @@ enum InternallyTagged: Codable, KeyPathMutable {
 
     private enum CodingKeys: String, CodingKey {
         case type
-        case foor
+        case foo
         case bar
     }
 
@@ -35,9 +35,9 @@ enum InternallyTagged: Codable, KeyPathMutable {
         case .unit:
             self = .unit
         case .anonymousStruct:
-            let foor = try container.decode(Int.self, forKey: .foor)
+            let foo = try container.decode(Int.self, forKey: .foo)
             let bar = try container.decode(String.self, forKey: .bar)
-            self = .anonymousStruct(foor: foor, bar: bar)
+            self = .anonymousStruct(foo: foo, bar: bar)
         case .emptyStruct:
             self = .emptyStruct
         case .tuple:
@@ -51,9 +51,9 @@ enum InternallyTagged: Codable, KeyPathMutable {
         switch self {
         case .unit:
             try container.encode(`Type`.unit, forKey: .type)
-        case .anonymousStruct(let foor, let bar):
+        case .anonymousStruct(let foo, let bar):
             try container.encode(`Type`.anonymousStruct, forKey: .type)
-            try container.encode(foor, forKey: .foor)
+            try container.encode(foo, forKey: .foo)
             try container.encode(bar, forKey: .bar)
         case .emptyStruct:
             try container.encode(`Type`.emptyStruct, forKey: .type)
@@ -70,20 +70,20 @@ enum InternallyTagged: Codable, KeyPathMutable {
         switch (self, variant) {
         case (.unit, .variant(key: "unit", tag: _)):
             Logs.error("`InternallyTagged.unit` does not support nested key path patches")
-        case var (.anonymousStruct(foor, bar), .variant(key: "anonymousStruct", tag: _)):
+        case var (.anonymousStruct(foo, bar), .variant(key: "anonymousStruct", tag: _)):
             guard keyPath.count >= 2 else {
                 return Logs.error("`InternallyTagged.anonymousStruct` expects a field after the variant in the key path")
             }
             let field = keyPath[keyPath.index(keyPath.startIndex, offsetBy:1)]
             switch field {
-            case .field("foor"):
+            case .field("foo"):
                 let childIndex = keyPath.index(keyPath.startIndex, offsetBy: 2)
-                foor.patch(patch, at: keyPath[childIndex...])
-                self = .anonymousStruct(foor: foor, bar: bar)
+                foo.patch(patch, at: keyPath[childIndex...])
+                self = .anonymousStruct(foo: foo, bar: bar)
             case .field("bar"):
                 let childIndex = keyPath.index(keyPath.startIndex, offsetBy: 2)
                 bar.patch(patch, at: keyPath[childIndex...])
-                self = .anonymousStruct(foor: foor, bar: bar)
+                self = .anonymousStruct(foo: foo, bar: bar)
             default:
                 Logs.error("`InternallyTagged.anonymousStruct` has no patchable value at path \"\(field)\"")
             }
@@ -124,7 +124,7 @@ enum InternallyTagged: Codable, KeyPathMutable {
 }
 
 enum ExternallyTagged: Codable, KeyPathMutable {
-    case anonymousStruct(foor: Int, bar: String)
+    case anonymousStruct(foo: Int, bar: String)
     case tuple(String)
 
     enum `Type`: String, CodingKey, Codable, CaseIterable {
@@ -140,7 +140,7 @@ enum ExternallyTagged: Codable, KeyPathMutable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case foor
+        case foo
         case bar
     }
 
@@ -149,9 +149,9 @@ enum ExternallyTagged: Codable, KeyPathMutable {
         
         if container.contains(.anonymousStruct) {
             let container = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .anonymousStruct)
-            let foor = try container.decode(Int.self, forKey: .foor)
+            let foo = try container.decode(Int.self, forKey: .foo)
             let bar = try container.decode(String.self, forKey: .bar)
-            self = .anonymousStruct(foor: foor, bar: bar)
+            self = .anonymousStruct(foo: foo, bar: bar)
             return
         }
         if container.contains(.tuple) {
@@ -165,9 +165,9 @@ enum ExternallyTagged: Codable, KeyPathMutable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: `Type`.self)
         switch self {
-        case .anonymousStruct(let foor, let bar):
+        case .anonymousStruct(let foo, let bar):
             var container = container.nestedContainer(keyedBy: CodingKeys.self, forKey: .anonymousStruct)
-            try container.encode(foor, forKey: .foor)
+            try container.encode(foo, forKey: .foo)
             try container.encode(bar, forKey: .bar)
         case .tuple(let content):
             try container.encode(content, forKey: .tuple)
@@ -179,20 +179,20 @@ enum ExternallyTagged: Codable, KeyPathMutable {
             return apply(patch)
         }
         switch (self, variant) {
-        case var (.anonymousStruct(foor, bar), .variant(key: "anonymousStruct", tag: _)):
+        case var (.anonymousStruct(foo, bar), .variant(key: "anonymousStruct", tag: _)):
             guard keyPath.count >= 2 else {
                 return Logs.error("`ExternallyTagged.anonymousStruct` expects a field after the variant in the key path")
             }
             let field = keyPath[keyPath.index(keyPath.startIndex, offsetBy:1)]
             switch field {
-            case .field("foor"):
+            case .field("foo"):
                 let childIndex = keyPath.index(keyPath.startIndex, offsetBy: 2)
-                foor.patch(patch, at: keyPath[childIndex...])
-                self = .anonymousStruct(foor: foor, bar: bar)
+                foo.patch(patch, at: keyPath[childIndex...])
+                self = .anonymousStruct(foo: foo, bar: bar)
             case .field("bar"):
                 let childIndex = keyPath.index(keyPath.startIndex, offsetBy: 2)
                 bar.patch(patch, at: keyPath[childIndex...])
-                self = .anonymousStruct(foor: foor, bar: bar)
+                self = .anonymousStruct(foo: foo, bar: bar)
             default:
                 Logs.error("`ExternallyTagged.anonymousStruct` has no patchable value at path \"\(field)\"")
             }

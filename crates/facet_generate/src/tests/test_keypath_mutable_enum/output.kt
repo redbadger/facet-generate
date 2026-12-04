@@ -14,7 +14,7 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
 
     @Serializable
     @SerialName("anonymousStruct")
-    data class AnonymousStruct(val foor: Int, val bar: String) : InternallyTagged
+    data class AnonymousStruct(val foo: Int, val bar: String) : InternallyTagged
 
     @Serializable @SerialName("emptyStruct") data object EmptyStruct : InternallyTagged
 
@@ -106,9 +106,9 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
                     variant ==
                             KeyPathElement.Variant("anonymousStruct", VariantTagType.INTERNAL) -> {
                 when (field) {
-                    KeyPathElement.Field("foor") -> {
-                        val newValue = this.foor.patching(patch, keyPath.drop(2))
-                        this.copy(foor = newValue)
+                    KeyPathElement.Field("foo") -> {
+                        val newValue = this.foo.patching(patch, keyPath.drop(2))
+                        this.copy(foo = newValue)
                     }
                     KeyPathElement.Field("bar") -> {
                         val newValue = this.bar.patching(patch, keyPath.drop(2))
@@ -151,7 +151,7 @@ sealed interface InternallyTagged : KeyPathMutable<InternallyTagged> {
 
 @Serializable(with = ExternallyTagged.Serializer::class)
 sealed interface ExternallyTagged : KeyPathMutable<ExternallyTagged> {
-    @Serializable data class AnonymousStruct(val foor: Int, val bar: String) : ExternallyTagged
+    @Serializable data class AnonymousStruct(val foo: Int, val bar: String) : ExternallyTagged
 
     @Serializable data class Tuple(val value: String) : ExternallyTagged
 
@@ -214,9 +214,9 @@ sealed interface ExternallyTagged : KeyPathMutable<ExternallyTagged> {
                     variant ==
                             KeyPathElement.Variant("anonymousStruct", VariantTagType.EXTERNAL) -> {
                 when (field) {
-                    KeyPathElement.Field("foor") -> {
-                        val newValue = this.foor.patching(patch, keyPath.drop(1))
-                        this.copy(foor = newValue)
+                    KeyPathElement.Field("foo") -> {
+                        val newValue = this.foo.patching(patch, keyPath.drop(1))
+                        this.copy(foo = newValue)
                     }
                     KeyPathElement.Field("bar") -> {
                         val newValue = this.bar.patching(patch, keyPath.drop(1))
