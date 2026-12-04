@@ -33,23 +33,9 @@ use crate::generation::{doc_comment, indent::IndentWrite};
 ///
 /// Returns an error if a write to `w` fails.
 pub fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
-    let escape = |line: &str| line.replace("*/", "*\\/").replace("/*", "/\\*");
-
-    match doc_comment::lines(lines, doc_comment::Links::Markdown).as_slice() {
-        [] => Ok(()),
-        [line] => writeln!(w, "/** {} */", escape(line)),
-        lines => {
-            writeln!(w, "/**")?;
-            for line in lines {
-                if line.is_empty() {
-                    writeln!(w, " *")?;
-                } else {
-                    writeln!(w, " * {}", escape(line))?;
-                }
-            }
-            writeln!(w, " */")
-        }
-    }
+    doc_comment::write_block(w, lines, |line| {
+        line.replace("*/", "*\\/").replace("/*", "/\\*")
+    })
 }
 
 #[cfg(test)]
