@@ -388,6 +388,42 @@ Deno.test("PhantomData round-trips through bincode", () => {{
     project.run();
 }
 
+/// A transparent wrapper whose field has `fg::bytes` round-trips through
+/// bincode. TypeScript declares the wrapper as `bytes` (a `Uint8Array`)
+/// directly, in an `Optional`, in a `Seq` and as a map value (#341).
+#[test]
+#[ignore = "#341: the wrapper in a container is `Seq<uint8>`, so a `Uint8Array` doesn't type-check there"]
+fn test_typescript_runtime_bincode_bytes_wrappers_roundtrip() {
+    use common::bytes_wrappers::{get_registry, sample};
+
+    let mut project = TsProject::new(&get_registry());
+    let bytes = to_byte_list(&bincode::serialize(&sample()).unwrap());
+
+    project.write_test(&format!(
+        r#"
+Deno.test("bytes wrappers round-trip through bincode", () => {{
+  const expectedBytes = new Uint8Array([{bytes}]);
+  const expected = new Holder(
+    new Uint8Array([1, 2, 255]),
+    new Uint8Array([128]),
+    null,
+    [new Uint8Array([]), new Uint8Array([0, 200])],
+    new Map([["a", new Uint8Array([7])]]),
+  );
+
+  const actual = Holder.deserialize(new BincodeDeserializer(expectedBytes));
+  assertEquals(actual, expected);
+
+  const serializer = new BincodeSerializer();
+  expected.serialize(serializer);
+  assertEquals(serializer.getBytes(), expectedBytes);
+}});
+"#
+    ));
+
+    project.run();
+}
+
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
@@ -1512,6 +1548,56 @@ fn test_typescript_json_runtime_phantom_data_round_trip() {
             r#"import {{ Holder, eventA, eventKept }} from "./example";
 {PRELUDE}
 const expected = new Holder(null, null, [eventA(null), eventKept(7)]);
+const value = Holder.jsonDeserialize(input);
+assert.deepStrictEqual(value, expected, "decoded mismatch");
+
+console.log("JSON:" + Holder.jsonSerialize(value));
+console.log("JSON:" + Holder.jsonSerialize(expected));
+"#
+        ),
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read TypeScript's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// A transparent wrapper whose field has `fg::bytes` round-trips through JSON
+/// between `serde_json` and the generated TypeScript. TypeScript declares the
+/// wrapper as `bytes` (a `Uint8Array`) directly, in an `Optional`, in a `Seq`
+/// and as a map value (#341).
+#[test]
+#[ignore = "#341: the wrapper in a container is `Seq<uint8>`, so a `Uint8Array` doesn't type-check there"]
+fn test_typescript_json_runtime_bytes_wrappers_round_trip() {
+    use common::bytes_wrappers::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import {{ Holder }} from "./example";
+{PRELUDE}
+const expected = new Holder(
+  new Uint8Array([1, 2, 255]),
+  new Uint8Array([128]),
+  null,
+  [new Uint8Array([]), new Uint8Array([0, 200])],
+  new Map([["a", new Uint8Array([7])]]),
+);
 const value = Holder.jsonDeserialize(input);
 assert.deepStrictEqual(value, expected, "decoded mismatch");
 

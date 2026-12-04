@@ -691,6 +691,62 @@ fun main() {{
     compile_and_run(&dir);
 }
 
+/// Round-trips a transparent wrapper whose field has `fg::bytes` through
+/// bincode between Rust and the generated Kotlin. Kotlin declares the wrapper
+/// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
+/// `Bytes` compares its `ByteArray` by identity, so the test compares the bytes.
+#[test]
+#[ignore = "#341: the wrapper in a container is `List<UByte>`, so `Bytes` doesn't compile there"]
+fn test_kotlin_bincode_runtime_on_bytes_wrappers() {
+    if !kotlinc_available() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .generate(&common::bytes_wrappers::get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&common::bytes_wrappers::sample()).unwrap();
+
+    fs::write(
+        dir.join("Main.kt"),
+        format!(
+            r#"import com.example.testing.Holder
+import com.novi.serde.Bytes
+
+fun main() {{
+    val input = {bytes}
+    val value = Holder.bincodeDeserialize(input)
+
+    val expected = Holder(
+        Bytes(byteArrayOf(1, 2, -1)),
+        Bytes(byteArrayOf(-128)),
+        null,
+        listOf(Bytes(byteArrayOf()), Bytes(byteArrayOf(0, -56))),
+        mapOf("a" to Bytes(byteArrayOf(7))),
+    )
+
+    for (output in listOf(value.bincodeSerialize(), expected.bincodeSerialize())) {{
+        check(input.contentEquals(output)) {{
+            "roundtrip failed:\n  input  = ${{input.toList()}}\n  output = ${{output.toList()}}"
+        }}
+    }}
+
+    println("Bytes wrappers roundtrip: PASSED")
+}}
+"#,
+            bytes = quote_bytes_kotlin(&reference),
+        ),
+    )
+    .unwrap();
+
+    compile_and_run(&dir);
+}
+
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
 /// writes them so that Rust reads them back. Rust writes the declaration index
 /// and reads the position among the kept variants (#332).
@@ -1558,6 +1614,59 @@ fun main() {
     val expected = Holder(Unit, Unit, listOf(Event.A(Unit), Event.Kept(7u)))
     val value = Json.decodeFromString(Holder.serializer(), File("input.json").readText())
     check(value == expected) { "mismatch: $value" }
+
+    println("JSON:" + Json.encodeToString(Holder.serializer(), value))
+    println("JSON:" + Json.encodeToString(Holder.serializer(), expected))
+}
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Round-trips a transparent wrapper whose field has `fg::bytes` through JSON
+/// between `serde_json` and the generated Kotlin. Kotlin declares the wrapper
+/// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
+/// `Bytes` compares its `ByteArray` by identity, so Rust compares the JSON.
+#[test]
+#[ignore = "#341: the wrapper in a container is `List<UByte>`, so `Bytes` doesn't compile there"]
+fn test_kotlin_json_runtime_on_bytes_wrappers() {
+    use common::bytes_wrappers::{Holder, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.testing.Holder
+import com.novi.serde.Bytes
+import java.io.File
+import kotlinx.serialization.json.Json
+
+fun main() {
+    val expected = Holder(
+        Bytes(byteArrayOf(1, 2, -1)),
+        Bytes(byteArrayOf(-128)),
+        null,
+        listOf(Bytes(byteArrayOf()), Bytes(byteArrayOf(0, -56))),
+        mapOf("a" to Bytes(byteArrayOf(7))),
+    )
+    val value = Json.decodeFromString(Holder.serializer(), File("input.json").readText())
 
     println("JSON:" + Json.encodeToString(Holder.serializer(), value))
     println("JSON:" + Json.encodeToString(Holder.serializer(), expected))

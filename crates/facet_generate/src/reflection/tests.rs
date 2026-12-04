@@ -4591,6 +4591,269 @@ mod bytes_misuse {
     }
 }
 
+/// A transparent wrapper whose field has `#[facet(fg::bytes)]` is bytes wherever a type holds
+/// it: directly, in an `Option`, a sequence, a map, a tuple or a `Box`, and through a chain of
+/// wrappers (#341). If the field of the wrapper can't be bytes, each of these is an error.
+mod bytes_through_wrappers {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Wrapper(#[facet(fg::bytes)] Vec<u8>);
+
+    #[derive(Facet)]
+    #[facet(transparent)]
+    struct Bad(#[facet(fg::bytes)] u32);
+
+    /// The format of the field `name` of the struct `T`, which is in ROOT.
+    fn field_of<'a, T: Facet<'a>>(name: &str) -> Format {
+        let registry = RegistryBuilder::new()
+            .add_type::<T>()
+            .unwrap()
+            .build()
+            .unwrap();
+        let ContainerFormat::Struct(fields, _) =
+            &registry[&QualifiedTypeName::root(T::SHAPE.to_string())]
+        else {
+            panic!("not a struct");
+        };
+        fields
+            .iter()
+            .find(|field| field.name == name)
+            .unwrap_or_else(|| panic!("no field `{name}`"))
+            .value
+            .clone()
+    }
+
+    /// The error that `add_type::<T>` returns.
+    fn error_of<'a, T: Facet<'a>>() -> Error {
+        RegistryBuilder::new().add_type::<T>().unwrap_err()
+    }
+
+    /// The error for the field `0` of `Bad`, which has `fg::bytes` on a `u32`.
+    fn bad_field() -> Error {
+        Error::InvalidBytesField {
+            container: "Bad".to_string(),
+            field: "0".to_string(),
+            field_type: "u32".to_string(),
+        }
+    }
+
+    fn option_of_bytes() -> Format {
+        Format::Option(Box::new(Format::Bytes))
+    }
+
+    /// A field whose type is the wrapper is bytes.
+    #[test]
+    fn a_field_of_the_wrapper_is_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Wrapper,
+        }
+
+        assert_eq!(field_of::<Holder>("value"), Format::Bytes);
+    }
+
+    /// An `Option` of the wrapper is an `Option` of bytes.
+    #[test]
+    #[ignore = "#341: the wrapper in an `Option` is `Option(Seq(U8))`"]
+    fn an_option_of_the_wrapper_is_an_option_of_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Option<Wrapper>,
+        }
+
+        assert_eq!(field_of::<Holder>("value"), option_of_bytes());
+    }
+
+    /// A sequence of the wrapper is a sequence of bytes.
+    #[test]
+    #[ignore = "#341: the wrapper in a `Vec` is `Seq(Seq(U8))`"]
+    fn a_vec_of_the_wrapper_is_a_sequence_of_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Vec<Wrapper>,
+        }
+
+        assert_eq!(
+            field_of::<Holder>("value"),
+            Format::Seq(Box::new(Format::Bytes))
+        );
+    }
+
+    /// The wrapper as the value of a map is bytes, in a `HashMap` and in a `BTreeMap`.
+    #[test]
+    #[ignore = "#341: the wrapper as a map value is `Seq(U8)`"]
+    fn the_wrapper_as_a_map_value_is_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            hashed: HashMap<String, Wrapper>,
+            sorted: BTreeMap<String, Wrapper>,
+        }
+
+        let expected = Format::Map {
+            key: Box::new(Format::Str),
+            value: Box::new(Format::Bytes),
+        };
+        assert_eq!(field_of::<Holder>("hashed"), expected);
+        assert_eq!(field_of::<Holder>("sorted"), expected);
+    }
+
+    /// The wrapper as an element of a tuple is bytes.
+    #[test]
+    #[ignore = "#341: the wrapper in a tuple is `Seq(U8)`"]
+    fn the_wrapper_in_a_tuple_is_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            value: (u8, Wrapper),
+        }
+
+        assert_eq!(
+            field_of::<Holder>("value"),
+            Format::Tuple(vec![Format::U8, Format::Bytes])
+        );
+    }
+
+    /// The wrapper in a `Box` is bytes.
+    #[test]
+    #[ignore = "#341: the wrapper in a `Box` is `Seq(U8)`"]
+    fn the_wrapper_in_a_box_is_bytes() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Box<Wrapper>,
+        }
+
+        assert_eq!(field_of::<Holder>("value"), Format::Bytes);
+    }
+
+    /// A chain of transparent wrappers is bytes if the innermost wrapper is bytes, directly and in
+    /// an `Option`.
+    #[test]
+    #[ignore = "#341: a chain of wrappers is `Seq(U8)`"]
+    fn a_chain_of_wrappers_is_bytes() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Outer(Wrapper);
+
+        #[derive(Facet)]
+        struct Holder {
+            value: Outer,
+            maybe: Option<Outer>,
+        }
+
+        assert_eq!(field_of::<Holder>("maybe"), option_of_bytes());
+        assert_eq!(field_of::<Holder>("value"), Format::Bytes);
+    }
+
+    /// A wrapper whose field is an `Option` of bytes is an `Option` of bytes, directly and in a
+    /// sequence.
+    #[test]
+    #[ignore = "#341: a `Vec` of the wrapper is `Seq(Option(Seq(U8)))`"]
+    fn a_wrapper_of_an_option_of_bytes_is_an_option_of_bytes() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct MaybeBytes(#[facet(fg::bytes)] Option<Vec<u8>>);
+
+        #[derive(Facet)]
+        struct Holder {
+            value: MaybeBytes,
+            many: Vec<MaybeBytes>,
+        }
+
+        assert_eq!(field_of::<Holder>("value"), option_of_bytes());
+        assert_eq!(
+            field_of::<Holder>("many"),
+            Format::Seq(Box::new(option_of_bytes()))
+        );
+    }
+
+    /// `format_of` gives bytes for an `Option` of the wrapper, as a field of that type has.
+    #[test]
+    #[ignore = "#341: `format_of` gives `Option(Seq(U8))`"]
+    fn format_of_an_option_of_the_wrapper_is_an_option_of_bytes() {
+        let builder = RegistryBuilder::new();
+
+        assert_eq!(
+            builder.format_of::<Option<Wrapper>>().unwrap(),
+            option_of_bytes()
+        );
+    }
+
+    /// A field whose type is a wrapper that can't be bytes is an error.
+    #[test]
+    fn a_field_of_a_bad_wrapper_is_an_error() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Bad,
+        }
+
+        assert_eq!(error_of::<Holder>(), bad_field());
+    }
+
+    /// An `Option` of a wrapper that can't be bytes is an error.
+    #[test]
+    #[ignore = "#341: an `Option` of the wrapper is `Option(U32)`, with no error"]
+    fn an_option_of_a_bad_wrapper_is_an_error() {
+        #[derive(Facet)]
+        struct Holder {
+            value: Option<Bad>,
+        }
+
+        assert_eq!(error_of::<Holder>(), bad_field());
+    }
+
+    /// A wrapper that can't be bytes is an error when it is added itself, with no field that
+    /// holds it.
+    #[test]
+    #[ignore = "#341: `add_type` of the wrapper gives no error"]
+    fn adding_a_bad_wrapper_is_an_error() {
+        assert_eq!(error_of::<Bad>(), bad_field());
+        assert_eq!(error_of::<Option<Bad>>(), bad_field());
+    }
+
+    /// A wrapper whose field has `fg::bytes` and `fg::namespace` is a namespace error, directly
+    /// and in an `Option`. The namespace check comes first.
+    #[test]
+    #[ignore = "#341: a field of the wrapper is `Bytes`, with no error"]
+    fn a_namespace_on_the_field_of_a_bytes_wrapper_is_an_error() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Annotated(#[facet(fg::bytes, fg::namespace = "other")] Vec<u8>);
+
+        #[derive(Facet)]
+        struct Direct {
+            value: Annotated,
+        }
+
+        #[derive(Facet)]
+        struct Optional {
+            value: Option<Annotated>,
+        }
+
+        let expected = Error::NamespaceOnTransparentField {
+            wrapper: "Annotated".to_string(),
+        };
+        assert_eq!(error_of::<Optional>(), expected);
+        assert_eq!(error_of::<Direct>(), expected);
+    }
+
+    /// The `fg::namespace` of a field is checked before the wrapper that the field holds. So a
+    /// namespace that is not an identifier is the error, not the bytes field of the wrapper.
+    #[test]
+    #[ignore = "#341: the bytes field of the wrapper is checked first"]
+    fn the_namespace_of_a_field_is_checked_before_a_bad_wrapper() {
+        #[derive(Facet)]
+        struct Holder {
+            #[facet(fg::namespace = "1bad")]
+            value: Bad,
+        }
+
+        assert_eq!(error_of::<Holder>(), Error::InvalidNamespaceIdentifier);
+    }
+}
+
 /// A field that is opaque (`#[facet(opaque)]` on the field or on its type) and not skipped is an
 /// error, in each field position (#317). serde writes such a field, so the generated type can't
 /// leave it out. A field that is opaque and skipped is left out.
