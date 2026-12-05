@@ -22,6 +22,7 @@
 //! for the same value.
 
 use std::{
+    fmt::Write as _,
     fs,
     io::{self, Write as _},
     path::{Path, PathBuf},
@@ -1717,6 +1718,144 @@ fun main() {
     let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
     for output in &outputs {
         let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Generates Kotlin for `registry`. Then, for each case, checks that Kotlin
+/// reads the input of the correct length and rejects each input of a wrong
+/// length, as `serde_json` does.
+fn check_kotlin_json_lengths(registry: &facet_generate::Registry, cases: &[common::LengthCase]) {
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(registry)
+        .unwrap();
+
+    let mut imports = String::new();
+    let mut checks = String::new();
+    for case in cases {
+        case.check_serde_json();
+        let ty = case.type_name;
+        writeln!(imports, "import com.example.testing.{ty}").unwrap();
+        writeln!(
+            checks,
+            "    Json.decodeFromString({ty}.serializer(), {:?})",
+            case.good
+        )
+        .unwrap();
+        for bad in case.bad {
+            writeln!(checks,
+                "    if (runCatching {{ Json.decodeFromString({ty}.serializer(), {bad:?}) }}.isSuccess) accepted.add({:?})",
+                format!("{ty} from {bad}")
+            )
+.unwrap();
+        }
+    }
+
+    // Each `JSON:` line is a bad input that Kotlin read.
+    let outputs = run_kotlin_json_main(
+        &dir,
+        &format!(
+            r#"{imports}import kotlinx.serialization.json.Json
+
+fun main() {{
+    val accepted = mutableListOf<String>()
+{checks}
+    for (input in accepted) {{
+        println("JSON:" + input)
+    }}
+}}
+"#
+        ),
+        b"",
+    );
+    assert!(outputs.is_empty(), "Kotlin read bad input: {outputs:#?}");
+}
+
+/// Kotlin rejects a tuple struct, a tuple variant and a tuple field read from
+/// a JSON array that is too long, as `serde_json` does (#325).
+#[test]
+fn test_kotlin_json_runtime_rejects_tuples_that_are_too_long() {
+    use common::tuple_lengths::{cases, get_registry};
+
+    check_kotlin_json_lengths(&get_registry(), &cases());
+}
+
+/// Kotlin rejects a fixed-size array read from a JSON array that is too short
+/// or too long, as `serde_json` does (#356).
+#[test]
+#[ignore = "#356"]
+fn test_kotlin_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
+    use common::array_lengths::{cases, get_registry};
+
+    check_kotlin_json_lengths(&get_registry(), &cases());
+}
+
+/// Round-trips one-element tuples through JSON between `serde_json` and the
+/// generated Kotlin. Kotlin declares `(u8,)` as `UByte`, but writes it as a
+/// one-element array, as `serde_json` does (#357).
+#[test]
+#[ignore = "#357"]
+fn test_kotlin_json_runtime_on_one_element_tuples() {
+    use common::single_tuples::{Singles, Solo, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+    // `serde_json` reads a one-element tuple only from an array of one.
+    for bad in [r#"{"Wrapped":6}"#, r#"{"Wrapped":[6,7]}"#] {
+        assert!(serde_json::from_str::<Solo>(bad).is_err());
+    }
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.testing.Singles
+import com.example.testing.Solo
+import java.io.File
+import kotlinx.serialization.json.Json
+
+fun main() {
+    val expected = Singles(
+        number = 5u,
+        text = "five",
+        list = listOf(1u, 2u),
+        maybeText = "maybe",
+        maybeNumber = null,
+        nested = Pair(3u, 515u),
+        byKey = mapOf("a" to 1u, "b" to 2u),
+        variants = listOf(Solo.Wrapped(6u), Solo.Tuple("t", 7u), Solo.Struct(true)),
+    )
+    // Write first, so that the output shows the JSON even if a read fails.
+    println("JSON:" + Json.encodeToString(Singles.serializer(), expected))
+
+    val value = Json.decodeFromString(Singles.serializer(), File("input.json").readText())
+    check(value == expected) { "decoded mismatch: $value" }
+    println("JSON:" + Json.encodeToString(Singles.serializer(), value))
+
+    // A one-element tuple is an array of one, not the element itself.
+    for (bad in listOf("{\"Wrapped\":6}", "{\"Wrapped\":[6,7]}")) {
+        val accepted = runCatching { Json.decodeFromString(Solo.serializer(), bad) }.isSuccess
+        check(!accepted) { "accepted bad variant: $bad" }
+    }
+}
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Singles = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();

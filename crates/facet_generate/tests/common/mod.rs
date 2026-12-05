@@ -1409,6 +1409,181 @@ pub mod empty_tuples {
 }
 
 // ---------------------------------------------------------------------------
+// JSON arrays of the wrong length: shared by the runtime tests (#325, #356).
+//
+// `serde_json` reads a tuple or a fixed-size array only from a JSON array of
+// the correct length. Each case gives a type, one input of the correct length
+// and inputs of a wrong length. The generated code must read the first and
+// reject the others, as `serde_json` does.
+// ---------------------------------------------------------------------------
+
+/// A type, an input that `serde_json` reads as that type, and inputs that it
+/// rejects.
+pub struct LengthCase {
+    /// The name of the type, the same in each language.
+    pub type_name: &'static str,
+    /// Whether the type is an enum. TypeScript reads an enum with a free
+    /// function, not a static method.
+    pub is_enum: bool,
+    /// JSON with arrays of the correct length.
+    pub good: &'static str,
+    /// JSON with an array that is too short or too long.
+    pub bad: &'static [&'static str],
+    /// Whether `serde_json` reads the input as the Rust type.
+    pub serde_reads: fn(&str) -> bool,
+}
+
+impl LengthCase {
+    /// Panics if `serde_json` does not read `good` or reads one of `bad`.
+    pub fn check_serde_json(&self) {
+        assert!(
+            (self.serde_reads)(self.good),
+            "serde_json rejected {}: {}",
+            self.type_name,
+            self.good
+        );
+        for bad in self.bad {
+            assert!(
+                !(self.serde_reads)(bad),
+                "serde_json read {}: {bad}",
+                self.type_name
+            );
+        }
+    }
+}
+
+fn serde_reads<T: serde::de::DeserializeOwned>(input: &str) -> bool {
+    serde_json::from_str::<T>(input).is_ok()
+}
+
+/// A tuple struct, a tuple variant and a tuple field, each read from an
+/// array that is too long (#325).
+pub mod tuple_lengths {
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    use super::{LengthCase, serde_reads};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub empty: Empty,
+        pub pair: Pair,
+        pub choice: Choice,
+        pub adjacent: Adjacent,
+        pub fields: Fields,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Empty();
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Pair(pub u8, pub u8);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Choice {
+        Unit,
+        Tuple(u8, u8),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "c")]
+    #[serde(tag = "t", content = "c")]
+    pub enum Adjacent {
+        Unit,
+        Tuple(u8, u8),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Fields {
+        pub tuple: (u8, u8),
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    pub fn cases() -> Vec<LengthCase> {
+        vec![
+            LengthCase {
+                type_name: "Empty",
+                is_enum: false,
+                good: "[]",
+                bad: &["[1]"],
+                serde_reads: serde_reads::<Empty>,
+            },
+            LengthCase {
+                type_name: "Pair",
+                is_enum: false,
+                good: "[1,2]",
+                bad: &["[1,2,3]"],
+                serde_reads: serde_reads::<Pair>,
+            },
+            LengthCase {
+                type_name: "Choice",
+                is_enum: true,
+                good: r#"{"Tuple":[1,2]}"#,
+                bad: &[r#"{"Tuple":[1,2,3]}"#],
+                serde_reads: serde_reads::<Choice>,
+            },
+            LengthCase {
+                type_name: "Adjacent",
+                is_enum: true,
+                good: r#"{"t":"Tuple","c":[1,2]}"#,
+                bad: &[r#"{"t":"Tuple","c":[1,2,3]}"#],
+                serde_reads: serde_reads::<Adjacent>,
+            },
+            LengthCase {
+                type_name: "Fields",
+                is_enum: false,
+                good: r#"{"tuple":[1,2]}"#,
+                bad: &[r#"{"tuple":[1,2,3]}"#],
+                serde_reads: serde_reads::<Fields>,
+            },
+        ]
+    }
+}
+
+/// Fixed-size arrays read from an array that is too short or too long
+/// (#356). The elements of `numbers` encode the same way in each language and
+/// in Rust. The elements of `letters` do not, so the generated code reads
+/// them one by one.
+pub mod array_lengths {
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    use super::{LengthCase, serde_reads};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Arrays {
+        pub numbers: [u8; 2],
+        pub letters: [char; 2],
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Arrays).unwrap()
+    }
+
+    pub fn cases() -> Vec<LengthCase> {
+        vec![LengthCase {
+            type_name: "Arrays",
+            is_enum: false,
+            good: r#"{"numbers":[1,2],"letters":["a","b"]}"#,
+            bad: &[
+                r#"{"numbers":[1],"letters":["a","b"]}"#,
+                r#"{"numbers":[1,2,3],"letters":["a","b"]}"#,
+                r#"{"numbers":[1,2],"letters":["a"]}"#,
+                r#"{"numbers":[1,2],"letters":["a","b","c"]}"#,
+            ],
+            serde_reads: serde_reads::<Arrays>,
+        }]
+    }
+}
+
+// ---------------------------------------------------------------------------
 // `PhantomData`: shared by the runtime tests (#336).
 //
 // serde writes a `PhantomData` as it writes `()`: `null` in JSON and no bytes
