@@ -21,6 +21,7 @@ use crate::generation::{
     },
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
@@ -301,11 +302,15 @@ pub fn write_serialize_value(
     _config: &CodeGeneratorConfig,
 ) -> Result<()> {
     // `write_serialize` needs a sized writer (it opens `{ }` blocks for
-    // lambdas); an `IndentedWriter` writing *through* the trait object keeps
-    // the caller's indentation as the baseline. Nesting level starts at 0.
+    // lambdas). Nesting level starts at 0.
+    write_serialize(&mut indented(w), value_expr, format, 0)
+}
+
+/// A sized writer that writes through `w`. The indentation of `w` stays the
+/// base of what it writes.
+fn indented(w: &mut dyn IndentWrite) -> IndentedWriter<&mut dyn IndentWrite> {
     let config = w.config();
-    let mut w = IndentedWriter::new(w, config);
-    write_serialize(&mut w, value_expr, format, 0)
+    IndentedWriter::new(w, config)
 }
 
 /// The name of the runtime method for the plain leaf `name`, where `prefix` is
@@ -370,23 +375,10 @@ fn write_serialize<W: IndentWrite>(
             match len {
                 0 => writeln!(w, "serializer.serialize_unit({field_name})"),
                 1 => write_serialize(w, field_name, &formats[0], level),
-                2 => {
-                    write_serialize(w, &format!("{field_name}.first"), &formats[0], level)?;
-                    write_serialize(w, &format!("{field_name}.second"), &formats[1], level)
-                }
-                3 => {
-                    write_serialize(w, &format!("{field_name}.first"), &formats[0], level)?;
-                    write_serialize(w, &format!("{field_name}.second"), &formats[1], level)?;
-                    write_serialize(w, &format!("{field_name}.third"), &formats[2], level)
-                }
                 _ => {
-                    for (i, format) in formats.iter().enumerate() {
-                        write_serialize(
-                            w,
-                            &format!("{field_name}.component{}()", i + 1),
-                            format,
-                            level,
-                        )?;
+                    let (_, elements) = tuple_names(len);
+                    for ((property, _), format) in elements.iter().zip(formats) {
+                        write_serialize(w, &format!("{field_name}.{property}"), format, level)?;
                     }
                     Ok(())
                 }
@@ -395,6 +387,32 @@ fn write_serialize<W: IndentWrite>(
         Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf formats are handled above"),
     }
+}
+
+/// The Kotlin type of a tuple of `len` elements, where `len` is 2 or more, and
+/// the property and the local name of each element.
+///
+/// A `Pair` or a `Triple` has the properties `first`, `second` and `third`,
+/// and its locals have the same names. A runtime `Tuple{len}` has the
+/// properties `component1()`, `component2()` and so on, and the locals `v0`,
+/// `v1` and so on.
+fn tuple_names(len: usize) -> (String, Vec<(String, String)>) {
+    const NAMES: [&str; 3] = ["first", "second", "third"];
+    let type_name = match len {
+        2 => "Pair".to_string(),
+        3 => "Triple".to_string(),
+        _ => format!("Tuple{len}"),
+    };
+    let elements = (0..len)
+        .map(|i| {
+            if len <= NAMES.len() {
+                (NAMES[i].to_string(), NAMES[i].to_string())
+            } else {
+                (format!("component{}()", i + 1), format!("v{i}"))
+            }
+        })
+        .collect();
+    (type_name, elements)
 }
 
 fn write_serialize_lambda<W: IndentWrite>(w: &mut W, format: &Format, level: usize) -> Result<()> {
@@ -422,7 +440,6 @@ fn write_map_serialize_lambda<W: IndentWrite>(
     write_serialize(&mut w, "value", value_format, level + 1)
 }
 
-#[expect(clippy::too_many_lines)]
 fn write_deserialize<W: IndentWrite>(
     w: &mut W,
     field_name: Option<&str>,
@@ -481,42 +498,17 @@ fn write_deserialize<W: IndentWrite>(
                     // A one-element tuple is declared, and written, as its
                     // element.
                     1 => return write_deserialize(w, None, &formats[0], newline),
-                    2 => {
-                        write!(w, "run ")?;
-                        let mut w = w.block(Newlines::BOTH)?;
-                        write!(w, "val first = ")?;
-                        write_deserialize(&mut w, None, &formats[0], true)?;
-                        write!(w, "val second = ")?;
-                        write_deserialize(&mut w, None, &formats[1], true)?;
-                        writeln!(w, "Pair(first, second)")?;
-                    }
-                    3 => {
-                        write!(w, "run ")?;
-                        let mut w = w.block(Newlines::BOTH)?;
-                        write!(w, "val first = ")?;
-                        write_deserialize(&mut w, None, &formats[0], true)?;
-                        write!(w, "val second = ")?;
-                        write_deserialize(&mut w, None, &formats[1], true)?;
-                        write!(w, "val third = ")?;
-                        write_deserialize(&mut w, None, &formats[2], true)?;
-                        writeln!(w, "Triple(first, second, third)")?;
-                    }
                     _ => {
-                        let typename = format!("Tuple{len}");
+                        let (type_name, elements) = tuple_names(len);
                         write!(w, "run ")?;
                         let mut w = w.block(Newlines::BOTH)?;
-                        for (i, format) in formats.iter().enumerate() {
-                            write!(w, "val v{i} = ")?;
+                        for ((_, local), format) in elements.iter().zip(formats) {
+                            write!(w, "val {local} = ")?;
                             write_deserialize(&mut w, None, format, true)?;
                         }
-                        write!(w, "{typename}(")?;
-                        for i in 0..len {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            write!(w, "v{i}")?;
-                        }
-                        writeln!(w, ")")?;
+                        let locals: Vec<&str> =
+                            elements.iter().map(|(_, local)| local.as_str()).collect();
+                        writeln!(w, "{type_name}({})", locals.join(", "))?;
                     }
                 }
                 Ok(())
@@ -601,160 +593,103 @@ fn pop_deserializer<W: Write>(w: &mut W) -> Result<()> {
     writeln!(w, "deserializer.decrease_container_depth()")
 }
 
-/// Write the bincode type body for a top-level `data object` (unit struct or
-/// empty struct).
-fn write_data_object_top_level<W: IndentWrite>(
+/// Write `serialize`: an `override` with the variant index for a variant, and
+/// a plain method for a top-level type.
+///
+/// A top-level type with no fields has an empty body.
+fn write_serialize_method<W: IndentWrite>(
     w: &mut W,
-    name: &str,
-    cfg: &CodeGeneratorConfig,
-) -> Result<()> {
-    write!(w, "fun serialize(serializer: Serializer) ")?;
-    let _ = w.block(Newlines::CLOSE)?;
-    writeln!(w)?;
-
-    write_bincode_serialize(w, cfg)?;
-    writeln!(w)?;
-
-    write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        writeln!(w, "return {name}")?;
-    }
-    writeln!(w)?;
-    write_bincode_deserialize(w, name, cfg)?;
-    Ok(())
-}
-
-/// Write the bincode type body for a variant `data object` (unit variant
-/// inside a sealed interface).
-fn write_data_object_variant<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    variant_index: usize,
-) -> Result<()> {
-    write!(w, "override fun serialize(serializer: Serializer) ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        push_serializer(&mut w)?;
-        writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
-        pop_serializer(&mut w)?;
-    }
-    writeln!(w)?;
-
-    write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        writeln!(w, "return {name}")?;
-    }
-    Ok(())
-}
-
-/// Write the bincode type body for a top-level `data class` (struct with
-/// fields).
-fn write_data_class_top_level<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
     fields: &[Named<Format>],
-    cfg: &CodeGeneratorConfig,
+    variant_index: Option<usize>,
 ) -> Result<()> {
-    // serialize
+    if variant_index.is_some() {
+        write!(w, "override ")?;
+    }
     write!(w, "fun serialize(serializer: Serializer) ")?;
-    if fields.is_empty() {
+    if fields.is_empty() && variant_index.is_none() {
         let _ = w.block(Newlines::CLOSE)?;
     } else {
         let mut w = w.block(Newlines::BOTH)?;
         push_serializer(&mut w)?;
+        if let Some(variant_index) = variant_index {
+            writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
+        }
         for field in fields {
             write_serialize(&mut w, &field_name(&field.name), &field.value, 0)?;
         }
         pop_serializer(&mut w)?;
     }
-    writeln!(w)?;
+    writeln!(w)
+}
 
+/// Write `deserialize`, which reads `fields` and builds a `name`.
+///
+/// A type with no fields is a `data object`, which returns itself.
+fn write_deserialize_method<W: IndentWrite>(
+    w: &mut W,
+    name: &str,
+    fields: &[Named<Format>],
+) -> Result<()> {
+    write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
+    let mut w = w.block(Newlines::BOTH)?;
+    if fields.is_empty() {
+        writeln!(w, "return {name}")
+    } else {
+        push_deserializer(&mut w)?;
+        for field in fields {
+            write_deserialize(&mut w, Some(&field_name(&field.name)), &field.value, true)?;
+        }
+        pop_deserializer(&mut w)?;
+        let names: Vec<String> = fields.iter().map(|f| field_name(&f.name)).collect();
+        writeln!(w, "return {name}({})", names.join(", "))
+    }
+}
+
+/// Write the bincode type body for a top-level `data class`, or for a
+/// `data object` (a unit struct or an empty struct) when `fields` is empty.
+///
+/// A `data object` declares `deserialize` itself. A `data class` declares it
+/// in its `companion object`.
+fn write_top_level_body<W: IndentWrite>(
+    w: &mut W,
+    name: &str,
+    fields: &[Named<Format>],
+    cfg: &CodeGeneratorConfig,
+) -> Result<()> {
+    write_serialize_method(w, fields, None)?;
     write_bincode_serialize(w, cfg)?;
     writeln!(w)?;
-
-    // companion object
-    write!(w, "companion object ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        {
-            let mut w = w.block(Newlines::BOTH)?;
-            if fields.is_empty() {
-                writeln!(w, "return {name}()")?;
-            } else {
-                push_deserializer(&mut w)?;
-                for field in fields {
-                    write_deserialize(&mut w, Some(&field_name(&field.name)), &field.value, true)?;
-                }
-                pop_deserializer(&mut w)?;
-                write!(w, "return {name}(")?;
-                for (i, field) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    write!(w, "{}", field_name(&field.name))?;
-                }
-                writeln!(w, ")")?;
-            }
-        }
+    if fields.is_empty() {
+        write_deserialize_method(w, name, fields)?;
         writeln!(w)?;
-        write_bincode_deserialize(&mut w, name, cfg)?;
+        write_bincode_deserialize(w, name, cfg)
+    } else {
+        write!(w, "companion object ")?;
+        let mut w = w.block(Newlines::BOTH)?;
+        write_deserialize_method(&mut w, name, fields)?;
+        writeln!(w)?;
+        write_bincode_deserialize(&mut w, name, cfg)
     }
-    Ok(())
 }
 
-/// Write the bincode type body for a variant `data class` (variant with
-/// fields inside a sealed interface).
-fn write_data_class_variant<W: IndentWrite>(
+/// Write the bincode type body for a variant inside a sealed interface: a
+/// `data class`, or a `data object` when `fields` is empty.
+///
+/// A variant has no `bincodeDeserialize`. The sealed interface has it.
+fn write_variant_body<W: IndentWrite>(
     w: &mut W,
     name: &str,
     fields: &[Named<Format>],
     variant_index: usize,
 ) -> Result<()> {
-    // serialize (override)
-    write!(w, "override fun serialize(serializer: Serializer) ")?;
+    write_serialize_method(w, fields, Some(variant_index))?;
     if fields.is_empty() {
-        let _ = w.block(Newlines::CLOSE)?;
+        write_deserialize_method(w, name, fields)
     } else {
+        write!(w, "companion object ")?;
         let mut w = w.block(Newlines::BOTH)?;
-        push_serializer(&mut w)?;
-        writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
-        for field in fields {
-            write_serialize(&mut w, &field_name(&field.name), &field.value, 0)?;
-        }
-        pop_serializer(&mut w)?;
+        write_deserialize_method(&mut w, name, fields)
     }
-    writeln!(w)?;
-
-    // companion object (deserialize only, no bincodeDeserialize)
-    write!(w, "companion object ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        {
-            let mut w = w.block(Newlines::BOTH)?;
-            if fields.is_empty() {
-                writeln!(w, "return {name}()")?;
-            } else {
-                push_deserializer(&mut w)?;
-                for field in fields {
-                    write_deserialize(&mut w, Some(&field_name(&field.name)), &field.value, true)?;
-                }
-                pop_deserializer(&mut w)?;
-                write!(w, "return {name}(")?;
-                for (i, field) in fields.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    write!(w, "{}", field_name(&field.name))?;
-                }
-                writeln!(w, ")")?;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Write the bincode type body for an all-unit `enum class`.
@@ -980,22 +915,14 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
             return Ok(());
         }
 
-        if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
-            let all_unit = variants
-                .values()
-                .all(|v| matches!(v.value, VariantFormat::Unit));
-
-            if !all_unit {
-                // Sealed interface preamble
-                {
-                    let config = w.config();
-                    let mut iw = IndentedWriter::new(&mut *w, config);
-                    writeln!(iw, "fun serialize(serializer: Serializer)")?;
-                    writeln!(iw)?;
-                    write_bincode_serialize(&mut iw, ctx.config)?;
-                    writeln!(iw)?;
-                }
-            }
+        let shape = Shape::of_container(ctx.container.format);
+        if matches!(shape, Shape::Enum(_)) && !shape.all_unit() {
+            // Sealed interface preamble
+            let mut iw = indented(w);
+            writeln!(iw, "fun serialize(serializer: Serializer)")?;
+            writeln!(iw)?;
+            write_bincode_serialize(&mut iw, ctx.config)?;
+            writeln!(iw)?;
         }
 
         Ok(())
@@ -1016,50 +943,21 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         // may construct a temporary Container with a non-Enum format while
         // still setting `ctx.variant`.
         if let Some(variant_info) = &ctx.variant {
-            let variant_index = variant_info.index;
-
-            {
-                let config = w.config();
-                let mut iw = IndentedWriter::new(&mut *w, config);
-                if fields.is_empty() {
-                    write_data_object_variant(&mut iw, name, variant_index)?;
-                } else {
-                    write_data_class_variant(&mut iw, name, &fields, variant_index)?;
-                }
-            }
-            return Ok(());
+            return write_variant_body(&mut indented(w), name, &fields, variant_info.index);
         }
 
         // ---- Top-level enum (enum class / sealed interface) ----
         if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
-            let all_unit = variants
-                .values()
-                .all(|v| matches!(v.value, VariantFormat::Unit));
-
-            {
-                let config = w.config();
-                let mut iw = IndentedWriter::new(&mut *w, config);
-                if all_unit {
-                    write_enum_class_body(&mut iw, name, variants, ctx.config)?;
-                } else {
-                    write_sealed_interface_body(&mut iw, name, variants, ctx.config)?;
-                }
-            }
-            return Ok(());
+            let mut iw = indented(w);
+            return if Shape::of_container(ctx.container.format).all_unit() {
+                write_enum_class_body(&mut iw, name, variants, ctx.config)
+            } else {
+                write_sealed_interface_body(&mut iw, name, variants, ctx.config)
+            };
         }
 
         // ---- Non-enum containers (data object / data class) ----
-        {
-            let config = w.config();
-            let mut iw = IndentedWriter::new(&mut *w, config);
-            if fields.is_empty() {
-                write_data_object_top_level(&mut iw, name, ctx.config)?;
-            } else {
-                write_data_class_top_level(&mut iw, name, &fields, ctx.config)?;
-            }
-        }
-
-        Ok(())
+        write_top_level_body(&mut indented(w), name, &fields, ctx.config)
     }
 }
 
