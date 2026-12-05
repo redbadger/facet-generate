@@ -29,6 +29,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
     typescript::{TypeScript, naming, param_name, render_type, tag_field_name},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
@@ -509,45 +510,47 @@ fn write_serialize_variant_fields(
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    match (tagging, variant) {
-        (_, VariantFormat::Unit) => Ok(()),
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::NewType(format)) => {
-            write_serialize(w, &format!("value.{content}"), format, config)
-        }
-        (_, VariantFormat::NewType(format)) => write_serialize(w, "value.value", format, config),
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::Tuple(formats)) => {
-            for (i, f) in formats.iter().enumerate() {
-                write_serialize(w, &format!("value.{content}[{i}]"), f, config)?;
-            }
-            Ok(())
-        }
-        (_, VariantFormat::Tuple(formats)) => {
-            for (i, f) in formats.iter().enumerate() {
-                write_serialize(w, &format!("value.field{i}"), f, config)?;
-            }
-            Ok(())
-        }
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::Struct(fields)) => {
-            for field in fields {
+    let Some(shape) = Shape::of_variant(variant) else {
+        unreachable!("placeholders should not get this far")
+    };
+    // The expression for each member of the variant, and its format.
+    let members: Vec<(String, &Format)> = match tagging {
+        // The content property holds the value of a newtype, the array of a
+        // tuple, or the object of a struct.
+        EnumTagging::Adjacent { content, .. } => match shape {
+            Shape::NewType(format) => vec![(format!("value.{content}"), format)],
+            Shape::Tuple(formats) => formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| (format!("value.{content}[{i}]"), format))
+                .collect(),
+            Shape::Struct(fields) => {
                 let owner = naming::member("value", content);
-                write_serialize(
-                    w,
-                    &naming::member(&owner, &field.name),
-                    &field.value,
-                    config,
-                )?;
+                fields
+                    .iter()
+                    .map(|field| (naming::member(&owner, &field.name), &field.value))
+                    .collect()
             }
-            Ok(())
-        }
-        (_, VariantFormat::Struct(fields)) => {
-            for field in fields {
-                let expr = naming::member("value", &field.name);
-                write_serialize(w, &expr, &field.value, config)?;
-            }
-            Ok(())
-        }
-        (_, VariantFormat::Variable(_)) => panic!("unexpected variable in variant fields"),
+            Shape::Unit | Shape::Enum(_) => vec![],
+        },
+        _ => match shape {
+            Shape::NewType(format) => vec![("value.value".to_string(), format)],
+            Shape::Tuple(formats) => formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| (format!("value.field{i}"), format))
+                .collect(),
+            Shape::Struct(fields) => fields
+                .iter()
+                .map(|field| (naming::member("value", &field.name), &field.value))
+                .collect(),
+            Shape::Unit | Shape::Enum(_) => vec![],
+        },
+    };
+    for (expr, format) in members {
+        write_serialize(w, &expr, format, config)?;
     }
+    Ok(())
 }
 
 /// The object-literal entry for a struct-variant field: shorthand normally,
@@ -583,85 +586,52 @@ fn write_deserialize_variant_return(
         VariantFormat::Unit | VariantFormat::Variable(_) => vec![],
     });
 
-    match (tagging, variant) {
-        (_, VariantFormat::Unit) => {
-            writeln!(w, r#"return {{ {tag_field}: "{variant_name}" }};"#)
-        }
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::NewType(format)) => {
-            write_deserialize(w, Some("inner"), format, &mut locals, config)?;
-            writeln!(
-                w,
-                r#"return {{ {tag_field}: "{variant_name}", {content}: inner }};"#
+    let adjacent = match tagging {
+        EnumTagging::Adjacent { content, .. } => Some(content.as_str()),
+        _ => None,
+    };
+    // The local that holds each member, with its format, and the entries of
+    // the object that the members make.
+    let (bindings, entries): (Vec<(String, &Format)>, Vec<String>) = match variant {
+        VariantFormat::Unit => (vec![], vec![]),
+        VariantFormat::NewType(format) => {
+            let local = if adjacent.is_some() { "inner" } else { "value" };
+            (
+                vec![(local.to_string(), format.as_ref())],
+                vec![local.to_string()],
             )
         }
-        (_, VariantFormat::NewType(format)) => {
-            write_deserialize(w, Some("value"), format, &mut locals, config)?;
-            writeln!(w, r#"return {{ {tag_field}: "{variant_name}", value }};"#)
+        VariantFormat::Tuple(formats) => {
+            let names: Vec<String> = (0..formats.len()).map(|i| format!("field{i}")).collect();
+            (names.iter().cloned().zip(formats).collect(), names)
         }
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::Tuple(formats)) => {
-            for (i, f) in formats.iter().enumerate() {
-                write_deserialize(w, Some(&format!("field{i}")), f, &mut locals, config)?;
-            }
-            let fields_joined = (0..formats.len())
-                .map(|i| format!("field{i}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(
-                w,
-                r#"return {{ {tag_field}: "{variant_name}", {content}: [{fields_joined}] }};"#
-            )
-        }
-        (_, VariantFormat::Tuple(formats)) => {
-            for (i, f) in formats.iter().enumerate() {
-                write_deserialize(w, Some(&format!("field{i}")), f, &mut locals, config)?;
-            }
-            let field_names: Vec<String> =
-                (0..formats.len()).map(|i| format!("field{i}")).collect();
-            let all_parts: Vec<String> =
-                std::iter::once(format!(r#"{tag_field}: "{variant_name}""#))
-                    .chain(field_names)
-                    .collect();
-            writeln!(w, "return {{ {} }};", all_parts.join(", "))
-        }
-        (EnumTagging::Adjacent { content, .. }, VariantFormat::Struct(fields)) => {
-            for field in fields {
-                write_deserialize(
-                    w,
-                    Some(&param_name(&field.name)),
-                    &field.value,
-                    &mut locals,
-                    config,
-                )?;
-            }
-            let struct_fields = fields
+        VariantFormat::Struct(fields) => (
+            fields
                 .iter()
-                .map(object_entry)
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(
-                w,
-                r#"return {{ {tag_field}: "{variant_name}", {content}: {{ {struct_fields} }} }};"#
-            )
-        }
-        (_, VariantFormat::Struct(fields)) => {
-            for field in fields {
-                write_deserialize(
-                    w,
-                    Some(&param_name(&field.name)),
-                    &field.value,
-                    &mut locals,
-                    config,
-                )?;
-            }
-            let field_names: Vec<String> = fields.iter().map(object_entry).collect();
-            let all_parts: Vec<String> =
-                std::iter::once(format!(r#"{tag_field}: "{variant_name}""#))
-                    .chain(field_names)
-                    .collect();
-            writeln!(w, "return {{ {} }};", all_parts.join(", "))
-        }
-        (_, VariantFormat::Variable(_)) => panic!("unexpected variable in variant return"),
+                .map(|f| (param_name(&f.name).into_owned(), &f.value))
+                .collect(),
+            fields.iter().map(object_entry).collect(),
+        ),
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+    };
+    for (local, format) in &bindings {
+        write_deserialize(w, Some(local), format, &mut locals, config)?;
     }
+    // The value of the content property, when adjacently tagged: the value of
+    // a newtype, the array of a tuple, or the object of a struct. A unit
+    // variant has no content property.
+    let payload = match variant {
+        VariantFormat::Unit | VariantFormat::Variable(_) => None,
+        VariantFormat::NewType(_) => Some(entries.join(", ")),
+        VariantFormat::Tuple(_) => Some(format!("[{}]", entries.join(", "))),
+        VariantFormat::Struct(_) => Some(format!("{{ {} }}", entries.join(", "))),
+    };
+    let mut parts = vec![format!(r#"{tag_field}: "{variant_name}""#)];
+    match (adjacent, payload) {
+        (Some(content), Some(payload)) => parts.push(format!("{content}: {payload}")),
+        _ => parts.extend(entries),
+    }
+    writeln!(w, "return {{ {} }};", parts.join(", "))
 }
 
 // ---------------------------------------------------------------------------
@@ -780,7 +750,7 @@ fn write_serialize(
             })?;
             writeln!(w, ");")
         }
-        Format::Variable(_) => panic!("unexpected variable in write_serialize"),
+        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf formats are handled above"),
     }
 }
@@ -851,7 +821,6 @@ impl Locals {
 ///
 /// `locals` holds the names already bound in the current scope, `field_name`
 /// among them. A tuple's elements are bound as fresh locals in that scope.
-#[expect(clippy::too_many_lines)]
 fn write_deserialize(
     w: &mut dyn IndentWrite,
     field_name: Option<&str>,
@@ -859,27 +828,18 @@ fn write_deserialize(
     locals: &mut Locals,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
+    // The start of the statement: a binding, or a return.
+    let lead = field_name.map_or_else(|| "return ".to_string(), |name| format!("const {name} = "));
     // A leaf or a named type is one expression.
     if let Some(expr) = deserialize_simple_expr(format, config) {
-        return if let Some(name) = field_name {
-            writeln!(w, "const {name} = {expr};")
-        } else {
-            writeln!(w, "return {expr};")
-        };
+        return writeln!(w, "{lead}{expr};");
     }
     match format {
         Format::Option(inner) => {
-            if let Some(name) = field_name {
-                write!(
-                    w,
-                    "const {name} = deserializeOption(deserializer, (deserializer) => "
-                )?;
-            } else {
-                write!(
-                    w,
-                    "return deserializeOption(deserializer, (deserializer) => "
-                )?;
-            }
+            write!(
+                w,
+                "{lead}deserializeOption(deserializer, (deserializer) => "
+            )?;
             with_block(w, Newlines::OPEN, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
@@ -887,17 +847,7 @@ fn write_deserialize(
         }
 
         Format::Seq(inner) => {
-            if let Some(name) = field_name {
-                write!(
-                    w,
-                    "const {name} = deserializeArray(deserializer, (deserializer) => "
-                )?;
-            } else {
-                write!(
-                    w,
-                    "return deserializeArray(deserializer, (deserializer) => "
-                )?;
-            }
+            write!(w, "{lead}deserializeArray(deserializer, (deserializer) => ")?;
             with_block(w, Newlines::OPEN, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
@@ -905,14 +855,7 @@ fn write_deserialize(
         }
 
         Format::Set(inner) => {
-            if let Some(name) = field_name {
-                write!(
-                    w,
-                    "const {name} = deserializeSet(deserializer, (deserializer) => "
-                )?;
-            } else {
-                write!(w, "return deserializeSet(deserializer, (deserializer) => ")?;
-            }
+            write!(w, "{lead}deserializeSet(deserializer, (deserializer) => ")?;
             with_block(w, Newlines::OPEN, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
@@ -920,14 +863,7 @@ fn write_deserialize(
         }
 
         Format::Map { key, value } => {
-            if let Some(name) = field_name {
-                write!(
-                    w,
-                    "const {name} = deserializeMap(deserializer, (deserializer) => "
-                )?;
-            } else {
-                write!(w, "return deserializeMap(deserializer, (deserializer) => ")?;
-            }
+            write!(w, "{lead}deserializeMap(deserializer, (deserializer) => ")?;
             with_block(w, Newlines::OPEN, |w| {
                 let mut locals = Locals::new(["key".to_string(), "value".to_string()]);
                 write_deserialize(w, Some("key"), key, &mut locals, config)?;
@@ -950,25 +886,14 @@ fn write_deserialize(
                 .map(|f| render_type(f, config))
                 .collect::<Vec<_>>()
                 .join(", ");
-            if let Some(name) = field_name {
-                writeln!(w, "const {name} = [{fields_joined}] as [{type_str}];")
-            } else {
-                writeln!(w, "return [{fields_joined}] as [{type_str}];")
-            }
+            writeln!(w, "{lead}[{fields_joined}] as [{type_str}];")
         }
 
         Format::TupleArray { content, size } => {
-            if let Some(name) = field_name {
-                write!(
-                    w,
-                    "const {name} = deserializeTupleArray(deserializer, {size}, (deserializer) => "
-                )?;
-            } else {
-                write!(
-                    w,
-                    "return deserializeTupleArray(deserializer, {size}, (deserializer) => "
-                )?;
-            }
+            write!(
+                w,
+                "{lead}deserializeTupleArray(deserializer, {size}, (deserializer) => "
+            )?;
             // Typed as a one-element tuple, which `[item]` alone is not
             // inferred as.
             let item_type = render_type(content, config);
@@ -980,7 +905,7 @@ fn write_deserialize(
             writeln!(w, ");")
         }
 
-        Format::Variable(_) => panic!("unexpected variable in write_deserialize"),
+        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf and named formats are handled above"),
     }
 }
