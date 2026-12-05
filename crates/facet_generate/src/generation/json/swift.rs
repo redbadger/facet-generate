@@ -35,13 +35,14 @@
 //! # Synthesized and hand-written coding
 //!
 //! A struct with named fields gets explicit `CodingKeys` mapping each property
-//! to its wire name. When every field's Swift type already encodes the way
-//! Rust does, Swift synthesizes `init(from:)` and `encode(to:)` from those
-//! keys. Otherwise — an optional field (synthesis omits a `nil` key, Rust
-//! writes `null`), a tuple, `()`, `char`, `Uuid`, a map with non-string keys,
-//! or an `@Indirect` field — both are written out. Unit, newtype and tuple
-//! structs and every enum always get hand-written coding, since Swift's own
-//! shapes for them differ from Rust's.
+//! to its wire name. When every field's Swift type already encodes and
+//! decodes the way Rust does, Swift synthesizes `init(from:)` and
+//! `encode(to:)` from those keys. Otherwise — an optional field (synthesis
+//! omits a `nil` key, Rust writes `null`), a tuple, a fixed-size array (Swift
+//! reads an array of any length), `()`, `char`, `Uuid`, a map with non-string
+//! keys, or an `@Indirect` field — both are written out. Unit, newtype and
+//! tuple structs and every enum always get hand-written coding, since Swift's
+//! own shapes for them differ from Rust's.
 
 #![allow(clippy::too_many_lines)]
 
@@ -251,6 +252,20 @@ fn is_native(format: &Format) -> bool {
         | Format::TupleArray { content: inner, .. } => is_native(inner),
         Format::Map { key, value } => matches!(**key, Format::Str) && is_native(value),
         _ => true,
+    }
+}
+
+/// Whether a value of this format also decodes, through its Swift type's own
+/// `Codable` conformance, the way `serde_json` decodes the Rust value. Swift
+/// reads a fixed-size array as an array of any length, so a format that holds
+/// one does not.
+fn decodes_natively(format: &Format) -> bool {
+    match format {
+        Format::TupleArray { .. } => false,
+        Format::Tuple(formats) => formats.len() == 1 && decodes_natively(&formats[0]),
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => decodes_natively(inner),
+        Format::Map { value, .. } => is_native(format) && decodes_natively(value),
+        _ => is_native(format),
     }
 }
 
@@ -535,7 +550,7 @@ fn write_decode(
     names: &Names,
 ) -> io::Result<()> {
     let format = unwrap_single(format);
-    if is_native(format) {
+    if decodes_natively(format) {
         return match (slot, format) {
             (Slot::Keyed { container, key }, Format::Option(inner)) => write!(
                 w,
@@ -573,7 +588,33 @@ fn write_decode(
             write_decode(w, inner, slot, depth + 1, names)?;
             writeln!(w)
         }
-        Format::Seq(inner) | Format::Set(inner) | Format::TupleArray { content: inner, .. } => {
+        Format::TupleArray {
+            content: inner,
+            size,
+        } => {
+            // Read exactly `size` elements, as Rust does.
+            let nested = format!("nested{depth}");
+            let result = format!("result{depth}");
+            let label = format!("[{}; {size}]", names.render(inner));
+            writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
+            writeln!(w, "var {result}: {ty} = []")?;
+            write!(w, "for _ in 0..<{size} ")?;
+            with_block(w, Newlines::BOTH, |w| {
+                write_length_check(
+                    w,
+                    &nested,
+                    false,
+                    &format!("Too few elements for {label}"),
+                    names,
+                )?;
+                write!(w, "{result}.append(")?;
+                write_decode(w, inner, Slot::Unkeyed(&nested), depth + 1, names)?;
+                writeln!(w, ")")
+            })?;
+            write_end_check(w, &nested, &label, names)?;
+            writeln!(w, "return {result}")
+        }
+        Format::Seq(inner) | Format::Set(inner) => {
             let nested = format!("nested{depth}");
             let result = format!("result{depth}");
             let add = if matches!(format, Format::Set(_)) {
@@ -677,13 +718,32 @@ fn write_end_check(
     label: &str,
     names: &Names,
 ) -> io::Result<()> {
-    write!(w, "guard {container}.isAtEnd else ")?;
+    write_length_check(
+        w,
+        container,
+        true,
+        &format!("Too many elements for {label}"),
+        names,
+    )
+}
+
+/// Writes a guard that the unkeyed container `container` is at its end, if
+/// `at_end`, or is not at its end. It throws with `message` if not.
+fn write_length_check(
+    w: &mut dyn IndentWrite,
+    container: &str,
+    at_end: bool,
+    message: &str,
+    names: &Names,
+) -> io::Result<()> {
+    let not = if at_end { "" } else { "!" };
+    write!(w, "guard {not}{container}.isAtEnd else ")?;
     with_block(w, Newlines::BOTH, |w| {
         writeln!(
             w,
             "throw {}.dataCorruptedError(in: {container}, debugDescription: {})",
             names.decoding_error,
-            string_literal(&format!("Too many elements for {label}")),
+            string_literal(message),
         )
     })
 }
@@ -863,7 +923,7 @@ fn write_struct(
     write_coding_keys(w, "CodingKeys", fields, names)?;
 
     let synthesized = fields.iter().all(|field| {
-        is_native(&field.value)
+        decodes_natively(&field.value)
             && !matches!(field.value, Format::Option(_))
             && !needs_indirect(&field.value, name)
     });

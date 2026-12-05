@@ -186,8 +186,11 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
                 "import kotlinx.serialization.builtins.nullable".to_string(),
             ]);
         }
-        if features.contains(&Feature::ListOfT) || features.contains(&Feature::TupleArray) {
+        if features.contains(&Feature::ListOfT) {
             imports.push("import kotlinx.serialization.builtins.ListSerializer".to_string());
+        }
+        if features.contains(&Feature::TupleArray) {
+            imports.push(format!("import {serde}.JsonArraySerializer"));
         }
         if features.contains(&Feature::SetOfT) {
             imports.push("import kotlinx.serialization.builtins.SetSerializer".to_string());
@@ -415,16 +418,14 @@ fn serde_package(config: &CodeGeneratorConfig) -> String {
 /// kotlinx writes `Unit` as `{}` and a `Pair` or `Triple` as an object, and
 /// has no serializer for `BigInteger` or for the runtime's `Tuple4` to
 /// `Tuple12`. It writes a map's string, number,
-/// boolean and enum keys as strings, as Rust does.
+/// boolean and enum keys as strings, as Rust does. It reads a fixed-size
+/// array as a `List` of any length, where Rust rejects the wrong length.
 fn is_native(format: &Format) -> bool {
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
-        Format::Unit | Format::I128 | Format::U128 => false,
+        Format::Unit | Format::I128 | Format::U128 | Format::TupleArray { .. } => false,
         Format::Tuple(formats) => formats.len() == 1 && is_native(&formats[0]),
-        Format::Option(inner)
-        | Format::Seq(inner)
-        | Format::Set(inner)
-        | Format::TupleArray { content: inner, .. } => is_native(inner),
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => is_native(inner),
         Format::Map { key, value } => is_native(key) && is_native(value),
         _ => true,
     }
@@ -515,8 +516,9 @@ impl<'a> Names<'a> {
             // Kotlin has no `T??`: an optional option is the same `T?`.
             Format::Option(inner) if is_nullable(inner) => self.serializer(inner),
             Format::Option(inner) => format!("{}.nullable", self.serializer(inner)),
-            Format::Seq(inner) | Format::TupleArray { content: inner, .. } => {
-                format!("ListSerializer({})", self.serializer(inner))
+            Format::Seq(inner) => format!("ListSerializer({})", self.serializer(inner)),
+            Format::TupleArray { content, size } => {
+                format!("JsonArraySerializer({}, {size})", self.serializer(content))
             }
             Format::Set(inner) => format!("SetSerializer({})", self.serializer(inner)),
             Format::Map { key, value } => format!(

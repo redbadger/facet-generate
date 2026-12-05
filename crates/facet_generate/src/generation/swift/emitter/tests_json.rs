@@ -1485,6 +1485,59 @@ fn struct_with_array_field() {
             case stringArray = "string_array"
         }
 
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.fixedArray = try { () throws -> [Int32] in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .fixedArray)
+                var result0: [Int32] = []
+                for _ in 0..<5 {
+                    guard !nested0.isAtEnd else {
+                        throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too few elements for [Int32; 5]")
+                    }
+                    result0.append(try nested0.decode(Int32.self))
+                }
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for [Int32; 5]")
+                }
+                return result0
+            }()
+            self.byteArray = try { () throws -> [UInt8] in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .byteArray)
+                var result0: [UInt8] = []
+                for _ in 0..<32 {
+                    guard !nested0.isAtEnd else {
+                        throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too few elements for [UInt8; 32]")
+                    }
+                    result0.append(try nested0.decode(UInt8.self))
+                }
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for [UInt8; 32]")
+                }
+                return result0
+            }()
+            self.stringArray = try { () throws -> [String] in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .stringArray)
+                var result0: [String] = []
+                for _ in 0..<3 {
+                    guard !nested0.isAtEnd else {
+                        throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too few elements for [String; 3]")
+                    }
+                    result0.append(try nested0.decode(String.self))
+                }
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for [String; 3]")
+                }
+                return result0
+            }()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.fixedArray, forKey: .fixedArray)
+            try container.encode(self.byteArray, forKey: .byteArray)
+            try container.encode(self.stringArray, forKey: .stringArray)
+        }
+
         public func jsonSerialize() throws -> [UInt8] {
             return try Serde.jsonSerialize(self)
         }
@@ -1787,7 +1840,20 @@ fn struct_with_mixed_collections_and_pointers() {
             self.optionalBtree = try container.decodeIfPresent([String: Int32].self, forKey: .optionalBtree)
             self.boxedVec = try container.decode([String].self, forKey: .boxedVec)
             self.arcOption = try container.decodeIfPresent(String.self, forKey: .arcOption)
-            self.arrayOfBoxes = try container.decode([Int32].self, forKey: .arrayOfBoxes)
+            self.arrayOfBoxes = try { () throws -> [Int32] in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .arrayOfBoxes)
+                var result0: [Int32] = []
+                for _ in 0..<3 {
+                    guard !nested0.isAtEnd else {
+                        throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too few elements for [Int32; 3]")
+                    }
+                    result0.append(try nested0.decode(Int32.self))
+                }
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for [Int32; 3]")
+                }
+                return result0
+            }()
         }
 
         public func encode(to encoder: Encoder) throws {

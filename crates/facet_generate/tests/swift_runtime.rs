@@ -1494,7 +1494,6 @@ fn test_swift_json_runtime_rejects_tuples_that_are_too_long() {
 /// Swift rejects a fixed-size array read from a JSON array that is too short
 /// or too long, as `serde_json` does (#356).
 #[test]
-#[ignore = "#356"]
 fn test_swift_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
     use common::array_lengths::{cases, get_registry};
 

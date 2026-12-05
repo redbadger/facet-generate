@@ -940,13 +940,31 @@ fn struct_with_array_field() {
     let actual = emit!(MyStruct as Kotlin with JsonPlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    @Serializable
-    @SerialName("MyStruct")
+    @Serializable(with = MyStruct.JsonSerializer::class)
     data class MyStruct(
-        @SerialName("fixed_array") val fixedArray: List<Int>,
-        @SerialName("byte_array") val byteArray: List<UByte>,
-        @SerialName("string_array") val stringArray: List<String>,
-    )
+        val fixedArray: List<Int>,
+        val byteArray: List<UByte>,
+        val stringArray: List<String>,
+    ) {
+        object JsonSerializer : JsonElementSerializer<MyStruct>(
+            "MyStruct",
+            toJson = { value ->
+                obj(
+                    "fixed_array" to encode(JsonArraySerializer(Int.serializer(), 5), value.fixedArray),
+                    "byte_array" to encode(JsonArraySerializer(UByte.serializer(), 32), value.byteArray),
+                    "string_array" to encode(JsonArraySerializer(String.serializer(), 3), value.stringArray),
+                )
+            },
+            fromJson = { element ->
+                val fields = fields(element)
+                MyStruct(
+                    fixedArray = decode(JsonArraySerializer(Int.serializer(), 5), fields.required("fixed_array")),
+                    byteArray = decode(JsonArraySerializer(UByte.serializer(), 32), fields.required("byte_array")),
+                    stringArray = decode(JsonArraySerializer(String.serializer(), 3), fields.required("string_array")),
+                )
+            },
+        )
+    }
     "#);
 }
 
@@ -1090,16 +1108,37 @@ fn struct_with_mixed_collections_and_pointers() {
     let actual = emit!(MyStruct as Kotlin with JsonPlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    @OptIn(ExperimentalSerializationApi::class)
-    @Serializable
-    @SerialName("MyStruct")
+    @Serializable(with = MyStruct.JsonSerializer::class)
     data class MyStruct(
-        @SerialName("vec_of_sets") val vecOfSets: List<Set<String>>,
-        @SerialName("optional_btree") @EncodeDefault val optionalBtree: Map<String, Int>? = null,
-        @SerialName("boxed_vec") val boxedVec: List<String>,
-        @SerialName("arc_option") @EncodeDefault val arcOption: String? = null,
-        @SerialName("array_of_boxes") val arrayOfBoxes: List<Int>,
-    )
+        val vecOfSets: List<Set<String>>,
+        val optionalBtree: Map<String, Int>? = null,
+        val boxedVec: List<String>,
+        val arcOption: String? = null,
+        val arrayOfBoxes: List<Int>,
+    ) {
+        object JsonSerializer : JsonElementSerializer<MyStruct>(
+            "MyStruct",
+            toJson = { value ->
+                obj(
+                    "vec_of_sets" to encode(ListSerializer(SetSerializer(String.serializer())), value.vecOfSets),
+                    "optional_btree" to encode(MapSerializer(String.serializer(), Int.serializer()).nullable, value.optionalBtree),
+                    "boxed_vec" to encode(ListSerializer(String.serializer()), value.boxedVec),
+                    "arc_option" to encode(String.serializer().nullable, value.arcOption),
+                    "array_of_boxes" to encode(JsonArraySerializer(Int.serializer(), 3), value.arrayOfBoxes),
+                )
+            },
+            fromJson = { element ->
+                val fields = fields(element)
+                MyStruct(
+                    vecOfSets = decode(ListSerializer(SetSerializer(String.serializer())), fields.required("vec_of_sets")),
+                    optionalBtree = decode(MapSerializer(String.serializer(), Int.serializer()).nullable, fields.optional("optional_btree")),
+                    boxedVec = decode(ListSerializer(String.serializer()), fields.required("boxed_vec")),
+                    arcOption = decode(String.serializer().nullable, fields.optional("arc_option")),
+                    arrayOfBoxes = decode(JsonArraySerializer(Int.serializer(), 3), fields.required("array_of_boxes")),
+                )
+            },
+        )
+    }
     "#);
 }
 

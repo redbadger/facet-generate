@@ -222,6 +222,16 @@ object JsonUnitSerializer : KSerializer<Unit> {
     }
 }
 
+/** A Rust fixed-size array `[T; N]`, which JSON writes as an array of [size] elements. */
+class JsonArraySerializer<T>(
+    private val serializer: KSerializer<T>,
+    private val size: Int,
+) : JsonElementSerializer<List<T>>(
+    "an array",
+    toJson = { value -> JsonArray(value.map { encode(serializer, it) }) },
+    fromJson = { element -> tuple(element, size).map { decode(serializer, it) } },
+)
+
 /** A Rust 2-tuple, which JSON writes as an array. */
 class JsonPairSerializer<A, B>(
     private val first: KSerializer<A>,
