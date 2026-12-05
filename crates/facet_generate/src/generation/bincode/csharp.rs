@@ -537,44 +537,7 @@ fn write_class_bincode_methods(
         Ok(())
     })?;
 
-    writeln!(w)?;
-    writeln!(w, "public byte[] BincodeSerialize()")?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "var serializer = new BincodeSerializer();")?;
-        writeln!(w, "Serialize(serializer);")?;
-        writeln!(w, "return serializer.GetBytes();")?;
-        Ok(())
-    })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {class_name} BincodeDeserialize(byte[] input)"
-    )?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "if (input is null)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Cannot deserialize null array\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-        writeln!(w, "var value = Deserialize(deserializer);")?;
-        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Some input bytes were not read\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
-
-    Ok(())
+    write_bincode_wrappers(w, class_name, None)
 }
 
 /// Writes the bincode helpers for an `abstract record` type hierarchy:
@@ -653,44 +616,7 @@ fn write_record_bincode_helpers(
         Ok(())
     })?;
 
-    writeln!(w)?;
-    writeln!(w, "public byte[] BincodeSerialize()")?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "var serializer = new BincodeSerializer();")?;
-        writeln!(w, "Serialize(serializer);")?;
-        writeln!(w, "return serializer.GetBytes();")?;
-        Ok(())
-    })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {base_name} BincodeDeserialize(byte[] input)"
-    )?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "if (input is null)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Cannot deserialize null array\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-        writeln!(w, "var value = Deserialize(deserializer);")?;
-        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Some input bytes were not read\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
-
-    Ok(())
+    write_bincode_wrappers(w, &base_name, None)
 }
 
 /// Writes the static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
@@ -752,46 +678,68 @@ fn write_enum_bincode_helpers(
             Ok(())
         })?;
 
-        writeln!(w)?;
+        write_bincode_wrappers(w, enum_name, Some("value"))
+    })?;
+
+    Ok(())
+}
+
+/// Writes the `BincodeSerialize` and `BincodeDeserialize` wrappers of the
+/// type `type_name`, each after a blank line.
+///
+/// With `value_param` `None`, `BincodeSerialize` is an instance method. With a
+/// name, it is a static method that takes the value as that parameter. This is
+/// for the static helper class of a C-style enum.
+fn write_bincode_wrappers(
+    w: &mut dyn IndentWrite,
+    type_name: &str,
+    value_param: Option<&str>,
+) -> io::Result<()> {
+    writeln!(w)?;
+    if let Some(value) = value_param {
         writeln!(
             w,
-            "public static byte[] BincodeSerialize({enum_name} value)"
+            "public static byte[] BincodeSerialize({type_name} {value})"
         )?;
+    } else {
+        writeln!(w, "public byte[] BincodeSerialize()")?;
+    }
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "var serializer = new BincodeSerializer();")?;
+        if let Some(value) = value_param {
+            writeln!(w, "Serialize({value}, serializer);")?;
+        } else {
+            writeln!(w, "Serialize(serializer);")?;
+        }
+        writeln!(w, "return serializer.GetBytes();")?;
+        Ok(())
+    })?;
+
+    writeln!(w)?;
+    writeln!(
+        w,
+        "public static {type_name} BincodeDeserialize(byte[] input)"
+    )?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "if (input is null)")?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "var serializer = new BincodeSerializer();")?;
-            writeln!(w, "Serialize(value, serializer);")?;
-            writeln!(w, "return serializer.GetBytes();")?;
+            writeln!(
+                w,
+                "throw new DeserializationError(\"Cannot deserialize null array\");"
+            )?;
             Ok(())
         })?;
-
-        writeln!(w)?;
-        writeln!(
-            w,
-            "public static {enum_name} BincodeDeserialize(byte[] input)"
-        )?;
+        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
+        writeln!(w, "var value = Deserialize(deserializer);")?;
+        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "if (input is null)")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(
-                    w,
-                    "throw new DeserializationError(\"Cannot deserialize null array\");"
-                )?;
-                Ok(())
-            })?;
-            writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-            writeln!(w, "var value = Deserialize(deserializer);")?;
-            writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(
-                    w,
-                    "throw new DeserializationError(\"Some input bytes were not read\");"
-                )?;
-                Ok(())
-            })?;
-            writeln!(w, "return value;")?;
+            writeln!(
+                w,
+                "throw new DeserializationError(\"Some input bytes were not read\");"
+            )?;
             Ok(())
         })?;
-
+        writeln!(w, "return value;")?;
         Ok(())
     })?;
 
