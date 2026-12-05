@@ -168,6 +168,10 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
         "ObservableCollection",
         "global::System.Collections.ObjectModel.ObservableCollection",
     ),
+    (
+        "StructuralEquality",
+        "global::Facet.Runtime.Serde.StructuralEquality",
+    ),
     ("UInt128", "global::System.UInt128"),
     ("Unit", "global::Facet.Runtime.Serde.Unit"),
 ];
@@ -186,6 +190,20 @@ pub(crate) const QUALIFIED_FORMATS: FormatBoundNames = &[
     ("Int128", |format| matches!(format, Format::I128)),
     ("ObservableCollection", |format| {
         matches!(format, Format::Seq(_))
+    }),
+    // A variant record or a set or map that the runtime makes compares these
+    // formats with `StructuralEquality`. The check visits every nested
+    // format, so an option or a tuple that holds one is found too, as
+    // `needs_deep_equality` finds it.
+    ("StructuralEquality", |format| {
+        matches!(
+            format,
+            Format::Bytes
+                | Format::Seq(_)
+                | Format::Set(_)
+                | Format::Map { .. }
+                | Format::TupleArray { .. }
+        )
     }),
     ("UInt128", |format| matches!(format, Format::U128)),
     ("Unit", |format| match format {

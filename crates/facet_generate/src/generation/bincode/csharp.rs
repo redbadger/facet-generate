@@ -30,7 +30,9 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
-    csharp::{CSharp, escape_identifier, naming, unwrap_single},
+    csharp::{
+        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer, unwrap_single,
+    },
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
@@ -1003,6 +1005,7 @@ fn write_deserialize_expr(
         Format::Set(inner) => {
             write!(w, "{helpers}.DeserializeSet({de}, ")?;
             write_deserialize_lambda(w, inner, scope)?;
+            write_key_comparer(w, inner, scope)?;
             write!(w, ")")
         }
         Format::Map { key, value } => {
@@ -1010,6 +1013,7 @@ fn write_deserialize_expr(
             write_deserialize_lambda(w, key, scope)?;
             write!(w, ", ")?;
             write_deserialize_lambda(w, value, scope)?;
+            write_key_comparer(w, key, scope)?;
             write!(w, ")")
         }
         Format::Tuple(_) => unreachable!("tuples are handled by callers"),
@@ -1158,6 +1162,29 @@ fn write_serialize_lambda(
             write_serialize_expr(w, "item", "s", format, scope)
         }
     }
+}
+
+/// Writes `, comparer` after the arguments of `DeserializeSet` or
+/// `DeserializeMap`, when an element or key of `format` needs a comparer to
+/// compare by content (redbadger/facet-generate#347). Without it, the set or
+/// dictionary finds a `byte[]` or collection key by reference.
+///
+/// The expression makes the comparer each time the set or map is read. This
+/// is a small allocation beside the set or map itself.
+fn write_key_comparer(
+    w: &mut dyn IndentWrite,
+    format: &Format,
+    scope: &Scope<'_>,
+) -> io::Result<()> {
+    if needs_deep_equality(format) {
+        let hidden: Vec<String> = scope
+            .members
+            .iter()
+            .map(|member| member.name.clone())
+            .collect();
+        write!(w, ", {}", render_comparer(format, scope.cfg, &hidden))?;
+    }
+    Ok(())
 }
 
 /// Writes a C# deserialize lambda: `d => expr`.

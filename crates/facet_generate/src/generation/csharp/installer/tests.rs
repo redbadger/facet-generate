@@ -11,8 +11,10 @@
 //!   deserializer, error types)
 //! - JSON runtime installation (`JsonSerde.cs`)
 //! - No plugins skips serde/bincode runtimes
-//! - Core `Unit.cs` always present regardless of plugins
-//! - External serde skips the whole runtime, `Unit.cs` included, but keeps companion files
+//! - Core `Unit.cs` and `StructuralEquality.cs` always present regardless of
+//!   plugins
+//! - External serde skips the whole runtime, `Unit.cs` and
+//!   `StructuralEquality.cs` included, but keeps companion files
 //! - Plugin companion files written into the module's namespace directory
 //! - The full list of files for two modules, with and without an external serde
 
@@ -315,6 +317,12 @@ fn test_generate_bincode_installs_runtime_files() {
     assert!(
         install_dir
             .path()
+            .join("Facet/Runtime/Serde/StructuralEquality.cs")
+            .exists()
+    );
+    assert!(
+        install_dir
+            .path()
             .join("Facet/Runtime/Bincode/BincodeSerializer.cs")
             .exists()
     );
@@ -369,6 +377,12 @@ fn test_generate_no_encoding_skips_runtime_files() {
             .exists()
     );
     assert!(
+        install_dir
+            .path()
+            .join("Facet/Runtime/Serde/StructuralEquality.cs")
+            .exists()
+    );
+    assert!(
         !install_dir
             .path()
             .join("Facet/Runtime/Serde/ISerializer.cs")
@@ -415,6 +429,12 @@ fn test_generate_json_encoding_installs_serde_but_not_bincode() {
         install_dir
             .path()
             .join("Facet/Runtime/Serde/Unit.cs")
+            .exists()
+    );
+    assert!(
+        install_dir
+            .path()
+            .join("Facet/Runtime/Serde/StructuralEquality.cs")
             .exists()
     );
     assert!(
@@ -505,11 +525,18 @@ fn external_serde_skips_the_runtime_but_keeps_companions() {
         .generate(&registry)
         .unwrap();
 
-    // The external package supplies the whole runtime, `Unit.cs` included.
+    // The external package supplies the whole runtime, `Unit.cs` and
+    // `StructuralEquality.cs` included.
     assert!(
         !install_dir
             .path()
             .join("Facet/Runtime/Serde/Unit.cs")
+            .exists()
+    );
+    assert!(
+        !install_dir
+            .path()
+            .join("Facet/Runtime/Serde/StructuralEquality.cs")
             .exists()
     );
     assert!(!install_dir.path().join("Facet").exists());
@@ -1637,6 +1664,7 @@ fn installer_writes_every_file() {
             "Facet/Runtime/Serde/IDeserializer.cs",
             "Facet/Runtime/Serde/ISerializer.cs",
             "Facet/Runtime/Serde/SerializationError.cs",
+            "Facet/Runtime/Serde/StructuralEquality.cs",
             "Facet/Runtime/Serde/Unit.cs",
         ]
     );

@@ -24,6 +24,17 @@
 //! tuples → `[A, B]` (via `Tuple<[…]>`), and a fixed-size array `[T; N]` →
 //! `[T][]`, an array of one-element tuples (via `ListTuple<[T]>`).
 //!
+//! # Map keys
+//!
+//! A `Map(K,V)` is a JavaScript `Map<K, V>`, which compares keys with
+//! `SameValueZero`. So `get` and `has` find a `string`, `number`, `bigint`,
+//! `boolean` or `Uuid` (a branded `string`) key by value. They find a `bytes`
+//! (`Uint8Array`), class, enum, `Tuple` or `ListTuple` key only by reference. A
+//! new key with equal content does not find the entry. To find it, iterate
+//! over `entries()` and compare each key by content. Deserialization is not
+//! affected, because Rust map keys are unique. `Set(T)` is `Seq<T>`, an array,
+//! so it has no lookup by key. A generated class has no equality method.
+//!
 //! # Plugin-dependent output
 //!
 //! The [`TypeScript`] language tag carries a list of [`EmitterPlugin`]s.

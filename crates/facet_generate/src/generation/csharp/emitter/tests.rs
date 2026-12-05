@@ -1273,3 +1273,260 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
     ");
 }
+
+/// A variant with a bytes, collection, array or tuple field gets its own
+/// `Equals` and `GetHashCode`, which compare that field with a comparer from
+/// `StructuralEquality` (#347). A variant without one is not changed.
+#[test]
+fn variant_records_with_deep_fields_compare_by_content() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Message {
+        Raw {
+            #[facet(fg::bytes)]
+            data: Vec<u8>,
+            id: u32,
+        },
+        Tags(BTreeSet<String>),
+        Scores(BTreeMap<String, Vec<u32>>),
+        MaybePair(Option<(u8, Vec<u32>)>),
+        Fixed([u16; 3]),
+        Long((u8, u8, u8, u8, u8, u8, u8, u8, Vec<u32>)),
+        Plain(u32, String),
+    }
+
+    let actual = emit!(Message as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Message {
+        public sealed record Raw(byte[] Data, uint Id) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<byte[]> _comparer0 = StructuralEquality.Bytes;
+
+            public bool Equals(Raw? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Data, other.Data)
+                && global::System.Collections.Generic.EqualityComparer<uint>.Default.Equals(Id, other.Id);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Data, _comparer0);
+                hash.Add(Id);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record Tags(HashSet<string> Value) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<HashSet<string>> _comparer0 = StructuralEquality.Set(global::System.Collections.Generic.EqualityComparer<string>.Default);
+
+            public bool Equals(Tags? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Value, other.Value);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Value, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record Scores(Dictionary<string, ObservableCollection<uint>> Value) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<Dictionary<string, ObservableCollection<uint>>> _comparer0 = StructuralEquality.Map(global::System.Collections.Generic.EqualityComparer<string>.Default, StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default));
+
+            public bool Equals(Scores? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Value, other.Value);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Value, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record MaybePair((byte, ObservableCollection<uint>)? Value) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<(byte, ObservableCollection<uint>)?> _comparer0 = StructuralEquality.Nullable(StructuralEquality.Tuple(global::System.Collections.Generic.EqualityComparer<byte>.Default, StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default)));
+
+            public bool Equals(MaybePair? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Value, other.Value);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Value, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record Fixed(ushort[] Value) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<ushort[]> _comparer0 = StructuralEquality.Array(global::System.Collections.Generic.EqualityComparer<ushort>.Default);
+
+            public bool Equals(Fixed? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Value, other.Value);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Value, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record Long((byte, byte, byte, byte, byte, byte, byte, byte, ObservableCollection<uint>) Value) : Message {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<(byte, byte, byte, byte, byte, byte, byte, byte, ObservableCollection<uint>)> _comparer0 = StructuralEquality.Tuple(global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, global::System.Collections.Generic.EqualityComparer<byte>.Default, StructuralEquality.Tuple(global::System.Collections.Generic.EqualityComparer<byte>.Default, StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default)));
+
+            public bool Equals(Long? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Value, other.Value);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Value, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+        public sealed record Plain(uint Field0, string Field1) : Message;
+
+    }
+    ");
+}
+
+/// A property and a nested record named `StructuralEquality` hide the runtime
+/// class, so the comparer names it through `global::`. The property is
+/// declared again with `new`, in the same body as the equality members.
+#[test]
+fn variant_record_with_a_deep_field_named_like_a_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        StructuralEquality,
+        Holder { structural_equality: Vec<u32> },
+    }
+
+    let actual = emit!(Event as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Event {
+        public sealed record StructuralEquality() : Event;
+
+        public sealed record Holder(ObservableCollection<uint> StructuralEquality) : Event {
+            public new ObservableCollection<uint> StructuralEquality { get; init; } = StructuralEquality;
+
+            private static readonly global::System.Collections.Generic.IEqualityComparer<ObservableCollection<uint>> _comparer0 = global::Facet.Runtime.Serde.StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default);
+
+            public bool Equals(Holder? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(StructuralEquality, other.StructuralEquality);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(StructuralEquality, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+    }
+    ");
+}
+
+/// C# declares a one-element tuple as its element. So an option of a
+/// one-element tuple of bytes is a `byte[]?` reference, and its comparer is
+/// `NullableRef`. An option of a one-element tuple of a tuple is a nullable
+/// `ValueTuple`, and its comparer is `Nullable` (#347).
+#[test]
+fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
+    let config = CodeGeneratorConfig::new("Test".to_string());
+    let option = |format: Format| Format::Option(Box::new(format));
+
+    let bytes = option(Format::Tuple(vec![Format::Bytes]));
+    assert_eq!(render_type(&bytes, &config), "byte[]?");
+    assert_eq!(
+        render_comparer(&bytes, &config, &[]),
+        "StructuralEquality.NullableRef(StructuralEquality.Bytes)"
+    );
+
+    let pair = option(Format::Tuple(vec![Format::Tuple(vec![
+        Format::Bytes,
+        Format::U32,
+    ])]));
+    assert_eq!(render_type(&pair, &config), "(byte[], uint)?");
+    assert_eq!(
+        render_comparer(&pair, &config, &[]),
+        "StructuralEquality.Nullable(StructuralEquality.Tuple(StructuralEquality.Bytes, \
+         global::System.Collections.Generic.EqualityComparer<uint>.Default))"
+    );
+}
+
+/// The comparer field of a variant record takes more leading underscores
+/// until its name is not the name of a member or a nested type (#347).
+#[test]
+fn comparer_field_names_are_not_member_names() {
+    let taken = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(unused_name("_comparer0", &[]), "_comparer0");
+    assert_eq!(
+        unused_name("_comparer0", &taken(&["_comparer0"])),
+        "__comparer0"
+    );
+    assert_eq!(
+        unused_name(
+            "_comparer0",
+            &taken(&["_comparer0", "__comparer0", "Comparer0"])
+        ),
+        "___comparer0"
+    );
+
+    // Today no Rust field gives a property with a leading underscore.
+    assert_eq!(naming::property_name("Event", "_comparer0"), "Comparer0");
+    assert_eq!(naming::property_name("Event", "__comparer0"), "Comparer0");
+}
+
+/// A field named like the comparer field keeps the `UpperCamelCase` name of a
+/// property, so the two names are different (#347).
+#[test]
+fn variant_record_with_a_field_named_like_its_comparer() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Holder { _comparer0: Vec<u32> },
+    }
+
+    let actual = emit!(Event as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Event {
+        public sealed record Holder(ObservableCollection<uint> Comparer0) : Event {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<ObservableCollection<uint>> _comparer0 = StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default);
+
+            public bool Equals(Holder? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Comparer0, other.Comparer0);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Comparer0, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+    }
+    ");
+}

@@ -45,7 +45,9 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
-    csharp::{CSharp, is_value_type, naming, render_type_hiding},
+    csharp::{
+        CSharp, is_value_type, naming, needs_deep_equality, render_comparer, render_type_hiding,
+    },
     indent::{IndentWrite, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
 };
@@ -416,6 +418,19 @@ impl<'a> Converter<'a> {
         render_type_hiding(format, self.config, &self.hidden)
     }
 
+    /// `, comparer` after the arguments of `FacetJson.Set` or `FacetJson.Map`,
+    /// when an element or key of `format` needs a comparer to compare by
+    /// content (redbadger/facet-generate#347), and nothing otherwise. Without
+    /// it, the set or dictionary finds a `byte[]` or collection key by
+    /// reference.
+    fn key_comparer(&self, format: &Format) -> String {
+        if needs_deep_equality(format) {
+            format!(", {}", render_comparer(format, self.config, &self.hidden))
+        } else {
+            String::new()
+        }
+    }
+
     /// A C# expression for the converter that writes a value of `format` the
     /// way `serde_json` writes the Rust value.
     fn converter(&self, format: &Format) -> String {
@@ -451,14 +466,21 @@ impl<'a> Converter<'a> {
                 format!("{json}.{option}({})", self.converter(inner))
             }
             Format::Seq(inner) => format!("{json}.List({})", self.converter(inner)),
-            Format::Set(inner) => format!("{json}.Set({})", self.converter(inner)),
+            Format::Set(inner) => {
+                format!(
+                    "{json}.Set({}{})",
+                    self.converter(inner),
+                    self.key_comparer(inner)
+                )
+            }
             Format::TupleArray { content, size } => {
                 format!("{json}.Array({}, {size})", self.converter(content))
             }
             Format::Map { key, value } => format!(
-                "{json}.Map({}, {})",
+                "{json}.Map({}, {}{})",
                 self.converter(key),
-                self.converter(value)
+                self.converter(value),
+                self.key_comparer(key)
             ),
             Format::Tuple(formats) => match formats.as_slice() {
                 [] => builtin("Unit"),

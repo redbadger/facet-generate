@@ -2802,3 +2802,604 @@ Console.WriteLine("JSON:" + built.JsonSerialize());
         assert_eq!(actual, expected, "{output}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Deep equality (#347).
+//
+// C# compares a `byte[]`, a collection, an array or a tuple that holds one by
+// reference. A variant record compares such a field by content with a
+// comparer from `StructuralEquality`. A `HashSet` or `Dictionary` that a
+// deserializer makes finds such a key by content too.
+// ---------------------------------------------------------------------------
+
+mod deep_equality_fixture {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use facet::Facet;
+    use facet_generate as fg;
+    use serde::Serialize;
+
+    /// Bytes. C# declares this wrapper as `byte[]` (#341).
+    #[derive(Facet, Serialize, Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+    #[facet(transparent)]
+    #[serde(transparent)]
+    pub struct Blob(#[facet(fg::bytes)] pub Vec<u8>);
+
+    /// One variant for each field type that C# compares by reference.
+    /// `Plain` has no such field, so the equality that C# generates compares
+    /// it.
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Deep {
+        Raw {
+            #[facet(fg::bytes)]
+            data: Vec<u8>,
+        },
+        Wrapped(Blob),
+        Items(Vec<u32>),
+        Members(BTreeSet<u32>),
+        Blobs(BTreeSet<Blob>),
+        Entries(BTreeMap<String, Blob>),
+        MaybeRaw(Option<Blob>),
+        Pair((u8, Blob)),
+        MaybePair(Option<(u8, Blob)>),
+        NoPair(Option<(u8, Blob)>),
+        Eight((u8, u8, u8, u8, u8, u8, u8, Blob)),
+        Long((u8, u8, u8, u8, u8, u8, u8, u8, Blob)),
+        Fixed([u16; 3]),
+        Plain {
+            id: u32,
+            name: String,
+        },
+    }
+
+    /// The values that the C# side builds in `Build()`, in the same order.
+    pub fn samples() -> Vec<Deep> {
+        vec![
+            Deep::Raw {
+                data: vec![1, 2, 255],
+            },
+            Deep::Wrapped(Blob(vec![3, 4])),
+            Deep::Items(vec![1, 2]),
+            Deep::Members(BTreeSet::from([1, 2])),
+            Deep::Blobs(BTreeSet::from([Blob(vec![1, 2]), Blob(vec![3])])),
+            Deep::Entries(BTreeMap::from([
+                ("a".to_string(), Blob(vec![7])),
+                ("b".to_string(), Blob(vec![8])),
+            ])),
+            Deep::MaybeRaw(Some(Blob(vec![128]))),
+            Deep::Pair((3, Blob(vec![4]))),
+            Deep::MaybePair(Some((3, Blob(vec![4])))),
+            Deep::NoPair(None),
+            Deep::Eight((1, 2, 3, 4, 5, 6, 7, Blob(vec![8]))),
+            Deep::Long((1, 2, 3, 4, 5, 6, 7, 8, Blob(vec![9]))),
+            Deep::Fixed([1, 2, 3]),
+            Deep::Plain {
+                id: 1,
+                name: "one".to_string(),
+            },
+        ]
+    }
+
+    /// C# that builds the samples twice with new arrays and collections
+    /// (`Build`, with the set and map items in a different order), and a
+    /// value with different content for each (`Other`).
+    pub const CSHARP_SAMPLES: &str = r#"
+static Deep[] Build(bool reversed) => new Deep[]
+{
+    new Deep.Raw(new byte[] { 1, 2, 255 }),
+    new Deep.Wrapped(new byte[] { 3, 4 }),
+    new Deep.Items(new ObservableCollection<uint> { 1, 2 }),
+    new Deep.Members(reversed ? new HashSet<uint> { 2, 1 } : new HashSet<uint> { 1, 2 }),
+    new Deep.Blobs(reversed
+        ? new HashSet<byte[]> { new byte[] { 3 }, new byte[] { 1, 2 } }
+        : new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 3 } }),
+    new Deep.Entries(reversed
+        ? new Dictionary<string, byte[]> { ["b"] = new byte[] { 8 }, ["a"] = new byte[] { 7 } }
+        : new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 8 } }),
+    new Deep.MaybeRaw(new byte[] { 128 }),
+    new Deep.Pair((3, new byte[] { 4 })),
+    new Deep.MaybePair((3, new byte[] { 4 })),
+    new Deep.NoPair(null),
+    new Deep.Eight((1, 2, 3, 4, 5, 6, 7, new byte[] { 8 })),
+    new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 9 })),
+    new Deep.Fixed(new ushort[] { 1, 2, 3 }),
+    new Deep.Plain(1, "one"),
+};
+
+static Deep[] Other() => new Deep[]
+{
+    new Deep.Raw(new byte[] { 1, 2, 254 }),
+    new Deep.Wrapped(new byte[] { 3 }),
+    new Deep.Items(new ObservableCollection<uint> { 2, 1 }),
+    new Deep.Members(new HashSet<uint> { 1, 3 }),
+    new Deep.Blobs(new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 4 } }),
+    new Deep.Entries(new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 9 } }),
+    new Deep.MaybeRaw(null),
+    new Deep.Pair((3, new byte[] { 5 })),
+    new Deep.MaybePair(null),
+    new Deep.NoPair((3, new byte[] { 4 })),
+    new Deep.Eight((1, 2, 3, 4, 5, 6, 7, new byte[] { 9 })),
+    new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 10 })),
+    new Deep.Fixed(new ushort[] { 1, 2, 4 }),
+    new Deep.Plain(2, "one"),
+};
+
+// Each check that fails adds a line, so that one run shows every case.
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+void CheckEqual(Deep a, Deep b, string what)
+{
+    var name = a.GetType().Name;
+    Check(a.Equals(b), $"{name}: {what} is not Equals");
+    Check(a == b, $"{name}: {what} is not ==");
+    Check(a.GetHashCode() == b.GetHashCode(), $"{name}: {what} has a different hash");
+}
+
+void ThrowIfFailed()
+{
+    if (failures.Count > 0)
+        throw new Exception($"{failures.Count} deep equality checks failed:\n" + string.Join("\n", failures));
+}
+"#;
+
+    /// Sets and maps with keys that C# declares as `byte[]`, a collection
+    /// or a tuple that holds `byte[]`.
+    #[derive(Facet, Serialize)]
+    pub struct Keyed {
+        pub blobs: BTreeSet<Blob>,
+        pub lists: BTreeSet<Vec<u32>>,
+        pub pairs: BTreeSet<(u8, Blob)>,
+    }
+
+    /// Maps by the same keys. `serde_json` writes only string map keys, so
+    /// only Bincode uses this type.
+    #[derive(Facet, Serialize)]
+    pub struct Indexed {
+        pub sets: Keyed,
+        pub by_blob: BTreeMap<Blob, u32>,
+        pub by_list: BTreeMap<Vec<u32>, u32>,
+        pub by_pair: BTreeMap<(u8, Blob), u32>,
+    }
+
+    pub fn keyed() -> Keyed {
+        Keyed {
+            blobs: BTreeSet::from([Blob(vec![1, 2]), Blob(vec![3])]),
+            lists: BTreeSet::from([vec![1, 2], vec![3]]),
+            pairs: BTreeSet::from([(3, Blob(vec![4]))]),
+        }
+    }
+
+    pub fn indexed() -> Indexed {
+        Indexed {
+            sets: keyed(),
+            by_blob: BTreeMap::from([(Blob(vec![1, 2]), 5)]),
+            by_list: BTreeMap::from([(vec![1, 2], 6)]),
+            by_pair: BTreeMap::from([((3, Blob(vec![4])), 7)]),
+        }
+    }
+
+    /// C# that looks up each key of `keyed()` with a new key of equal
+    /// content.
+    pub const CSHARP_SET_CHECKS: &str = r#"
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+void CheckSets(Keyed sets, string source)
+{
+    Check(sets.Blobs.Count == 2, $"{source}: set of bytes has {sets.Blobs.Count} items");
+    Check(sets.Blobs.Contains(new byte[] { 1, 2 }), $"{source}: set of bytes does not contain equal bytes");
+    Check(!sets.Blobs.Contains(new byte[] { 1 }), $"{source}: set of bytes contains different bytes");
+    Check(sets.Lists.Contains(new ObservableCollection<uint> { 1, 2 }), $"{source}: set of lists does not contain an equal list");
+    Check(sets.Pairs.Contains((3, new byte[] { 4 })), $"{source}: set of tuples does not contain an equal tuple");
+
+    // Each set has a comparer that is equal to the element comparer of
+    // `StructuralEquality.Set`, so that comparer uses the set directly.
+    Check(sets.Blobs.Comparer.Equals(Facet.Runtime.Serde.StructuralEquality.Bytes),
+        $"{source}: set of bytes has another comparer");
+    Check(sets.Lists.Comparer.Equals(Facet.Runtime.Serde.StructuralEquality.List(EqualityComparer<uint>.Default)),
+        $"{source}: set of lists has another comparer");
+    Check(sets.Pairs.Comparer.Equals(Facet.Runtime.Serde.StructuralEquality.Tuple(
+            EqualityComparer<byte>.Default, Facet.Runtime.Serde.StructuralEquality.Bytes)),
+        $"{source}: set of tuples has another comparer");
+}
+
+void ThrowIfFailed()
+{
+    if (failures.Count > 0)
+        throw new Exception($"{failures.Count} lookups failed:\n" + string.Join("\n", failures));
+}
+"#;
+}
+
+/// Two variant records with equal content are equal and have equal hashes,
+/// when they are built separately and when they are decoded from Bincode and
+/// JSON. Two with different content are not equal (#347).
+#[test]
+fn test_csharp_runtime_on_variant_records_with_deep_fields() {
+    use deep_equality_fixture::{CSHARP_SAMPLES, Deep, samples};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Deep).unwrap())
+        .unwrap();
+
+    let bincode_inputs = samples()
+        .iter()
+        .map(|sample| quote_bytes(&bincode::serialize(sample).unwrap()))
+        .collect::<Vec<_>>()
+        .join(",\n    ");
+    let json_inputs = samples()
+        .iter()
+        .map(|sample| serde_json::to_string(sample).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using Example;
+{CSHARP_SAMPLES}
+var built = Build(false);
+var again = Build(true);
+var other = Other();
+var fromBincode = new byte[][]
+{{
+    {bincode_inputs}
+}}.Select(Deep.BincodeDeserialize).ToArray();
+var fromJson = File.ReadAllLines("input.json").Select(Deep.JsonDeserialize).ToArray();
+
+if (built.Length != other.Length || built.Length != fromBincode.Length || built.Length != fromJson.Length)
+    throw new Exception("the C# and Rust samples have different lengths");
+
+for (var i = 0; i < built.Length; i++)
+{{
+    CheckEqual(built[i], built[i], "the same value");
+    CheckEqual(built[i], again[i], "a value with equal content");
+    CheckEqual(fromBincode[i], built[i], "the Bincode value");
+    CheckEqual(fromJson[i], built[i], "the JSON value");
+    Check(!built[i].Equals(other[i]), $"{{built[i].GetType().Name}}: a value with different content is Equals");
+    Check(built[i] != other[i], $"{{built[i].GetType().Name}}: a value with different content is ==");
+}}
+
+ThrowIfFailed();
+Console.WriteLine("Deep equality of variant records: PASSED");
+"#
+        ),
+        json_inputs.as_bytes(),
+    );
+}
+
+/// The `HashSet`s and `Dictionary`s that the Bincode deserializer makes find
+/// a `byte[]`, list or tuple key by its content (#347).
+#[test]
+fn test_csharp_bincode_runtime_on_sets_and_maps_with_deep_keys() {
+    use deep_equality_fixture::{CSHARP_SET_CHECKS, Indexed, indexed};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Indexed).unwrap())
+        .unwrap();
+
+    let reference = bincode::serialize(&indexed()).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Example;
+{CSHARP_SET_CHECKS}
+byte[] input = {bytes};
+var value = Indexed.BincodeDeserialize(input);
+CheckSets(value.Sets, "Bincode");
+
+Check(value.ByBlob.TryGetValue(new byte[] {{ 1, 2 }}, out var byBlob) && byBlob == 5, "map by bytes does not find equal bytes");
+Check(!value.ByBlob.ContainsKey(new byte[] {{ 1 }}), "map by bytes finds different bytes");
+Check(value.ByList.TryGetValue(new ObservableCollection<uint> {{ 1, 2 }}, out var byList) && byList == 6, "map by lists does not find an equal list");
+Check(value.ByPair.TryGetValue((3, new byte[] {{ 4 }}), out var byPair) && byPair == 7, "map by tuples does not find an equal tuple");
+
+ThrowIfFailed();
+Console.WriteLine("Bincode sets and maps with deep keys: PASSED");
+"#,
+            bytes = quote_bytes(&reference),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// The `HashSet`s that the JSON deserializer makes find a `byte[]`, list or
+/// tuple element by its content (#347). `serde_json` cannot write a map whose
+/// keys are not strings, so this test has no maps.
+#[test]
+fn test_csharp_json_runtime_on_sets_with_deep_elements() {
+    use deep_equality_fixture::{CSHARP_SET_CHECKS, Keyed, keyed};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Keyed).unwrap())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&keyed()).unwrap();
+
+    run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using Example;
+{CSHARP_SET_CHECKS}
+var value = Keyed.JsonDeserialize(File.ReadAllText("input.json"));
+CheckSets(value, "JSON");
+
+ThrowIfFailed();
+Console.WriteLine("JSON sets with deep elements: PASSED");
+"#
+        ),
+        &reference,
+    );
+}
+
+/// `StructuralEquality` compares a set or a map that the user makes with the
+/// default comparer by content, also when the set holds two arrays with equal
+/// bytes. A variant field whose type is a generated class still compares by
+/// identity, because a class compares by reference (#350).
+#[test]
+fn test_csharp_structural_equality_on_user_sets_and_class_fields() {
+    #[derive(Facet)]
+    struct Inner {
+        value: u32,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Shell {
+        Held(Inner),
+        HeldList(Vec<Inner>),
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .generate(&reflect!(Shell).unwrap())
+        .unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using Example;
+using Facet.Runtime.Serde;
+
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+// Sets of bytes that the user makes, with the default comparer.
+var left = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 3 } };
+var right = new HashSet<byte[]> { new byte[] { 3 }, new byte[] { 1, 2 } };
+var twice = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 1, 2 }, new byte[] { 3 } };
+var different = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 4 } };
+var sets = StructuralEquality.Set(StructuralEquality.Bytes);
+Check(!left.SetEquals(right), "the default comparer finds bytes by content");
+Check(sets.Equals(left, right), "sets with equal bytes are not equal");
+Check(sets.GetHashCode(left) == sets.GetHashCode(right), "sets with equal bytes have different hashes");
+Check(sets.Equals(left, twice), "a set that holds equal bytes twice is not equal");
+Check(sets.GetHashCode(left) == sets.GetHashCode(twice), "a set that holds equal bytes twice has a different hash");
+Check(!sets.Equals(left, different), "sets with different bytes are equal");
+Check(new HashSet<byte[]>(StructuralEquality.Bytes) { new byte[] { 1, 2 } }.Contains(new byte[] { 1, 2 }),
+    "a set with the Bytes comparer does not find equal bytes");
+
+// A map by bytes that the user makes, with the default comparer.
+var maps = StructuralEquality.Map(StructuralEquality.Bytes, EqualityComparer<int>.Default);
+var byBytes = new Dictionary<byte[], int> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 2 };
+var byEqualBytes = new Dictionary<byte[], int> { [new byte[] { 2 }] = 2, [new byte[] { 1 }] = 1 };
+Check(maps.Equals(byBytes, byEqualBytes), "maps with equal entries are not equal");
+Check(maps.GetHashCode(byBytes) == maps.GetHashCode(byEqualBytes), "maps with equal entries have different hashes");
+Check(!maps.Equals(byBytes, new Dictionary<byte[], int> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 3 }),
+    "maps with different values are equal");
+
+// A class compares by reference, so a variant with a class field compares
+// that field by identity.
+var inner = new Inner { Value = 1 };
+var equalInner = new Inner { Value = 1 };
+Check(new Shell.Held(inner).Equals(new Shell.Held(inner)), "the same class instance is not equal");
+Check(!new Shell.Held(inner).Equals(new Shell.Held(equalInner)), "a class with equal content is equal");
+Check(new Shell.HeldList(new ObservableCollection<Inner> { inner }).Equals(new Shell.HeldList(new ObservableCollection<Inner> { inner })),
+    "lists of the same class instance are not equal");
+Check(!new Shell.HeldList(new ObservableCollection<Inner> { inner }).Equals(new Shell.HeldList(new ObservableCollection<Inner> { equalInner })),
+    "lists of classes with equal content are equal");
+
+if (failures.Count > 0)
+    throw new Exception($"{failures.Count} checks failed:\n" + string.Join("\n", failures));
+Console.WriteLine("Structural equality on user sets and class fields: PASSED");
+"#,
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// The C# program of
+/// [`test_csharp_structural_equality_fast_path_on_sets_and_maps`]. A
+/// comparison that uses a set or a dictionary directly allocates nothing, and
+/// a comparison that copies one allocates, so the program measures the bytes
+/// that each comparison allocates.
+const FAST_PATH_PROGRAM: &str = r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using Facet.Runtime.Serde;
+
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+// The bytes that `action` allocates, after one call to warm it up.
+long Allocated(Action action)
+{
+    action();
+    var before = GC.GetAllocatedBytesForCurrentThread();
+    action();
+    return GC.GetAllocatedBytesForCurrentThread() - before;
+}
+
+// Comparers that factories make with equal arguments are equal.
+var bytes = StructuralEquality.Bytes;
+var uints = EqualityComparer<uint>.Default;
+Check(StructuralEquality.List(bytes).Equals(StructuralEquality.List(bytes)), "List comparers are not equal");
+Check(StructuralEquality.List(bytes).GetHashCode() == StructuralEquality.List(bytes).GetHashCode(), "List comparers have different hashes");
+Check(StructuralEquality.Array(uints).Equals(StructuralEquality.Array(uints)), "Array comparers are not equal");
+Check(StructuralEquality.Set(bytes).Equals(StructuralEquality.Set(bytes)), "Set comparers are not equal");
+Check(StructuralEquality.Map(bytes, uints).Equals(StructuralEquality.Map(bytes, uints)), "Map comparers are not equal");
+Check(StructuralEquality.Nullable(StructuralEquality.Tuple(bytes, uints)).Equals(StructuralEquality.Nullable(StructuralEquality.Tuple(bytes, uints))),
+    "Nullable comparers are not equal");
+Check(StructuralEquality.NullableRef(bytes).Equals(StructuralEquality.NullableRef(bytes)), "NullableRef comparers are not equal");
+Check(StructuralEquality.Tuple(bytes, uints).Equals(StructuralEquality.Tuple(bytes, uints)), "Tuple comparers are not equal");
+Check(StructuralEquality.Tuple(bytes, uints).GetHashCode() == StructuralEquality.Tuple(bytes, uints).GetHashCode(),
+    "Tuple comparers have different hashes");
+Check(StructuralEquality.Tuple(uints, uints, uints, uints, uints, uints, uints, StructuralEquality.Tuple(bytes))
+        .Equals(StructuralEquality.Tuple(uints, uints, uints, uints, uints, uints, uints, StructuralEquality.Tuple(bytes))),
+    "Tuple comparers of eight elements are not equal");
+Check(!StructuralEquality.List(bytes).Equals(StructuralEquality.List(EqualityComparer<byte[]>.Default)),
+    "List comparers with different element comparers are equal");
+Check(!StructuralEquality.Tuple(bytes, uints).Equals(StructuralEquality.Tuple(EqualityComparer<byte[]>.Default, uints)),
+    "Tuple comparers with different element comparers are equal");
+
+// Sets of bytes: with the element comparer (fast), with the default comparer
+// and bytes of equal content twice (slow), and one of each.
+var sets = StructuralEquality.Set(bytes);
+var fast = new HashSet<byte[]>(bytes) { new byte[] { 1, 2 }, new byte[] { 3 } };
+var fastAgain = new HashSet<byte[]>(bytes) { new byte[] { 3 }, new byte[] { 1, 2 } };
+var slow = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 1, 2 }, new byte[] { 3 } };
+var slowAgain = new HashSet<byte[]> { new byte[] { 3 }, new byte[] { 1, 2 } };
+var fastOther = new HashSet<byte[]>(bytes) { new byte[] { 1, 2 }, new byte[] { 4 } };
+var slowOther = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 4 } };
+foreach (var (a, b, what) in new[] { (fast, fastAgain, "fast"), (slow, slowAgain, "slow"), (fast, slow, "mixed"), (slow, fast, "mixed, reversed") })
+{
+    Check(sets.Equals(a, b), $"{what} sets with equal bytes are not equal");
+    Check(sets.GetHashCode(a) == sets.GetHashCode(b), $"{what} sets with equal bytes have different hashes");
+}
+foreach (var (a, b, what) in new[] { (fast, fastOther, "fast"), (slow, slowOther, "slow"), (fast, slowOther, "mixed"), (slow, fastOther, "mixed, reversed") })
+{
+    Check(!sets.Equals(a, b), $"{what} sets with different bytes are equal");
+}
+var sizes = new HashSet<byte[]>(bytes) { new byte[] { 1, 2 } };
+Check(!sets.Equals(fast, sizes) && !sets.Equals(sizes, slow), "sets of different sizes are equal");
+
+// A set that uses an equal comparer, not the same instance, uses the fast
+// path, as a set that a deserializer makes does.
+var lists = StructuralEquality.Set(StructuralEquality.List(bytes));
+var listsLeft = new HashSet<ObservableCollection<byte[]>>(StructuralEquality.List(bytes)) { new() { new byte[] { 1 } } };
+var listsRight = new HashSet<ObservableCollection<byte[]>>(StructuralEquality.List(bytes)) { new() { new byte[] { 1 } } };
+Check(lists.Equals(listsLeft, listsRight), "sets of lists with equal comparers are not equal");
+Check(Allocated(() => lists.Equals(listsLeft, listsRight)) == 0, "sets with equal comparers are copied");
+Check(Allocated(() => lists.GetHashCode(listsLeft)) == 0, "the hash of a set with an equal comparer copies it");
+
+Check(Allocated(() => sets.Equals(fast, fastAgain)) == 0, "Equals copies sets that use the element comparer");
+Check(Allocated(() => sets.GetHashCode(fast)) == 0, "GetHashCode copies a set that uses the element comparer");
+Check(Allocated(() => sets.Equals(slow, slowAgain)) > 0, "Equals does not copy sets that use another comparer");
+
+// The default comparer of a set of numbers is the comparer that the
+// generated code gives it. The default comparer of a set of strings is not
+// always `EqualityComparer<string>.Default`, so only its result is checked.
+var strings = StructuralEquality.Set(EqualityComparer<string>.Default);
+var stringsLeft = new HashSet<string> { "a", "b" };
+var stringsRight = new HashSet<string> { "b", "a" };
+Check(strings.Equals(stringsLeft, stringsRight), "sets of strings are not equal");
+var numbers = StructuralEquality.Set(uints);
+var numbersLeft = new HashSet<uint> { 1, 2 };
+var numbersRight = new HashSet<uint> { 2, 1 };
+Check(numbers.Equals(numbersLeft, numbersRight), "sets of numbers are not equal");
+Check(Allocated(() => numbers.Equals(numbersLeft, numbersRight)) == 0, "sets of numbers with the default comparer are copied");
+
+// Maps by bytes: fast, slow (bytes of equal content twice, where the first
+// entry counts), and one of each.
+var maps = StructuralEquality.Map(bytes, uints);
+var fastMap = new Dictionary<byte[], uint>(bytes) { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 2 };
+var fastMapAgain = new Dictionary<byte[], uint>(bytes) { [new byte[] { 2 }] = 2, [new byte[] { 1 }] = 1 };
+var slowMap = new Dictionary<byte[], uint> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 2, [new byte[] { 1 }] = 9 };
+var slowMapAgain = new Dictionary<byte[], uint> { [new byte[] { 2 }] = 2, [new byte[] { 1 }] = 1 };
+var fastMapOther = new Dictionary<byte[], uint>(bytes) { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 3 };
+var slowMapOther = new Dictionary<byte[], uint> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 3 };
+foreach (var (a, b, what) in new[] { (fastMap, fastMapAgain, "fast"), (slowMap, slowMapAgain, "slow"), (fastMap, slowMap, "mixed"), (slowMap, fastMap, "mixed, reversed") })
+{
+    Check(maps.Equals(a, b), $"{what} maps with equal entries are not equal");
+    Check(maps.GetHashCode(a) == maps.GetHashCode(b), $"{what} maps with equal entries have different hashes");
+}
+foreach (var (a, b, what) in new[] { (fastMap, fastMapOther, "fast"), (slowMap, slowMapOther, "slow"), (fastMap, slowMapOther, "mixed"), (slowMap, fastMapOther, "mixed, reversed") })
+{
+    Check(!maps.Equals(a, b), $"{what} maps with different values are equal");
+}
+Check(Allocated(() => maps.Equals(fastMap, fastMapAgain)) == 0, "Equals copies maps that use the key comparer");
+Check(Allocated(() => maps.GetHashCode(fastMap)) == 0, "GetHashCode copies a map that uses the key comparer");
+Check(Allocated(() => maps.Equals(slowMap, slowMapAgain)) > 0, "Equals does not copy maps that use another comparer");
+
+var byName = StructuralEquality.Map(EqualityComparer<string>.Default, StructuralEquality.Bytes);
+var byNameLeft = new Dictionary<string, byte[]> { ["a"] = new byte[] { 1 } };
+var byNameRight = new Dictionary<string, byte[]> { ["a"] = new byte[] { 1 } };
+Check(byName.Equals(byNameLeft, byNameRight), "maps by strings are not equal");
+
+if (failures.Count > 0)
+    throw new Exception($"{failures.Count} checks failed:\n" + string.Join("\n", failures));
+Console.WriteLine("Structural equality fast path on sets and maps: PASSED");
+"#;
+
+/// `StructuralEquality.Set` and `Map` use a set or a dictionary directly when
+/// its comparer is equal to the element or key comparer, and copy it
+/// otherwise. Both paths, and a pair with one of each, give the same result.
+/// Two comparers that a factory makes with equal arguments are equal, so a
+/// set that a deserializer makes with a new comparer uses the fast path (#347).
+#[test]
+fn test_csharp_structural_equality_fast_path_on_sets_and_maps() {
+    #[derive(Facet)]
+    struct Anchor {
+        value: u32,
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .generate(&reflect!(Anchor).unwrap())
+        .unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(dir.join("Program.cs"), FAST_PATH_PROGRAM).unwrap();
+
+    dotnet_run(&dir);
+}

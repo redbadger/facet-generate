@@ -38,10 +38,14 @@ public static class FacetHelpers
         return list;
     }
 
-    public static HashSet<T> DeserializeSet<T>(IDeserializer deserializer, Func<IDeserializer, T> deserializeElement)
+    /// <summary>
+    /// Reads a set. The set uses <paramref name="comparer"/>, or the default
+    /// comparer when it is null.
+    /// </summary>
+    public static HashSet<T> DeserializeSet<T>(IDeserializer deserializer, Func<IDeserializer, T> deserializeElement, IEqualityComparer<T>? comparer = null)
     {
         var len = deserializer.DeserializeLen();
-        var set = new HashSet<T>();
+        var set = new HashSet<T>(comparer);
         for (ulong i = 0; i < len; i++)
         {
             set.Add(deserializeElement(deserializer));
@@ -59,10 +63,15 @@ public static class FacetHelpers
         }
     }
 
-    public static Dictionary<K, V> DeserializeMap<K, V>(IDeserializer deserializer, Func<IDeserializer, K> deserializeKey, Func<IDeserializer, V> deserializeValue)
+    /// <summary>
+    /// Reads a map. The dictionary uses <paramref name="comparer"/> for its
+    /// keys, or the default comparer when it is null.
+    /// </summary>
+    public static Dictionary<K, V> DeserializeMap<K, V>(IDeserializer deserializer, Func<IDeserializer, K> deserializeKey, Func<IDeserializer, V> deserializeValue, IEqualityComparer<K>? comparer = null)
+        where K : notnull
     {
         var len = deserializer.DeserializeLen();
-        var map = new Dictionary<K, V>();
+        var map = new Dictionary<K, V>(comparer);
         for (ulong i = 0; i < len; i++)
         {
             map.Add(deserializeKey(deserializer), deserializeValue(deserializer));
