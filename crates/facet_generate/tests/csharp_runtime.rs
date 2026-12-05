@@ -2802,3 +2802,343 @@ Console.WriteLine("JSON:" + built.JsonSerialize());
         assert_eq!(actual, expected, "{output}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Deep equality (#347).
+//
+// A variant record compares a `byte[]`, a collection, an array or a tuple
+// that holds one by reference. A `HashSet` or `Dictionary` that a
+// deserializer makes uses the default comparer, so it finds a `byte[]` or
+// collection key by reference too. These tests show that.
+// ---------------------------------------------------------------------------
+
+mod deep_equality_fixture {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use facet::Facet;
+    use facet_generate as fg;
+    use serde::Serialize;
+
+    /// Bytes. C# declares this wrapper as `byte[]` (#341).
+    #[derive(Facet, Serialize, Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
+    #[facet(transparent)]
+    #[serde(transparent)]
+    pub struct Blob(#[facet(fg::bytes)] pub Vec<u8>);
+
+    /// One variant for each field type that a record compares by reference.
+    /// `Plain` has no such field, so it compares by content now.
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Deep {
+        Raw {
+            #[facet(fg::bytes)]
+            data: Vec<u8>,
+        },
+        Wrapped(Blob),
+        Items(Vec<u32>),
+        Members(BTreeSet<u32>),
+        Entries(BTreeMap<String, Blob>),
+        MaybeRaw(Option<Blob>),
+        Pair((u8, Blob)),
+        Long((u8, u8, u8, u8, u8, u8, u8, u8, Blob)),
+        Fixed([u16; 3]),
+        Plain {
+            id: u32,
+            name: String,
+        },
+    }
+
+    /// The values that the C# side builds in `Build()`, in the same order.
+    pub fn samples() -> Vec<Deep> {
+        vec![
+            Deep::Raw {
+                data: vec![1, 2, 255],
+            },
+            Deep::Wrapped(Blob(vec![3, 4])),
+            Deep::Items(vec![1, 2]),
+            Deep::Members(BTreeSet::from([1, 2])),
+            Deep::Entries(BTreeMap::from([
+                ("a".to_string(), Blob(vec![7])),
+                ("b".to_string(), Blob(vec![8])),
+            ])),
+            Deep::MaybeRaw(Some(Blob(vec![128]))),
+            Deep::Pair((3, Blob(vec![4]))),
+            Deep::Long((1, 2, 3, 4, 5, 6, 7, 8, Blob(vec![9]))),
+            Deep::Fixed([1, 2, 3]),
+            Deep::Plain {
+                id: 1,
+                name: "one".to_string(),
+            },
+        ]
+    }
+
+    /// C# that builds the samples twice with new arrays and collections
+    /// (`Build`, with the set and map items in a different order), and a
+    /// value with different content for each (`Other`).
+    pub const CSHARP_SAMPLES: &str = r#"
+static Deep[] Build(bool reversed) => new Deep[]
+{
+    new Deep.Raw(new byte[] { 1, 2, 255 }),
+    new Deep.Wrapped(new byte[] { 3, 4 }),
+    new Deep.Items(new ObservableCollection<uint> { 1, 2 }),
+    new Deep.Members(reversed ? new HashSet<uint> { 2, 1 } : new HashSet<uint> { 1, 2 }),
+    new Deep.Entries(reversed
+        ? new Dictionary<string, byte[]> { ["b"] = new byte[] { 8 }, ["a"] = new byte[] { 7 } }
+        : new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 8 } }),
+    new Deep.MaybeRaw(new byte[] { 128 }),
+    new Deep.Pair((3, new byte[] { 4 })),
+    new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 9 })),
+    new Deep.Fixed(new ushort[] { 1, 2, 3 }),
+    new Deep.Plain(1, "one"),
+};
+
+static Deep[] Other() => new Deep[]
+{
+    new Deep.Raw(new byte[] { 1, 2, 254 }),
+    new Deep.Wrapped(new byte[] { 3 }),
+    new Deep.Items(new ObservableCollection<uint> { 2, 1 }),
+    new Deep.Members(new HashSet<uint> { 1, 3 }),
+    new Deep.Entries(new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 9 } }),
+    new Deep.MaybeRaw(null),
+    new Deep.Pair((3, new byte[] { 5 })),
+    new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 10 })),
+    new Deep.Fixed(new ushort[] { 1, 2, 4 }),
+    new Deep.Plain(2, "one"),
+};
+
+// Each check that fails adds a line, so that one run shows every case.
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+void CheckEqual(Deep a, Deep b, string what)
+{
+    var name = a.GetType().Name;
+    Check(a.Equals(b), $"{name}: {what} is not Equals");
+    Check(a == b, $"{name}: {what} is not ==");
+    Check(a.GetHashCode() == b.GetHashCode(), $"{name}: {what} has a different hash");
+}
+
+void ThrowIfFailed()
+{
+    if (failures.Count > 0)
+        throw new Exception($"{failures.Count} deep equality checks failed:\n" + string.Join("\n", failures));
+}
+"#;
+
+    /// Sets and maps with keys that C# declares as `byte[]`, a collection
+    /// or a tuple that holds `byte[]`.
+    #[derive(Facet, Serialize)]
+    pub struct Keyed {
+        pub blobs: BTreeSet<Blob>,
+        pub lists: BTreeSet<Vec<u32>>,
+        pub pairs: BTreeSet<(u8, Blob)>,
+    }
+
+    /// Maps by the same keys. `serde_json` writes only string map keys, so
+    /// only Bincode uses this type.
+    #[derive(Facet, Serialize)]
+    pub struct Indexed {
+        pub sets: Keyed,
+        pub by_blob: BTreeMap<Blob, u32>,
+        pub by_list: BTreeMap<Vec<u32>, u32>,
+        pub by_pair: BTreeMap<(u8, Blob), u32>,
+    }
+
+    pub fn keyed() -> Keyed {
+        Keyed {
+            blobs: BTreeSet::from([Blob(vec![1, 2]), Blob(vec![3])]),
+            lists: BTreeSet::from([vec![1, 2], vec![3]]),
+            pairs: BTreeSet::from([(3, Blob(vec![4]))]),
+        }
+    }
+
+    pub fn indexed() -> Indexed {
+        Indexed {
+            sets: keyed(),
+            by_blob: BTreeMap::from([(Blob(vec![1, 2]), 5)]),
+            by_list: BTreeMap::from([(vec![1, 2], 6)]),
+            by_pair: BTreeMap::from([((3, Blob(vec![4])), 7)]),
+        }
+    }
+
+    /// C# that looks up each key of `keyed()` with a new key of equal
+    /// content.
+    pub const CSHARP_SET_CHECKS: &str = r#"
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+void CheckSets(Keyed sets, string source)
+{
+    Check(sets.Blobs.Count == 2, $"{source}: set of bytes has {sets.Blobs.Count} items");
+    Check(sets.Blobs.Contains(new byte[] { 1, 2 }), $"{source}: set of bytes does not contain equal bytes");
+    Check(!sets.Blobs.Contains(new byte[] { 1 }), $"{source}: set of bytes contains different bytes");
+    Check(sets.Lists.Contains(new ObservableCollection<uint> { 1, 2 }), $"{source}: set of lists does not contain an equal list");
+    Check(sets.Pairs.Contains((3, new byte[] { 4 })), $"{source}: set of tuples does not contain an equal tuple");
+}
+
+void ThrowIfFailed()
+{
+    if (failures.Count > 0)
+        throw new Exception($"{failures.Count} lookups failed:\n" + string.Join("\n", failures));
+}
+"#;
+}
+
+/// Two variant records with equal content are equal and have equal hashes,
+/// when they are built separately and when they are decoded from Bincode and
+/// JSON. Two with different content are not equal (#347).
+#[test]
+#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
+fn test_csharp_runtime_on_variant_records_with_deep_fields() {
+    use deep_equality_fixture::{CSHARP_SAMPLES, Deep, samples};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Deep).unwrap())
+        .unwrap();
+
+    let bincode_inputs = samples()
+        .iter()
+        .map(|sample| quote_bytes(&bincode::serialize(sample).unwrap()))
+        .collect::<Vec<_>>()
+        .join(",\n    ");
+    let json_inputs = samples()
+        .iter()
+        .map(|sample| serde_json::to_string(sample).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using Example;
+{CSHARP_SAMPLES}
+var built = Build(false);
+var again = Build(true);
+var other = Other();
+var fromBincode = new byte[][]
+{{
+    {bincode_inputs}
+}}.Select(Deep.BincodeDeserialize).ToArray();
+var fromJson = File.ReadAllLines("input.json").Select(Deep.JsonDeserialize).ToArray();
+
+if (built.Length != other.Length || built.Length != fromBincode.Length || built.Length != fromJson.Length)
+    throw new Exception("the C# and Rust samples have different lengths");
+
+for (var i = 0; i < built.Length; i++)
+{{
+    CheckEqual(built[i], built[i], "the same value");
+    CheckEqual(built[i], again[i], "a value with equal content");
+    CheckEqual(fromBincode[i], built[i], "the Bincode value");
+    CheckEqual(fromJson[i], built[i], "the JSON value");
+    Check(!built[i].Equals(other[i]), $"{{built[i].GetType().Name}}: a value with different content is Equals");
+    Check(built[i] != other[i], $"{{built[i].GetType().Name}}: a value with different content is ==");
+}}
+
+ThrowIfFailed();
+Console.WriteLine("Deep equality of variant records: PASSED");
+"#
+        ),
+        json_inputs.as_bytes(),
+    );
+}
+
+/// The `HashSet`s and `Dictionary`s that the Bincode deserializer makes find
+/// a `byte[]`, list or tuple key by its content (#347).
+#[test]
+#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
+fn test_csharp_bincode_runtime_on_sets_and_maps_with_deep_keys() {
+    use deep_equality_fixture::{CSHARP_SET_CHECKS, Indexed, indexed};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Indexed).unwrap())
+        .unwrap();
+
+    let reference = bincode::serialize(&indexed()).unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Example;
+{CSHARP_SET_CHECKS}
+byte[] input = {bytes};
+var value = Indexed.BincodeDeserialize(input);
+CheckSets(value.Sets, "Bincode");
+
+Check(value.ByBlob.TryGetValue(new byte[] {{ 1, 2 }}, out var byBlob) && byBlob == 5, "map by bytes does not find equal bytes");
+Check(!value.ByBlob.ContainsKey(new byte[] {{ 1 }}), "map by bytes finds different bytes");
+Check(value.ByList.TryGetValue(new ObservableCollection<uint> {{ 1, 2 }}, out var byList) && byList == 6, "map by lists does not find an equal list");
+Check(value.ByPair.TryGetValue((3, new byte[] {{ 4 }}), out var byPair) && byPair == 7, "map by tuples does not find an equal tuple");
+
+ThrowIfFailed();
+Console.WriteLine("Bincode sets and maps with deep keys: PASSED");
+"#,
+            bytes = quote_bytes(&reference),
+        ),
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
+}
+
+/// The `HashSet`s that the JSON deserializer makes find a `byte[]`, list or
+/// tuple element by its content (#347). `serde_json` cannot write a map whose
+/// keys are not strings, so this test has no maps.
+#[test]
+#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
+fn test_csharp_json_runtime_on_sets_with_deep_elements() {
+    use deep_equality_fixture::{CSHARP_SET_CHECKS, Keyed, keyed};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Keyed).unwrap())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&keyed()).unwrap();
+
+    run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using Example;
+{CSHARP_SET_CHECKS}
+var value = Keyed.JsonDeserialize(File.ReadAllText("input.json"));
+CheckSets(value, "JSON");
+
+ThrowIfFailed();
+Console.WriteLine("JSON sets with deep elements: PASSED");
+"#
+        ),
+        &reference,
+    );
+}
