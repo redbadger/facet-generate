@@ -16,7 +16,9 @@ use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines},
-    kotlin::{Kotlin, enum_constant_name, field_name, naming, variant_class_name},
+    kotlin::{
+        Kotlin, enum_constant_name, field_name, naming, serde_runtime_files, variant_class_name,
+    },
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
 };
@@ -852,18 +854,10 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// Returns the serde and bincode Kotlin runtime sources to be written
     /// into the output directory alongside the generated code.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        static SERDE: include_dir::Dir<'static> =
-            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/kotlin/com/novi/serde");
         static BINCODE: include_dir::Dir<'static> =
             include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/kotlin/com/novi/bincode");
 
-        let mut files: Vec<RuntimeFile> = SERDE
-            .files()
-            .map(|f| RuntimeFile {
-                relative_path: format!("com/novi/serde/{}", f.path().display()),
-                contents: f.contents().to_vec(),
-            })
-            .collect();
+        let mut files = serde_runtime_files();
         files.extend(BINCODE.files().map(|f| RuntimeFile {
             relative_path: format!("com/novi/bincode/{}", f.path().display()),
             contents: f.contents().to_vec(),

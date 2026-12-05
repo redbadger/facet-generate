@@ -47,6 +47,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature,
     csharp::{
         CSharp, is_value_type, naming, needs_deep_equality, render_comparer, render_type_hiding,
+        serde_runtime_files,
     },
     indent::{IndentWrite, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
@@ -76,33 +77,8 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
     /// Returns the core, serde, and JSON C# runtime sources to be written
     /// into the output directory alongside the generated code.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        vec![
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/Unit.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/core/Unit.cs").to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/ISerializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/ISerializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/IDeserializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/IDeserializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/DeserializationError.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/serde/DeserializationError.cs"
-                )
-                .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/SerializationError.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/SerializationError.cs")
-                    .to_vec(),
-            },
+        let mut files = serde_runtime_files();
+        files.extend([
             RuntimeFile {
                 relative_path: "Facet/Runtime/Json/JsonSerde.cs".to_string(),
                 contents: include_bytes!("../csharp/installer/runtime/json/JsonSerde.cs").to_vec(),
@@ -111,7 +87,8 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
                 relative_path: "Facet/Runtime/Json/FacetJson.cs".to_string(),
                 contents: include_bytes!("../csharp/installer/runtime/json/FacetJson.cs").to_vec(),
             },
-        ]
+        ]);
+        files
     }
 
     /// Returns `using` directives for JSON support.

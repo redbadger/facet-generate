@@ -31,7 +31,8 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     csharp::{
-        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer, unwrap_single,
+        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer,
+        serde_runtime_files, unwrap_single,
     },
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
@@ -145,33 +146,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Returns the core, serde, and bincode C# runtime sources to be written
     /// into the output directory alongside the generated code.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        vec![
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/Unit.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/core/Unit.cs").to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/ISerializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/ISerializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/IDeserializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/IDeserializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/DeserializationError.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/serde/DeserializationError.cs"
-                )
-                .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/SerializationError.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/SerializationError.cs")
-                    .to_vec(),
-            },
+        let mut files = serde_runtime_files();
+        files.extend([
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/BincodeSerializer.cs".to_string(),
                 contents: include_bytes!(
@@ -205,7 +181,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                 contents: include_bytes!("../csharp/installer/runtime/bincode/FacetHelpers.cs")
                     .to_vec(),
             },
-        ]
+        ]);
+        files
     }
 
     /// Returns `using` directives needed for bincode support.
