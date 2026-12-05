@@ -294,6 +294,40 @@ the global through `globalThis`, such as `globalThis.Map<K, V>`.
 - **Bytes.** A field marked `#[facet(fg::bytes)]` becomes `bytes`, a
   `Uint8Array`.
 
+## Equality
+
+Rust compares a `Vec<u8>`, a struct, an enum, a tuple and an array by content.
+TypeScript compares a `Uint8Array`, a class instance, an object and an array by
+reference. The generated code adds no equality method.
+
+- **Map keys.** A Rust map becomes a JavaScript `Map<K, V>`. A `Map` compares
+  keys with `SameValueZero`. So `get` and `has` find a `string`, `number`,
+  `bigint` or `boolean` key by value. A `Uuid` is a `string`, so it is found by
+  value too.
+- **Keys that are objects.** `get` and `has` find a `Uint8Array` (`bytes`)
+  key, a struct, an enum value, a tuple or a fixed-size array key only by
+  reference. A new key with equal content does not find the entry. To find it,
+  iterate over `entries()` and compare each key by content.
+- **Deserialization.** The Bincode and JSON deserializers are not affected.
+  Rust map keys are unique, and each read makes new key objects.
+- **Sets.** A Rust set becomes `Seq<T>`, an array, not a JavaScript `Set`. So
+  it has no lookup by key. The array keeps the elements in the order that Rust
+  writes them.
+- **Fields.** A generated class has no `equals` method. To compare two values,
+  or two `Uint8Array` fields, use your own comparison by content.
+
+**TypeScript**
+```ts
+const names = new Map<Uint8Array, string>([[new Uint8Array([1, 2]), "a"]]);
+names.get(new Uint8Array([1, 2])); // undefined
+
+// Find the entry by content.
+const key = new Uint8Array([1, 2]);
+const found = [...names.entries()].find(
+  ([k]) => k.length === key.length && k.every((b, i) => b === key[i]),
+)?.[1]; // "a"
+```
+
 The [supported types](crate::guide::supported_types) page lists what every
 Rust type becomes.
 
