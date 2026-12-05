@@ -695,7 +695,6 @@ fun main() {{
 /// bincode between Rust and the generated Kotlin. Kotlin declares the wrapper
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_bincode_runtime_on_bytes_wrappers() {
     if !kotlinc_available() {
         return;
@@ -844,7 +843,6 @@ fn test_kotlin_bincode_runtime_on_bytes_in_sets_and_map_keys() {
 /// as two equal `Vec<u8>` are in Rust. So a data class that holds `Bytes` is
 /// equal to a copy that holds the same bytes.
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_bytes_equal_by_content() {
     run_bytes_equality_main(
         r#"
@@ -864,7 +862,6 @@ fn test_kotlin_bytes_equal_by_content() {
 /// A set of `Bytes` holds each content once, and finds an element by its
 /// content, as a `BTreeSet<Vec<u8>>` does in Rust.
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_bytes_set_finds_elements_by_content() {
     run_bytes_equality_main(
         r#"
@@ -879,7 +876,6 @@ fn test_kotlin_bytes_set_finds_elements_by_content() {
 /// A map with `Bytes` keys finds a value by a key with the same content, as a
 /// `BTreeMap<Vec<u8>, _>` does in Rust.
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_bytes_map_finds_keys_by_content() {
     run_bytes_equality_main(
         r#"
@@ -1438,7 +1434,6 @@ tasks.register<JavaExec>("runMain") {
 /// spell some floats differently (`1.0E-300` for `1e-300`), and Kotlin writes
 /// a set in its own order.
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_json_runtime_round_trips_with_serde_json() {
     use json_fixture::{JsonData, KOTLIN_SAMPLE, sample};
 
@@ -1780,7 +1775,6 @@ fun main() {
 /// between `serde_json` and the generated Kotlin. Kotlin declares the wrapper
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
 #[test]
-#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_json_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{Holder, get_registry, sample};
 

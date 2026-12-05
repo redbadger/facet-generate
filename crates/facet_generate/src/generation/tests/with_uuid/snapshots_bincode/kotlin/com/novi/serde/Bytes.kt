@@ -4,17 +4,22 @@
 package com.novi.serde
 
 /**
- * Inline value class wrapper around ByteArray.
+ * A wrapper around a `ByteArray` that compares by content.
  *
- * Provides proper value semantics for `equals` and `hashCode` using
- * structural equality (contentEquals/contentHashCode) instead of
- * referential equality.
+ * A `ByteArray` compares by reference. This class compares the bytes that it
+ * holds, as Rust compares a `Vec<u8>`. Two `Bytes` with the same content are
+ * equal and have the same hash code. So a data class, a set or a map key that
+ * holds `Bytes` compares the bytes.
  *
- * As a value class, this wrapper has zero runtime overhead - it's
- * inlined at compile time and compiles down to ByteArray at runtime.
+ * Do not change the `ByteArray` after you use it in a set or as a map key.
+ * The hash code then changes, and the set or map does not find it.
  */
-@JvmInline
-value class Bytes(val content: ByteArray) {
+class Bytes(val content: ByteArray) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is Bytes && content.contentEquals(other.content))
+
+    override fun hashCode(): Int = content.contentHashCode()
+
     override fun toString(): String = content.contentToString()
 
     companion object {
@@ -25,15 +30,13 @@ value class Bytes(val content: ByteArray) {
 }
 
 /**
- * Extension function for structural equality comparison.
- * Required because value classes don't support overriding equals.
+ * Compares the content of two `Bytes`. This is the same as `==`.
  */
 fun Bytes.contentEquals(other: Bytes): Boolean =
     this.content.contentEquals(other.content)
 
 /**
- * Extension function for structural hash code.
- * Required because value classes don't support overriding hashCode.
+ * Gives the hash code of the content. This is the same as `hashCode()`.
  */
 fun Bytes.contentHashCode(): Int =
     content.contentHashCode()
