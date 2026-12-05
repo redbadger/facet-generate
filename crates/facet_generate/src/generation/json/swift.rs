@@ -136,7 +136,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
                 write_newtype_struct(w, format, &names)?;
             }
             ContainerFormat::TupleStruct(formats, _) => {
-                write_tuple_struct(w, formats, &names)?;
+                write_tuple_struct(w, name, formats, &names)?;
             }
             ContainerFormat::Struct(fields, _) => write_struct(w, name, fields, &names)?,
             ContainerFormat::Enum(variants, tagging, _) => {
@@ -593,15 +593,18 @@ fn write_decode(
         }
         Format::Tuple(formats) => {
             let nested = format!("nested{depth}");
+            let result = format!("result{depth}");
             writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            writeln!(w, "return (")?;
+            writeln!(w, "let {result}: {ty} = (")?;
             w.indent();
             for (i, format) in formats.iter().enumerate() {
                 write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
                 writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
             }
             w.unindent();
-            writeln!(w, ")")
+            writeln!(w, ")")?;
+            write_end_check(w, &nested, &ty, names)?;
+            writeln!(w, "return {result}")
         }
         Format::Map { key, value } => {
             let map_key = map_key(key, names);
@@ -664,6 +667,25 @@ fn write_decode_value(w: &mut dyn IndentWrite, ty: &str, slot: Slot) -> io::Resu
         Slot::Unkeyed(container) => write!(w, "try {container}.decode({ty}.self)"),
         Slot::Whole(coder) => write!(w, "try {coder}.singleValueContainer().decode({ty}.self)"),
     }
+}
+
+/// Writes a guard that the unkeyed container `container` has no more
+/// elements. Rust rejects an array that is too long for `label`.
+fn write_end_check(
+    w: &mut dyn IndentWrite,
+    container: &str,
+    label: &str,
+    names: &Names,
+) -> io::Result<()> {
+    write!(w, "guard {container}.isAtEnd else ")?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(
+            w,
+            "throw {}.dataCorruptedError(in: {container}, debugDescription: {})",
+            names.decoding_error,
+            string_literal(&format!("Too many elements for {label}")),
+        )
+    })
 }
 
 /// Writes a closure returning `ty`, called in place, whose body `body` writes.
@@ -741,22 +763,20 @@ fn write_newtype_struct(w: &mut dyn IndentWrite, format: &Format, names: &Names)
 /// Rust writes a tuple struct as an array.
 fn write_tuple_struct(
     w: &mut dyn IndentWrite,
+    name: &str,
     formats: &[Format],
     names: &Names,
 ) -> io::Result<()> {
     write_init_from(w, names, |w| {
-        let keyword = if formats.is_empty() {
-            "_ ="
-        } else {
-            "var container ="
-        };
-        writeln!(w, "{keyword} try decoder.unkeyedContainer()")?;
+        // With no elements to read, the container is never mutated.
+        let keyword = if formats.is_empty() { "let" } else { "var" };
+        writeln!(w, "{keyword} container = try decoder.unkeyedContainer()")?;
         for (i, format) in formats.iter().enumerate() {
             write!(w, "self.field{i} = ")?;
             write_decode(w, format, Slot::Unkeyed("container"), 0, names)?;
             writeln!(w)?;
         }
-        Ok(())
+        write_end_check(w, "container", name, names)
     })?;
     write_encode_to(w, names, |w| {
         let keyword = if formats.is_empty() {
@@ -1113,7 +1133,7 @@ fn write_external_enum(
                 let key = format!(".{case}");
                 writeln!(w, "case .{case}:")?;
                 w.indent();
-                write_payload_decode(w, variant, "container", &key, names)?;
+                write_payload_decode(w, name, variant, "container", &key, names)?;
                 w.unindent();
             }
             w.indent();
@@ -1148,8 +1168,10 @@ fn write_external_enum(
 
 /// Writes statements decoding a variant's payload from under `key` in the
 /// keyed container `container`, and assigning the variant to `self`.
+/// `name` is the name of the enum, for error messages.
 fn write_payload_decode(
     w: &mut dyn IndentWrite,
+    name: &str,
     variant: &Named<VariantFormat>,
     container: &str,
     key: &str,
@@ -1162,18 +1184,16 @@ fn write_payload_decode(
             write_decode(w, format, Slot::Keyed { container, key }, 0, names)
         }),
         VariantFormat::Tuple(formats) => {
-            let keyword = if formats.is_empty() {
-                "_ ="
-            } else {
-                "var nested ="
-            };
+            // With no elements to read, the container is never mutated.
+            let keyword = if formats.is_empty() { "let" } else { "var" };
             writeln!(
                 w,
-                "{keyword} try {container}.nestedUnkeyedContainer(forKey: {key})"
+                "{keyword} nested = try {container}.nestedUnkeyedContainer(forKey: {key})"
             )?;
             write_construct(w, variant, |w, _, format| {
                 write_decode(w, format, Slot::Unkeyed("nested"), 0, names)
-            })
+            })?;
+            write_end_check(w, "nested", &format!("{name}.{}", variant.name), names)
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
@@ -1496,7 +1516,7 @@ fn write_adjacent_enum(
             for variant in variants {
                 writeln!(w, "case {}:", string_literal(&variant.name))?;
                 w.indent();
-                write_payload_decode(w, variant, "container", &content_key, names)?;
+                write_payload_decode(w, name, variant, "container", &content_key, names)?;
                 w.unindent();
             }
             write_unknown_tag(w, name, &tag_key, "container", names)?;

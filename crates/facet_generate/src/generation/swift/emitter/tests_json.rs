@@ -170,8 +170,11 @@ fn empty_tuple_struct_and_variant() {
             }
             switch key {
             case .gone:
-                _ = try container.nestedUnkeyedContainer(forKey: .gone)
+                let nested = try container.nestedUnkeyedContainer(forKey: .gone)
                 self = .gone
+                guard nested.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested, debugDescription: "Too many elements for MyEnum.Gone")
+                }
             case .kept:
                 self = .kept(
                     try container.decode(UInt8.self, forKey: .kept)
@@ -204,7 +207,10 @@ fn empty_tuple_struct_and_variant() {
         }
 
         public init(from decoder: Decoder) throws {
-            _ = try decoder.unkeyedContainer()
+            let container = try decoder.unkeyedContainer()
+            guard container.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for Skipped")
+            }
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -230,7 +236,7 @@ fn tuple_struct() {
     struct TupleStruct(String, i32);
 
     let actual = emit!(TupleStruct as Swift with JsonPlugin).unwrap();
-    insta::assert_snapshot!(actual, @"
+    insta::assert_snapshot!(actual, @r#"
 
     /// line 1
     /// line 2
@@ -247,6 +253,9 @@ fn tuple_struct() {
             var container = try decoder.unkeyedContainer()
             self.field0 = try container.decode(String.self)
             self.field1 = try container.decode(Int32.self)
+            guard container.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for TupleStruct")
+            }
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -263,7 +272,7 @@ fn tuple_struct() {
             return try Serde.jsonDeserialize(TupleStruct.self, from: input)
         }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -433,7 +442,7 @@ fn struct_with_fields_of_user_types() {
     }
 
     let actual = emit!(Outer as Swift with JsonPlugin).unwrap();
-    insta::assert_snapshot!(actual, @"
+    insta::assert_snapshot!(actual, @r#"
 
     public struct Inner1: Hashable, Equatable, Codable {
         public var field1: String
@@ -493,6 +502,9 @@ fn struct_with_fields_of_user_types() {
             var container = try decoder.unkeyedContainer()
             self.field0 = try container.decode(String.self)
             self.field1 = try container.decode(Int32.self)
+            guard container.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for Inner3")
+            }
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -535,7 +547,7 @@ fn struct_with_fields_of_user_types() {
             return try Serde.jsonDeserialize(Outer.self, from: input)
         }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -546,7 +558,7 @@ fn struct_with_field_that_is_a_2_tuple() {
     }
 
     let actual = emit!(MyStruct as Swift with JsonPlugin).unwrap();
-    insta::assert_snapshot!(actual, @"
+    insta::assert_snapshot!(actual, @r#"
 
     public struct MyStruct: Equatable, Codable {
         public var one: (String, Int32)
@@ -563,10 +575,14 @@ fn struct_with_field_that_is_a_2_tuple() {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.one = try { () throws -> (String, Int32) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .one)
-                return (
+                let result0: (String, Int32) = (
                     try nested0.decode(String.self),
                     try nested0.decode(Int32.self)
                 )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (String, Int32)")
+                }
+                return result0
             }()
         }
 
@@ -591,7 +607,7 @@ fn struct_with_field_that_is_a_2_tuple() {
             return lhs.one == rhs.one
         }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -602,7 +618,7 @@ fn struct_with_field_that_is_a_3_tuple() {
     }
 
     let actual = emit!(MyStruct as Swift with JsonPlugin).unwrap();
-    insta::assert_snapshot!(actual, @"
+    insta::assert_snapshot!(actual, @r#"
 
     public struct MyStruct: Equatable, Codable {
         public var one: (String, Int32, UInt16)
@@ -619,11 +635,15 @@ fn struct_with_field_that_is_a_3_tuple() {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.one = try { () throws -> (String, Int32, UInt16) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .one)
-                return (
+                let result0: (String, Int32, UInt16) = (
                     try nested0.decode(String.self),
                     try nested0.decode(Int32.self),
                     try nested0.decode(UInt16.self)
                 )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (String, Int32, UInt16)")
+                }
+                return result0
             }()
         }
 
@@ -649,7 +669,7 @@ fn struct_with_field_that_is_a_3_tuple() {
             return lhs.one == rhs.one
         }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -660,7 +680,7 @@ fn struct_with_field_that_is_a_4_tuple() {
     }
 
     let actual = emit!(MyStruct as Swift with JsonPlugin).unwrap();
-    insta::assert_snapshot!(actual, @"
+    insta::assert_snapshot!(actual, @r#"
 
     public struct MyStruct: Equatable, Codable {
         public var one: (String, Int32, UInt16, Float)
@@ -677,12 +697,16 @@ fn struct_with_field_that_is_a_4_tuple() {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.one = try { () throws -> (String, Int32, UInt16, Float) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .one)
-                return (
+                let result0: (String, Int32, UInt16, Float) = (
                     try nested0.decode(String.self),
                     try nested0.decode(Int32.self),
                     try nested0.decode(UInt16.self),
                     try nested0.decode(Float.self)
                 )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (String, Int32, UInt16, Float)")
+                }
+                return result0
             }()
         }
 
@@ -709,7 +733,7 @@ fn struct_with_field_that_is_a_4_tuple() {
             return lhs.one == rhs.one
         }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -1004,6 +1028,9 @@ fn enum_with_tuple_variants() {
                     try nested.decode(String.self),
                     try nested.decode(Int32.self)
                 )
+                guard nested.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested, debugDescription: "Too many elements for MyEnum.Variant1")
+                }
             case .variant2:
                 var nested = try container.nestedUnkeyedContainer(forKey: .variant2)
                 self = .variant2(
@@ -1011,6 +1038,9 @@ fn enum_with_tuple_variants() {
                     try nested.decode(Double.self),
                     try nested.decode(UInt8.self)
                 )
+                guard nested.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested, debugDescription: "Too many elements for MyEnum.Variant2")
+                }
             }
         }
 
@@ -1160,6 +1190,9 @@ fn enum_with_mixed_variants() {
                     try nested.decode(String.self),
                     try nested.decode(Int32.self)
                 )
+                guard nested.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested, debugDescription: "Too many elements for MyEnum.Tuple")
+                }
             case .`struct`:
                 let nested = try container.nestedContainer(keyedBy: StructCodingKeys.self, forKey: .`struct`)
                 self = .`struct`(
@@ -2219,6 +2252,9 @@ fn adjacently_tagged_enum() {
                     try nested.decode(UInt8.self),
                     try nested.decode(String.self)
                 )
+                guard nested.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested, debugDescription: "Too many elements for MyEnum.Tuple")
+                }
             case "Struct":
                 let nested = try container.nestedContainer(keyedBy: StructCodingKeys.self, forKey: Serde.JsonKey("c"))
                 self = .`struct`(
@@ -2315,13 +2351,17 @@ fn struct_with_values_swift_codes_differently() {
             self.letter = try container.decode(Serde.JsonChar.Scalar.self, forKey: .letter).value
             self.pair = try { () throws -> (UInt8, Character?) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .pair)
-                return (
+                let result0: (UInt8, Character?) = (
                     try nested0.decode(UInt8.self),
                     try { () throws -> Character? in
                         guard try !nested0.decodeNil() else { return nil }
                         return try nested0.decode(Serde.JsonChar.Scalar.self).value
                     }()
                 )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, Character?)")
+                }
+                return result0
             }()
             self.byInt = try { () throws -> [UInt32: [Void]] in
                 let nested0 = try container.nestedContainer(keyedBy: Serde.JsonKey.self, forKey: .byInt)

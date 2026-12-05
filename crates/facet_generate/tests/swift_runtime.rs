@@ -1485,7 +1485,6 @@ for input in accepted {{
 /// Swift rejects a tuple struct, a tuple variant and a tuple field read from
 /// a JSON array that is too long, as `serde_json` does (#325).
 #[test]
-#[ignore = "#325"]
 fn test_swift_json_runtime_rejects_tuples_that_are_too_long() {
     use common::tuple_lengths::{cases, get_registry};
 
