@@ -37,6 +37,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, QualifiedTypeName, VariantFormat};
 
@@ -249,7 +250,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// they return an empty list here; their bincode helpers are emitted in
     /// [`after_type`](Self::after_type) instead.
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
-        if is_all_unit_enum(ctx.container.format) {
+        if Shape::of_container(ctx.container.format).all_unit() {
             vec![]
         } else {
             let name = ctx.name().to_upper_camel_case();
@@ -263,7 +264,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Returns `false` for all-unit enums (their helpers live outside the type in
     /// [`after_type`](Self::after_type)); `true` for everything else.
     fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !is_all_unit_enum(ctx.container.format)
+        !Shape::of_container(ctx.container.format).all_unit()
     }
 
     /// Emits bincode methods inside the type body.
@@ -273,7 +274,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format {
-            if is_all_unit_enum(ctx.container.format) {
+            if Shape::of_container(ctx.container.format).all_unit() {
                 return Ok(());
             }
             let scope = Scope::new(ctx.config).with_members(
@@ -304,28 +305,12 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Emits the `{EnumName}Bincode` static helper class after all-unit enum declarations.
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format
-            && is_all_unit_enum(ctx.container.format)
+            && Shape::of_container(ctx.container.format).all_unit()
         {
             writeln!(w)?;
             return write_enum_bincode_helpers(w, &ctx.name().to_upper_camel_case(), variants_map);
         }
         Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Internal predicate
-// ---------------------------------------------------------------------------
-
-/// Returns `true` when every variant of the given `ContainerFormat::Enum` is
-/// [`VariantFormat::Unit`] (i.e. this is a C-style enum).
-fn is_all_unit_enum(format: &ContainerFormat) -> bool {
-    if let ContainerFormat::Enum(variants, _, _) = format {
-        variants
-            .values()
-            .all(|v| matches!(v.value, VariantFormat::Unit))
-    } else {
-        false
     }
 }
 
@@ -764,37 +749,28 @@ fn deserializer_variant_body(
     variant: &Named<VariantFormat>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
-    match &variant.value {
-        VariantFormat::Unit => writeln!(w, "return new {record}();"),
-        VariantFormat::NewType(format) => {
-            write_deserialize_binding(w, "value", format, scope)?;
-            writeln!(w, "return new {record}(value);")
-        }
-        VariantFormat::Tuple(formats) => {
-            for (index, format) in formats.iter().enumerate() {
-                write_deserialize_binding(w, &format!("field{index}"), format, scope)?;
-            }
-            let args = (0..formats.len())
-                .map(|i| format!("field{i}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(w, "return new {record}({args});")
-        }
-        VariantFormat::Struct(fields) => {
-            for field in fields {
-                let lower_camel_name = field.name.to_lower_camel_case();
-                let local_name = escape_identifier(&lower_camel_name);
-                write_deserialize_binding(w, &local_name, &field.value, scope)?;
-            }
-            let args = fields
-                .iter()
-                .map(|field| escape_identifier(&field.name.to_lower_camel_case()).into_owned())
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(w, "return new {record}({args});")
-        }
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+    let Some(shape) = Shape::of_variant(&variant.value) else {
+        unreachable!("placeholders should not get this far")
+    };
+    // Each member is read into a local with the lower camel case name of the
+    // member, and the locals are passed to the record in order.
+    let locals: Vec<(String, &Format)> = shape
+        .member_refs()
+        .into_iter()
+        .map(|(member, format)| {
+            let local = escape_identifier(&member.to_lower_camel_case()).into_owned();
+            (local, format)
+        })
+        .collect();
+    for (local, format) in &locals {
+        write_deserialize_binding(w, local, format, scope)?;
     }
+    let args = locals
+        .iter()
+        .map(|(local, _)| local.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    writeln!(w, "return new {record}({args});")
 }
 
 // ---------------------------------------------------------------------------

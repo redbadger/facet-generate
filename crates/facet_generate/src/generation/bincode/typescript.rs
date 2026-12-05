@@ -533,19 +533,12 @@ fn write_serialize_variant_fields(
             }
             Shape::Unit | Shape::Enum(_) => vec![],
         },
-        _ => match shape {
-            Shape::NewType(format) => vec![("value.value".to_string(), format)],
-            Shape::Tuple(formats) => formats
-                .iter()
-                .enumerate()
-                .map(|(i, format)| (format!("value.field{i}"), format))
-                .collect(),
-            Shape::Struct(fields) => fields
-                .iter()
-                .map(|field| (naming::member("value", &field.name), &field.value))
-                .collect(),
-            Shape::Unit | Shape::Enum(_) => vec![],
-        },
+        // The variant holds its members itself.
+        _ => shape
+            .member_refs()
+            .into_iter()
+            .map(|(member, format)| (naming::member("value", &member), format))
+            .collect(),
     };
     for (expr, format) in members {
         write_serialize(w, &expr, format, config)?;
