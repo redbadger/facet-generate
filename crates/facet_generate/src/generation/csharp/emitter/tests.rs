@@ -1444,3 +1444,89 @@ fn variant_record_with_a_deep_field_named_like_a_variant() {
     }
     ");
 }
+
+/// C# declares a one-element tuple as its element. So an option of a
+/// one-element tuple of bytes is a `byte[]?` reference, and its comparer is
+/// `NullableRef`. An option of a one-element tuple of a tuple is a nullable
+/// `ValueTuple`, and its comparer is `Nullable` (#347).
+#[test]
+fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
+    let config = CodeGeneratorConfig::new("Test".to_string());
+    let option = |format: Format| Format::Option(Box::new(format));
+
+    let bytes = option(Format::Tuple(vec![Format::Bytes]));
+    assert_eq!(render_type(&bytes, &config), "byte[]?");
+    assert_eq!(
+        render_comparer(&bytes, &config, &[]),
+        "StructuralEquality.NullableRef(StructuralEquality.Bytes)"
+    );
+
+    let pair = option(Format::Tuple(vec![Format::Tuple(vec![
+        Format::Bytes,
+        Format::U32,
+    ])]));
+    assert_eq!(render_type(&pair, &config), "(byte[], uint)?");
+    assert_eq!(
+        render_comparer(&pair, &config, &[]),
+        "StructuralEquality.Nullable(StructuralEquality.Tuple(StructuralEquality.Bytes, \
+         global::System.Collections.Generic.EqualityComparer<uint>.Default))"
+    );
+}
+
+/// The comparer field of a variant record takes more leading underscores
+/// until its name is not the name of a member or a nested type (#347).
+#[test]
+fn comparer_field_names_are_not_member_names() {
+    let taken = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(unused_name("_comparer0", &[]), "_comparer0");
+    assert_eq!(
+        unused_name("_comparer0", &taken(&["_comparer0"])),
+        "__comparer0"
+    );
+    assert_eq!(
+        unused_name(
+            "_comparer0",
+            &taken(&["_comparer0", "__comparer0", "Comparer0"])
+        ),
+        "___comparer0"
+    );
+
+    // Today no Rust field gives a property with a leading underscore.
+    assert_eq!(naming::property_name("Event", "_comparer0"), "Comparer0");
+    assert_eq!(naming::property_name("Event", "__comparer0"), "Comparer0");
+}
+
+/// A field named like the comparer field keeps the `UpperCamelCase` name of a
+/// property, so the two names are different (#347).
+#[test]
+fn variant_record_with_a_field_named_like_its_comparer() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Holder { _comparer0: Vec<u32> },
+    }
+
+    let actual = emit!(Event as CSharp).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public abstract record Event {
+        public sealed record Holder(ObservableCollection<uint> Comparer0) : Event {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<ObservableCollection<uint>> _comparer0 = StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<uint>.Default);
+
+            public bool Equals(Holder? other) =>
+                other is not null
+                && base.Equals(other)
+                && _comparer0.Equals(Comparer0, other.Comparer0);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Comparer0, _comparer0);
+                return hash.ToHashCode();
+            }
+        }
+
+    }
+    ");
+}

@@ -576,7 +576,9 @@ fn write_variant_records<W: IndentWrite>(
 /// a tuple that holds one by reference (redbadger/facet-generate#347). These
 /// members compare such a property with its comparer, and any other property
 /// with `EqualityComparer<T>.Default`, as C# does. Each comparer is a
-/// `private static readonly` field, so the record makes it once.
+/// `private static readonly` field, so the record makes it once. The name of
+/// the field is not in `hidden`, the names of the members and the nested types
+/// (see [`unused_name`]).
 ///
 /// The record is `sealed`, so its `Equals(R?)` is not `virtual`. The
 /// `Equals(Base?)`, `Equals(object?)` and `==` that C# generates call it.
@@ -597,7 +599,7 @@ fn write_deep_equality<W: IndentWrite>(
         .iter()
         .enumerate()
         .map(|(index, (_, _, format))| {
-            needs_deep_equality(format).then(|| format!("_comparer{index}"))
+            needs_deep_equality(format).then(|| unused_name(&format!("_comparer{index}"), hidden))
         })
         .collect();
 
@@ -638,6 +640,21 @@ fn write_deep_equality<W: IndentWrite>(
         }
     }
     writeln!(w, "return hash.ToHashCode();")
+}
+
+/// `name`, with more leading underscores until it is not one of `taken`.
+///
+/// A generated member, such as the comparer field of a variant record, gets
+/// its name from this function. Then the name of the member is not the name of
+/// a property or a nested type. Today no Rust name gives a property or a type
+/// with a leading underscore, because the C# names are in `UpperCamelCase`.
+/// This function keeps the generated names correct if that changes.
+fn unused_name(name: &str, taken: &[String]) -> String {
+    let mut name = name.to_string();
+    while taken.contains(&name) {
+        name.insert(0, '_');
+    }
+    name
 }
 
 /// Whether a C# value of `format` compares by reference, or holds such a
