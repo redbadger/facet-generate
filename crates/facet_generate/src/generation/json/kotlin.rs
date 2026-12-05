@@ -52,8 +52,8 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::IndentWrite,
     kotlin::{
-        Kotlin, enum_constant_name, field_name, naming, render_type, string_literal,
-        variant_class_name,
+        Kotlin, enum_constant_name, field_name, naming, render_type, serde_runtime_files,
+        string_literal, variant_class_name,
     },
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
 };
@@ -135,15 +135,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// Returns the serde Kotlin runtime sources, and the JSON serializers the
     /// generated types use.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        static SERDE: include_dir::Dir<'static> =
-            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/kotlin/com/novi/serde");
-        let mut files: Vec<RuntimeFile> = SERDE
-            .files()
-            .map(|f| RuntimeFile {
-                relative_path: format!("com/novi/serde/{}", f.path().display()),
-                contents: f.contents().to_vec(),
-            })
-            .collect();
+        let mut files = serde_runtime_files();
         files.push(RuntimeFile {
             relative_path: "com/novi/serde/JsonCoding.kt".to_string(),
             contents: include_bytes!("../../../runtime/kotlin-json/com/novi/serde/JsonCoding.kt")

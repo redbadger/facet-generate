@@ -33,6 +33,8 @@ mod generator;
 mod installer;
 pub(crate) mod naming;
 
+use crate::generation::plugin::RuntimeFile;
+
 pub use doc::write_doc;
 pub use emitter::{
     Kotlin, enum_constant_name, escape_identifier, field_name, render_type, requalify,
@@ -52,4 +54,18 @@ pub(crate) fn string_literal(value: &str) -> String {
         &['$'],
         &[],
     )
+}
+
+/// The serde Kotlin runtime sources, which each codec plugin installs under
+/// `com/novi/serde/`.
+pub(crate) fn serde_runtime_files() -> Vec<RuntimeFile> {
+    static SERDE: include_dir::Dir<'static> =
+        include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/kotlin/com/novi/serde");
+    SERDE
+        .files()
+        .map(|f| RuntimeFile {
+            relative_path: format!("com/novi/serde/{}", f.path().display()),
+            contents: f.contents().to_vec(),
+        })
+        .collect()
 }

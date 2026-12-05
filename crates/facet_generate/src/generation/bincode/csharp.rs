@@ -24,18 +24,20 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{BincodePlugin, wire_indexes};
+use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     csharp::{
-        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer, unwrap_single,
+        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer,
+        serde_runtime_files, unwrap_single,
     },
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, QualifiedTypeName, VariantFormat};
 
@@ -145,33 +147,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Returns the core, serde, and bincode C# runtime sources to be written
     /// into the output directory alongside the generated code.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        vec![
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/Unit.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/core/Unit.cs").to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/ISerializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/ISerializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/IDeserializer.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/IDeserializer.cs")
-                    .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/DeserializationError.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/serde/DeserializationError.cs"
-                )
-                .to_vec(),
-            },
-            RuntimeFile {
-                relative_path: "Facet/Runtime/Serde/SerializationError.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/serde/SerializationError.cs")
-                    .to_vec(),
-            },
+        let mut files = serde_runtime_files();
+        files.extend([
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/BincodeSerializer.cs".to_string(),
                 contents: include_bytes!(
@@ -205,7 +182,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                 contents: include_bytes!("../csharp/installer/runtime/bincode/FacetHelpers.cs")
                     .to_vec(),
             },
-        ]
+        ]);
+        files
     }
 
     /// Returns `using` directives needed for bincode support.
@@ -272,7 +250,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// they return an empty list here; their bincode helpers are emitted in
     /// [`after_type`](Self::after_type) instead.
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
-        if is_all_unit_enum(ctx.container.format) {
+        if Shape::of_container(ctx.container.format).all_unit() {
             vec![]
         } else {
             let name = ctx.name().to_upper_camel_case();
@@ -286,7 +264,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Returns `false` for all-unit enums (their helpers live outside the type in
     /// [`after_type`](Self::after_type)); `true` for everything else.
     fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !is_all_unit_enum(ctx.container.format)
+        !Shape::of_container(ctx.container.format).all_unit()
     }
 
     /// Emits bincode methods inside the type body.
@@ -296,7 +274,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format {
-            if is_all_unit_enum(ctx.container.format) {
+            if Shape::of_container(ctx.container.format).all_unit() {
                 return Ok(());
             }
             let scope = Scope::new(ctx.config).with_members(
@@ -327,28 +305,12 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Emits the `{EnumName}Bincode` static helper class after all-unit enum declarations.
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format
-            && is_all_unit_enum(ctx.container.format)
+            && Shape::of_container(ctx.container.format).all_unit()
         {
             writeln!(w)?;
             return write_enum_bincode_helpers(w, &ctx.name().to_upper_camel_case(), variants_map);
         }
         Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Internal predicate
-// ---------------------------------------------------------------------------
-
-/// Returns `true` when every variant of the given `ContainerFormat::Enum` is
-/// [`VariantFormat::Unit`] (i.e. this is a C-style enum).
-fn is_all_unit_enum(format: &ContainerFormat) -> bool {
-    if let ContainerFormat::Enum(variants, _, _) = format {
-        variants
-            .values()
-            .all(|v| matches!(v.value, VariantFormat::Unit))
-    } else {
-        false
     }
 }
 
@@ -537,44 +499,7 @@ fn write_class_bincode_methods(
         Ok(())
     })?;
 
-    writeln!(w)?;
-    writeln!(w, "public byte[] BincodeSerialize()")?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "var serializer = new BincodeSerializer();")?;
-        writeln!(w, "Serialize(serializer);")?;
-        writeln!(w, "return serializer.GetBytes();")?;
-        Ok(())
-    })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {class_name} BincodeDeserialize(byte[] input)"
-    )?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "if (input is null)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Cannot deserialize null array\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-        writeln!(w, "var value = Deserialize(deserializer);")?;
-        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Some input bytes were not read\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
-
-    Ok(())
+    write_bincode_wrappers(w, class_name, None)
 }
 
 /// Writes the bincode helpers for an `abstract record` type hierarchy:
@@ -653,44 +578,7 @@ fn write_record_bincode_helpers(
         Ok(())
     })?;
 
-    writeln!(w)?;
-    writeln!(w, "public byte[] BincodeSerialize()")?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "var serializer = new BincodeSerializer();")?;
-        writeln!(w, "Serialize(serializer);")?;
-        writeln!(w, "return serializer.GetBytes();")?;
-        Ok(())
-    })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {base_name} BincodeDeserialize(byte[] input)"
-    )?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "if (input is null)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Cannot deserialize null array\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-        writeln!(w, "var value = Deserialize(deserializer);")?;
-        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        with_block(w, Newlines::BOTH, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Some input bytes were not read\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
-
-    Ok(())
+    write_bincode_wrappers(w, &base_name, None)
 }
 
 /// Writes the static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
@@ -752,46 +640,68 @@ fn write_enum_bincode_helpers(
             Ok(())
         })?;
 
-        writeln!(w)?;
+        write_bincode_wrappers(w, enum_name, Some("value"))
+    })?;
+
+    Ok(())
+}
+
+/// Writes the `BincodeSerialize` and `BincodeDeserialize` wrappers of the
+/// type `type_name`, each after a blank line.
+///
+/// With `value_param` `None`, `BincodeSerialize` is an instance method. With a
+/// name, it is a static method that takes the value as that parameter. This is
+/// for the static helper class of a C-style enum.
+fn write_bincode_wrappers(
+    w: &mut dyn IndentWrite,
+    type_name: &str,
+    value_param: Option<&str>,
+) -> io::Result<()> {
+    writeln!(w)?;
+    if let Some(value) = value_param {
         writeln!(
             w,
-            "public static byte[] BincodeSerialize({enum_name} value)"
+            "public static byte[] BincodeSerialize({type_name} {value})"
         )?;
+    } else {
+        writeln!(w, "public byte[] BincodeSerialize()")?;
+    }
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "var serializer = new BincodeSerializer();")?;
+        if let Some(value) = value_param {
+            writeln!(w, "Serialize({value}, serializer);")?;
+        } else {
+            writeln!(w, "Serialize(serializer);")?;
+        }
+        writeln!(w, "return serializer.GetBytes();")?;
+        Ok(())
+    })?;
+
+    writeln!(w)?;
+    writeln!(
+        w,
+        "public static {type_name} BincodeDeserialize(byte[] input)"
+    )?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "if (input is null)")?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "var serializer = new BincodeSerializer();")?;
-            writeln!(w, "Serialize(value, serializer);")?;
-            writeln!(w, "return serializer.GetBytes();")?;
+            writeln!(
+                w,
+                "throw new DeserializationError(\"Cannot deserialize null array\");"
+            )?;
             Ok(())
         })?;
-
-        writeln!(w)?;
-        writeln!(
-            w,
-            "public static {enum_name} BincodeDeserialize(byte[] input)"
-        )?;
+        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
+        writeln!(w, "var value = Deserialize(deserializer);")?;
+        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "if (input is null)")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(
-                    w,
-                    "throw new DeserializationError(\"Cannot deserialize null array\");"
-                )?;
-                Ok(())
-            })?;
-            writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-            writeln!(w, "var value = Deserialize(deserializer);")?;
-            writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(
-                    w,
-                    "throw new DeserializationError(\"Some input bytes were not read\");"
-                )?;
-                Ok(())
-            })?;
-            writeln!(w, "return value;")?;
+            writeln!(
+                w,
+                "throw new DeserializationError(\"Some input bytes were not read\");"
+            )?;
             Ok(())
         })?;
-
+        writeln!(w, "return value;")?;
         Ok(())
     })?;
 
@@ -839,37 +749,28 @@ fn deserializer_variant_body(
     variant: &Named<VariantFormat>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
-    match &variant.value {
-        VariantFormat::Unit => writeln!(w, "return new {record}();"),
-        VariantFormat::NewType(format) => {
-            write_deserialize_binding(w, "value", format, scope)?;
-            writeln!(w, "return new {record}(value);")
-        }
-        VariantFormat::Tuple(formats) => {
-            for (index, format) in formats.iter().enumerate() {
-                write_deserialize_binding(w, &format!("field{index}"), format, scope)?;
-            }
-            let args = (0..formats.len())
-                .map(|i| format!("field{i}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(w, "return new {record}({args});")
-        }
-        VariantFormat::Struct(fields) => {
-            for field in fields {
-                let lower_camel_name = field.name.to_lower_camel_case();
-                let local_name = escape_identifier(&lower_camel_name);
-                write_deserialize_binding(w, &local_name, &field.value, scope)?;
-            }
-            let args = fields
-                .iter()
-                .map(|field| escape_identifier(&field.name.to_lower_camel_case()).into_owned())
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(w, "return new {record}({args});")
-        }
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+    let Some(shape) = Shape::of_variant(&variant.value) else {
+        unreachable!("placeholders should not get this far")
+    };
+    // Each member is read into a local with the lower camel case name of the
+    // member, and the locals are passed to the record in order.
+    let locals: Vec<(String, &Format)> = shape
+        .member_refs()
+        .into_iter()
+        .map(|(member, format)| {
+            let local = escape_identifier(&member.to_lower_camel_case()).into_owned();
+            (local, format)
+        })
+        .collect();
+    for (local, format) in &locals {
+        write_deserialize_binding(w, local, format, scope)?;
     }
+    let args = locals
+        .iter()
+        .map(|(local, _)| local.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    writeln!(w, "return new {record}({args});")
 }
 
 // ---------------------------------------------------------------------------
@@ -893,6 +794,13 @@ fn write_serialize_expr(
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     let format = unwrap_single(format);
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => write!(w, "{ser}.Serialize{name}({val})"),
+            Leaf::Char => write!(w, "{}.Serialize({val}, {ser})", scope.char_serde()),
+            Leaf::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
+        };
+    }
     let helpers = scope.facet_helpers();
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
@@ -901,24 +809,6 @@ fn write_serialize_expr(
             write!(w, "{helper}.Serialize({val}, {ser})")
         }
         Format::TypeName(_) => write!(w, "{val}.Serialize({ser})"),
-        Format::Unit => write!(w, "{ser}.SerializeUnit({val})"),
-        Format::Bool => write!(w, "{ser}.SerializeBool({val})"),
-        Format::I8 => write!(w, "{ser}.SerializeI8({val})"),
-        Format::I16 => write!(w, "{ser}.SerializeI16({val})"),
-        Format::I32 => write!(w, "{ser}.SerializeI32({val})"),
-        Format::I64 => write!(w, "{ser}.SerializeI64({val})"),
-        Format::I128 => write!(w, "{ser}.SerializeI128({val})"),
-        Format::U8 => write!(w, "{ser}.SerializeU8({val})"),
-        Format::U16 => write!(w, "{ser}.SerializeU16({val})"),
-        Format::U32 => write!(w, "{ser}.SerializeU32({val})"),
-        Format::U64 => write!(w, "{ser}.SerializeU64({val})"),
-        Format::U128 => write!(w, "{ser}.SerializeU128({val})"),
-        Format::F32 => write!(w, "{ser}.SerializeF32({val})"),
-        Format::F64 => write!(w, "{ser}.SerializeF64({val})"),
-        Format::Char => write!(w, "{}.Serialize({val}, {ser})", scope.char_serde()),
-        Format::Str => write!(w, "{ser}.SerializeStr({val})"),
-        Format::Bytes => write!(w, "{ser}.SerializeBytes({val})"),
-        Format::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
         Format::Option(inner) => {
             let helper = option_serialize_helper(inner, scope.cfg);
             write!(w, "{helpers}.{helper}({val}, {ser}, ")?;
@@ -943,6 +833,7 @@ fn write_serialize_expr(
             write_serialize_lambda(w, content, scope)?;
             write!(w, ")")
         }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 
@@ -962,6 +853,13 @@ fn write_deserialize_expr(
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     let format = unwrap_single(format);
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => write!(w, "{de}.Deserialize{name}()"),
+            Leaf::Char => write!(w, "{}.Deserialize({de})", scope.char_serde()),
+            Leaf::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
+        };
+    }
     let helpers = scope.facet_helpers();
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
@@ -973,24 +871,6 @@ fn write_deserialize_expr(
             let type_name = scope.type_target(qtn, "");
             write!(w, "{type_name}.Deserialize({de})")
         }
-        Format::Unit => write!(w, "{de}.DeserializeUnit()"),
-        Format::Bool => write!(w, "{de}.DeserializeBool()"),
-        Format::I8 => write!(w, "{de}.DeserializeI8()"),
-        Format::I16 => write!(w, "{de}.DeserializeI16()"),
-        Format::I32 => write!(w, "{de}.DeserializeI32()"),
-        Format::I64 => write!(w, "{de}.DeserializeI64()"),
-        Format::I128 => write!(w, "{de}.DeserializeI128()"),
-        Format::U8 => write!(w, "{de}.DeserializeU8()"),
-        Format::U16 => write!(w, "{de}.DeserializeU16()"),
-        Format::U32 => write!(w, "{de}.DeserializeU32()"),
-        Format::U64 => write!(w, "{de}.DeserializeU64()"),
-        Format::U128 => write!(w, "{de}.DeserializeU128()"),
-        Format::F32 => write!(w, "{de}.DeserializeF32()"),
-        Format::F64 => write!(w, "{de}.DeserializeF64()"),
-        Format::Char => write!(w, "{}.Deserialize({de})", scope.char_serde()),
-        Format::Str => write!(w, "{de}.DeserializeStr()"),
-        Format::Bytes => write!(w, "{de}.DeserializeBytes()"),
-        Format::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
         Format::Option(inner) => {
             let helper = option_deserialize_helper(inner, scope.cfg);
             write!(w, "{helpers}.{helper}({de}, ")?;
@@ -1022,6 +902,7 @@ fn write_deserialize_expr(
             write_deserialize_lambda(w, content, scope)?;
             write!(w, ")")
         }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 

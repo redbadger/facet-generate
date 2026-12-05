@@ -46,7 +46,7 @@ use crate::{
         install,
         module::{self, Module},
         naming::mentions,
-        plugin::EmitterPlugin,
+        plugin::{EmitterPlugin, RuntimeFile},
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
@@ -986,6 +986,33 @@ fn clr_identity(path: &str) -> String {
         .map(|part| part.strip_prefix('@').unwrap_or(part))
         .collect::<Vec<_>>()
         .join(".")
+}
+
+/// The core and serde C# runtime sources, which each codec plugin installs
+/// before its own runtime sources.
+pub(crate) fn serde_runtime_files() -> Vec<RuntimeFile> {
+    vec![
+        RuntimeFile {
+            relative_path: "Facet/Runtime/Serde/Unit.cs".to_string(),
+            contents: include_bytes!("runtime/core/Unit.cs").to_vec(),
+        },
+        RuntimeFile {
+            relative_path: "Facet/Runtime/Serde/ISerializer.cs".to_string(),
+            contents: include_bytes!("runtime/serde/ISerializer.cs").to_vec(),
+        },
+        RuntimeFile {
+            relative_path: "Facet/Runtime/Serde/IDeserializer.cs".to_string(),
+            contents: include_bytes!("runtime/serde/IDeserializer.cs").to_vec(),
+        },
+        RuntimeFile {
+            relative_path: "Facet/Runtime/Serde/DeserializationError.cs".to_string(),
+            contents: include_bytes!("runtime/serde/DeserializationError.cs").to_vec(),
+        },
+        RuntimeFile {
+            relative_path: "Facet/Runtime/Serde/SerializationError.cs".to_string(),
+            contents: include_bytes!("runtime/serde/SerializationError.cs").to_vec(),
+        },
+    ]
 }
 
 #[cfg(test)]

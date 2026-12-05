@@ -39,7 +39,7 @@ use crate::generation::{
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
-use super::{BincodePlugin, wire_indexes};
+use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
 /// Rewrite the builtin type names in a module-level helper snippet to their
 /// fully qualified form where the generated module shadows them.
@@ -654,6 +654,20 @@ fn write_format_serialize(
     format: &Format,
     value_expr: &str,
 ) -> io::Result<()> {
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => writeln!(
+                w,
+                "try serializer.serialize_{}(value: {value_expr})",
+                name.to_lowercase()
+            ),
+            Leaf::Char => writeln!(w, "try serializer.serializeChar(value: {value_expr})"),
+            Leaf::Uuid => writeln!(
+                w,
+                "try serializeUuid(value: {value_expr}, serializer: serializer)"
+            ),
+        };
+    }
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(_) => writeln!(w, "try {value_expr}.serialize(serializer: serializer)"),
@@ -718,17 +732,7 @@ fn write_format_serialize(
                 write_format_serialize(w, content, "item")
             })
         }
-        Format::Uuid => {
-            writeln!(
-                w,
-                "try serializeUuid(value: {value_expr}, serializer: serializer)"
-            )
-        }
-        Format::Char => writeln!(w, "try serializer.serializeChar(value: {value_expr})"),
-        primitive => {
-            let t = format!("{primitive:?}").to_lowercase();
-            writeln!(w, "try serializer.serialize_{t}(value: {value_expr})")
-        }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 
@@ -756,6 +760,15 @@ fn write_format_deserialize(w: &mut dyn IndentWrite, format: &Format, var: &str)
 }
 
 fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Result<()> {
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => {
+                write!(w, "try deserializer.deserialize_{}()", name.to_lowercase())
+            }
+            Leaf::Char => write!(w, "try deserializer.deserializeChar()"),
+            Leaf::Uuid => write!(w, "try deserializeUuid(deserializer: deserializer)"),
+        };
+    }
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qtn) => {
@@ -832,12 +845,7 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
             w.unindent();
             write!(w, "}}")
         }
-        Format::Uuid => write!(w, "try deserializeUuid(deserializer: deserializer)"),
-        Format::Char => write!(w, "try deserializer.deserializeChar()"),
-        primitive => {
-            let t = format!("{primitive:?}").to_lowercase();
-            write!(w, "try deserializer.deserialize_{t}()")
-        }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 

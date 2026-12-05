@@ -48,3 +48,4 @@ pub(crate) use emitter::{
 };
 pub use generator::CSharpCodeGenerator;
 pub use installer::Installer;
+pub(crate) use installer::serde_runtime_files;
