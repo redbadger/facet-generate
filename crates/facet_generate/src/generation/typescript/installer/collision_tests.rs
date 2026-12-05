@@ -1043,27 +1043,412 @@ mod to_json_color {
     }
 }
 
+/// Enums named like the other functions that the JSON plugin writes for an
+/// enum, each with a variant `Color`, beside an enum `Color`.
+mod json_functions {
+    use super::*;
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum FromJson {
+        Color(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum JsonSerialize {
+        Color(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum JsonDeserialize {
+        Color(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Color {
+        Red,
+    }
+}
+
+/// The registries in which a constructor function has the name of a function
+/// that the JSON plugin writes for `Color`, each with that name.
+fn json_function_registries() -> Vec<(Registry, &'static str, &'static str)> {
+    use json_functions::{Color, FromJson, JsonDeserialize, JsonSerialize};
+
+    vec![
+        (
+            {
+                use to_json_color::App;
+                reflect!(App).unwrap()
+            },
+            "ToJson::Color",
+            "toJsonColor",
+        ),
+        (
+            reflect!(FromJson, Color).unwrap(),
+            "FromJson::Color",
+            "fromJsonColor",
+        ),
+        (
+            reflect!(JsonSerialize, Color).unwrap(),
+            "JsonSerialize::Color",
+            "jsonSerializeColor",
+        ),
+        (
+            reflect!(JsonDeserialize, Color).unwrap(),
+            "JsonDeserialize::Color",
+            "jsonDeserializeColor",
+        ),
+    ]
+}
+
+/// An enum `Read` with a variant `Char`, whose constructor function is
+/// `readChar`. The Bincode plugin writes its own `readChar` helper only in a
+/// module that uses `char`.
+mod read_char {
+    use super::*;
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Read {
+        Char(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct App {
+        a: Read,
+        c: char,
+    }
+}
+
 /// A constructor function can have the name of a function that a plugin
 /// writes for another enum: `serializeColor` with the Bincode plugin, and
-/// `toJsonColor` with the JSON plugin. A plugin function name is taken only
-/// if the plugin is used. Without the plugin, each registry type-checks, so
-/// the installer accepts it. With the plugin, the TypeScript build fails
-/// ("TS2300: Duplicate identifier 'serializeColor'"), and the installer does
-/// not yet reject the registry (#327).
+/// `toJsonColor`, `fromJsonColor`, `jsonSerializeColor` and
+/// `jsonDeserializeColor` with the JSON plugin. A plugin function name is
+/// taken only if the plugin is used. Without the plugin, each registry
+/// type-checks, so the installer accepts it.
 #[test]
 fn allows_a_constructor_function_named_like_a_function_of_a_plugin_not_used() {
     let serialize = {
         use serialize_color::App;
         reflect!(App).unwrap()
     };
-    let to_json = {
-        use to_json_color::App;
-        reflect!(App).unwrap()
-    };
     identifiers_allowed(&serialize, Plugins::None);
     identifiers_allowed(&serialize, Plugins::Json);
-    identifiers_allowed(&to_json, Plugins::None);
-    identifiers_allowed(&to_json, Plugins::Bincode);
+    for (registry, _, _) in json_function_registries() {
+        identifiers_allowed(&registry, Plugins::None);
+        identifiers_allowed(&registry, Plugins::Bincode);
+    }
+}
+
+/// With the plugin, the module declares the name two times: "TS2300:
+/// Duplicate identifier 'serializeColor'" with the Bincode plugin, and the
+/// same for `toJsonColor`, `fromJsonColor`, `jsonSerializeColor` and
+/// `jsonDeserializeColor` with the JSON plugin (#327).
+#[test]
+#[ignore = "#327"]
+fn rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
+    let serialize = {
+        use serialize_color::App;
+        reflect!(App).unwrap()
+    };
+    let cases = std::iter::once((
+        serialize,
+        "Serialize::Color",
+        "serializeColor",
+        Plugins::Bincode,
+    ))
+    .chain(
+        json_function_registries()
+            .into_iter()
+            .map(|(registry, variant, function)| (registry, variant, function, Plugins::Json)),
+    );
+    for (registry, variant, function, plugins) in cases {
+        let message = identifier_rejection(&registry, plugins);
+        assert!(message.starts_with("TypeScript: "), "{message}");
+        assert!(message.contains(&format!("`{variant}`")), "{message}");
+        assert!(message.contains(&format!("`{function}`")), "{message}");
+    }
+}
+
+/// The `install_module` entry point rejects the Bincode `serializeColor`
+/// case of [`rejects_a_constructor_function_named_like_a_function_of_a_plugin`]
+/// with the same error as `generate`, and writes nothing (#327).
+#[test]
+#[ignore = "#327"]
+fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
+    use crate::generation::{SourceInstaller as _, module::split};
+
+    let registry = {
+        use serialize_color::App;
+        reflect!(App).unwrap()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut installer = Plugins::Bincode.installer(dir.path());
+    let modules = split("example", &registry);
+    let mut errors = modules
+        .iter()
+        .filter_map(|(module, registry)| installer.install_module(module.config(), registry).err());
+    let error = errors.next().expect("install_module fails");
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "nothing is written"
+    );
+    let Error::Io(error) = error else {
+        panic!("expected an I/O error, got {error:?}");
+    };
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(
+        error.to_string(),
+        identifier_rejection(&registry, Plugins::Bincode)
+    );
+}
+
+/// The Bincode plugin writes the `readChar` helper only in a module that uses
+/// `char`. Without `char`, `Read::Char` can have the name `readChar`. With
+/// `char` but without the Bincode plugin, it can too.
+#[test]
+fn allows_a_constructor_function_named_like_a_helper_that_is_not_written() {
+    let with_char = {
+        use read_char::App;
+        reflect!(App).unwrap()
+    };
+    let without_char = {
+        use read_char::Read;
+        reflect!(Read).unwrap()
+    };
+    identifiers_allowed(&without_char, Plugins::Bincode);
+    identifiers_allowed(&with_char, Plugins::None);
+    identifiers_allowed(&with_char, Plugins::Json);
+}
+
+/// In a module that uses `char`, the Bincode plugin writes the `readChar`
+/// helper, so `Read::Char` collides with it: "TS2300: Duplicate identifier
+/// 'readChar'" (#327).
+#[test]
+#[ignore = "#327"]
+fn rejects_a_constructor_function_named_like_a_helper_of_a_plugin() {
+    let registry = {
+        use read_char::App;
+        reflect!(App).unwrap()
+    };
+    let message = identifier_rejection(&registry, Plugins::Bincode);
+    assert!(message.starts_with("TypeScript: "), "{message}");
+    assert!(message.contains("`Read::Char`"), "{message}");
+    assert!(message.contains("`readChar`"), "{message}");
+}
+
+/// A class with the name of the match function of an enum. The check
+/// compares only constructor functions with the other names, so it misses
+/// this: "TS2323: Cannot redeclare exported variable 'matchStatus'", with
+/// TS2813 and TS2814. This does not depend on a plugin (#327).
+#[test]
+#[ignore = "#327"]
+fn rejects_a_class_named_like_the_match_function_of_an_enum() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    #[facet(rename = "matchStatus")]
+    struct Other {
+        x: u8,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Status {
+        A,
+        B(u8),
+    }
+
+    let registry = reflect!(Other, Status).unwrap();
+    for plugins in [Plugins::None, Plugins::Bincode, Plugins::Json] {
+        let message = identifier_rejection(&registry, plugins);
+        assert!(message.starts_with("TypeScript: "), "{message}");
+        assert!(message.contains("the class `matchStatus`"), "{message}");
+        assert!(
+            message.contains("the match function of `Status`"),
+            "{message}"
+        );
+    }
+}
+
+/// A struct renamed `serializeColor`, beside an enum `Color`.
+mod class_serialize_color {
+    use super::*;
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    #[facet(rename = "serializeColor")]
+    pub struct Other {
+        x: u8,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Color {
+        Red,
+    }
+}
+
+/// Without the Bincode plugin, nothing else in the module is named
+/// `serializeColor`, so the class can have that name.
+#[test]
+fn allows_a_class_named_like_a_function_of_a_plugin_not_used() {
+    use class_serialize_color::{Color, Other};
+
+    let registry = reflect!(Other, Color).unwrap();
+    identifiers_allowed(&registry, Plugins::None);
+    identifiers_allowed(&registry, Plugins::Json);
+}
+
+/// A class with the name of the function that the Bincode plugin writes for
+/// another enum: "TS2323: Cannot redeclare exported variable
+/// 'serializeColor'", with TS2813 and TS2814 (#327).
+#[test]
+#[ignore = "#327"]
+fn rejects_a_class_named_like_a_function_of_a_plugin() {
+    use class_serialize_color::{Color, Other};
+
+    let registry = reflect!(Other, Color).unwrap();
+    let message = identifier_rejection(&registry, Plugins::Bincode);
+    assert!(message.starts_with("TypeScript: "), "{message}");
+    assert!(message.contains("`serializeColor`"), "{message}");
+    assert!(message.contains("`Color`"), "{message}");
+}
+
+/// Enums named like the generic helpers of the Bincode plugin, each in a
+/// module that uses the matching format, so that the plugin writes the
+/// helper.
+mod helper_enums {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use super::*;
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Array {
+        A,
+        B(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct UsesArray {
+        a: Array,
+        list: Vec<u8>,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Option {
+        A,
+        B(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct UsesOption {
+        a: Option,
+        o: core::option::Option<u8>,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Set {
+        A,
+        B(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct UsesSet {
+        a: Set,
+        s: BTreeSet<u8>,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum Map {
+        A,
+        B(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct UsesMap {
+        a: Map,
+        m: BTreeMap<u8, u8>,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum TupleArray {
+        A,
+        B(u8),
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    pub struct UsesTupleArray {
+        a: TupleArray,
+        t: [u8; 3],
+    }
+}
+
+/// Each registry of [`helper_enums`], with the name of its enum.
+fn helper_enum_registries() -> Vec<(Registry, &'static str)> {
+    use helper_enums::{UsesArray, UsesMap, UsesOption, UsesSet, UsesTupleArray};
+
+    vec![
+        (reflect!(UsesArray).unwrap(), "Array"),
+        (reflect!(UsesOption).unwrap(), "Option"),
+        (reflect!(UsesSet).unwrap(), "Set"),
+        (reflect!(UsesMap).unwrap(), "Map"),
+        (reflect!(UsesTupleArray).unwrap(), "TupleArray"),
+    ]
+}
+
+/// Without the Bincode plugin, no `serialize{Enum}` function and no helper is
+/// written, so each enum of [`helper_enums`] can have its name.
+#[test]
+fn allows_an_enum_named_like_a_helper_of_a_plugin_not_used() {
+    for (registry, _) in helper_enum_registries() {
+        identifiers_allowed(&registry, Plugins::None);
+        identifiers_allowed(&registry, Plugins::Json);
+    }
+}
+
+/// The Bincode plugin writes `serialize{Enum}` and `deserialize{Enum}` for
+/// each enum, and also `serializeArray`, `serializeOption`, `serializeSet`,
+/// `serializeMap` and `serializeTupleArray` (with their `deserialize`
+/// pairs) in a module that uses the format. So an enum named `Array`,
+/// `Option`, `Set`, `Map` or `TupleArray` gets two functions with one name:
+/// "TS2393: Duplicate function implementation" (#363).
+#[test]
+#[ignore = "#363"]
+fn rejects_an_enum_named_like_a_helper_of_a_plugin() {
+    for (registry, name) in helper_enum_registries() {
+        let message = identifier_rejection(&registry, Plugins::Bincode);
+        assert!(message.starts_with("TypeScript: "), "{message}");
+        assert!(message.contains(&format!("`{name}`")), "{message}");
+        // `serialize{name}` or `deserialize{name}`.
+        assert!(message.contains(&format!("serialize{name}`")), "{message}");
+    }
 }
 
 /// TypeScript writes a type name as it is in the registry, so `MyType` and
