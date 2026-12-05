@@ -1409,6 +1409,135 @@ pub mod empty_tuples {
 }
 
 // ---------------------------------------------------------------------------
+// Structs and variants with no fields left: shared by the runtime tests (#316).
+//
+// A struct with named fields that are all skipped, a struct variant with all
+// fields skipped, a tuple variant with no fields and a struct variant with no
+// fields. `serde_json` writes them as `{}`, `{"V":{}}`, `{"T":[]}` and
+// `{"S":{}}`, and bincode writes nothing for each, apart from the variant
+// index.
+//
+// The tests read and write each value through `Holder`, and do not build the
+// enums in the other language. So the same test code works when an enum is
+// declared in a different form.
+// ---------------------------------------------------------------------------
+
+pub mod empty_structs {
+    use facet::Facet;
+    use facet_generate::{Registry, reflect};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub skipped: Skipped,
+        pub plain: Vec<Plain>,
+        pub mixed: Vec<Mixed>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Skipped {
+        #[facet(skip)]
+        #[serde(skip)]
+        pub a: u8,
+    }
+
+    /// Unit variants, and variants with no fields left.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Plain {
+        A,
+        V {
+            #[facet(skip)]
+            #[serde(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+        B,
+    }
+
+    /// The same as `Plain`, with a variant that has data.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Mixed {
+        Kept(u8),
+        A,
+        V {
+            #[facet(skip)]
+            #[serde(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(Holder).unwrap()
+    }
+
+    /// Each variant of each enum, so that each variant index occurs.
+    pub fn sample() -> Holder {
+        Holder {
+            skipped: Skipped { a: 0 },
+            plain: vec![
+                Plain::A,
+                Plain::V { a: 0 },
+                Plain::T(),
+                Plain::S {},
+                Plain::B,
+            ],
+            mixed: vec![
+                Mixed::Kept(7),
+                Mixed::A,
+                Mixed::V { a: 0 },
+                Mixed::T(),
+                Mixed::S {},
+            ],
+        }
+    }
+
+    /// The JSON that `serde_json` writes for `sample`, with a check of the
+    /// shapes that the tests rely on.
+    pub fn reference_json() -> Vec<u8> {
+        let json = serde_json::to_string(&sample()).unwrap();
+        assert_eq!(
+            json,
+            concat!(
+                r#"{"skipped":{},"#,
+                r#""plain":["A",{"V":{}},{"T":[]},{"S":{}},"B"],"#,
+                r#""mixed":[{"Kept":7},"A",{"V":{}},{"T":[]},{"S":{}}]}"#,
+            )
+        );
+        json.into_bytes()
+    }
+
+    /// Checks the lines that a JSON test printed: first the JSON that the
+    /// generated code wrote for a `Skipped` that it built, then the JSON that
+    /// it wrote for the `Holder` that it read from `reference_json`.
+    ///
+    /// The message of a failure gives both lines.
+    pub fn check_json_outputs(outputs: &[String]) {
+        let [skipped, holder] = outputs else {
+            panic!("expected two lines of JSON: {outputs:?}");
+        };
+        let expected_skipped = serde_json::to_value(Skipped { a: 0 }).unwrap();
+        let expected_holder: serde_json::Value = serde_json::from_slice(&reference_json()).unwrap();
+        let same = |output: &str, expected: &serde_json::Value| {
+            serde_json::from_str::<serde_json::Value>(output).is_ok_and(|v| v == *expected)
+        };
+        assert!(
+            same(skipped, &expected_skipped) && same(holder, &expected_holder),
+            "the JSON is not what serde_json writes\n  \
+             Skipped: {skipped}\n  expected {expected_skipped}\n  \
+             Holder:  {holder}\n  expected {expected_holder}"
+        );
+        let value: Holder = serde_json::from_str(holder)
+            .unwrap_or_else(|e| panic!("serde_json could not read the JSON: {e}\n{holder}"));
+        assert_eq!(value, sample(), "{holder}");
+    }
+}
+
+// ---------------------------------------------------------------------------
 // JSON arrays of the wrong length: shared by the runtime tests (#325, #356).
 //
 // `serde_json` reads a tuple or a fixed-size array only from a JSON array of

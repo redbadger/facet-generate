@@ -173,6 +173,132 @@ fn empty_tuple_struct_and_variant() {
     "#);
 }
 
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as TypeScript with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type MyEnum =
+        | { kind: "Kept"; value: uint8 }
+        | { kind: "V" }
+        | { kind: "T" }
+        | { kind: "S" };
+
+    export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
+
+    export const myEnumV = (): MyEnum => ({ kind: "V" });
+
+    export const myEnumT = (): MyEnum => ({ kind: "T" });
+
+    export const myEnumS = (): MyEnum => ({ kind: "S" });
+
+    export function matchMyEnum<R>(value: MyEnum, cases: {
+        Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
+        V: (v: Extract<MyEnum, { kind: "V" }>) => R;
+        T: (v: Extract<MyEnum, { kind: "T" }>) => R;
+        S: (v: Extract<MyEnum, { kind: "S" }>) => R;
+    }): R {
+        return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+    export function serializeMyEnum(value: MyEnum, serializer: Serializer): void {
+        switch (value.kind) {
+            case "Kept": {
+                serializer.serializeVariantIndex(0);
+                serializer.serializeU8(value.value);
+                break;
+            }
+            case "V": {
+                serializer.serializeVariantIndex(1);
+                break;
+            }
+            case "T": {
+                serializer.serializeVariantIndex(2);
+                break;
+            }
+            case "S": {
+                serializer.serializeVariantIndex(3);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeMyEnum(deserializer: Deserializer): MyEnum {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 0: {
+                const value = deserializer.deserializeU8();
+                return { kind: "Kept", value };
+            }
+            case 1: {
+                return { kind: "V" };
+            }
+            case 2: {
+                return { kind: "T" };
+            }
+            case 3: {
+                return { kind: "S" };
+            }
+            default: throw new Error("Unknown variant index for MyEnum: " + index);
+        }
+    }
+
+
+    export class NoFields {
+        constructor () {
+        }
+
+        public serialize(serializer: Serializer): void {
+        }
+
+        static deserialize(deserializer: Deserializer): NoFields {
+            return new NoFields();
+        }
+    }
+
+
+    export class Skipped {
+        constructor () {
+        }
+
+        public serialize(serializer: Serializer): void {
+        }
+
+        static deserialize(deserializer: Deserializer): Skipped {
+            return new Skipped();
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     #[derive(Facet)]

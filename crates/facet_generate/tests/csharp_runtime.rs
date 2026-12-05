@@ -2495,6 +2495,78 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
     }
 }
 
+/// Generates C# with both plugins for a struct with every field skipped, and
+/// for enums that mix unit variants with variants that have no fields left.
+/// The code builds, and round-trips through Bincode between Rust and C#
+/// (#316).
+#[test]
+fn test_csharp_bincode_runtime_on_empty_structs_with_both_plugins() {
+    use common::empty_structs::{get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Linq;
+using Example;
+
+byte[] input = {bytes};
+var value = Holder.BincodeDeserialize(input);
+if (!input.SequenceEqual(value.BincodeSerialize()))
+    throw new Exception("decoded value did not roundtrip");
+
+Console.WriteLine("Empty structs roundtrip: PASSED");
+"#,
+            bytes = quote_bytes(&reference),
+        ),
+        b"",
+    );
+}
+
+/// The generated C# writes a struct with every field skipped, and variants
+/// with no fields left, as `serde_json` does: `{}`, `{"V":{}}`, `{"T":[]}` and
+/// `{"S":{}}`. It also reads what `serde_json` writes for them (#316).
+#[test]
+#[ignore = "#316"]
+fn test_csharp_json_runtime_on_empty_structs() {
+    use common::empty_structs::{check_json_outputs, get_registry, reference_json};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.IO;
+using Example;
+
+Console.WriteLine("JSON:" + new Skipped().JsonSerialize());
+
+var value = Holder.JsonDeserialize(File.ReadAllText("input.json"));
+Console.WriteLine("JSON:" + value.JsonSerialize());
+"#,
+        &reference_json(),
+    );
+
+    check_json_outputs(&outputs);
+}
+
 /// Generates C# for `registry`. Then, for each case, checks that C# reads the
 /// input of the correct length and rejects each input of a wrong length, as
 /// `serde_json` does.

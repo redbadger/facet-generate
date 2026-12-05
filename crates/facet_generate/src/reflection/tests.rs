@@ -2190,6 +2190,200 @@ fn tuple_variant_with_every_field_skipped_stays_empty_tuple() {
     );
 }
 
+/// A struct with named fields, in which every field is skipped, must stay an empty `Struct`.
+/// serde writes it as an empty map (`{}` in JSON), not as a unit struct (`null`) (#316).
+#[test]
+#[ignore = "#316"]
+fn struct_with_every_field_skipped_stays_empty_struct() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct MyStruct {
+        #[facet(skip)]
+        a: u8,
+        #[facet(skip)]
+        b: u16,
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct).unwrap(), @"
+    ? namespace: ROOT
+      name: MyStruct
+    : STRUCT:
+        - []
+        - []
+    ");
+}
+
+/// A struct with braces and no fields must be an empty `Struct`. serde writes it as an empty map
+/// (`{}` in JSON), not as a unit struct (`null`) (#316).
+#[test]
+#[ignore = "#316"]
+fn struct_with_no_fields_is_empty_struct() {
+    #[derive(Facet)]
+    struct MyStruct {}
+
+    insta::assert_yaml_snapshot!(reflect!(MyStruct).unwrap(), @"
+    ? namespace: ROOT
+      name: MyStruct
+    : STRUCT:
+        - []
+        - []
+    ");
+}
+
+/// A struct variant in which every field is skipped must stay an empty `Struct`. serde writes it
+/// with an empty map (`{"V":{}}` in JSON), not as a unit variant (`"V"`) (#316).
+#[test]
+#[ignore = "#316"]
+fn struct_variant_with_every_field_skipped_stays_empty_struct() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        V {
+            #[facet(skip)]
+            a: u8,
+            #[facet(skip)]
+            b: u16,
+        },
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            V:
+              - STRUCT: []
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+/// A tuple variant with no fields must be an empty `Tuple`, and a struct variant with no fields
+/// an empty `Struct`. serde writes them with an empty sequence (`{"T":[]}`) and an empty map
+/// (`{"S":{}}`), not as unit variants (#316).
+#[test]
+#[ignore = "#316"]
+fn variants_with_no_fields_are_empty_tuple_and_struct() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        T(),
+        S {},
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            T:
+              - TUPLE: []
+              - []
+          1:
+            S:
+              - STRUCT: []
+              - []
+        - EXTERNAL
+        - []
+    ");
+}
+
+/// A real unit struct and a real unit variant stay unit forms. serde writes them as `null` and
+/// `"U"` (#316).
+#[test]
+fn unit_struct_and_unit_variant_stay_unit() {
+    #[derive(Facet)]
+    struct MyUnit;
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum MyEnum {
+        U,
+        Kept(MyUnit),
+    }
+
+    insta::assert_yaml_snapshot!(reflect!(MyEnum).unwrap(), @"
+    ? namespace: ROOT
+      name: MyEnum
+    : ENUM:
+        - 0:
+            U:
+              - UNIT
+              - []
+          1:
+            Kept:
+              - NEWTYPE:
+                  TYPENAME:
+                    namespace: ROOT
+                    name: MyUnit
+              - []
+        - EXTERNAL
+        - []
+    ? namespace: ROOT
+      name: MyUnit
+    : UNITSTRUCT: []
+    ");
+}
+
+/// What serde writes for the shapes of #316, and what it rejects. The registry forms in the tests
+/// above follow from these.
+#[test]
+fn serde_writes_empty_structs_and_variants() {
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct Skipped {
+        #[serde(skip)]
+        a: u8,
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct NoFields {}
+
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    struct MyUnit;
+
+    #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+    enum MyEnum {
+        U,
+        V {
+            #[serde(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    assert_eq!(serde_json::to_string(&Skipped { a: 7 }).unwrap(), "{}");
+    assert_eq!(serde_json::to_string(&NoFields {}).unwrap(), "{}");
+    assert_eq!(serde_json::to_string(&MyUnit).unwrap(), "null");
+    assert_eq!(serde_json::to_string(&MyEnum::U).unwrap(), r#""U""#);
+    assert_eq!(
+        serde_json::to_string(&MyEnum::V { a: 7 }).unwrap(),
+        r#"{"V":{}}"#
+    );
+    assert_eq!(serde_json::to_string(&MyEnum::T()).unwrap(), r#"{"T":[]}"#);
+    assert_eq!(serde_json::to_string(&MyEnum::S {}).unwrap(), r#"{"S":{}}"#);
+
+    // serde rejects the unit forms for these shapes.
+    assert!(serde_json::from_str::<Skipped>("null").is_err());
+    assert!(serde_json::from_str::<NoFields>("null").is_err());
+    assert!(serde_json::from_str::<MyEnum>(r#""V""#).is_err());
+    assert!(serde_json::from_str::<MyEnum>(r#""T""#).is_err());
+    assert!(serde_json::from_str::<MyEnum>(r#""S""#).is_err());
+
+    // Each form has no bytes in Bincode, so only the variant index is written.
+    for value in [MyEnum::U, MyEnum::V { a: 7 }, MyEnum::T(), MyEnum::S {}] {
+        assert_eq!(bincode::serialize(&value).unwrap().len(), 4, "{value:?}");
+    }
+    assert_eq!(
+        bincode::serialize(&Skipped { a: 7 }).unwrap(),
+        Vec::<u8>::new()
+    );
+}
+
 /// serde writes a `PhantomData` as it writes `()`: `null` in JSON and no bytes in Bincode. So the
 /// registry must give a `PhantomData` as a unit, and not as a unit struct (#336).
 #[test]

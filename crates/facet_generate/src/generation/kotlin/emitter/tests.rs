@@ -120,6 +120,55 @@ fn empty_tuple_struct_and_variant() {
     ");
 }
 
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as Kotlin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    sealed interface MyEnum {
+        data class Kept(
+            val value: UByte,
+        ) : MyEnum
+
+        data object V: MyEnum
+
+        data object T: MyEnum
+
+        data object S: MyEnum
+    }
+
+    data object NoFields
+
+    data object Skipped
+    ");
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

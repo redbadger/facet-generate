@@ -610,6 +610,42 @@ print("Empty tuples roundtrip: PASSED")
     );
 }
 
+/// Generates Swift with both plugins for a struct with every field skipped,
+/// and for enums that mix unit variants with variants that have no fields
+/// left. The code builds, and round-trips through bincode between Rust and
+/// Swift (#316).
+#[test]
+fn test_swift_bincode_runtime_on_empty_structs_with_both_plugins() {
+    use common::empty_structs::{get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Serde
+import Example
+
+let input: [UInt8] = {input}
+let value = try Holder.bincodeDeserialize(input: input)
+let output = try value.bincodeSerialize()
+precondition(output == input, "roundtrip failed:\n  \(input)\n  \(output)")
+
+print("Empty structs roundtrip: PASSED")
+"#,
+            input = quote_bytes(&reference),
+        ),
+    );
+}
+
 /// Round-trips a `PhantomData` field and payload through bincode between Rust
 /// and the generated Swift. Rust writes no bytes for a `PhantomData`, so Swift
 /// declares it as `()`, as it declares the `()` beside it (#336). A struct that
@@ -1430,6 +1466,41 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// The generated Swift writes a struct with every field skipped, and variants
+/// with no fields left, as `serde_json` does: `{}`, `{"V":{}}`, `{"T":[]}` and
+/// `{"S":{}}`. It also reads what `serde_json` writes for them (#316).
+#[test]
+#[ignore = "#316"]
+fn test_swift_json_runtime_on_empty_structs() {
+    use common::empty_structs::{check_json_outputs, get_registry, reference_json};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+print("JSON:" + String(decoding: try Skipped().jsonSerialize(), as: UTF8.self))
+
+let input: [UInt8] = {input}
+let value = try Holder.jsonDeserialize(input: input)
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+"#,
+            input = quote_bytes(&reference_json()),
+        ),
+    );
+
+    check_json_outputs(&outputs);
 }
 
 /// Generates Swift for `registry`. Then, for each case, checks that Swift reads

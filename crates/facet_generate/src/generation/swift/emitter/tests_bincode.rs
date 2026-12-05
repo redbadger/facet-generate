@@ -260,6 +260,160 @@ fn empty_tuple_struct_and_variant() {
     "#);
 }
 
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum MyEnum: Hashable, Equatable {
+        case kept(UInt8)
+        case v
+        case t
+        case s
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .kept(let x):
+                try serializer.serialize_variant_index(value: 0)
+                try serializer.serialize_u8(value: x)
+            case .v:
+                try serializer.serialize_variant_index(value: 1)
+            case .t:
+                try serializer.serialize_variant_index(value: 2)
+            case .s:
+                try serializer.serialize_variant_index(value: 3)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> MyEnum {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 0:
+                let x = try deserializer.deserialize_u8()
+                try deserializer.decrease_container_depth()
+                return .kept(x)
+            case 1:
+                try deserializer.decrease_container_depth()
+                return .v
+            case 2:
+                try deserializer.decrease_container_depth()
+                return .t
+            case 3:
+                try deserializer.decrease_container_depth()
+                return .s
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for MyEnum: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> MyEnum {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct NoFields: Hashable, Equatable {
+        public init() {
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> NoFields {
+            try deserializer.increase_container_depth()
+            try deserializer.decrease_container_depth()
+            return NoFields()
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> NoFields {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+
+    public struct Skipped: Hashable, Equatable {
+        public init() {
+        }
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> Skipped {
+            try deserializer.increase_container_depth()
+            try deserializer.decrease_container_depth()
+            return Skipped()
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> Skipped {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1
