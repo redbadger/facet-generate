@@ -9,7 +9,7 @@
 //! | AST node | C# output |
 //! |---|---|
 //! | [`Module`] | `using` directives, file-scoped `namespace` declaration |
-//! | [`Container`] | `sealed record`, `partial class : ObservableObject`, `public enum`, or `abstract record` + `sealed record` variant hierarchy |
+//! | [`Container`] | `sealed record`, `partial class : ObservableObject`, `public enum`, or `abstract record` + `sealed record` variant hierarchy (a variant record with a bytes, collection or tuple field compares it by content, see [Equality](#equality)) |
 //! | [`Named<Format>`](Named) | `[ObservableProperty]` private field (+ `[JsonPropertyName]` for JSON) |
 //! | [`Format`] | Inline type expression (`int`, `string`, `ObservableCollection<T>`, …) |
 //! | [`Doc`] | `///` XML doc comments with a `<summary>` element, written by [`write_doc`](crate::generation::csharp::write_doc), and a `<param>` element for each field of a struct variant |
@@ -22,6 +22,23 @@
 //! `Set(T)` → `HashSet<T>`, `Map(K,V)` → `Dictionary<K, V>`,
 //! `Option(T)` → `T?`, tuples → `(T1, T2, …)`, `TupleArray` → `T[]`,
 //! `Unit` → `Unit` (custom readonly record struct).
+//!
+//! # Equality
+//!
+//! C# compares a `byte[]`, an `ObservableCollection<T>`, a `HashSet<T>`, a
+//! `Dictionary<K, V>`, a `T[]` and a tuple that holds one of them by
+//! reference, but Rust compares these values by content. The record of a
+//! variant with such a field (see [`needs_deep_equality`]) gets its own
+//! `Equals` and `GetHashCode`, which compare the field with a comparer from
+//! the runtime class `Facet.Runtime.Serde.StructuralEquality` (see
+//! [`render_comparer`]). The Bincode and JSON plugins give the same comparer
+//! to a `HashSet` or `Dictionary` that they read, for its elements or keys
+//! (redbadger/facet-generate#347).
+//!
+//! A generated class compares by reference, as an `ObservableObject` does, so
+//! a variant field whose type is a class compares by identity
+//! (redbadger/facet-generate#350). A `HashSet<byte[]>` that the user makes
+//! needs `StructuralEquality.Bytes` as its comparer.
 //!
 //! # Plugin-dependent output
 //!
@@ -479,9 +496,10 @@ fn write_variant_records<W: IndentWrite>(
     let render = |format: &Format| csharp_type_in(format, &lang.config, &nested);
 
     for (variant, variant_name) in variants.iter().zip(&nested) {
-        let properties: Vec<(String, String)> = variant_properties(name, variant)
-            .into_iter()
-            .map(|(name, format)| (render(format), name))
+        let formats = variant_properties(name, variant);
+        let properties: Vec<(String, String)> = formats
+            .iter()
+            .map(|(name, format)| (render(format), name.clone()))
             .collect();
         // Only the fields of a struct variant have docs. A positional
         // parameter takes its doc from a `<param>` element on the record.
@@ -508,23 +526,210 @@ fn write_variant_records<W: IndentWrite>(
             .iter()
             .filter(|(_, name)| nested.contains(name))
             .collect();
-        if hiding.is_empty() {
+        let deep = formats
+            .iter()
+            .any(|(_, format)| needs_deep_equality(format));
+        if hiding.is_empty() && !deep {
             writeln!(w, ";")?;
         } else {
             write!(w, " ")?;
             let mut w = w.block(Newlines::BOTH)?;
-            for (ty, name) in hiding {
+            for (ty, name) in &hiding {
                 // An explicit property does not take the doc of its `<param>`.
                 if let Some((_, comments)) = params.iter().find(|(param, _)| param == name) {
                     super::doc::write_doc(&mut w, comments)?;
                 }
                 writeln!(w, "public new {ty} {name} {{ get; init; }} = {name};")?;
             }
+            if deep {
+                if !hiding.is_empty() {
+                    writeln!(w)?;
+                }
+                // A property hides a name in an expression, and a nested
+                // record hides it in an expression and in a type.
+                let hidden: Vec<String> = nested
+                    .iter()
+                    .chain(properties.iter().map(|(_, name)| name))
+                    .cloned()
+                    .collect();
+                let members: Vec<_> = properties
+                    .iter()
+                    .zip(&formats)
+                    .map(|((ty, name), (_, format))| (ty.as_str(), name.as_str(), *format))
+                    .collect();
+                write_deep_equality(&mut w, variant_name, &members, &hidden, &lang.config)?;
+            }
         }
         writeln!(w)?;
     }
 
     Ok(())
+}
+
+/// Write `Equals` and `GetHashCode` for the variant record `record`, whose
+/// positional properties are `members` (C# type, name and format), when one
+/// of them needs a comparer from `StructuralEquality` (see
+/// [`needs_deep_equality`]).
+///
+/// The `Equals(R?)` that C# generates for a record compares each property with
+/// `EqualityComparer<T>.Default`, so it compares a `byte[]`, a collection or
+/// a tuple that holds one by reference (redbadger/facet-generate#347). These
+/// members compare such a property with its comparer, and any other property
+/// with `EqualityComparer<T>.Default`, as C# does. Each comparer is a
+/// `private static readonly` field, so the record makes it once.
+///
+/// The record is `sealed`, so its `Equals(R?)` is not `virtual`. The
+/// `Equals(Base?)`, `Equals(object?)` and `==` that C# generates call it.
+/// `base.Equals` compares the `EqualityContract` and any member of the base
+/// record.
+fn write_deep_equality<W: IndentWrite>(
+    w: &mut W,
+    record: &str,
+    members: &[(&str, &str, &Format)],
+    hidden: &[String],
+    config: &CodeGeneratorConfig,
+) -> Result<()> {
+    const EQUALITY_COMPARER: &str = "global::System.Collections.Generic.EqualityComparer";
+    const COMPARER: &str = "global::System.Collections.Generic.IEqualityComparer";
+
+    // The comparer of each member that needs one, by the index of the member.
+    let comparers: Vec<Option<String>> = members
+        .iter()
+        .enumerate()
+        .map(|(index, (_, _, format))| {
+            needs_deep_equality(format).then(|| format!("_comparer{index}"))
+        })
+        .collect();
+
+    for ((ty, _, format), comparer) in members.iter().zip(&comparers) {
+        if let Some(comparer) = comparer {
+            writeln!(
+                w,
+                "private static readonly {COMPARER}<{ty}> {comparer} = {};",
+                render_comparer(format, config, hidden)
+            )?;
+        }
+    }
+    writeln!(w)?;
+
+    writeln!(w, "public bool Equals({record}? other) =>")?;
+    write!(w, "    other is not null")?;
+    write!(w, "\n    && base.Equals(other)")?;
+    for ((ty, name, _), comparer) in members.iter().zip(&comparers) {
+        match comparer {
+            Some(comparer) => write!(w, "\n    && {comparer}.Equals({name}, other.{name})")?,
+            None => write!(
+                w,
+                "\n    && {EQUALITY_COMPARER}<{ty}>.Default.Equals({name}, other.{name})"
+            )?,
+        }
+    }
+    writeln!(w, ";")?;
+    writeln!(w)?;
+
+    write!(w, "public override int GetHashCode() ")?;
+    let mut w = w.block(Newlines::BOTH)?;
+    writeln!(w, "var hash = new global::System.HashCode();")?;
+    writeln!(w, "hash.Add(base.GetHashCode());")?;
+    for ((_, name, _), comparer) in members.iter().zip(&comparers) {
+        match comparer {
+            Some(comparer) => writeln!(w, "hash.Add({name}, {comparer});")?,
+            None => writeln!(w, "hash.Add({name});")?,
+        }
+    }
+    writeln!(w, "return hash.ToHashCode();")
+}
+
+/// Whether a C# value of `format` compares by reference, or holds such a
+/// value, where the Rust value compares by content: bytes (`byte[]`), a list,
+/// a set, a map, a fixed-size array, or an option or a tuple that holds one.
+///
+/// Such a value needs a comparer from `StructuralEquality`, which
+/// [`render_comparer`] writes. Any other value compares as the Rust value
+/// does with `EqualityComparer<T>.Default`: a scalar, a string, a `Guid`,
+/// `Unit`, a record or an enum. A generated class is the exception: it
+/// compares by reference, and no comparer changes that
+/// (redbadger/facet-generate#350).
+pub(crate) fn needs_deep_equality(format: &Format) -> bool {
+    match unwrap_single(format) {
+        Format::Bytes
+        | Format::Seq(_)
+        | Format::Set(_)
+        | Format::Map { .. }
+        | Format::TupleArray { .. } => true,
+        Format::Option(inner) => needs_deep_equality(inner),
+        Format::Tuple(formats) => formats.iter().any(needs_deep_equality),
+        _ => false,
+    }
+}
+
+/// A C# expression for an `IEqualityComparer<T>` that compares a value of
+/// `format` by content, where `T` is the C# type of `format`.
+///
+/// The comparers from `StructuralEquality` compose as the format does:
+/// `StructuralEquality.List(StructuralEquality.Bytes)`. A format that does not
+/// need one (see [`needs_deep_equality`]) gets
+/// `EqualityComparer<T>.Default`. Each factory returns the exact C# type of
+/// its format, so C# infers each type argument.
+///
+/// `hidden` holds the names of the members and nested types in scope where
+/// the expression is written. A type of the same name is written through its
+/// `global::` name, and so is `StructuralEquality`.
+pub(crate) fn render_comparer(
+    format: &Format,
+    config: &CodeGeneratorConfig,
+    hidden: &[String],
+) -> String {
+    let format = unwrap_single(format);
+    if !needs_deep_equality(format) {
+        return format!(
+            "global::System.Collections.Generic.EqualityComparer<{}>.Default",
+            csharp_type_in(format, config, hidden)
+        );
+    }
+    let structural = if hidden.iter().any(|name| name == "StructuralEquality") {
+        "global::Facet.Runtime.Serde.StructuralEquality".to_string()
+    } else {
+        builtin("StructuralEquality", config).into_owned()
+    };
+    let inner = |format: &Format| render_comparer(format, config, hidden);
+    match format {
+        Format::Bytes => format!("{structural}.Bytes"),
+        Format::Seq(element) => format!("{structural}.List({})", inner(element)),
+        Format::TupleArray { content, size: _ } => {
+            format!("{structural}.Array({})", inner(content))
+        }
+        Format::Set(element) => format!("{structural}.Set({})", inner(element)),
+        Format::Map { key, value } => {
+            format!("{structural}.Map({}, {})", inner(key), inner(value))
+        }
+        Format::Option(element) if is_value_type(element, config) => {
+            format!("{structural}.Nullable({})", inner(element))
+        }
+        Format::Option(element) => format!("{structural}.NullableRef({})", inner(element)),
+        Format::Tuple(formats) => {
+            let comparers: Vec<String> = formats.iter().map(inner).collect();
+            tuple_comparer(&structural, &comparers)
+        }
+        _ => unreachable!("only the formats above need deep equality"),
+    }
+}
+
+/// `StructuralEquality.Tuple(…)` of `comparers`. A `ValueTuple` of more than
+/// seven elements holds the rest in a nested `TRest`, so past seven the last
+/// comparer is the tuple comparer of the rest. For eight elements, `TRest` is
+/// a one-element `ValueTuple`, and its comparer is a one-element `Tuple`.
+fn tuple_comparer(structural: &str, comparers: &[String]) -> String {
+    if comparers.len() <= 7 {
+        format!("{structural}.Tuple({})", comparers.join(", "))
+    } else {
+        let (head, rest) = comparers.split_at(7);
+        format!(
+            "{structural}.Tuple({}, {})",
+            head.join(", "),
+            tuple_comparer(structural, rest)
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------

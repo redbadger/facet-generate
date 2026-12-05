@@ -102,6 +102,7 @@ Drawing/
         ├── IDeserializer.cs
         ├── ISerializer.cs
         ├── SerializationError.cs
+        ├── StructuralEquality.cs
         └── Unit.cs
 ```
 
@@ -137,17 +138,19 @@ The runtime is written under `Facet/Runtime/`, in the namespaces
 
 | Plugins | Runtime files |
 |---|---|
-| none | `Serde/Unit.cs` |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IFacetSerializable`, `IFacetDeserializable`, `FacetHelpers`) |
+| none | `Serde/Unit.cs`, `Serde/StructuralEquality.cs` |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `StructuralEquality`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IFacetSerializable`, `IFacetDeserializable`, `FacetHelpers`) |
 | [`JsonPlugin`](crate::generation::json::JsonPlugin) | `Serde/` and `Json/` (`JsonSerde`, `FacetJson`) |
 | both | the union of the two |
 
 `Unit.cs` is written even without a plugin, because Rust's `()` becomes the
-`Unit` type that it declares.
+`Unit` type that it declares. `StructuralEquality.cs` is written too, because
+the variant records use its comparers (see [Equality](#equality)).
 
 When an external package provides the namespace `serde`, no runtime is
 written. The external package supplies the whole runtime (`Serde/`, `Bincode/`
-and `Json/`, `Unit.cs` included), and the `.csproj` references it with the
+and `Json/`, `Unit.cs` and `StructuralEquality.cs` included), and the
+`.csproj` references it with the
 entry's [`PackageLocation`](crate::generation::PackageLocation). The generated
 code uses the same `Facet.Runtime` namespaces, so a runtime generated on its
 own by the C# installer, as a project with no types, can be that package.
@@ -363,7 +366,8 @@ Drawing parsed = Drawing.JsonDeserialize(json);
 after the value. Each type also has a `[JsonConverter]`, so
 `JsonSerializer.Serialize` and `JsonSerializer.Deserialize<T>` write and read
 the same JSON. The variants of an enum are records, with value equality; the
-classes are `ObservableObject`s, which compare by reference. [Serialization:
+classes are `ObservableObject`s, which compare by reference (see
+[Equality](#equality)). [Serialization:
 bincode and JSON](crate::guide::serialization) covers what the two formats look
 like on the wire.
 
@@ -474,6 +478,48 @@ builtin through its `global::` name, such as
   ```
 
 - **Bytes.** A field marked `#[facet(fg::bytes)]` becomes `byte[]`.
+
+## Equality
+
+Rust compares a `Vec<u8>`, a `Vec<T>`, a set, a map, an array and a tuple by
+content. C# compares a `byte[]`, an `ObservableCollection<T>`, a `HashSet<T>`,
+a `Dictionary<K, V>` and a `T[]` by reference. A `ValueTuple` compares its
+elements with their default comparers, so it compares a `byte[]` element by
+reference too.
+
+- **Variant records.** The record of a variant that has such a field gets its
+  own `Equals` and `GetHashCode`. They compare that field by content, with a
+  comparer from `Facet.Runtime.Serde.StructuralEquality`, and each other field
+  as C# does. So two variants with equal bytes, lists, sets, maps, arrays and
+  tuples are equal and have equal hashes. The record of any other variant uses
+  the equality that C# generates.
+- **Sets and maps that the runtime reads.** The Bincode and JSON
+  deserializers give a `HashSet` or a `Dictionary` whose elements or keys are
+  bytes, collections or tuples that hold them a comparer from
+  `StructuralEquality`. So `Contains`, `ContainsKey` and `TryGetValue` find an
+  element or a key by content.
+- **Classes.** A generated class compares by reference, as an
+  `ObservableObject` does. So a variant field whose type is a class compares by
+  identity, also in a list or a tuple
+  ([#350](https://github.com/redbadger/facet-generate/issues/350)).
+- **Sets and maps that you make.** A `HashSet<byte[]>` or a
+  `Dictionary<byte[], V>` that you make uses the default comparer, which finds
+  a `byte[]` by reference. Give it a comparer from `StructuralEquality`, as in
+  `new HashSet<byte[]>(StructuralEquality.Bytes)`.
+
+**C#**
+```csharp
+using Facet.Runtime.Serde;
+
+var blobs = new HashSet<byte[]>(StructuralEquality.Bytes) { new byte[] { 1, 2 } };
+bool found = blobs.Contains(new byte[] { 1, 2 }); // true
+
+// Compare two sets that use the default comparer, by content.
+var sets = StructuralEquality.Set(StructuralEquality.Bytes);
+bool equal = sets.Equals(
+    new HashSet<byte[]> { new byte[] { 1 } },
+    new HashSet<byte[]> { new byte[] { 1 } }); // true
+```
 
 The [supported types](crate::guide::supported_types) page lists what every
 Rust type becomes.

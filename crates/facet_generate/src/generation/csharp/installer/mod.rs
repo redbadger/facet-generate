@@ -2,14 +2,16 @@
 //!
 //! The [`Installer`] writes a complete, ready-to-build C# project:
 //!
-//! 1. **Runtime files** — installs `Unit.cs` (core), then conditionally
+//! 1. **Runtime files** — installs `Unit.cs` and `StructuralEquality.cs`
+//!    (core), then conditionally
 //!    `ISerializer.cs`/`IDeserializer.cs`/error types (serde),
 //!    `JsonSerde.cs` + `FacetJson.cs` (JSON), or
 //!    `BincodeSerializer.cs`/`BincodeDeserializer.cs`/`IFacetSerializable.cs`/
 //!    `IFacetDeserializable.cs` (Bincode). All placed under `Facet/Runtime/`
 //!    subdirectories.
 //!    An external `serde` package supplies the whole runtime, including
-//!    `Unit.cs`, so none of these files are installed when one is configured.
+//!    `Unit.cs` and `StructuralEquality.cs`, so none of these files are
+//!    installed when one is configured.
 //!
 //! 2. **Per-module source files** — splits the registry by namespace and writes
 //!    each to `<dotted-path>/<LeafName>.cs`. C# uses file-scoped `namespace`
@@ -233,10 +235,11 @@ impl Installer {
     /// manifest. This function runs no check. The caller must call
     /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
     fn write(&self, planned: &[Planned]) -> Result<(), Error> {
-        // An external serde package supplies the whole runtime, Unit.cs
-        // included. Otherwise Unit.cs is required even with no plugins,
-        // because Format::Unit maps to the C# Unit struct in generated type
-        // declarations.
+        // An external serde package supplies the whole runtime, Unit.cs and
+        // StructuralEquality.cs included. Otherwise both are required even
+        // with no plugins: Format::Unit maps to the C# Unit struct, and a
+        // variant record compares a bytes or collection field with
+        // StructuralEquality.
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             self.install_core_runtime()?;
 
@@ -754,6 +757,10 @@ impl Installer {
         self.install_runtime_file(
             "Facet/Runtime/Serde/Unit.cs",
             include_str!("runtime/core/Unit.cs"),
+        )?;
+        self.install_runtime_file(
+            "Facet/Runtime/Serde/StructuralEquality.cs",
+            include_str!("runtime/core/StructuralEquality.cs"),
         )?;
         Ok(())
     }

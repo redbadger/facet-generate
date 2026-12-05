@@ -1162,7 +1162,23 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
     public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
         public sealed partial record Presence(uint X) : Event;
 
-        public sealed partial record Seen(global::Test.Presence Other, ObservableCollection<global::Test.Presence?> Others) : Event;
+        public sealed partial record Seen(global::Test.Presence Other, ObservableCollection<global::Test.Presence?> Others) : Event {
+            private static readonly global::System.Collections.Generic.IEqualityComparer<ObservableCollection<global::Test.Presence?>> _comparer1 = StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<global::Test.Presence?>.Default);
+
+            public bool Equals(Seen? other) =>
+                other is not null
+                && base.Equals(other)
+                && global::System.Collections.Generic.EqualityComparer<global::Test.Presence>.Default.Equals(Other, other.Other)
+                && _comparer1.Equals(Others, other.Others);
+
+            public override int GetHashCode() {
+                var hash = new global::System.HashCode();
+                hash.Add(base.GetHashCode());
+                hash.Add(Other);
+                hash.Add(Others, _comparer1);
+                return hash.ToHashCode();
+            }
+        }
 
         public abstract void Serialize(ISerializer serializer);
 

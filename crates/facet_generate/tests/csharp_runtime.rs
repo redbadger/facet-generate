@@ -2806,10 +2806,10 @@ Console.WriteLine("JSON:" + built.JsonSerialize());
 // ---------------------------------------------------------------------------
 // Deep equality (#347).
 //
-// A variant record compares a `byte[]`, a collection, an array or a tuple
-// that holds one by reference. A `HashSet` or `Dictionary` that a
-// deserializer makes uses the default comparer, so it finds a `byte[]` or
-// collection key by reference too. These tests show that.
+// C# compares a `byte[]`, a collection, an array or a tuple that holds one by
+// reference. A variant record compares such a field by content with a
+// comparer from `StructuralEquality`. A `HashSet` or `Dictionary` that a
+// deserializer makes finds such a key by content too.
 // ---------------------------------------------------------------------------
 
 mod deep_equality_fixture {
@@ -2825,8 +2825,9 @@ mod deep_equality_fixture {
     #[serde(transparent)]
     pub struct Blob(#[facet(fg::bytes)] pub Vec<u8>);
 
-    /// One variant for each field type that a record compares by reference.
-    /// `Plain` has no such field, so it compares by content now.
+    /// One variant for each field type that C# compares by reference.
+    /// `Plain` has no such field, so the equality that C# generates compares
+    /// it.
     #[derive(Facet, Serialize)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -2841,6 +2842,9 @@ mod deep_equality_fixture {
         Entries(BTreeMap<String, Blob>),
         MaybeRaw(Option<Blob>),
         Pair((u8, Blob)),
+        MaybePair(Option<(u8, Blob)>),
+        NoPair(Option<(u8, Blob)>),
+        Eight((u8, u8, u8, u8, u8, u8, u8, Blob)),
         Long((u8, u8, u8, u8, u8, u8, u8, u8, Blob)),
         Fixed([u16; 3]),
         Plain {
@@ -2864,6 +2868,9 @@ mod deep_equality_fixture {
             ])),
             Deep::MaybeRaw(Some(Blob(vec![128]))),
             Deep::Pair((3, Blob(vec![4]))),
+            Deep::MaybePair(Some((3, Blob(vec![4])))),
+            Deep::NoPair(None),
+            Deep::Eight((1, 2, 3, 4, 5, 6, 7, Blob(vec![8]))),
             Deep::Long((1, 2, 3, 4, 5, 6, 7, 8, Blob(vec![9]))),
             Deep::Fixed([1, 2, 3]),
             Deep::Plain {
@@ -2888,6 +2895,9 @@ static Deep[] Build(bool reversed) => new Deep[]
         : new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 8 } }),
     new Deep.MaybeRaw(new byte[] { 128 }),
     new Deep.Pair((3, new byte[] { 4 })),
+    new Deep.MaybePair((3, new byte[] { 4 })),
+    new Deep.NoPair(null),
+    new Deep.Eight((1, 2, 3, 4, 5, 6, 7, new byte[] { 8 })),
     new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 9 })),
     new Deep.Fixed(new ushort[] { 1, 2, 3 }),
     new Deep.Plain(1, "one"),
@@ -2902,6 +2912,9 @@ static Deep[] Other() => new Deep[]
     new Deep.Entries(new Dictionary<string, byte[]> { ["a"] = new byte[] { 7 }, ["b"] = new byte[] { 9 } }),
     new Deep.MaybeRaw(null),
     new Deep.Pair((3, new byte[] { 5 })),
+    new Deep.MaybePair(null),
+    new Deep.NoPair((3, new byte[] { 4 })),
+    new Deep.Eight((1, 2, 3, 4, 5, 6, 7, new byte[] { 9 })),
     new Deep.Long((1, 2, 3, 4, 5, 6, 7, 8, new byte[] { 10 })),
     new Deep.Fixed(new ushort[] { 1, 2, 4 }),
     new Deep.Plain(2, "one"),
@@ -2995,7 +3008,6 @@ void ThrowIfFailed()
 /// when they are built separately and when they are decoded from Bincode and
 /// JSON. Two with different content are not equal (#347).
 #[test]
-#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
 fn test_csharp_runtime_on_variant_records_with_deep_fields() {
     use deep_equality_fixture::{CSHARP_SAMPLES, Deep, samples};
 
@@ -3062,7 +3074,6 @@ Console.WriteLine("Deep equality of variant records: PASSED");
 /// The `HashSet`s and `Dictionary`s that the Bincode deserializer makes find
 /// a `byte[]`, list or tuple key by its content (#347).
 #[test]
-#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
 fn test_csharp_bincode_runtime_on_sets_and_maps_with_deep_keys() {
     use deep_equality_fixture::{CSHARP_SET_CHECKS, Indexed, indexed};
 
@@ -3109,7 +3120,6 @@ Console.WriteLine("Bincode sets and maps with deep keys: PASSED");
 /// tuple element by its content (#347). `serde_json` cannot write a map whose
 /// keys are not strings, so this test has no maps.
 #[test]
-#[ignore = "#347: C# records and runtime sets compare bytes by reference"]
 fn test_csharp_json_runtime_on_sets_with_deep_elements() {
     use deep_equality_fixture::{CSHARP_SET_CHECKS, Keyed, keyed};
 
@@ -3141,4 +3151,89 @@ Console.WriteLine("JSON sets with deep elements: PASSED");
         ),
         &reference,
     );
+}
+
+/// `StructuralEquality` compares a set or a map that the user makes with the
+/// default comparer by content, also when the set holds two arrays with equal
+/// bytes. A variant field whose type is a generated class still compares by
+/// identity, because a class compares by reference (#350).
+#[test]
+fn test_csharp_structural_equality_on_user_sets_and_class_fields() {
+    #[derive(Facet)]
+    struct Inner {
+        value: u32,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Shell {
+        Held(Inner),
+        HeldList(Vec<Inner>),
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .generate(&reflect!(Shell).unwrap())
+        .unwrap();
+
+    make_executable(&dir, "Example");
+    fs::write(
+        dir.join("Program.cs"),
+        r#"using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using Example;
+using Facet.Runtime.Serde;
+
+var failures = new List<string>();
+void Check(bool condition, string message)
+{
+    if (!condition) failures.Add(message);
+}
+
+// Sets of bytes that the user makes, with the default comparer.
+var left = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 3 } };
+var right = new HashSet<byte[]> { new byte[] { 3 }, new byte[] { 1, 2 } };
+var twice = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 1, 2 }, new byte[] { 3 } };
+var different = new HashSet<byte[]> { new byte[] { 1, 2 }, new byte[] { 4 } };
+var sets = StructuralEquality.Set(StructuralEquality.Bytes);
+Check(!left.SetEquals(right), "the default comparer finds bytes by content");
+Check(sets.Equals(left, right), "sets with equal bytes are not equal");
+Check(sets.GetHashCode(left) == sets.GetHashCode(right), "sets with equal bytes have different hashes");
+Check(sets.Equals(left, twice), "a set that holds equal bytes twice is not equal");
+Check(sets.GetHashCode(left) == sets.GetHashCode(twice), "a set that holds equal bytes twice has a different hash");
+Check(!sets.Equals(left, different), "sets with different bytes are equal");
+Check(new HashSet<byte[]>(StructuralEquality.Bytes) { new byte[] { 1, 2 } }.Contains(new byte[] { 1, 2 }),
+    "a set with the Bytes comparer does not find equal bytes");
+
+// A map by bytes that the user makes, with the default comparer.
+var maps = StructuralEquality.Map(StructuralEquality.Bytes, EqualityComparer<int>.Default);
+var byBytes = new Dictionary<byte[], int> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 2 };
+var byEqualBytes = new Dictionary<byte[], int> { [new byte[] { 2 }] = 2, [new byte[] { 1 }] = 1 };
+Check(maps.Equals(byBytes, byEqualBytes), "maps with equal entries are not equal");
+Check(maps.GetHashCode(byBytes) == maps.GetHashCode(byEqualBytes), "maps with equal entries have different hashes");
+Check(!maps.Equals(byBytes, new Dictionary<byte[], int> { [new byte[] { 1 }] = 1, [new byte[] { 2 }] = 3 }),
+    "maps with different values are equal");
+
+// A class compares by reference, so a variant with a class field compares
+// that field by identity.
+var inner = new Inner { Value = 1 };
+var equalInner = new Inner { Value = 1 };
+Check(new Shell.Held(inner).Equals(new Shell.Held(inner)), "the same class instance is not equal");
+Check(!new Shell.Held(inner).Equals(new Shell.Held(equalInner)), "a class with equal content is equal");
+Check(new Shell.HeldList(new ObservableCollection<Inner> { inner }).Equals(new Shell.HeldList(new ObservableCollection<Inner> { inner })),
+    "lists of the same class instance are not equal");
+Check(!new Shell.HeldList(new ObservableCollection<Inner> { inner }).Equals(new Shell.HeldList(new ObservableCollection<Inner> { equalInner })),
+    "lists of classes with equal content are equal");
+
+if (failures.Count > 0)
+    throw new Exception($"{failures.Count} checks failed:\n" + string.Join("\n", failures));
+Console.WriteLine("Structural equality on user sets and class fields: PASSED");
+"#,
+    )
+    .unwrap();
+
+    dotnet_run(&dir);
 }

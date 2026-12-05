@@ -43,6 +43,8 @@ pub(crate) mod naming;
 pub use config::CSharpConfig;
 pub use doc::write_doc;
 pub use emitter::{CSharp, escape_identifier, render_type, requalify, requalify_format};
-pub(crate) use emitter::{is_value_type, render_type_hiding, unwrap_single};
+pub(crate) use emitter::{
+    is_value_type, needs_deep_equality, render_comparer, render_type_hiding, unwrap_single,
+};
 pub use generator::CSharpCodeGenerator;
 pub use installer::Installer;

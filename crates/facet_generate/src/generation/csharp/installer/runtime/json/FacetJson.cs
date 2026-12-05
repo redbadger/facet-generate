@@ -55,15 +55,24 @@ public static partial class FacetJson
     public static JsonConverter<ObservableCollection<T>> List<T>(JsonConverter<T> element) =>
         new ListConverter<T>(element);
 
-    public static JsonConverter<HashSet<T>> Set<T>(JsonConverter<T> element) =>
-        new SetConverter<T>(element);
+    /// <summary>
+    /// A set. The set that it reads uses <paramref name="comparer"/>, or the
+    /// default comparer when it is null.
+    /// </summary>
+    public static JsonConverter<HashSet<T>> Set<T>(JsonConverter<T> element, IEqualityComparer<T>? comparer = null) =>
+        new SetConverter<T>(element, comparer);
 
     public static JsonConverter<T[]> Array<T>(JsonConverter<T> element, int size) =>
         new ArrayConverter<T>(element, size);
 
-    public static JsonConverter<Dictionary<K, V>> Map<K, V>(JsonConverter<K> key, JsonConverter<V> value)
+    /// <summary>
+    /// A map. The dictionary that it reads uses <paramref name="comparer"/>
+    /// for its keys, or the default comparer when it is null.
+    /// </summary>
+    public static JsonConverter<Dictionary<K, V>> Map<K, V>(
+        JsonConverter<K> key, JsonConverter<V> value, IEqualityComparer<K>? comparer = null)
         where K : notnull =>
-        new MapConverter<K, V>(key, value);
+        new MapConverter<K, V>(key, value, comparer);
 
     // A one-element tuple is declared as its element, but `serde_json` writes
     // it as a one-element array.
@@ -881,9 +890,10 @@ public static partial class FacetJson
         protected override ObservableCollection<T> Create(List<T> items) => new(items);
     }
 
-    private sealed class SetConverter<T>(JsonConverter<T> element) : SequenceConverter<HashSet<T>, T>(element)
+    private sealed class SetConverter<T>(JsonConverter<T> element, IEqualityComparer<T>? comparer)
+        : SequenceConverter<HashSet<T>, T>(element)
     {
-        protected override HashSet<T> Create(List<T> items) => new(items);
+        protected override HashSet<T> Create(List<T> items) => new(items, comparer);
     }
 
     private sealed class ArrayConverter<T>(JsonConverter<T> element, int size) : SequenceConverter<T[], T>(element)
@@ -895,7 +905,7 @@ public static partial class FacetJson
     }
 
     /// <summary>A map, which Rust writes as an object, with its keys written as strings.</summary>
-    private sealed class MapConverter<K, V>(JsonConverter<K> key, JsonConverter<V> value)
+    private sealed class MapConverter<K, V>(JsonConverter<K> key, JsonConverter<V> value, IEqualityComparer<K>? comparer)
         : JsonConverter<Dictionary<K, V>> where K : notnull
     {
         public override bool HandleNull => true;
@@ -903,7 +913,7 @@ public static partial class FacetJson
         public override Dictionary<K, V> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             FacetJson.StartObject(ref reader, "a map");
-            var map = new Dictionary<K, V>();
+            var map = new Dictionary<K, V>(comparer);
             for (FacetJson.Next(ref reader); reader.TokenType != JsonTokenType.EndObject; FacetJson.Next(ref reader))
             {
                 var k = key.ReadAsPropertyName(ref reader, typeof(K), options);

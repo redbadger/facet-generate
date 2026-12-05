@@ -67,7 +67,21 @@ public partial class Store : ObservableObject {
 }
 
 public abstract record ValueResult {
-    public sealed record Ok(ObservableCollection<byte>? Value) : ValueResult;
+    public sealed record Ok(ObservableCollection<byte>? Value) : ValueResult {
+        private static readonly global::System.Collections.Generic.IEqualityComparer<ObservableCollection<byte>?> _comparer0 = StructuralEquality.NullableRef(StructuralEquality.List(global::System.Collections.Generic.EqualityComparer<byte>.Default));
+
+        public bool Equals(Ok? other) =>
+            other is not null
+            && base.Equals(other)
+            && _comparer0.Equals(Value, other.Value);
+
+        public override int GetHashCode() {
+            var hash = new global::System.HashCode();
+            hash.Add(base.GetHashCode());
+            hash.Add(Value, _comparer0);
+            return hash.ToHashCode();
+        }
+    }
 
     public sealed record Err(string Value) : ValueResult;
 
