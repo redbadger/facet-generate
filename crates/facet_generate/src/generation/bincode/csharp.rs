@@ -24,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use super::{BincodePlugin, wire_indexes};
+use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
@@ -893,6 +893,13 @@ fn write_serialize_expr(
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     let format = unwrap_single(format);
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => write!(w, "{ser}.Serialize{name}({val})"),
+            Leaf::Char => write!(w, "{}.Serialize({val}, {ser})", scope.char_serde()),
+            Leaf::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
+        };
+    }
     let helpers = scope.facet_helpers();
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
@@ -901,24 +908,6 @@ fn write_serialize_expr(
             write!(w, "{helper}.Serialize({val}, {ser})")
         }
         Format::TypeName(_) => write!(w, "{val}.Serialize({ser})"),
-        Format::Unit => write!(w, "{ser}.SerializeUnit({val})"),
-        Format::Bool => write!(w, "{ser}.SerializeBool({val})"),
-        Format::I8 => write!(w, "{ser}.SerializeI8({val})"),
-        Format::I16 => write!(w, "{ser}.SerializeI16({val})"),
-        Format::I32 => write!(w, "{ser}.SerializeI32({val})"),
-        Format::I64 => write!(w, "{ser}.SerializeI64({val})"),
-        Format::I128 => write!(w, "{ser}.SerializeI128({val})"),
-        Format::U8 => write!(w, "{ser}.SerializeU8({val})"),
-        Format::U16 => write!(w, "{ser}.SerializeU16({val})"),
-        Format::U32 => write!(w, "{ser}.SerializeU32({val})"),
-        Format::U64 => write!(w, "{ser}.SerializeU64({val})"),
-        Format::U128 => write!(w, "{ser}.SerializeU128({val})"),
-        Format::F32 => write!(w, "{ser}.SerializeF32({val})"),
-        Format::F64 => write!(w, "{ser}.SerializeF64({val})"),
-        Format::Char => write!(w, "{}.Serialize({val}, {ser})", scope.char_serde()),
-        Format::Str => write!(w, "{ser}.SerializeStr({val})"),
-        Format::Bytes => write!(w, "{ser}.SerializeBytes({val})"),
-        Format::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
         Format::Option(inner) => {
             let helper = option_serialize_helper(inner, scope.cfg);
             write!(w, "{helpers}.{helper}({val}, {ser}, ")?;
@@ -943,6 +932,7 @@ fn write_serialize_expr(
             write_serialize_lambda(w, content, scope)?;
             write!(w, ")")
         }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 
@@ -962,6 +952,13 @@ fn write_deserialize_expr(
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     let format = unwrap_single(format);
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => write!(w, "{de}.Deserialize{name}()"),
+            Leaf::Char => write!(w, "{}.Deserialize({de})", scope.char_serde()),
+            Leaf::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
+        };
+    }
     let helpers = scope.facet_helpers();
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
@@ -973,24 +970,6 @@ fn write_deserialize_expr(
             let type_name = scope.type_target(qtn, "");
             write!(w, "{type_name}.Deserialize({de})")
         }
-        Format::Unit => write!(w, "{de}.DeserializeUnit()"),
-        Format::Bool => write!(w, "{de}.DeserializeBool()"),
-        Format::I8 => write!(w, "{de}.DeserializeI8()"),
-        Format::I16 => write!(w, "{de}.DeserializeI16()"),
-        Format::I32 => write!(w, "{de}.DeserializeI32()"),
-        Format::I64 => write!(w, "{de}.DeserializeI64()"),
-        Format::I128 => write!(w, "{de}.DeserializeI128()"),
-        Format::U8 => write!(w, "{de}.DeserializeU8()"),
-        Format::U16 => write!(w, "{de}.DeserializeU16()"),
-        Format::U32 => write!(w, "{de}.DeserializeU32()"),
-        Format::U64 => write!(w, "{de}.DeserializeU64()"),
-        Format::U128 => write!(w, "{de}.DeserializeU128()"),
-        Format::F32 => write!(w, "{de}.DeserializeF32()"),
-        Format::F64 => write!(w, "{de}.DeserializeF64()"),
-        Format::Char => write!(w, "{}.Deserialize({de})", scope.char_serde()),
-        Format::Str => write!(w, "{de}.DeserializeStr()"),
-        Format::Bytes => write!(w, "{de}.DeserializeBytes()"),
-        Format::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
         Format::Option(inner) => {
             let helper = option_deserialize_helper(inner, scope.cfg);
             write!(w, "{helpers}.{helper}({de}, ")?;
@@ -1022,6 +1001,7 @@ fn write_deserialize_expr(
             write_deserialize_lambda(w, content, scope)?;
             write!(w, ")")
         }
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 

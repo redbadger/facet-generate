@@ -33,7 +33,7 @@ use crate::generation::{
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
-use super::{BincodePlugin, wire_indexes};
+use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
 /// Rewrite the builtin type names in a module-level helper snippet to their
 /// `globalThis` form where the generated module shadows them.
@@ -707,6 +707,13 @@ fn write_serialize(
     format: &Format,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => writeln!(w, "serializer.serialize{name}({value_expr});"),
+            Leaf::Char => writeln!(w, "writeChar({value_expr}, serializer);"),
+            Leaf::Uuid => writeln!(w, "serializeUuid({value_expr}, serializer);"),
+        };
+    }
     match format {
         Format::TypeName(qualified_name) => {
             if config.is_enum(qualified_name) {
@@ -716,24 +723,6 @@ fn write_serialize(
                 writeln!(w, "{value_expr}.serialize(serializer);")
             }
         }
-        Format::Unit => writeln!(w, "serializer.serializeUnit({value_expr});"),
-        Format::Bool => writeln!(w, "serializer.serializeBool({value_expr});"),
-        Format::I8 => writeln!(w, "serializer.serializeI8({value_expr});"),
-        Format::I16 => writeln!(w, "serializer.serializeI16({value_expr});"),
-        Format::I32 => writeln!(w, "serializer.serializeI32({value_expr});"),
-        Format::I64 => writeln!(w, "serializer.serializeI64({value_expr});"),
-        Format::I128 => writeln!(w, "serializer.serializeI128({value_expr});"),
-        Format::U8 => writeln!(w, "serializer.serializeU8({value_expr});"),
-        Format::U16 => writeln!(w, "serializer.serializeU16({value_expr});"),
-        Format::U32 => writeln!(w, "serializer.serializeU32({value_expr});"),
-        Format::U64 => writeln!(w, "serializer.serializeU64({value_expr});"),
-        Format::U128 => writeln!(w, "serializer.serializeU128({value_expr});"),
-        Format::F32 => writeln!(w, "serializer.serializeF32({value_expr});"),
-        Format::F64 => writeln!(w, "serializer.serializeF64({value_expr});"),
-        Format::Char => writeln!(w, "writeChar({value_expr}, serializer);"),
-        Format::Str => writeln!(w, "serializer.serializeStr({value_expr});"),
-        Format::Bytes => writeln!(w, "serializer.serializeBytes({value_expr});"),
-        Format::Uuid => writeln!(w, "serializeUuid({value_expr}, serializer);"),
         Format::Option(inner) => {
             write!(
                 w,
@@ -792,6 +781,7 @@ fn write_serialize(
             writeln!(w, ");")
         }
         Format::Variable(_) => panic!("unexpected variable in write_serialize"),
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 
@@ -799,64 +789,26 @@ fn write_serialize(
 // Deserialize helpers
 // ---------------------------------------------------------------------------
 
-/// Returns the deserialize expression for a primitive or named type.
-fn deserialize_primitive_expr(format: &Format, config: &CodeGeneratorConfig) -> String {
-    match format {
-        Format::TypeName(qualified_name) => {
-            if config.is_enum(qualified_name) {
-                let function = naming::enum_function(naming::DESERIALIZE, qualified_name);
-                format!("{function}(deserializer)")
-            } else {
-                let type_name = qualified_name.format(ToUpperCamelCase::to_upper_camel_case, ".");
-                format!("{type_name}.deserialize(deserializer)")
-            }
-        }
-        Format::Unit => "deserializer.deserializeUnit()".to_string(),
-        Format::Bool => "deserializer.deserializeBool()".to_string(),
-        Format::I8 => "deserializer.deserializeI8()".to_string(),
-        Format::I16 => "deserializer.deserializeI16()".to_string(),
-        Format::I32 => "deserializer.deserializeI32()".to_string(),
-        Format::I64 => "deserializer.deserializeI64()".to_string(),
-        Format::I128 => "deserializer.deserializeI128()".to_string(),
-        Format::U8 => "deserializer.deserializeU8()".to_string(),
-        Format::U16 => "deserializer.deserializeU16()".to_string(),
-        Format::U32 => "deserializer.deserializeU32()".to_string(),
-        Format::U64 => "deserializer.deserializeU64()".to_string(),
-        Format::U128 => "deserializer.deserializeU128()".to_string(),
-        Format::F32 => "deserializer.deserializeF32()".to_string(),
-        Format::F64 => "deserializer.deserializeF64()".to_string(),
-        Format::Char => "readChar(deserializer)".to_string(),
-        Format::Str => "deserializer.deserializeStr()".to_string(),
-        Format::Bytes => "deserializer.deserializeBytes()".to_string(),
-        Format::Uuid => "deserializeUuid(deserializer)".to_string(),
-        _ => panic!("deserialize_primitive_expr called with non-primitive format"),
+/// The deserialize expression for a leaf or a named type, or `None` for any
+/// other format.
+fn deserialize_simple_expr(format: &Format, config: &CodeGeneratorConfig) -> Option<String> {
+    if let Some(leaf) = leaf(format) {
+        return Some(match leaf {
+            Leaf::Plain(name) => format!("deserializer.deserialize{name}()"),
+            Leaf::Char => "readChar(deserializer)".to_string(),
+            Leaf::Uuid => "deserializeUuid(deserializer)".to_string(),
+        });
     }
-}
-
-/// Returns `true` for primitive types and named (user-defined) type references.
-const fn is_primitive_or_named(format: &Format) -> bool {
-    matches!(
-        format,
-        Format::TypeName(_)
-            | Format::Unit
-            | Format::Bool
-            | Format::I8
-            | Format::I16
-            | Format::I32
-            | Format::I64
-            | Format::I128
-            | Format::U8
-            | Format::U16
-            | Format::U32
-            | Format::U64
-            | Format::U128
-            | Format::F32
-            | Format::F64
-            | Format::Char
-            | Format::Str
-            | Format::Bytes
-            | Format::Uuid
-    )
+    let Format::TypeName(qualified_name) = format else {
+        return None;
+    };
+    Some(if config.is_enum(qualified_name) {
+        let function = naming::enum_function(naming::DESERIALIZE, qualified_name);
+        format!("{function}(deserializer)")
+    } else {
+        let type_name = qualified_name.format(ToUpperCamelCase::to_upper_camel_case, ".");
+        format!("{type_name}.deserialize(deserializer)")
+    })
 }
 
 /// The names bound by `const` in one scope of a generated `deserialize`, so
@@ -907,17 +859,15 @@ fn write_deserialize(
     locals: &mut Locals,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
+    // A leaf or a named type is one expression.
+    if let Some(expr) = deserialize_simple_expr(format, config) {
+        return if let Some(name) = field_name {
+            writeln!(w, "const {name} = {expr};")
+        } else {
+            writeln!(w, "return {expr};")
+        };
+    }
     match format {
-        // Primitive and named types — simple single-expression form.
-        f if is_primitive_or_named(f) => {
-            let expr = deserialize_primitive_expr(f, config);
-            if let Some(name) = field_name {
-                writeln!(w, "const {name} = {expr};")
-            } else {
-                writeln!(w, "return {expr};")
-            }
-        }
-
         Format::Option(inner) => {
             if let Some(name) = field_name {
                 write!(
@@ -1031,7 +981,7 @@ fn write_deserialize(
         }
 
         Format::Variable(_) => panic!("unexpected variable in write_deserialize"),
-        _ => unreachable!(),
+        _ => unreachable!("leaf and named formats are handled above"),
     }
 }
 

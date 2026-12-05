@@ -12,7 +12,7 @@ use std::io::{self, Result, Write};
 
 use indoc::writedoc;
 
-use super::{BincodePlugin, wire_indexes};
+use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines},
@@ -306,31 +306,36 @@ pub fn write_serialize_value(
     write_serialize(&mut w, value_expr, format, 0)
 }
 
+/// The name of the runtime method for the plain leaf `name`, where `prefix` is
+/// `serialize` or `deserialize`.
+fn plain_method(prefix: &str, name: &str) -> String {
+    match name {
+        // A 128-bit integer goes through a module helper. The helpers have
+        // camelCase names.
+        "I128" | "U128" => format!("{prefix}{name}"),
+        _ => format!("{prefix}_{}", name.to_lowercase()),
+    }
+}
+
 fn write_serialize<W: IndentWrite>(
     w: &mut W,
     field_name: &str,
     format: &Format,
     level: usize,
 ) -> Result<()> {
+    if let Some(leaf) = leaf(format) {
+        return match leaf {
+            Leaf::Plain(name) => writeln!(
+                w,
+                "serializer.{}({field_name})",
+                plain_method("serialize", name)
+            ),
+            Leaf::Char => writeln!(w, "serializer.serializeChar({field_name})"),
+            Leaf::Uuid => writeln!(w, "{field_name}.serialize(serializer)"),
+        };
+    }
     match format {
-        Format::Unit => writeln!(w, "serializer.serialize_unit({field_name})"),
-        Format::Bool => writeln!(w, "serializer.serialize_bool({field_name})"),
-        Format::I8 => writeln!(w, "serializer.serialize_i8({field_name})"),
-        Format::I16 => writeln!(w, "serializer.serialize_i16({field_name})"),
-        Format::I32 => writeln!(w, "serializer.serialize_i32({field_name})"),
-        Format::I64 => writeln!(w, "serializer.serialize_i64({field_name})"),
-        Format::I128 => writeln!(w, "serializer.serializeI128({field_name})"),
-        Format::U8 => writeln!(w, "serializer.serialize_u8({field_name})"),
-        Format::U16 => writeln!(w, "serializer.serialize_u16({field_name})"),
-        Format::U32 => writeln!(w, "serializer.serialize_u32({field_name})"),
-        Format::U64 => writeln!(w, "serializer.serialize_u64({field_name})"),
-        Format::U128 => writeln!(w, "serializer.serializeU128({field_name})"),
-        Format::F32 => writeln!(w, "serializer.serialize_f32({field_name})"),
-        Format::F64 => writeln!(w, "serializer.serialize_f64({field_name})"),
-        Format::Char => writeln!(w, "serializer.serializeChar({field_name})"),
-        Format::Str => writeln!(w, "serializer.serialize_str({field_name})"),
-        Format::Bytes => writeln!(w, "serializer.serialize_bytes({field_name})"),
-        Format::Uuid | Format::TypeName(..) => writeln!(w, "{field_name}.serialize(serializer)"),
+        Format::TypeName(..) => writeln!(w, "{field_name}.serialize(serializer)"),
 
         Format::Option(inner_format) => {
             write!(w, "{field_name}.serializeOptionOf(serializer) ")?;
@@ -386,6 +391,7 @@ fn write_serialize<W: IndentWrite>(
             }
         }
         Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
+        _ => unreachable!("leaf formats are handled above"),
     }
 }
 
@@ -435,102 +441,93 @@ fn write_deserialize<W: IndentWrite>(
             write!(w, " ")?;
         }
     }
-    match format {
-        Format::TypeName(qualified_name) => {
-            let fully_qualified_name = qualified_name.format(ToString::to_string, ".");
-            write!(w, "{fully_qualified_name}.deserialize(deserializer)")
-        }
-        Format::Unit => write!(w, "deserializer.deserialize_unit()"),
-        Format::Bool => write!(w, "deserializer.deserialize_bool()"),
-        Format::I8 => write!(w, "deserializer.deserialize_i8()"),
-        Format::I16 => write!(w, "deserializer.deserialize_i16()"),
-        Format::I32 => write!(w, "deserializer.deserialize_i32()"),
-        Format::I64 => write!(w, "deserializer.deserialize_i64()"),
-        Format::I128 => write!(w, "deserializer.deserializeI128()"),
-        Format::U8 => write!(w, "deserializer.deserialize_u8()"),
-        Format::U16 => write!(w, "deserializer.deserialize_u16()"),
-        Format::U32 => write!(w, "deserializer.deserialize_u32()"),
-        Format::U64 => write!(w, "deserializer.deserialize_u64()"),
-        Format::U128 => write!(w, "deserializer.deserializeU128()"),
-        Format::F32 => write!(w, "deserializer.deserialize_f32()"),
-        Format::F64 => write!(w, "deserializer.deserialize_f64()"),
-        Format::Char => write!(w, "deserializer.deserializeChar()"),
-        Format::Str => write!(w, "deserializer.deserialize_str()"),
-        Format::Bytes => write!(w, "deserializer.deserialize_bytes()"),
-        Format::Uuid => write!(w, "deserializer.deserializeUuid()"),
-        Format::Seq(format) => {
-            write!(w, "deserializer.deserializeListOf ")?;
-            write_deserialize_lambda(w, format)
-        }
-        Format::Option(format) => {
-            write!(w, "deserializer.deserializeOptionOf ")?;
-            write_deserialize_lambda(w, format)
-        }
-        Format::Set(format) => {
-            write!(w, "deserializer.deserializeSetOf ")?;
-            write_deserialize_lambda(w, format)
-        }
-        Format::Map { key, value } => {
-            write!(w, "deserializer.deserializeMapOf ")?;
-            write_map_deserialize_lambda(w, key, value)
-        }
-        Format::Tuple(formats) => {
-            let len = formats.len();
-            match len {
-                0 => {
-                    write!(w, "deserializer.deserialize_unit()")?;
-                    return Ok(());
-                }
-                // A one-element tuple is declared, and written, as its
-                // element.
-                1 => return write_deserialize(w, None, &formats[0], newline),
-                2 => {
-                    write!(w, "run ")?;
-                    let mut w = w.block(Newlines::BOTH)?;
-                    write!(w, "val first = ")?;
-                    write_deserialize(&mut w, None, &formats[0], true)?;
-                    write!(w, "val second = ")?;
-                    write_deserialize(&mut w, None, &formats[1], true)?;
-                    writeln!(w, "Pair(first, second)")?;
-                }
-                3 => {
-                    write!(w, "run ")?;
-                    let mut w = w.block(Newlines::BOTH)?;
-                    write!(w, "val first = ")?;
-                    write_deserialize(&mut w, None, &formats[0], true)?;
-                    write!(w, "val second = ")?;
-                    write_deserialize(&mut w, None, &formats[1], true)?;
-                    write!(w, "val third = ")?;
-                    write_deserialize(&mut w, None, &formats[2], true)?;
-                    writeln!(w, "Triple(first, second, third)")?;
-                }
-                _ => {
-                    let typename = format!("Tuple{len}");
-                    write!(w, "run ")?;
-                    let mut w = w.block(Newlines::BOTH)?;
-                    for (i, format) in formats.iter().enumerate() {
-                        write!(w, "val v{i} = ")?;
-                        write_deserialize(&mut w, None, format, true)?;
-                    }
-                    write!(w, "{typename}(")?;
-                    for i in 0..len {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        write!(w, "v{i}")?;
-                    }
-                    writeln!(w, ")")?;
-                }
+    if let Some(leaf) = leaf(format) {
+        match leaf {
+            Leaf::Plain(name) => write!(w, "deserializer.{}()", plain_method("deserialize", name)),
+            Leaf::Char => write!(w, "deserializer.deserializeChar()"),
+            Leaf::Uuid => write!(w, "deserializer.deserializeUuid()"),
+        }?;
+    } else {
+        match format {
+            Format::TypeName(qualified_name) => {
+                let fully_qualified_name = qualified_name.format(ToString::to_string, ".");
+                write!(w, "{fully_qualified_name}.deserialize(deserializer)")
             }
-            Ok(())
-        }
-        Format::TupleArray { content, size } => {
-            write!(w, "buildList({size}) {{ repeat({size}) {{ add(")?;
-            write_deserialize(w, None, content, false)?;
-            write!(w, ") }} }}")
-        }
-        Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
-    }?;
+            Format::Seq(format) => {
+                write!(w, "deserializer.deserializeListOf ")?;
+                write_deserialize_lambda(w, format)
+            }
+            Format::Option(format) => {
+                write!(w, "deserializer.deserializeOptionOf ")?;
+                write_deserialize_lambda(w, format)
+            }
+            Format::Set(format) => {
+                write!(w, "deserializer.deserializeSetOf ")?;
+                write_deserialize_lambda(w, format)
+            }
+            Format::Map { key, value } => {
+                write!(w, "deserializer.deserializeMapOf ")?;
+                write_map_deserialize_lambda(w, key, value)
+            }
+            Format::Tuple(formats) => {
+                let len = formats.len();
+                match len {
+                    0 => {
+                        write!(w, "deserializer.deserialize_unit()")?;
+                        return Ok(());
+                    }
+                    // A one-element tuple is declared, and written, as its
+                    // element.
+                    1 => return write_deserialize(w, None, &formats[0], newline),
+                    2 => {
+                        write!(w, "run ")?;
+                        let mut w = w.block(Newlines::BOTH)?;
+                        write!(w, "val first = ")?;
+                        write_deserialize(&mut w, None, &formats[0], true)?;
+                        write!(w, "val second = ")?;
+                        write_deserialize(&mut w, None, &formats[1], true)?;
+                        writeln!(w, "Pair(first, second)")?;
+                    }
+                    3 => {
+                        write!(w, "run ")?;
+                        let mut w = w.block(Newlines::BOTH)?;
+                        write!(w, "val first = ")?;
+                        write_deserialize(&mut w, None, &formats[0], true)?;
+                        write!(w, "val second = ")?;
+                        write_deserialize(&mut w, None, &formats[1], true)?;
+                        write!(w, "val third = ")?;
+                        write_deserialize(&mut w, None, &formats[2], true)?;
+                        writeln!(w, "Triple(first, second, third)")?;
+                    }
+                    _ => {
+                        let typename = format!("Tuple{len}");
+                        write!(w, "run ")?;
+                        let mut w = w.block(Newlines::BOTH)?;
+                        for (i, format) in formats.iter().enumerate() {
+                            write!(w, "val v{i} = ")?;
+                            write_deserialize(&mut w, None, format, true)?;
+                        }
+                        write!(w, "{typename}(")?;
+                        for i in 0..len {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            write!(w, "v{i}")?;
+                        }
+                        writeln!(w, ")")?;
+                    }
+                }
+                Ok(())
+            }
+            Format::TupleArray { content, size } => {
+                write!(w, "buildList({size}) {{ repeat({size}) {{ add(")?;
+                write_deserialize(w, None, content, false)?;
+                write!(w, ") }} }}")
+            }
+            Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
+            _ => unreachable!("leaf formats are handled above"),
+        }?;
+    }
 
     if newline
         && !matches!(
