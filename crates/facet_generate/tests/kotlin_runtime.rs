@@ -643,6 +643,47 @@ fun main() {{
     compile_and_run(&dir);
 }
 
+/// Generates Kotlin with both plugins for a struct with every field skipped,
+/// and for enums that mix unit variants with variants that have no fields
+/// left. The code builds, and round-trips through bincode between Rust and
+/// Kotlin (#316).
+#[test]
+fn test_kotlin_bincode_runtime_on_empty_structs_with_both_plugins() {
+    use common::empty_structs::{get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&sample()).unwrap();
+
+    // The JSON plugin needs kotlinx.serialization, so this builds with Gradle.
+    run_kotlin_json_main(
+        &dir,
+        &format!(
+            r#"import com.example.testing.Holder
+
+fun main() {{
+    val input = {bytes}
+    val value = Holder.bincodeDeserialize(input)
+    val output = value.bincodeSerialize()
+    check(input.contentEquals(output)) {{
+        "roundtrip failed:\n  input  = ${{input.toList()}}\n  output = ${{output.toList()}}"
+    }}
+
+    println("Empty structs roundtrip: PASSED")
+}}
+"#,
+            bytes = quote_bytes_kotlin(&reference),
+        ),
+        b"",
+    );
+}
+
 /// Round-trips a `PhantomData` field and payload through bincode between Rust
 /// and the generated Kotlin. Rust writes no bytes for a `PhantomData`, so
 /// Kotlin declares it as `Unit`, as it declares the `()` beside it (#336).
@@ -1723,6 +1764,40 @@ fun main() {
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// The generated Kotlin writes a struct with every field skipped, and variants
+/// with no fields left, as `serde_json` does: `{}`, `{"V":{}}`, `{"T":[]}` and
+/// `{"S":{}}`. It also reads what `serde_json` writes for them (#316).
+#[test]
+fn test_kotlin_json_runtime_on_empty_structs() {
+    use common::empty_structs::{check_json_outputs, get_registry, reference_json};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.testing.Holder
+import com.example.testing.Skipped
+import java.io.File
+import kotlinx.serialization.json.Json
+
+fun main() {
+    println("JSON:" + Json.encodeToString(Skipped.serializer(), Skipped))
+
+    val value = Json.decodeFromString(Holder.serializer(), File("input.json").readText())
+    println("JSON:" + Json.encodeToString(Holder.serializer(), value))
+}
+"#,
+        &reference_json(),
+    );
+
+    check_json_outputs(&outputs);
 }
 
 /// Generates Kotlin for `registry`. Then, for each case, checks that Kotlin

@@ -35,7 +35,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_name, escape_identifier, field_name, naming},
+    swift::{Swift, case_format, case_name, escape_identifier, field_name, naming},
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
@@ -513,16 +513,6 @@ fn write_variant_serialize_case(
         }
     }
     Ok(())
-}
-
-/// The format that the Swift case of a variant declares: a tuple variant
-/// with no elements is a case without associated values, as a unit variant
-/// is.
-fn case_format(format: &VariantFormat) -> &VariantFormat {
-    match format {
-        VariantFormat::Tuple(formats) if formats.is_empty() => &VariantFormat::Unit,
-        format => format,
-    }
 }
 
 fn write_variant_deserialize_case(

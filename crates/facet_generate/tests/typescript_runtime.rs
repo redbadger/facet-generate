@@ -1526,6 +1526,72 @@ console.log("JSON:" + Holder.jsonSerialize(expected));
     }
 }
 
+/// The generated TypeScript writes a struct with every field skipped, and
+/// variants with no fields left, as `serde_json` does: `{}`, `{"V":{}}`,
+/// `{"T":[]}` and `{"S":{}}`. It also reads what `serde_json` writes for them
+/// (#316).
+#[test]
+fn test_typescript_json_runtime_empty_structs_round_trip() {
+    use common::empty_structs::{check_json_outputs, get_registry, reference_json};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import {{ Holder, Skipped }} from "./example";
+{PRELUDE}
+console.log("JSON:" + Skipped.jsonSerialize(new Skipped()));
+
+const value = Holder.jsonDeserialize(input);
+console.log("JSON:" + Holder.jsonSerialize(value));
+"#
+        ),
+        &reference_json(),
+    );
+
+    check_json_outputs(&outputs);
+}
+
+/// Generates TypeScript with both plugins for a struct with every field
+/// skipped, and for enums that mix unit variants with variants that have no
+/// fields left. The code type-checks, and round-trips through bincode between
+/// Rust and TypeScript (#316).
+#[test]
+fn test_typescript_bincode_runtime_empty_structs_with_both_plugins() {
+    use common::empty_structs::{get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let bytes = to_byte_list(&bincode::serialize(&sample()).unwrap());
+
+    run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import {{ Holder }} from "./example";
+import {{ BincodeDeserializer, BincodeSerializer }} from "./bincode/index.ts";
+{PRELUDE}
+const expected = new Uint8Array([{bytes}]);
+const value = Holder.deserialize(new BincodeDeserializer(expected));
+const serializer = new BincodeSerializer();
+value.serialize(serializer);
+assert.deepStrictEqual(serializer.getBytes(), expected, "roundtrip failed");
+console.log("Empty structs roundtrip: PASSED");
+"#
+        ),
+        b"",
+    );
+}
+
 /// Generates TypeScript for `registry`. Then, for each case, checks that
 /// TypeScript reads the input of the correct length and rejects each input of
 /// a wrong length, as `serde_json` does.

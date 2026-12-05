@@ -277,6 +277,186 @@ fn empty_tuple_struct_and_variant() {
     "#);
 }
 
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    sealed interface MyEnum {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data class Kept(
+            val value: UByte,
+        ) : MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.serialize_u8(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Kept {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u8()
+                    deserializer.decrease_container_depth()
+                    return Kept(value)
+                }
+            }
+        }
+
+        data object V: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): V {
+                return V
+            }
+        }
+
+        data object T: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(2)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): T {
+                return T
+            }
+        }
+
+        data object S: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(3)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): S {
+                return S
+            }
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): MyEnum {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> Kept.deserialize(deserializer)
+                    1 -> V.deserialize(deserializer)
+                    2 -> T.deserialize(deserializer)
+                    3 -> S.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for MyEnum: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): MyEnum {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+
+    data object NoFields {
+        fun serialize(serializer: Serializer) {}
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        fun deserialize(deserializer: Deserializer): NoFields {
+            return NoFields
+        }
+
+        @Throws(DeserializationError::class)
+        fun bincodeDeserialize(input: ByteArray?): NoFields {
+            if (input == null) {
+                throw DeserializationError("Cannot deserialize null array")
+            }
+            val deserializer = BincodeDeserializer(input)
+            val value = deserialize(deserializer)
+            if (deserializer.get_buffer_offset() < input.size) {
+                throw DeserializationError("Some input bytes were not read")
+            }
+            return value
+        }
+    }
+
+    data object Skipped {
+        fun serialize(serializer: Serializer) {}
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        fun deserialize(deserializer: Deserializer): Skipped {
+            return Skipped
+        }
+
+        @Throws(DeserializationError::class)
+        fun bincodeDeserialize(input: ByteArray?): Skipped {
+            if (input == null) {
+                throw DeserializationError("Cannot deserialize null array")
+            }
+            val deserializer = BincodeDeserializer(input)
+            val value = deserialize(deserializer)
+            if (deserializer.get_buffer_offset() < input.size) {
+                throw DeserializationError("Some input bytes were not read")
+            }
+            return value
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1
@@ -901,14 +1081,8 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as Kotlin with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    enum class MyEnum {
-        VARIANT1;
-
-        fun serialize(serializer: Serializer) {
-            serializer.increase_container_depth()
-            serializer.serialize_variant_index(ordinal)
-            serializer.decrease_container_depth()
-        }
+    sealed interface MyEnum {
+        fun serialize(serializer: Serializer)
 
         fun bincodeSerialize(): ByteArray {
             val serializer = BincodeSerializer()
@@ -916,14 +1090,24 @@ fn enum_with_unit_struct_variants() {
             return serializer.get_bytes()
         }
 
+        data object Variant1: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): Variant1 {
+                return Variant1
+            }
+        }
+
         companion object {
             @Throws(DeserializationError::class)
             fun deserialize(deserializer: Deserializer): MyEnum {
-                deserializer.increase_container_depth()
                 val index = deserializer.deserialize_variant_index()
-                deserializer.decrease_container_depth()
                 return when (index) {
-                    0 -> VARIANT1
+                    0 -> Variant1.deserialize(deserializer)
                     else -> throw DeserializationError("Unknown variant index for MyEnum: $index")
                 }
             }

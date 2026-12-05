@@ -1115,8 +1115,18 @@ fn enum_with_unit_struct_variants() {
     insta::assert_snapshot!(actual, @r#"
 
     [JsonConverter(typeof(MyEnumJsonConverter))]
-    public enum MyEnum {
-        Variant1
+    public abstract record MyEnum {
+        public sealed record Variant1() : MyEnum;
+
+        public string JsonSerialize()
+        {
+            return JsonSerde.Serialize(this);
+        }
+
+        public static MyEnum JsonDeserialize(string input)
+        {
+            return JsonSerde.Deserialize<MyEnum>(input);
+        }
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
@@ -1133,32 +1143,10 @@ fn enum_with_unit_struct_variants() {
         {
             switch (value)
             {
-                case MyEnum.Variant1:
-                    _enum.WriteVariant(writer, "Variant1");
-                    break;
-                default:
-                    throw new global::System.ArgumentOutOfRangeException(nameof(value));
-            }
-        }
-
-        public override MyEnum ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
-        {
-            var variant = reader.GetString()!;
-            switch (variant)
-            {
-                case "Variant1":
-                    return MyEnum.Variant1;
-                default:
-                    throw _enum.Unknown(variant);
-            }
-        }
-
-        public override void WriteAsPropertyName(Utf8JsonWriter writer, MyEnum value, JsonSerializerOptions options)
-        {
-            switch (value)
-            {
-                case MyEnum.Variant1:
-                    writer.WritePropertyName("Variant1");
+                case MyEnum.Variant1 v:
+                    _enum.WriteStructVariant(writer, "Variant1", w =>
+                    {
+                    });
                     break;
                 default:
                     throw new global::System.ArgumentOutOfRangeException(nameof(value));
@@ -1170,8 +1158,15 @@ fn enum_with_unit_struct_variants() {
             switch (variant)
             {
                 case "Variant1":
-                    _enum.Unit(hasPayload, ref reader, "Variant1");
-                    return MyEnum.Variant1;
+                {
+                    _enum.Payload(hasPayload, "Variant1");
+                    FacetJson.StartObject(ref reader, "MyEnum.Variant1");
+                    while (FacetJson.NextField(ref reader, out var key))
+                    {
+                        reader.Skip();
+                    }
+                    return new MyEnum.Variant1();
+                }
                 default:
                     throw _enum.Unknown(variant);
             }

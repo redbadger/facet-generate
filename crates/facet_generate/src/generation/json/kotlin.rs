@@ -465,7 +465,11 @@ fn has_serializer(format: &ContainerFormat) -> bool {
         ContainerFormat::UnitStruct(_)
         | ContainerFormat::NewTypeStruct(..)
         | ContainerFormat::TupleStruct(..) => true,
-        ContainerFormat::Struct(fields, _) => !fields.iter().all(|f| is_native(&f.value)),
+        // A struct with no fields is a `data object`, which the serializer
+        // writes as `{}` and reads from an object, as Rust does.
+        ContainerFormat::Struct(fields, _) => {
+            fields.is_empty() || !fields.iter().all(|f| is_native(&f.value))
+        }
         ContainerFormat::Enum(variants, tagging, _) => {
             !is_unit_enum(variants)
                 || (!variants.is_empty() && !matches!(tagging, EnumTagging::External))
@@ -694,11 +698,7 @@ fn decode_elements(formats: &[Format], names: &Names) -> Vec<String> {
         .collect()
 }
 
-/// Rust writes a unit struct as `null`.
-///
-/// The registry also records a braced struct with no fields (or none left
-/// once skipped ones are dropped) as a unit struct, which Rust writes as `{}`,
-/// so that reads too.
+/// Rust writes a unit struct as `null`. The reader also accepts `{}`.
 fn write_unit_struct(w: &mut dyn IndentWrite, name: &str) -> io::Result<()> {
     write_element_serializer(
         w,
@@ -781,11 +781,28 @@ fn write_struct(
         name,
         None,
         |w| write_call(w, "obj", &encode_fields(fields, "value", names), ""),
-        |w| {
-            writeln!(w, "val fields = fields(element)")?;
-            write_call(w, name, &decode_fields(fields, names), "")
-        },
+        |w| write_fields_decode(w, name, "element", fields, names),
     )
+}
+
+/// Writes the code that reads the fields of the object `source` and builds
+/// `name` from them.
+///
+/// A struct with no fields is a `data object`, so the code checks that
+/// `source` is an object and gives the object.
+fn write_fields_decode(
+    w: &mut dyn IndentWrite,
+    name: &str,
+    source: &str,
+    fields: &[Named<Format>],
+    names: &Names,
+) -> io::Result<()> {
+    if fields.is_empty() {
+        writeln!(w, "fields({source})")?;
+        return writeln!(w, "{name}");
+    }
+    writeln!(w, "val fields = fields({source})")?;
+    write_call(w, name, &decode_fields(fields, names), "")
 }
 
 /// An enum is written as its variant, tagged as the registry records:
@@ -884,8 +901,7 @@ fn write_enum(
                     VariantFormat::Struct(fields) => {
                         writeln!(w, "{wire} -> {{")?;
                         w.indent();
-                        writeln!(w, "val fields = fields(content)")?;
-                        write_call(w, &kotlin, &decode_fields(fields, names), "")?;
+                        write_fields_decode(w, &kotlin, "content", fields, names)?;
                         w.unindent();
                         writeln!(w, "}}")?;
                     }
@@ -980,7 +996,10 @@ mod tests {
 
         let config = make_config(&[]);
         let name = QualifiedTypeName::root("Foo".to_string());
-        let format = ContainerFormat::Struct(vec![], Doc::default());
+        let format = ContainerFormat::Struct(
+            vec![Named::new(&Format::U8, "a".to_string())],
+            Doc::default(),
+        );
         let container = Container {
             name: &name,
             format: &format,
@@ -1044,7 +1063,9 @@ mod tests {
             Format::U8,
             Format::U8
         ]))));
-        assert!(!has_serializer(&ContainerFormat::Struct(
+        // A struct with no fields is a `data object`, which needs one to
+        // write `{}` (#316).
+        assert!(has_serializer(&ContainerFormat::Struct(
             vec![],
             Doc::default()
         )));

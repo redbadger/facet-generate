@@ -279,6 +279,226 @@ fn empty_tuple_struct_and_variant() {
     "#);
 }
 
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as CSharp with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+        public sealed partial record Kept(byte Value) : MyEnum;
+
+        public sealed partial record V() : MyEnum;
+
+        public sealed partial record T() : MyEnum;
+
+        public sealed partial record S() : MyEnum;
+
+        public abstract void Serialize(ISerializer serializer);
+
+        private static MyEnum DeserializeKept(IDeserializer deserializer)
+        {
+            var value = deserializer.DeserializeU8();
+            return new Kept(value);
+        }
+
+        public sealed partial record Kept
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.SerializeU8(Value);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static MyEnum DeserializeV(IDeserializer deserializer)
+        {
+            return new V();
+        }
+
+        public sealed partial record V
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(1);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static MyEnum DeserializeT(IDeserializer deserializer)
+        {
+            return new T();
+        }
+
+        public sealed partial record T
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(2);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        private static MyEnum DeserializeS(IDeserializer deserializer)
+        {
+            return new S();
+        }
+
+        public sealed partial record S
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(3);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
+        public static MyEnum Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            var index = deserializer.DeserializeVariantIndex();
+            MyEnum value = index switch
+            {
+                0 => DeserializeKept(deserializer),
+                1 => DeserializeV(deserializer),
+                2 => DeserializeT(deserializer),
+                3 => DeserializeS(deserializer),
+                _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
+            }
+            ;
+            deserializer.DecreaseContainerDepth();
+            return value;
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static MyEnum BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+
+    public sealed record NoFields : IFacetSerializable, IFacetDeserializable<NoFields> {
+        public void Serialize(ISerializer serializer)
+        {
+            serializer.IncreaseContainerDepth();
+            serializer.DecreaseContainerDepth();
+        }
+
+        public static NoFields Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            deserializer.DecreaseContainerDepth();
+            return new NoFields();
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static NoFields BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+
+    public sealed record Skipped : IFacetSerializable, IFacetDeserializable<Skipped> {
+        public void Serialize(ISerializer serializer)
+        {
+            serializer.IncreaseContainerDepth();
+            serializer.DecreaseContainerDepth();
+        }
+
+        public static Skipped Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            deserializer.DecreaseContainerDepth();
+            return new Skipped();
+        }
+
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+
+        public static Skipped BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+    "#);
+}
+
 #[test]
 fn tuple_struct() {
     #[derive(Facet)]

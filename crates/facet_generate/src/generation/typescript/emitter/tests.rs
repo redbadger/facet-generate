@@ -174,7 +174,7 @@ fn empty_tuple_struct_and_variant() {
         | { kind: "Gone" }
         | { kind: "Kept"; value: uint8 };
 
-    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone" });
 
     export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
 
@@ -183,6 +183,75 @@ fn empty_tuple_struct_and_variant() {
         Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
     }): R {
         return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+
+    export class Skipped {
+        constructor () {
+        }
+    }
+    "#);
+}
+
+/// A struct with every field skipped, a struct with no fields, and variants
+/// with no fields left (#316). The fix for #316 changes their JSON, but this
+/// output must not change.
+#[test]
+fn empty_struct_and_variants() {
+    #[derive(Facet)]
+    #[allow(unused)]
+    struct Skipped {
+        #[facet(skip)]
+        a: u8,
+    }
+
+    #[derive(Facet)]
+    struct NoFields {}
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Kept(u8),
+        V {
+            #[facet(skip)]
+            a: u8,
+        },
+        T(),
+        S {},
+    }
+
+    let actual = emit!(Skipped, NoFields, MyEnum as TypeScript).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type MyEnum =
+        | { kind: "Kept"; value: uint8 }
+        | { kind: "V" }
+        | { kind: "T" }
+        | { kind: "S" };
+
+    export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
+
+    export const myEnumV = (): MyEnum => ({ kind: "V" });
+
+    export const myEnumT = (): MyEnum => ({ kind: "T" });
+
+    export const myEnumS = (): MyEnum => ({ kind: "S" });
+
+    export function matchMyEnum<R>(value: MyEnum, cases: {
+        Kept: (v: Extract<MyEnum, { kind: "Kept" }>) => R;
+        V: (v: Extract<MyEnum, { kind: "V" }>) => R;
+        T: (v: Extract<MyEnum, { kind: "T" }>) => R;
+        S: (v: Extract<MyEnum, { kind: "S" }>) => R;
+    }): R {
+        return cases[value.kind as MyEnum["kind"]](value as never);
+    }
+
+
+    export class NoFields {
+        constructor () {
+        }
     }
 
 

@@ -326,7 +326,7 @@ fn test_get_registry() {
               - []
           13:
             EmptyStructVariant:
-              - UNIT
+              - STRUCT: []
               - []
         - EXTERNAL
         - []

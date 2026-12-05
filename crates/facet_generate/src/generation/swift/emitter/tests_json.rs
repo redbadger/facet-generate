@@ -74,18 +74,6 @@ fn unit_struct_2() {
         public init() {
         }
 
-        public init(from decoder: Decoder) throws {
-            if try decoder.singleValueContainer().decodeNil() {
-                return
-            }
-            _ = try decoder.container(keyedBy: Serde.JsonKey.self)
-        }
-
-        public func encode(to encoder: Encoder) throws {
-            var container = encoder.singleValueContainer()
-            try container.encodeNil()
-        }
-
         public func jsonSerialize() throws -> [UInt8] {
             return try Serde.jsonSerialize(self)
         }
@@ -844,21 +832,13 @@ fn enum_with_unit_struct_variants() {
         }
 
         public init(from decoder: Decoder) throws {
-            if let container = try? decoder.singleValueContainer(), let name = try? container.decode(String.self) {
-                switch name {
-                case "Variant1":
-                    self = .variant1
-                default:
-                    throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for MyEnum")
-                }
-                return
-            }
             let container = try decoder.container(keyedBy: CodingKeys.self)
             guard container.allKeys.count == 1, let key = container.allKeys.first else {
                 throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected exactly one variant of MyEnum"))
             }
             switch key {
             case .variant1:
+                _ = try container.nestedContainer(keyedBy: Serde.JsonKey.self, forKey: .variant1)
                 self = .variant1
             }
         }
@@ -866,8 +846,8 @@ fn enum_with_unit_struct_variants() {
         public func encode(to encoder: Encoder) throws {
             switch self {
             case .variant1:
-                var container = encoder.singleValueContainer()
-                try container.encode("Variant1")
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                _ = container.nestedContainer(keyedBy: Serde.JsonKey.self, forKey: .variant1)
             }
         }
 

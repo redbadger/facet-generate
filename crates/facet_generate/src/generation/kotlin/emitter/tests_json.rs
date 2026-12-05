@@ -70,10 +70,10 @@ fn unit_struct_2() {
         object JsonSerializer : JsonElementSerializer<UnitStruct>(
             "UnitStruct",
             toJson = { value ->
-                unit()
+                obj()
             },
             fromJson = { element ->
-                unit(element)
+                fields(element)
                 UnitStruct
             },
         )
@@ -540,13 +540,31 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as Kotlin with JsonPlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    @Serializable
-    @SerialName("MyEnum")
-    enum class MyEnum {
-        @SerialName("Variant1") VARIANT1;
+    @Serializable(with = MyEnum.JsonSerializer::class)
+    sealed interface MyEnum {
+        data object Variant1: MyEnum
 
-        val serialName: String
-            get() = javaClass.getDeclaredField(name).getAnnotation(SerialName::class.java)!!.value
+        object JsonSerializer : JsonElementSerializer<MyEnum>(
+            "MyEnum",
+            toJson = { value ->
+                when (value) {
+                    is Variant1 -> variant(
+                        "Variant1",
+                        obj(),
+                    )
+                }
+            },
+            fromJson = { element ->
+                val (tag, content) = variant(element)
+                when (tag) {
+                    "Variant1" -> {
+                        fields(content)
+                        Variant1
+                    }
+                    else -> unknownVariant(tag)
+                }
+            },
+        )
     }
     "#);
 }

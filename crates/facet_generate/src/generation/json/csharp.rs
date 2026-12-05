@@ -569,9 +569,9 @@ impl<'a> Converter<'a> {
         with_block(w, Newlines::BOTH, body)
     }
 
-    /// Rust writes a unit struct as `null`. The registry also records a
-    /// braced struct with no fields as a unit struct, which Rust writes as
-    /// `{}`, so that reads too.
+    /// Rust writes a unit struct as `null`. The reader also accepts `{}`.
+    /// A braced struct with no fields left is an empty `Struct` in the
+    /// registry, not a unit struct, and is written as `{}`.
     fn write_unit_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
         let json = self.facet_json();
         Self::method(w, &self.read_signature("Read"), |w| {

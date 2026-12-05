@@ -806,11 +806,10 @@ fn write_encode_to(
     with_block(w, Newlines::BOTH, body)
 }
 
-/// Rust writes a unit struct as `null`.
+/// Rust writes a unit struct as `null`. The reader also accepts `{}`.
 ///
-/// The registry also records a braced struct with no fields (or none left
-/// once skipped ones are dropped) as a unit struct, which Rust writes as `{}`,
-/// so that reads too.
+/// A braced struct with no fields left is an empty `Struct` in the registry,
+/// not a unit struct, and is written as `{}`.
 fn write_unit_struct(w: &mut dyn IndentWrite, names: &Names) -> io::Result<()> {
     write_init_from(w, names, |w| {
         write!(w, "if try decoder.singleValueContainer().decodeNil() ")?;
