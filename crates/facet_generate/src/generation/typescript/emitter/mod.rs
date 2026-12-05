@@ -218,6 +218,28 @@ pub(crate) fn module_scope(
         .collect())
 }
 
+/// The names that the [`module_helpers`](EmitterPlugin::module_helpers) of
+/// `plugin` declare in the module of `config`, in the order it writes them.
+/// They are read from the code that it writes, so they always agree with it.
+///
+/// # Errors
+///
+/// Returns an error if the plugin fails to write its module helpers.
+pub(crate) fn helper_names(
+    config: &CodeGeneratorConfig,
+    plugin: &dyn EmitterPlugin<TypeScript>,
+) -> Result<Vec<String>> {
+    let mut helpers = Vec::new();
+    {
+        let mut w = IndentedWriter::new(&mut helpers, config.indent());
+        plugin.module_helpers(&mut w, config)?;
+    }
+    let source = String::from_utf8_lossy(&helpers);
+    Ok(naming::scope_names(&source, "")
+        .map(|(name, _)| name)
+        .collect())
+}
+
 impl Emitter<TypeScript> for Doc {
     fn write<W: IndentWrite>(&self, w: &mut W, _lang: &TypeScript) -> Result<()> {
         super::write_doc(w, self.comments())

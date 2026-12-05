@@ -10,6 +10,8 @@
 //! | `module_helpers` | Feature helper snippets (`ArrayOfT`, `SetOfT`, …) |
 //! | `has_type_body` | Always `true` |
 //! | `type_body` | `serialize` / `deserialize` methods for structs and enums |
+//! | `after_type` | `serialize{Enum}` / `deserialize{Enum}` beside an enum |
+//! | `module_declarations` | those two functions of each enum, which the TypeScript check compares with the other names of the module |
 //!
 //! # TypeScript serialize/deserialize pattern
 //!
@@ -369,6 +371,14 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
         write_struct_type_body(w, ctx.name(), &ctx.fields(), ctx.config)
     }
 
+    /// `serialize{Enum}` and `deserialize{Enum}` for each enum of the module,
+    /// which [`after_type`](Self::after_type) writes. The module helpers are
+    /// not listed: the TypeScript check reads them from
+    /// [`module_helpers`](Self::module_helpers).
+    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+        naming::enum_functions(config, naming::BINCODE_ENUM_FUNCTIONS)
+    }
+
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
             write_enum_standalone_functions(w, ctx.name(), variants, tagging, ctx.config)?;
@@ -436,7 +446,8 @@ fn write_enum_standalone_functions(
     writeln!(w)?;
     write!(
         w,
-        "export function serialize{name}(value: {name}, serializer: Serializer): void "
+        "export function {function}(value: {name}, serializer: Serializer): void ",
+        function = naming::enum_function_name(naming::SERIALIZE, name),
     )?;
     with_block(w, Newlines::BOTH, |w| {
         write!(w, "switch (value.{tag_field}) ")?;
@@ -461,7 +472,8 @@ fn write_enum_standalone_functions(
     writeln!(w)?;
     write!(
         w,
-        "export function deserialize{name}(deserializer: Deserializer): {name} "
+        "export function {function}(deserializer: Deserializer): {name} ",
+        function = naming::enum_function_name(naming::DESERIALIZE, name),
     )?;
     with_block(w, Newlines::BOTH, |w| {
         writeln!(w, "const index = deserializer.deserializeVariantIndex();")?;
@@ -698,7 +710,7 @@ fn write_serialize(
     match format {
         Format::TypeName(qualified_name) => {
             if config.is_enum(qualified_name) {
-                let function = naming::enum_function("serialize", qualified_name);
+                let function = naming::enum_function(naming::SERIALIZE, qualified_name);
                 writeln!(w, "{function}({value_expr}, serializer);")
             } else {
                 writeln!(w, "{value_expr}.serialize(serializer);")
@@ -792,7 +804,7 @@ fn deserialize_primitive_expr(format: &Format, config: &CodeGeneratorConfig) -> 
     match format {
         Format::TypeName(qualified_name) => {
             if config.is_enum(qualified_name) {
-                let function = naming::enum_function("deserialize", qualified_name);
+                let function = naming::enum_function(naming::DESERIALIZE, qualified_name);
                 format!("{function}(deserializer)")
             } else {
                 let type_name = qualified_name.format(ToUpperCamelCase::to_upper_camel_case, ".");

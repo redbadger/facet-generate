@@ -12,6 +12,7 @@
 //! | `imports` | `import * as $json from "./serde/json";` |
 //! | `type_body` | static `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize` on a class |
 //! | `after_type` | `toJson{Enum}` / `fromJson{Enum}` and `jsonSerialize{Enum}` / `jsonDeserialize{Enum}` beside an enum |
+//! | `module_declarations` | those four functions of each enum, which the TypeScript check compares with the other names of the module |
 //! | `runtime_files` | `serde/json.ts` |
 //!
 //! A class's methods are static, so that the plain object an internally
@@ -86,6 +87,13 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
             ContainerFormat::Enum(..) => Ok(()),
             format => codec.write_class_methods(w, ctx.name(), format),
         }
+    }
+
+    /// `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and
+    /// `jsonDeserialize{Enum}` for each enum of the module, which
+    /// [`after_type`](Self::after_type) writes.
+    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+        naming::enum_functions(config, naming::JSON_ENUM_FUNCTIONS)
     }
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
@@ -163,7 +171,7 @@ impl Codec<'_> {
         match format {
             f if Self::is_plain(f) => expr.to_string(),
             Format::TypeName(name) if self.config.is_enum(name) => {
-                format!("{}({expr})", naming::enum_function("toJson", name))
+                format!("{}({expr})", naming::enum_function(naming::TO_JSON, name))
             }
             Format::TypeName(name) => format!("{}.toJson({expr})", Self::class(name)),
             Format::Unit => "null".to_string(),
@@ -272,7 +280,7 @@ impl Codec<'_> {
         }
         match format {
             Format::TypeName(name) if self.config.is_enum(name) => {
-                format!("{}({expr})", naming::enum_function("fromJson", name))
+                format!("{}({expr})", naming::enum_function(naming::FROM_JSON, name))
             }
             Format::TypeName(name) => format!("{}.fromJson({expr})", Self::class(name)),
             Format::Uuid => format!("{JSON}.readUuid({expr}) as Uuid"),
@@ -323,7 +331,7 @@ impl Codec<'_> {
         }
         match format {
             Format::TypeName(name) if self.config.is_enum(name) => {
-                naming::enum_function("fromJson", name)
+                naming::enum_function(naming::FROM_JSON, name)
             }
             Format::TypeName(name) => format!("{}.fromJson", Self::class(name)),
             _ => {
@@ -507,11 +515,15 @@ impl Codec<'_> {
     ) -> io::Result<()> {
         let tag_field = tag_field_name(tagging);
         let what = literal(name);
+        let to_json = naming::enum_function_name(naming::TO_JSON, name);
+        let from_json = naming::enum_function_name(naming::FROM_JSON, name);
+        let json_serialize = naming::enum_function_name(naming::JSON_SERIALIZE, name);
+        let json_deserialize = naming::enum_function_name(naming::JSON_DESERIALIZE, name);
 
         writeln!(w)?;
         write!(
             w,
-            "export function toJson{name}(value: {name}): {JSON}.JsonValue "
+            "export function {to_json}(value: {name}): {JSON}.JsonValue "
         )?;
         with_block(w, Newlines::BOTH, |w| {
             if variants.is_empty() {
@@ -528,7 +540,7 @@ impl Codec<'_> {
         })?;
 
         writeln!(w)?;
-        write!(w, "export function fromJson{name}(json: unknown): {name} ")?;
+        write!(w, "export function {from_json}(json: unknown): {name} ")?;
         with_block(w, Newlines::BOTH, |w| {
             let units: Vec<String> = variants
                 .iter()
@@ -578,19 +590,19 @@ impl Codec<'_> {
         writeln!(w)?;
         write!(
             w,
-            "export function jsonSerialize{name}(value: {name}): string "
+            "export function {json_serialize}(value: {name}): string "
         )?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "return {JSON}.stringify(toJson{name}(value));")
+            writeln!(w, "return {JSON}.stringify({to_json}(value));")
         })?;
 
         writeln!(w)?;
         write!(
             w,
-            "export function jsonDeserialize{name}(text: string): {name} "
+            "export function {json_deserialize}(text: string): {name} "
         )?;
         with_block(w, Newlines::BOTH, |w| {
-            writeln!(w, "return fromJson{name}({JSON}.parse(text));")
+            writeln!(w, "return {from_json}({JSON}.parse(text));")
         })
     }
 

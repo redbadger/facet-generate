@@ -29,7 +29,7 @@
 //! | `after_type` | After the closing brace of every top-level type | extension methods |
 //! | `module_helpers` | After imports, before types | feature helper snippets |
 //! | `module_footer` | After every type in the module | code that must follow the types |
-//! | `module_declarations` | When the Kotlin emitter writes imports, and when the C# installer checks external mappings | a `typealias` from `module_helpers` |
+//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type` |
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
@@ -358,9 +358,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// The footer starts straight after the last type's closing line, with no
     /// blank line between them, so write a leading newline if you want one.
-    /// Names the footer declares at module scope are not seen by the
-    /// collision checks (TypeScript's `module_scope`, Kotlin's
-    /// `module_declarations`), as with [`after_type`](Self::after_type).
+    /// The collision checks do not read the footer, as with
+    /// [`after_type`](Self::after_type). Give the names that it declares at
+    /// module scope in [`module_declarations`](Self::module_declarations), so
+    /// that the checks see them.
     ///
     /// # Errors
     ///
@@ -373,7 +374,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         Ok(())
     }
 
-    /// The type names this plugin declares at module scope, such as a
+    /// The names this plugin declares at module scope, such as a
     /// `typealias` or a class from [`module_helpers`](Self::module_helpers),
     /// [`after_type`](Self::after_type) or [`companion_files`](Self::companion_files).
     ///
@@ -384,6 +385,19 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// mappings that would bind to a local helper instead of an imported type.
     /// Use plain CLR identifiers, with metadata arity for generic types;
     /// source escapes and formatting characters are not supported.
+    ///
+    /// # TypeScript
+    ///
+    /// In TypeScript, give the values (functions, constants and classes) that
+    /// the plugin declares at module scope in
+    /// [`after_type`](Self::after_type) and
+    /// [`module_footer`](Self::module_footer), such as `serializeColor`
+    /// beside an enum `Color`. Do not give the names that
+    /// [`module_helpers`](Self::module_helpers) declares. The TypeScript
+    /// generator reads those names from the code that the helpers write, so
+    /// it would see each of them two times. Give each name one time. Before it writes anything, the generator rejects a
+    /// module in which two of these values, a constructor function, a match
+    /// function or a class have one name.
     fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
         vec![]
     }

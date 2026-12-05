@@ -1155,7 +1155,6 @@ fn allows_a_constructor_function_named_like_a_function_of_a_plugin_not_used() {
 /// same for `toJsonColor`, `fromJsonColor`, `jsonSerializeColor` and
 /// `jsonDeserializeColor` with the JSON plugin (#327).
 #[test]
-#[ignore = "#327"]
 fn rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
     let serialize = {
         use serialize_color::App;
@@ -1180,11 +1179,50 @@ fn rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
     }
 }
 
+/// The plugins give the functions of the enums of a namespaced module too,
+/// whose names the module config spells in two ways.
+#[test]
+fn rejects_a_constructor_function_named_like_a_function_of_a_plugin_in_a_namespace() {
+    mod kit {
+        use super::*;
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        #[facet(fg::namespace = "kit")]
+        pub enum Serialize {
+            Color(u8),
+        }
+
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        #[facet(fg::namespace = "kit")]
+        pub enum Color {
+            Red,
+        }
+
+        #[derive(Facet)]
+        #[allow(dead_code)]
+        pub struct App {
+            a: Serialize,
+            c: Color,
+        }
+    }
+
+    let registry = {
+        use kit::App;
+        reflect!(App).unwrap()
+    };
+    let message = rejection("example", &registry);
+    assert!(message.contains("`Serialize::Color`"), "{message}");
+    assert!(message.contains("`serializeColor`"), "{message}");
+}
+
 /// The `install_module` entry point rejects the Bincode `serializeColor`
 /// case of [`rejects_a_constructor_function_named_like_a_function_of_a_plugin`]
 /// with the same error as `generate`, and writes nothing (#327).
 #[test]
-#[ignore = "#327"]
 fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
     use crate::generation::{SourceInstaller as _, module::split};
 
@@ -1235,7 +1273,6 @@ fn allows_a_constructor_function_named_like_a_helper_that_is_not_written() {
 /// helper, so `Read::Char` collides with it: "TS2300: Duplicate identifier
 /// 'readChar'" (#327).
 #[test]
-#[ignore = "#327"]
 fn rejects_a_constructor_function_named_like_a_helper_of_a_plugin() {
     let registry = {
         use read_char::App;
@@ -1252,7 +1289,6 @@ fn rejects_a_constructor_function_named_like_a_helper_of_a_plugin() {
 /// this: "TS2323: Cannot redeclare exported variable 'matchStatus'", with
 /// TS2813 and TS2814. This does not depend on a plugin (#327).
 #[test]
-#[ignore = "#327"]
 fn rejects_a_class_named_like_the_match_function_of_an_enum() {
     #[derive(Facet)]
     #[allow(dead_code)]
@@ -1315,7 +1351,6 @@ fn allows_a_class_named_like_a_function_of_a_plugin_not_used() {
 /// another enum: "TS2323: Cannot redeclare exported variable
 /// 'serializeColor'", with TS2813 and TS2814 (#327).
 #[test]
-#[ignore = "#327"]
 fn rejects_a_class_named_like_a_function_of_a_plugin() {
     use class_serialize_color::{Color, Other};
 
@@ -1324,6 +1359,34 @@ fn rejects_a_class_named_like_a_function_of_a_plugin() {
     assert!(message.starts_with("TypeScript: "), "{message}");
     assert!(message.contains("`serializeColor`"), "{message}");
     assert!(message.contains("`Color`"), "{message}");
+}
+
+/// The `Uuid` helpers of the Bincode plugin declare the constant `HEX`, so a
+/// class `HEX` in a module that uses a `Uuid` collides with it with that
+/// plugin ("TS2451: Cannot redeclare block-scoped variable 'HEX'"), and not
+/// without it.
+#[test]
+fn rejects_a_class_named_like_a_constant_of_a_helper() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    #[facet(rename = "HEX")]
+    struct Hex {
+        x: u8,
+    }
+
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct App {
+        h: Hex,
+        id: uuid::Uuid,
+    }
+
+    let registry = reflect!(App).unwrap();
+    identifiers_allowed(&registry, Plugins::None);
+    identifiers_allowed(&registry, Plugins::Json);
+    let message = identifier_rejection(&registry, Plugins::Bincode);
+    assert!(message.contains("the class `HEX`"), "{message}");
+    assert!(message.contains("the module helper `HEX`"), "{message}");
 }
 
 /// Enums named like the generic helpers of the Bincode plugin, each in a
@@ -1440,7 +1503,6 @@ fn allows_an_enum_named_like_a_helper_of_a_plugin_not_used() {
 /// `Option`, `Set`, `Map` or `TupleArray` gets two functions with one name:
 /// "TS2393: Duplicate function implementation" (#363).
 #[test]
-#[ignore = "#363"]
 fn rejects_an_enum_named_like_a_helper_of_a_plugin() {
     for (registry, name) in helper_enum_registries() {
         let message = identifier_rejection(&registry, Plugins::Bincode);

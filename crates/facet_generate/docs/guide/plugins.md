@@ -80,7 +80,7 @@ answer every time and have no side effects.
 |---|---|:-:|:-:|:-:|:-:|
 | `imports` | module header | ✓ | ✓ | ✓ | ✓ |
 | `module_helpers` | after imports, before types | ✓ | ✓ | ✓ | ✓ |
-| `module_declarations` | module header / C# external mapping preflight | | ✓ | ✓ | |
+| `module_declarations` | module header / C# external mapping preflight / TS name check | | ✓ | ✓ | ✓ |
 | `runtime_declarations` | C# external mapping preflight | | | ✓ | |
 | `referenced_types` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
 | `type_annotations` | above a type | | ✓ | ✓ | |
@@ -140,6 +140,15 @@ the declarations. C# uses them to reject external CLR mappings that would bind
 to a local plugin type. C# plugins should report types introduced by helpers,
 `after_type`, companion files and footers here.
 
+TypeScript uses them to reject a module in which two values at module scope get
+one name, before it writes anything. A TypeScript plugin reports the functions,
+constants and classes that its `after_type` and footer declare, such as
+`serializeColor` beside an enum `Color`. It does not report the names of its
+`module_helpers`. TypeScript reads those names from the code that the helpers
+write, so it would see each of them two times.
+The check compares these names with the constructor functions, the match
+functions and the classes of the module, and with each other.
+
 C# declaration preflight receives the same prepared configuration as emitted
 code, including requalified enum names. Plugins can use the normal
 `config.is_unit_enum(csharp::requalify(config, name))` query to select helpers.
@@ -158,9 +167,9 @@ the other end: it is written once per module, after every `after_type` output, i
 plugins were registered. It is called for a namespaced module too, so a plugin picks its module
 with `config.generates(..)` or `config.namespace`. The footer starts straight after the last
 type's closing line with no blank line, so write a leading newline if you want one. As with
-`after_type`, a footer's names are not discovered automatically. Report C# type
-names through `module_declarations` for external mapping checks; TypeScript's
-`module_scope` and Kotlin's `module_declarations` do not inspect footer source.
+`after_type`, a footer's names are not discovered automatically. Report them
+through `module_declarations`, so that the C# external mapping checks, the
+Kotlin import filter and the TypeScript name check see them.
 
 [`referenced_types`](crate::generation::plugin::EmitterPlugin::referenced_types) lists the types
 your code names that the module does not otherwise reference; it has

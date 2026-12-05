@@ -234,7 +234,7 @@ impl Installer {
 
         // The checks of each module, before anything is written.
         for p in &planned {
-            TypeScriptCodeGenerator::validate(&p.plan)?;
+            self.generator(&p.config).validate(&p.plan)?;
         }
 
         Ok(planned)
@@ -605,8 +605,9 @@ impl SourceInstaller for Installer {
             return Ok(());
         }
         let updated_config = self.module_config(config);
-        let plan = self.generator(&updated_config).plan(registry)?;
-        TypeScriptCodeGenerator::validate(&plan)?;
+        let generator = self.generator(&updated_config);
+        let plan = generator.plan(registry)?;
+        generator.validate(&plan)?;
         self.write_module(config.module_name(), &updated_config, &plan)
     }
 
