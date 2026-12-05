@@ -7,6 +7,7 @@
 //! correctly.
 
 use std::{
+    fmt::Write as _,
     fs,
     io::Write as _,
     process::{Command, Stdio},
@@ -2492,6 +2493,72 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// Generates C# for `registry`. Then, for each case, checks that C# reads the
+/// input of the correct length and rejects each input of a wrong length, as
+/// `serde_json` does.
+fn check_csharp_json_lengths(registry: &facet_generate::Registry, cases: &[common::LengthCase]) {
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(registry)
+        .unwrap();
+
+    let mut checks = String::new();
+    for case in cases {
+        case.check_serde_json();
+        let ty = case.type_name;
+        writeln!(checks, "JsonSerde.Deserialize<{ty}>({:?});", case.good).unwrap();
+        for bad in case.bad {
+            writeln!(checks,
+                "try {{ JsonSerde.Deserialize<{ty}>({bad:?}); accepted.Add({:?}); }} catch (Exception) {{ }}",
+                format!("{ty} from {bad}")
+            )
+.unwrap();
+        }
+    }
+
+    // Each `JSON:` line is a bad input that C# read.
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        &format!(
+            r#"using System;
+using System.Collections.Generic;
+using Example;
+using Facet.Runtime.Json;
+
+var accepted = new List<string>();
+{checks}
+foreach (var input in accepted)
+{{
+    Console.WriteLine("JSON:" + input);
+}}
+"#
+        ),
+        b"",
+    );
+    assert!(outputs.is_empty(), "C# read bad input: {outputs:#?}");
+}
+
+/// C# rejects a tuple struct, a tuple variant and a tuple field read from a
+/// JSON array that is too long, as `serde_json` does (#325).
+#[test]
+fn test_csharp_json_runtime_rejects_tuples_that_are_too_long() {
+    use common::tuple_lengths::{cases, get_registry};
+
+    check_csharp_json_lengths(&get_registry(), &cases());
+}
+
+/// C# rejects a fixed-size array read from a JSON array that is too short or
+/// too long, as `serde_json` does (#356).
+#[test]
+fn test_csharp_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
+    use common::array_lengths::{cases, get_registry};
+
+    check_csharp_json_lengths(&get_registry(), &cases());
 }
 
 /// A `PhantomData` field and payload round trip through JSON, which writes

@@ -8,7 +8,7 @@ use common::{Choice, Test};
 use facet_generate::generation::{
     CodeGeneratorConfig, SourceInstaller, bincode::BincodePlugin, json::JsonPlugin, swift,
 };
-use std::{fs::File, io::Write as _, path::Path, process::Command};
+use std::{fmt::Write as _, fs::File, io::Write as _, path::Path, process::Command};
 
 #[test]
 fn test_swift_runtime_autotests() {
@@ -1425,6 +1425,142 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
     let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
     for output in &outputs {
         let value: Holder = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
+        assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// Generates Swift for `registry`. Then, for each case, checks that Swift reads
+/// the input of the correct length and rejects each input of a wrong length,
+/// as `serde_json` does.
+fn check_swift_json_lengths(registry: &facet_generate::Registry, cases: &[common::LengthCase]) {
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(registry)
+        .unwrap();
+
+    let mut checks = String::new();
+    for case in cases {
+        case.check_serde_json();
+        let ty = case.type_name;
+        writeln!(
+            checks,
+            "_ = try {ty}.jsonDeserialize(input: Array({:?}.utf8))",
+            case.good
+        )
+        .unwrap();
+        for bad in case.bad {
+            writeln!(
+                checks,
+                "if (try? {ty}.jsonDeserialize(input: Array({bad:?}.utf8))) != nil {{ accepted.append({:?}) }}",
+                format!("{ty} from {bad}")
+            )
+            .unwrap();
+        }
+    }
+
+    // Each `JSON:` line is a bad input that Swift read.
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+var accepted: [String] = []
+{checks}
+for input in accepted {{
+    print("JSON:" + input)
+}}
+"#
+        ),
+    );
+    assert!(outputs.is_empty(), "Swift read bad input: {outputs:#?}");
+}
+
+/// Swift rejects a tuple struct, a tuple variant and a tuple field read from
+/// a JSON array that is too long, as `serde_json` does (#325).
+#[test]
+fn test_swift_json_runtime_rejects_tuples_that_are_too_long() {
+    use common::tuple_lengths::{cases, get_registry};
+
+    check_swift_json_lengths(&get_registry(), &cases());
+}
+
+/// Swift rejects a fixed-size array read from a JSON array that is too short
+/// or too long, as `serde_json` does (#356).
+#[test]
+fn test_swift_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
+    use common::array_lengths::{cases, get_registry};
+
+    check_swift_json_lengths(&get_registry(), &cases());
+}
+
+/// Round-trips one-element tuples through JSON between `serde_json` and the
+/// generated Swift. Swift declares `(u8,)` as `UInt8`, but writes it as a
+/// one-element array, as `serde_json` does (#357).
+#[test]
+fn test_swift_json_runtime_on_one_element_tuples() {
+    use common::single_tuples::{Singles, get_registry, sample};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+    // `serde_json` reads a one-element tuple only from an array of one.
+    for bad in [r#"{"Wrapped":6}"#, r#"{"Wrapped":[6,7]}"#] {
+        assert!(serde_json::from_str::<common::single_tuples::Solo>(bad).is_err());
+    }
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r##"
+import Foundation
+import Serde
+import Example
+
+let expected = Singles(
+    number: 5,
+    text: "five",
+    list: [1, 2],
+    maybeText: "maybe",
+    maybeNumber: nil,
+    nested: (3, 515),
+    byKey: ["a": 1, "b": 2],
+    variants: [.wrapped(6), .tuple("t", 7), .struct(one: true)]
+)
+// Write first, and flush, so that the output shows the JSON even if a read
+// fails.
+print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
+fflush(stdout)
+
+let input: [UInt8] = {input}
+let value = try Singles.jsonDeserialize(input: input)
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+
+// A one-element tuple is an array of one, not the element itself.
+for bad in [#"{{"Wrapped":6}}"#, #"{{"Wrapped":[6,7]}}"#] {{
+    if (try? Solo.jsonDeserialize(input: Array(bad.utf8))) != nil {{
+        fatalError("accepted bad variant: \(bad)")
+    }}
+}}
+"##,
+            input = quote_bytes(&reference),
+        ),
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Singles = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();

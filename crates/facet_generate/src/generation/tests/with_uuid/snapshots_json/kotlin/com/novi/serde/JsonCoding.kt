@@ -222,6 +222,38 @@ object JsonUnitSerializer : KSerializer<Unit> {
     }
 }
 
+/** A Rust fixed-size array `[T; N]`, which JSON writes as an array of [size] elements. */
+class JsonArraySerializer<T>(
+    private val serializer: KSerializer<T>,
+    private val size: Int,
+) : JsonElementSerializer<List<T>>(
+    "an array",
+    toJson = { value -> JsonArray(value.map { encode(serializer, it) }) },
+    fromJson = { element -> tuple(element, size).map { decode(serializer, it) } },
+)
+
+/**
+ * A Rust 1-tuple `(T,)`, which Kotlin declares as `T` and JSON writes as an
+ * array of one.
+ *
+ * Kotlin declares `Option<(Option<T>,)>` as `T?`, so it cannot tell `None`
+ * from `Some((None,))`. For that type the serializer is [optional]: it writes
+ * `null` as `null`, the `None` of the outer option, and reads `null` back.
+ */
+@Suppress("UNCHECKED_CAST") // Only an optional serializer casts `null`, and its `T` is nullable.
+class JsonSingleSerializer<T>(
+    private val serializer: KSerializer<T>,
+    private val optional: Boolean = false,
+) : JsonElementSerializer<T>(
+    "a 1-tuple",
+    toJson = { value ->
+        if (optional && value == null) JsonNull else array(encode(serializer, value))
+    },
+    fromJson = { element ->
+        if (optional && element is JsonNull) null as T else decode(serializer, tuple(element, 1)[0])
+    },
+)
+
 /** A Rust 2-tuple, which JSON writes as an array. */
 class JsonPairSerializer<A, B>(
     private val first: KSerializer<A>,

@@ -35,13 +35,14 @@
 //! # Synthesized and hand-written coding
 //!
 //! A struct with named fields gets explicit `CodingKeys` mapping each property
-//! to its wire name. When every field's Swift type already encodes the way
-//! Rust does, Swift synthesizes `init(from:)` and `encode(to:)` from those
-//! keys. Otherwise — an optional field (synthesis omits a `nil` key, Rust
-//! writes `null`), a tuple, `()`, `char`, `Uuid`, a map with non-string keys,
-//! or an `@Indirect` field — both are written out. Unit, newtype and tuple
-//! structs and every enum always get hand-written coding, since Swift's own
-//! shapes for them differ from Rust's.
+//! to its wire name. When every field's Swift type already encodes and
+//! decodes the way Rust does, Swift synthesizes `init(from:)` and
+//! `encode(to:)` from those keys. Otherwise — an optional field (synthesis
+//! omits a `nil` key, Rust writes `null`), a tuple, a fixed-size array (Swift
+//! reads an array of any length), `()`, `char`, `Uuid`, a map with non-string
+//! keys, or an `@Indirect` field — both are written out. Unit, newtype and
+//! tuple structs and every enum always get hand-written coding, since Swift's
+//! own shapes for them differ from Rust's.
 
 #![allow(clippy::too_many_lines)]
 
@@ -136,7 +137,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
                 write_newtype_struct(w, format, &names)?;
             }
             ContainerFormat::TupleStruct(formats, _) => {
-                write_tuple_struct(w, formats, &names)?;
+                write_tuple_struct(w, name, formats, &names)?;
             }
             ContainerFormat::Struct(fields, _) => write_struct(w, name, fields, &names)?,
             ContainerFormat::Enum(variants, tagging, _) => {
@@ -240,17 +241,33 @@ fn json_key(name: &str) -> String {
 
 /// Whether a value of this format encodes, through its Swift type's own
 /// `Codable` conformance, exactly the way `serde_json` encodes the Rust value.
+///
+/// `serde_json` writes every tuple as an array. Swift declares a one-element
+/// tuple `(T,)` as `T`, which encodes as the element alone, so no tuple is
+/// native.
 fn is_native(format: &Format) -> bool {
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
-        Format::Unit | Format::Char | Format::Uuid => false,
-        Format::Tuple(formats) => formats.len() == 1 && is_native(&formats[0]),
+        Format::Unit | Format::Char | Format::Uuid | Format::Tuple(_) => false,
         Format::Option(inner)
         | Format::Seq(inner)
         | Format::Set(inner)
         | Format::TupleArray { content: inner, .. } => is_native(inner),
         Format::Map { key, value } => matches!(**key, Format::Str) && is_native(value),
         _ => true,
+    }
+}
+
+/// Whether a value of this format also decodes, through its Swift type's own
+/// `Codable` conformance, the way `serde_json` decodes the Rust value. Swift
+/// reads a fixed-size array as an array of any length, so a format that holds
+/// one does not.
+fn decodes_natively(format: &Format) -> bool {
+    match format {
+        Format::TupleArray { .. } => false,
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => decodes_natively(inner),
+        Format::Map { value, .. } => is_native(format) && decodes_natively(value),
+        _ => is_native(format),
     }
 }
 
@@ -274,8 +291,9 @@ fn adapt(format: &Format, adapter: &str, expr: &str) -> String {
     }
 }
 
-/// The single element of a one-element tuple, which Swift writes as the
-/// element itself.
+/// The single element of a one-element tuple, which Swift declares as the
+/// element itself. This is for questions about the Swift type only:
+/// `serde_json` writes a one-element tuple as an array of one.
 fn unwrap_single(format: &Format) -> &Format {
     match format {
         Format::Tuple(formats) if formats.len() == 1 => unwrap_single(&formats[0]),
@@ -297,7 +315,6 @@ enum MapKey<'a> {
 }
 
 fn map_key<'a>(key: &'a Format, names: &Names) -> MapKey<'a> {
-    let key = unwrap_single(key);
     if matches!(key, Format::Str) {
         MapKey::Str
     } else if let Some(adapter) = adapter(key) {
@@ -375,7 +392,6 @@ fn write_encode(
     depth: usize,
     names: &Names,
 ) -> io::Result<()> {
-    let format = unwrap_single(format);
     if is_native(format) {
         return write_encode_value(w, expr, slot, depth);
     }
@@ -419,10 +435,16 @@ fn write_encode(
             with_block(w, Newlines::BOTH, |w| {
                 writeln!(w, "var {nested} = {}", slot.nested_unkeyed())?;
                 for (i, format) in formats.iter().enumerate() {
+                    // Swift declares a one-element tuple as its element.
+                    let element = if formats.len() == 1 {
+                        expr.to_string()
+                    } else {
+                        format!("{expr}.{i}")
+                    };
                     write_encode(
                         w,
                         format,
-                        &format!("{expr}.{i}"),
+                        &element,
                         Slot::Unkeyed(&nested),
                         depth + 1,
                         names,
@@ -464,7 +486,7 @@ fn write_encode(
                         }
                         MapKey::Adapted(adapter) => format!(
                             "{JSON_KEY}(try Serde.jsonMapKey({}))",
-                            adapt(unwrap_single(key), adapter, &key_var)
+                            adapt(key, adapter, &key_var)
                         ),
                         MapKey::Unsupported(_) => unreachable!("handled above"),
                     };
@@ -534,8 +556,7 @@ fn write_decode(
     depth: usize,
     names: &Names,
 ) -> io::Result<()> {
-    let format = unwrap_single(format);
-    if is_native(format) {
+    if decodes_natively(format) {
         return match (slot, format) {
             (Slot::Keyed { container, key }, Format::Option(inner)) => write!(
                 w,
@@ -573,7 +594,33 @@ fn write_decode(
             write_decode(w, inner, slot, depth + 1, names)?;
             writeln!(w)
         }
-        Format::Seq(inner) | Format::Set(inner) | Format::TupleArray { content: inner, .. } => {
+        Format::TupleArray {
+            content: inner,
+            size,
+        } => {
+            // Read exactly `size` elements, as Rust does.
+            let nested = format!("nested{depth}");
+            let result = format!("result{depth}");
+            let label = format!("[{}; {size}]", names.render(inner));
+            writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
+            writeln!(w, "var {result}: {ty} = []")?;
+            write!(w, "for _ in 0..<{size} ")?;
+            with_block(w, Newlines::BOTH, |w| {
+                write_length_check(
+                    w,
+                    &nested,
+                    false,
+                    &format!("Too few elements for {label}"),
+                    names,
+                )?;
+                write!(w, "{result}.append(")?;
+                write_decode(w, inner, Slot::Unkeyed(&nested), depth + 1, names)?;
+                writeln!(w, ")")
+            })?;
+            write_end_check(w, &nested, &label, names)?;
+            writeln!(w, "return {result}")
+        }
+        Format::Seq(inner) | Format::Set(inner) => {
             let nested = format!("nested{depth}");
             let result = format!("result{depth}");
             let add = if matches!(format, Format::Set(_)) {
@@ -593,15 +640,27 @@ fn write_decode(
         }
         Format::Tuple(formats) => {
             let nested = format!("nested{depth}");
+            let result = format!("result{depth}");
             writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            writeln!(w, "return (")?;
-            w.indent();
-            for (i, format) in formats.iter().enumerate() {
+            let label = if let [format] = formats.as_slice() {
+                // Swift declares a one-element tuple as its element.
+                write!(w, "let {result}: {ty} = ")?;
                 write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
-                writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
-            }
-            w.unindent();
-            writeln!(w, ")")
+                writeln!(w)?;
+                format!("({},)", names.render(format))
+            } else {
+                writeln!(w, "let {result}: {ty} = (")?;
+                w.indent();
+                for (i, format) in formats.iter().enumerate() {
+                    write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
+                    writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
+                }
+                w.unindent();
+                writeln!(w, ")")?;
+                ty.clone()
+            };
+            write_end_check(w, &nested, &label, names)?;
+            writeln!(w, "return {result}")
         }
         Format::Map { key, value } => {
             let map_key = map_key(key, names);
@@ -664,6 +723,44 @@ fn write_decode_value(w: &mut dyn IndentWrite, ty: &str, slot: Slot) -> io::Resu
         Slot::Unkeyed(container) => write!(w, "try {container}.decode({ty}.self)"),
         Slot::Whole(coder) => write!(w, "try {coder}.singleValueContainer().decode({ty}.self)"),
     }
+}
+
+/// Writes a guard that the unkeyed container `container` has no more
+/// elements. Rust rejects an array that is too long for `label`.
+fn write_end_check(
+    w: &mut dyn IndentWrite,
+    container: &str,
+    label: &str,
+    names: &Names,
+) -> io::Result<()> {
+    write_length_check(
+        w,
+        container,
+        true,
+        &format!("Too many elements for {label}"),
+        names,
+    )
+}
+
+/// Writes a guard that the unkeyed container `container` is at its end, if
+/// `at_end`, or is not at its end. It throws with `message` if not.
+fn write_length_check(
+    w: &mut dyn IndentWrite,
+    container: &str,
+    at_end: bool,
+    message: &str,
+    names: &Names,
+) -> io::Result<()> {
+    let not = if at_end { "" } else { "!" };
+    write!(w, "guard {not}{container}.isAtEnd else ")?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(
+            w,
+            "throw {}.dataCorruptedError(in: {container}, debugDescription: {})",
+            names.decoding_error,
+            string_literal(message),
+        )
+    })
 }
 
 /// Writes a closure returning `ty`, called in place, whose body `body` writes.
@@ -741,22 +838,20 @@ fn write_newtype_struct(w: &mut dyn IndentWrite, format: &Format, names: &Names)
 /// Rust writes a tuple struct as an array.
 fn write_tuple_struct(
     w: &mut dyn IndentWrite,
+    name: &str,
     formats: &[Format],
     names: &Names,
 ) -> io::Result<()> {
     write_init_from(w, names, |w| {
-        let keyword = if formats.is_empty() {
-            "_ ="
-        } else {
-            "var container ="
-        };
-        writeln!(w, "{keyword} try decoder.unkeyedContainer()")?;
+        // With no elements to read, the container is never mutated.
+        let keyword = if formats.is_empty() { "let" } else { "var" };
+        writeln!(w, "{keyword} container = try decoder.unkeyedContainer()")?;
         for (i, format) in formats.iter().enumerate() {
             write!(w, "self.field{i} = ")?;
             write_decode(w, format, Slot::Unkeyed("container"), 0, names)?;
             writeln!(w)?;
         }
-        Ok(())
+        write_end_check(w, "container", name, names)
     })?;
     write_encode_to(w, names, |w| {
         let keyword = if formats.is_empty() {
@@ -843,7 +938,7 @@ fn write_struct(
     write_coding_keys(w, "CodingKeys", fields, names)?;
 
     let synthesized = fields.iter().all(|field| {
-        is_native(&field.value)
+        decodes_natively(&field.value)
             && !matches!(field.value, Format::Option(_))
             && !needs_indirect(&field.value, name)
     });
@@ -1113,7 +1208,7 @@ fn write_external_enum(
                 let key = format!(".{case}");
                 writeln!(w, "case .{case}:")?;
                 w.indent();
-                write_payload_decode(w, variant, "container", &key, names)?;
+                write_payload_decode(w, name, variant, "container", &key, names)?;
                 w.unindent();
             }
             w.indent();
@@ -1148,8 +1243,10 @@ fn write_external_enum(
 
 /// Writes statements decoding a variant's payload from under `key` in the
 /// keyed container `container`, and assigning the variant to `self`.
+/// `name` is the name of the enum, for error messages.
 fn write_payload_decode(
     w: &mut dyn IndentWrite,
+    name: &str,
     variant: &Named<VariantFormat>,
     container: &str,
     key: &str,
@@ -1162,18 +1259,16 @@ fn write_payload_decode(
             write_decode(w, format, Slot::Keyed { container, key }, 0, names)
         }),
         VariantFormat::Tuple(formats) => {
-            let keyword = if formats.is_empty() {
-                "_ ="
-            } else {
-                "var nested ="
-            };
+            // With no elements to read, the container is never mutated.
+            let keyword = if formats.is_empty() { "let" } else { "var" };
             writeln!(
                 w,
-                "{keyword} try {container}.nestedUnkeyedContainer(forKey: {key})"
+                "{keyword} nested = try {container}.nestedUnkeyedContainer(forKey: {key})"
             )?;
             write_construct(w, variant, |w, _, format| {
                 write_decode(w, format, Slot::Unkeyed("nested"), 0, names)
-            })
+            })?;
+            write_end_check(w, "nested", &format!("{name}.{}", variant.name), names)
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
@@ -1315,10 +1410,7 @@ fn write_unknown_tag(
 /// Whether a newtype variant's payload can share an internally tagged object
 /// with the tag: Rust accepts only a payload written as an object.
 fn is_object_like(format: &Format) -> bool {
-    matches!(
-        unwrap_single(format),
-        Format::TypeName(_) | Format::Map { .. }
-    )
+    matches!(format, Format::TypeName(_) | Format::Map { .. })
 }
 
 /// `{"tag": "Name", …fields}` — `#[facet(tag = "…")]`.
@@ -1496,7 +1588,7 @@ fn write_adjacent_enum(
             for variant in variants {
                 writeln!(w, "case {}:", string_literal(&variant.name))?;
                 w.indent();
-                write_payload_decode(w, variant, "container", &content_key, names)?;
+                write_payload_decode(w, name, variant, "container", &content_key, names)?;
                 w.unindent();
             }
             write_unknown_tag(w, name, &tag_key, "container", names)?;

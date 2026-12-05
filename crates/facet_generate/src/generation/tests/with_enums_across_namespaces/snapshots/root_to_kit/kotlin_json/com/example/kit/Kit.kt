@@ -3,6 +3,7 @@ package com.example.kit
 import com.novi.serde.JsonElementSerializer
 import com.novi.serde.JsonNewTypeSerializer
 import com.novi.serde.JsonPairSerializer
+import com.novi.serde.JsonSingleSerializer
 import com.novi.serde.JsonTripleSerializer
 import com.novi.serde.JsonUnitSerializer
 import kotlinx.serialization.SerialName

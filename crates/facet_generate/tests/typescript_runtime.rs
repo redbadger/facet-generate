@@ -9,6 +9,7 @@ use facet_generate::{
     generation::{CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, typescript},
 };
 use std::{
+    fmt::Write as _,
     fs::File,
     io::Write,
     path::{Path, PathBuf},
@@ -1523,6 +1524,121 @@ console.log("JSON:" + Holder.jsonSerialize(expected));
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// Generates TypeScript for `registry`. Then, for each case, checks that
+/// TypeScript reads the input of the correct length and rejects each input of
+/// a wrong length, as `serde_json` does.
+fn check_typescript_json_lengths(registry: &Registry, cases: &[common::LengthCase]) {
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(registry)
+        .unwrap();
+
+    let mut checks = String::new();
+    for case in cases {
+        case.check_serde_json();
+        let ty = case.type_name;
+        let decode = if case.is_enum {
+            format!("M.jsonDeserialize{ty}")
+        } else {
+            format!("M.{ty}.jsonDeserialize")
+        };
+        writeln!(checks, "{decode}({:?});", case.good).unwrap();
+        for bad in case.bad {
+            writeln!(
+                checks,
+                "try {{ {decode}({bad:?}); accepted.push({:?}); }} catch {{ /* rejected */ }}",
+                format!("{ty} from {bad}")
+            )
+            .unwrap();
+        }
+    }
+
+    // Each `JSON:` line is a bad input that TypeScript read.
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import * as M from "./example";
+
+const accepted: string[] = [];
+{checks}
+for (const input of accepted) {{
+    console.log("JSON:" + input);
+}}
+"#
+        ),
+        b"",
+    );
+    assert!(
+        outputs.is_empty(),
+        "TypeScript read bad input: {outputs:#?}"
+    );
+}
+
+/// TypeScript rejects a tuple struct, a tuple variant and a tuple field read
+/// from a JSON array that is too long, as `serde_json` does (#325).
+#[test]
+fn test_typescript_json_runtime_rejects_tuples_that_are_too_long() {
+    use common::tuple_lengths::{cases, get_registry};
+
+    check_typescript_json_lengths(&get_registry(), &cases());
+}
+
+/// TypeScript rejects a fixed-size array read from a JSON array that is too
+/// short or too long, as `serde_json` does (#356).
+#[test]
+fn test_typescript_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
+    use common::array_lengths::{cases, get_registry};
+
+    check_typescript_json_lengths(&get_registry(), &cases());
+}
+
+/// One-element tuples round-trip through JSON between `serde_json` and the
+/// generated TypeScript, which writes each as a one-element array, as
+/// `serde_json` does (#357).
+#[test]
+fn test_typescript_json_runtime_one_element_tuples_round_trip() {
+    use common::single_tuples::{Singles, Solo, get_registry, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&get_registry())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample()).unwrap();
+    // `serde_json` reads a one-element tuple only from an array of one.
+    for bad in [r#"{"Wrapped":6}"#, r#"{"Wrapped":[6,7]}"#] {
+        assert!(serde_json::from_str::<Solo>(bad).is_err());
+    }
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import * as M from "./example";
+{PRELUDE}
+const value = M.Singles.jsonDeserialize(input);
+console.log("JSON:" + M.Singles.jsonSerialize(value));
+
+// A one-element tuple is an array of one, not the element itself.
+for (const bad of ['{{"Wrapped":6}}', '{{"Wrapped":[6,7]}}']) {{
+    assert.throws(() => M.jsonDeserializeSolo(bad), "accepted bad variant: " + bad);
+}}
+"#
+        ),
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 1, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    let output = &outputs[0];
+    let value: Singles = serde_json::from_str(output)
+        .unwrap_or_else(|e| panic!("Rust could not read TypeScript's JSON: {e}\n{output}"));
+    assert_eq!(value, sample(), "{output}");
+    let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+    assert_eq!(actual, expected, "{output}");
 }
 
 /// A `PhantomData` field and payload round-trip through JSON between
