@@ -92,7 +92,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// reference to a type that is not in the registry.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
-        Self::validate(&plan)?;
+        self.validate(&plan)?;
         self.write_module(out, &plan)
     }
 
@@ -120,18 +120,21 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     }
 
     /// Fails if the module of `plan` has a name that the generated code
-    /// cannot use.
+    /// cannot use, or two values at module scope with one name. The values
+    /// include the names that this generator's plugins declare (see
+    /// [`check_module_values`](naming::check_module_values)).
     ///
     /// The check reads the registry in registry spelling.
     ///
     /// # Errors
     ///
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
-    /// that names the first fault.
-    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
+    /// that names the first fault, or an error if a plugin fails to write its
+    /// module helpers.
+    pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
         check_reserved_names(plan.original, &naming::RULES)?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
-        naming::check_constructor_functions(plan.original)
+        naming::check_module_values(plan.original, &plan.config, &self.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's

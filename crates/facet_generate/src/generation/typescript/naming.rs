@@ -8,7 +8,12 @@
 //! declarations). They are perfectly legal as property names, so the emitter
 //! keeps property and wire names untouched and renames bindings instead.
 
-use std::{borrow::Cow, collections::BTreeMap, io, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
+    io,
+    sync::{Arc, LazyLock},
+};
 
 use heck::{ToLowerCamelCase, ToUpperCamelCase};
 use regex::Regex;
@@ -21,10 +26,13 @@ use crate::{
             EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, distinct_variants,
             mentions, qualify,
         },
+        plugin::EmitterPlugin,
         shape::Shape,
     },
     reflection::format::{ContainerFormat, Format, QualifiedTypeName},
 };
+
+use super::TypeScript;
 
 /// TypeScript reserved words, sorted.
 pub(crate) const KEYWORDS: &[&str] = &[
@@ -301,44 +309,75 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
     variants: distinct_variants,
 };
 
-/// Reject a module in which the constructor function of a variant has the
-/// name of another value that the module declares.
+/// Reject a module in which two values that it declares at module scope get
+/// one name.
 ///
 /// The constructor functions of all the enums of a module are in one scope,
-/// with the match function of each enum (`match{Enum}`) and the class of each
-/// other type. So the variant `Http::RequestError` and the variant
-/// `HttpRequest::Error` both become `httpRequestError`, and the variant
-/// `Match::Status` becomes `matchStatus`, the match function of `Status`.
+/// with the match function of each enum (`match{Enum}`), the class of each
+/// other type, and the functions that the plugins write. So the variant
+/// `Http::RequestError` and the variant `HttpRequest::Error` both become
+/// `httpRequestError`, the variant `Match::Status` becomes `matchStatus`, the
+/// match function of `Status`, and with the Bincode plugin the variant
+/// `Serialize::Color` becomes `serializeColor`, the function that the plugin
+/// writes for the enum `Color` (#327).
 /// [`check_identifiers`](crate::generation::naming::check_identifiers) finds
 /// two variants of one enum with one constructor function, so this check
 /// runs after it.
 ///
-/// The functions that a plugin writes, such as `serializeColor`, are not
-/// checked (#327).
+/// The names of a plugin are those that its
+/// [`module_declarations`](EmitterPlugin::module_declarations) give for the
+/// module of `config`, then those that its
+/// [`module_helpers`](EmitterPlugin::module_helpers) declare. A plugin can
+/// give one name two times, for example the function `serializeArray` for an
+/// enum `Array` and the helper `serializeArray` (#363).
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first variant whose constructor function has the name of
-/// another value. For each enum in the order of the registry, and each of its
-/// variants in order, the constructor function is compared first with those of
-/// the earlier enums, and then with the match functions and the classes.
-pub(crate) fn check_constructor_functions(registry: &Registry) -> io::Result<()> {
+/// Returns an error if a plugin fails to write its module helpers, and
+/// [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput) naming
+/// the first two values with one name. The checks run in this order, and each
+/// reads the registry, then the plugins, in their order:
+///
+/// 1. For each enum, and each of its variants in order, the constructor
+///    function is compared first with those of the earlier enums, and then
+///    with the match functions and the classes.
+/// 2. The match functions and the classes are compared with each other.
+/// 3. Each name of each plugin is compared with the constructor functions,
+///    the match functions and the classes.
+/// 4. Each name of each plugin is compared with the earlier names of the
+///    plugins.
+pub(crate) fn check_module_values(
+    registry: &Registry,
+    config: &CodeGeneratorConfig,
+    plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+) -> io::Result<()> {
+    // The match functions and the classes, each with the phrase that names
+    // it. The first of two with one name is kept, and check 2 reports the
+    // second.
     let mut others = BTreeMap::new();
+    let mut duplicate_other = None;
     for (name, container) in registry {
-        let what = match container {
-            ContainerFormat::Enum(..) => format!("the match function of `{}`", name.name),
-            _ => format!("the class `{}`", name.name),
+        let (value, what) = match container {
+            ContainerFormat::Enum(..) => (
+                format!("match{}", name.name),
+                format!("the match function of `{}`", name.name),
+            ),
+            _ => (name.name.clone(), format!("the class `{}`", name.name)),
         };
-        let value = match container {
-            ContainerFormat::Enum(..) => format!("match{}", name.name),
-            _ => name.name.clone(),
-        };
-        others.insert(value, what);
+        match others.entry(value) {
+            Entry::Vacant(entry) => {
+                entry.insert(what);
+            }
+            Entry::Occupied(entry) => {
+                duplicate_other
+                    .get_or_insert_with(|| (entry.key().clone(), entry.get().clone(), what));
+            }
+        }
     }
 
+    // 1. The constructor functions.
     let mut constructors: BTreeMap<String, String> = BTreeMap::new();
     for (name, container) in registry {
         let ContainerFormat::Enum(variants, ..) = container else {
@@ -348,23 +387,159 @@ pub(crate) fn check_constructor_functions(registry: &Registry) -> io::Result<()>
         for variant in variants.values() {
             let function = RULES.variant_identifier(&name.name, &variant.name, all_unit);
             let this = format!("{}::{}", name.name, variant.name);
-            let message = if let Some(first) = constructors.get(&function) {
-                format!("variants `{first}` and `{this}` would both become `{function}`")
-            } else if let Some(other) = others.get(&function) {
-                format!("variant `{this}` would become `{function}`, the same as {other}")
-            } else {
-                constructors.insert(function, this);
-                continue;
-            };
+            if let Some(first) = constructors.get(&function) {
+                return Err(rename_one(&format!(
+                    "variants `{first}` and `{this}` would both become `{function}`"
+                )));
+            }
+            if let Some(other) = others.get(&function) {
+                return Err(rename_one(&format!(
+                    "variant `{this}` would become `{function}`, the same as {other}"
+                )));
+            }
+            constructors.insert(function, this);
+        }
+    }
+
+    // 2. The match functions and the classes.
+    if let Some((value, first, second)) = duplicate_other {
+        return Err(rename_one(&format!(
+            "{first} and {second} would both be `{value}`"
+        )));
+    }
+
+    // The names of the plugins, each with the phrase that names it.
+    let mut plugin_names = Vec::new();
+    for plugin in plugins {
+        for name in plugin.module_declarations(config) {
+            let what = describe_plugin_name(registry, &**plugin, &name);
+            plugin_names.push((name, what));
+        }
+        for name in super::emitter::helper_names(config, &**plugin)? {
+            let what = format!("the module helper `{name}` of `{plugin:?}`");
+            plugin_names.push((name, what));
+        }
+    }
+
+    // 3. The names of the plugins with the values of the module.
+    for (name, what) in &plugin_names {
+        if let Some(variant) = constructors.get(name) {
+            return Err(rename_one(&format!(
+                "variant `{variant}` would become `{name}`, the same as {what}"
+            )));
+        }
+        if let Some(other) = others.get(name) {
+            return Err(rename_one(&format!(
+                "{other} and {what} would both be `{name}`"
+            )));
+        }
+    }
+
+    // 4. The names of the plugins with each other.
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for (name, what) in &plugin_names {
+        if let Some(first) = seen.insert(name, what) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"
+                    "TypeScript: {first} and {what} would both be `{name}`; rename a type with \
+                     #[facet(rename = \"...\")]"
                 ),
             ));
         }
     }
     Ok(())
+}
+
+/// The error for two values with one name that `message` describes.
+fn rename_one(message: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"),
+    )
+}
+
+/// The phrase that names `name`, which `plugin` gives in its
+/// [`module_declarations`](EmitterPlugin::module_declarations): the function
+/// that it writes for an enum of `registry`, if a prefix of
+/// [`ENUM_FUNCTIONS`] and the name of the enum make `name`, and otherwise
+/// only the name.
+fn describe_plugin_name(
+    registry: &Registry,
+    plugin: &dyn EmitterPlugin<TypeScript>,
+    name: &str,
+) -> String {
+    let enum_name = registry
+        .iter()
+        .filter(|(_, container)| matches!(container, ContainerFormat::Enum(..)))
+        .map(|(type_name, _)| &type_name.name)
+        .find(|type_name| {
+            ENUM_FUNCTIONS
+                .iter()
+                .flat_map(|prefixes| prefixes.iter())
+                .any(|prefix| enum_function_name(prefix, type_name) == name)
+        });
+    match enum_name {
+        Some(enum_name) => {
+            format!("the function `{name}` that `{plugin:?}` writes for the enum `{enum_name}`")
+        }
+        None => format!("`{name}`, which `{plugin:?}` declares"),
+    }
+}
+
+/// The prefix of the function `serialize{Enum}` that the Bincode plugin
+/// writes beside each enum.
+pub(crate) const SERIALIZE: &str = "serialize";
+/// The prefix of the function `deserialize{Enum}` that the Bincode plugin
+/// writes beside each enum.
+pub(crate) const DESERIALIZE: &str = "deserialize";
+/// The prefix of the function `toJson{Enum}` that the JSON plugin writes
+/// beside each enum.
+pub(crate) const TO_JSON: &str = "toJson";
+/// The prefix of the function `fromJson{Enum}` that the JSON plugin writes
+/// beside each enum.
+pub(crate) const FROM_JSON: &str = "fromJson";
+/// The prefix of the function `jsonSerialize{Enum}` that the JSON plugin
+/// writes beside each enum.
+pub(crate) const JSON_SERIALIZE: &str = "jsonSerialize";
+/// The prefix of the function `jsonDeserialize{Enum}` that the JSON plugin
+/// writes beside each enum.
+pub(crate) const JSON_DESERIALIZE: &str = "jsonDeserialize";
+
+/// The prefixes of the functions that the Bincode plugin writes beside each
+/// enum.
+pub(crate) const BINCODE_ENUM_FUNCTIONS: &[&str] = &[SERIALIZE, DESERIALIZE];
+/// The prefixes of the functions that the JSON plugin writes beside each
+/// enum.
+pub(crate) const JSON_ENUM_FUNCTIONS: &[&str] =
+    &[TO_JSON, FROM_JSON, JSON_SERIALIZE, JSON_DESERIALIZE];
+/// The prefixes of the functions that the plugins of this crate write beside
+/// each enum.
+const ENUM_FUNCTIONS: &[&[&str]] = &[BINCODE_ENUM_FUNCTIONS, JSON_ENUM_FUNCTIONS];
+
+/// The name of the function `{prefix}{Enum}` that a plugin writes beside the
+/// enum `enum_name`, in the module of the enum (`serializeColor`).
+pub(crate) fn enum_function_name(prefix: &str, enum_name: &str) -> String {
+    format!("{prefix}{enum_name}")
+}
+
+/// The functions with the prefixes `prefixes` that a plugin writes beside
+/// each enum that the module of `config` generates, for its
+/// [`module_declarations`](EmitterPlugin::module_declarations). The enums are
+/// in the order of the registry, and the functions of each enum in the order
+/// of `prefixes`.
+pub(crate) fn enum_functions(config: &CodeGeneratorConfig, prefixes: &[&str]) -> Vec<String> {
+    config
+        .registry_type_names()
+        .iter()
+        .filter(|name| config.generates(name))
+        .filter(|name| config.is_enum(name) || config.is_enum(&super::requalify(config, name)))
+        .flat_map(|name| {
+            prefixes
+                .iter()
+                .map(|prefix| enum_function_name(prefix, &name.name))
+        })
+        .collect()
 }
 
 /// The naming rules for this language.
@@ -436,7 +611,7 @@ pub(crate) fn member(owner: &str, name: &str) -> String {
 pub(crate) fn enum_function(prefix: &str, name: &QualifiedTypeName) -> String {
     QualifiedTypeName {
         namespace: name.namespace.clone(),
-        name: format!("{prefix}{}", name.name),
+        name: enum_function_name(prefix, &name.name),
     }
     .format(ToUpperCamelCase::to_upper_camel_case, ".")
 }
@@ -492,5 +667,52 @@ mod tests {
     #[test]
     fn escaping_is_idempotent() {
         assert_eq!(RULES.escape("let_"), "let_");
+    }
+
+    /// The names read from the module helpers of the Bincode plugin, with
+    /// every feature, are the functions and the `HEX` constant that it
+    /// writes, in order.
+    #[test]
+    fn bincode_helper_names_are_read_from_its_helpers() {
+        use crate::generation::{Feature, bincode::BincodePlugin};
+
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.features = [
+            Feature::BigInt,
+            Feature::Bytes,
+            Feature::Char,
+            Feature::ListOfT,
+            Feature::MapOfT,
+            Feature::OptionOfT,
+            Feature::SetOfT,
+            Feature::Tuple(4),
+            Feature::TupleArray,
+            Feature::Uuid,
+        ]
+        .into_iter()
+        .collect();
+        let names = super::super::emitter::helper_names(&config, &BincodePlugin).unwrap();
+        assert_eq!(
+            names,
+            [
+                "writeChar",
+                "readChar",
+                "serializeArray",
+                "deserializeArray",
+                "serializeMap",
+                "deserializeMap",
+                "serializeOption",
+                "deserializeOption",
+                "serializeSet",
+                "deserializeSet",
+                "serializeTupleArray",
+                "deserializeTupleArray",
+                "HEX",
+                "uuidStringToBytes",
+                "bytesToUuidString",
+                "serializeUuid",
+                "deserializeUuid",
+            ]
+        );
     }
 }
