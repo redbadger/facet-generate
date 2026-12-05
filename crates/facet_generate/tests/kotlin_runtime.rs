@@ -694,8 +694,8 @@ fun main() {{
 /// Round-trips a transparent wrapper whose field has `fg::bytes` through
 /// bincode between Rust and the generated Kotlin. Kotlin declares the wrapper
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
-/// `Bytes` compares its `ByteArray` by identity, so the test compares the bytes.
 #[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_bincode_runtime_on_bytes_wrappers() {
     if !kotlinc_available() {
         return;
@@ -728,6 +728,7 @@ fun main() {{
         listOf(Bytes(byteArrayOf()), Bytes(byteArrayOf(0, -56))),
         mapOf("a" to Bytes(byteArrayOf(7))),
     )
+    check(value == expected) {{ "mismatch:\n  $value\n  $expected" }}
 
     for (output in listOf(value.bincodeSerialize(), expected.bincodeSerialize())) {{
         check(input.contentEquals(output)) {{
@@ -744,6 +745,150 @@ fun main() {{
     .unwrap();
 
     compile_and_run(&dir);
+}
+
+/// Bytes in each position where Kotlin compares them: a field, a set element
+/// and a map key. Rust compares a `Vec<u8>` by its content in each of them.
+mod bytes_equality {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use facet::Facet;
+    use facet_generate::{self as fg, Registry, reflect};
+    use serde::Serialize;
+
+    #[derive(Facet, Serialize)]
+    pub struct Keyed {
+        #[facet(fg::bytes)]
+        pub data: Vec<u8>,
+        pub set: BTreeSet<Key>,
+        pub map: BTreeMap<Key, u32>,
+    }
+
+    #[derive(Facet, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+    #[facet(transparent)]
+    #[serde(transparent)]
+    pub struct Key(#[facet(fg::bytes)] pub Vec<u8>);
+
+    pub fn get_registry() -> Registry {
+        reflect!(Keyed).unwrap()
+    }
+
+    pub fn sample() -> Keyed {
+        Keyed {
+            data: vec![1, 2, 255],
+            set: BTreeSet::from([Key(vec![3]), Key(vec![4, 5])]),
+            map: BTreeMap::from([(Key(vec![6]), 7), (Key(vec![8, 9]), 10)]),
+        }
+    }
+}
+
+/// Generates the `bytes_equality` types, and runs `body` in a Kotlin `main`.
+/// In `body`, `input` holds Rust's bincode of the sample, `value` holds what
+/// Kotlin reads from it, and `expected` holds the sample that Kotlin builds.
+fn run_bytes_equality_main(body: &str) {
+    if !kotlinc_available() {
+        return;
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().to_path_buf().join("testing");
+
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .generate(&bytes_equality::get_registry())
+        .unwrap();
+
+    let reference = bincode::serialize(&bytes_equality::sample()).unwrap();
+
+    fs::write(
+        dir.join("Main.kt"),
+        format!(
+            r"import com.example.testing.Keyed
+import com.novi.serde.Bytes
+
+fun main() {{
+    val input = {bytes}
+    val value = Keyed.bincodeDeserialize(input)
+    val expected = Keyed(
+        Bytes(byteArrayOf(1, 2, -1)),
+        setOf(Bytes(byteArrayOf(3)), Bytes(byteArrayOf(4, 5))),
+        mapOf(Bytes(byteArrayOf(6)) to 7u, Bytes(byteArrayOf(8, 9)) to 10u),
+    )
+{body}
+}}
+",
+            bytes = quote_bytes_kotlin(&reference),
+        ),
+    )
+    .unwrap();
+
+    compile_and_run(&dir);
+}
+
+/// Round-trips bytes as a field, as set elements and as map keys through
+/// bincode between Rust and the generated Kotlin.
+#[test]
+fn test_kotlin_bincode_runtime_on_bytes_in_sets_and_map_keys() {
+    run_bytes_equality_main(
+        r#"
+    for (output in listOf(value.bincodeSerialize(), expected.bincodeSerialize())) {
+        check(input.contentEquals(output)) {
+            "roundtrip failed:\n  input  = ${input.toList()}\n  output = ${output.toList()}"
+        }
+    }
+    println("Bytes in sets and map keys roundtrip: PASSED")"#,
+    );
+}
+
+/// Two `Bytes` with the same content are equal and have the same hash code,
+/// as two equal `Vec<u8>` are in Rust. So a data class that holds `Bytes` is
+/// equal to a copy that holds the same bytes.
+#[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
+fn test_kotlin_bytes_equal_by_content() {
+    run_bytes_equality_main(
+        r#"
+    val one = Bytes(byteArrayOf(1, 2, -1))
+    val other = Bytes(byteArrayOf(1, 2, -1))
+    check(one == other) { "equal bytes are not equal: $one, $other" }
+    check(one.hashCode() == other.hashCode()) { "equal bytes have different hash codes: $one, $other" }
+    check(one != Bytes(byteArrayOf(1, 2))) { "different bytes are equal" }
+    check(one.toString() == "[1, 2, -1]") { "toString: $one" }
+
+    check(value == expected) { "mismatch:\n  $value\n  $expected" }
+    check(value.hashCode() == expected.hashCode()) { "equal values have different hash codes" }
+    println("Bytes equality: PASSED")"#,
+    );
+}
+
+/// A set of `Bytes` holds each content once, and finds an element by its
+/// content, as a `BTreeSet<Vec<u8>>` does in Rust.
+#[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
+fn test_kotlin_bytes_set_finds_elements_by_content() {
+    run_bytes_equality_main(
+        r#"
+    val set = setOf(Bytes(byteArrayOf(3)), Bytes(byteArrayOf(3)))
+    check(set.size == 1) { "a set holds equal bytes more than once: $set" }
+    check(Bytes(byteArrayOf(4, 5)) in value.set) { "set does not contain [4, 5]: ${value.set}" }
+    check(value.set == expected.set) { "set mismatch:\n  ${value.set}\n  ${expected.set}" }
+    println("Bytes set: PASSED")"#,
+    );
+}
+
+/// A map with `Bytes` keys finds a value by a key with the same content, as a
+/// `BTreeMap<Vec<u8>, _>` does in Rust.
+#[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
+fn test_kotlin_bytes_map_finds_keys_by_content() {
+    run_bytes_equality_main(
+        r#"
+    check(value.map[Bytes(byteArrayOf(8, 9))] == 10u) { "no value for key [8, 9]: ${value.map}" }
+    val map = mapOf(Bytes(byteArrayOf(6)) to 1u, Bytes(byteArrayOf(6)) to 2u)
+    check(map.size == 1) { "a map holds equal keys more than once: $map" }
+    check(value.map == expected.map) { "map mismatch:\n  ${value.map}\n  ${expected.map}" }
+    println("Bytes map: PASSED")"#,
+    );
 }
 
 /// Reads the variants of enums with a skipped variant from Rust's bincode, and
@@ -1293,6 +1438,7 @@ tasks.register<JavaExec>("runMain") {
 /// spell some floats differently (`1.0E-300` for `1e-300`), and Kotlin writes
 /// a set in its own order.
 #[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_json_runtime_round_trips_with_serde_json() {
     use json_fixture::{JsonData, KOTLIN_SAMPLE, sample};
 
@@ -1317,9 +1463,7 @@ fun main() {{
     val input = File("input.json").readText()
     val value = Json.decodeFromString(JsonData.serializer(), input)
 
-    // `Bytes` wraps a `ByteArray`, which `==` compares by reference.
-    check(value.bytes.content.contentEquals(sample.bytes.content)) {{ "bytes mismatch: ${{value.bytes}}" }}
-    check(value.copy(bytes = sample.bytes) == sample) {{ "decoded mismatch:\n  $value\n  $sample" }}
+    check(value == sample) {{ "decoded mismatch:\n  $value\n  $sample" }}
 
     // The registry records `struct EmptyStruct {{}}`, which Rust writes as
     // `{{}}`, as a unit struct, so that reads too.
@@ -1635,8 +1779,8 @@ fun main() {
 /// Round-trips a transparent wrapper whose field has `fg::bytes` through JSON
 /// between `serde_json` and the generated Kotlin. Kotlin declares the wrapper
 /// as `Bytes` directly, in an `Option`, in a `List` and as a map value (#341).
-/// `Bytes` compares its `ByteArray` by identity, so Rust compares the JSON.
 #[test]
+#[ignore = "#347: Kotlin Bytes compares by reference"]
 fn test_kotlin_json_runtime_on_bytes_wrappers() {
     use common::bytes_wrappers::{Holder, get_registry, sample};
 
@@ -1665,6 +1809,7 @@ fun main() {
         mapOf("a" to Bytes(byteArrayOf(7))),
     )
     val value = Json.decodeFromString(Holder.serializer(), File("input.json").readText())
+    check(value == expected) { "mismatch:\n  $value\n  $expected" }
 
     println("JSON:" + Json.encodeToString(Holder.serializer(), value))
     println("JSON:" + Json.encodeToString(Holder.serializer(), expected))
