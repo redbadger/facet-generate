@@ -201,8 +201,9 @@ variants are not tuples in this sense: they become classes, and can have any num
 | `struct T(u32, String);` | `struct` with `field0`, `field1` | `data class` with `field0`, `field1` | `partial class` with `_field0`, `_field1` | `class` with `field0`, `field1` |
 | `struct S { x: u32 }` | `struct` | `data class` | `partial class` | `class` |
 
-A C# class derives from `ObservableObject` (from `CommunityToolkit.Mvvm`). A struct whose fields
-are all skipped is generated as a unit struct.
+A C# class derives from `ObservableObject` (from `CommunityToolkit.Mvvm`). A struct with braces and
+no fields, or whose fields are all skipped, is declared as a unit struct is. Its JSON is `{}`, as
+serde writes it, and not `null`.
 
 ## Enums
 
@@ -213,7 +214,10 @@ are all skipped is generated as a unit struct.
 
 A unit variant is a Kotlin `data object` and a C# `sealed record` with no parameters. A newtype
 variant's payload is called `value`, a tuple variant's `field0`, `field1`, …, and a struct
-variant keeps its field names. A struct variant whose fields are all skipped is a unit variant.
+variant keeps its field names. A struct or tuple variant with no fields, or whose fields are all
+skipped, is declared as a unit variant is. But its JSON is `{"V":{}}` or `{"T":[]}`, as serde
+writes it, and not `"V"`. So an enum with such a variant does not have unit variants only, and
+gets the declaration for data variants.
 
 This enum:
 

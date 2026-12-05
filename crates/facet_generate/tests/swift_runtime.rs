@@ -1472,7 +1472,6 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
 /// with no fields left, as `serde_json` does: `{}`, `{"V":{}}`, `{"T":[]}` and
 /// `{"S":{}}`. It also reads what `serde_json` writes for them (#316).
 #[test]
-#[ignore = "#316"]
 fn test_swift_json_runtime_on_empty_structs() {
     use common::empty_structs::{check_json_outputs, get_registry, reference_json};
 

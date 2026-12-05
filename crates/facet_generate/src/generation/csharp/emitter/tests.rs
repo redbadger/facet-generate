@@ -365,8 +365,9 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as CSharp).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public enum MyEnum {
-        Variant1
+    public abstract record MyEnum {
+        public sealed record Variant1() : MyEnum;
+
     }
     ");
 }

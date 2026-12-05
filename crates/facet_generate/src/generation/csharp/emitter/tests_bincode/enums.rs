@@ -117,38 +117,44 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public enum MyEnum {
-        Variant1
-    }
+    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+        public sealed partial record Variant1() : MyEnum;
 
-    /// <summary>
-    /// Bincode serialization helpers for <see cref="MyEnum"/>.
-    /// </summary>
-    public static class MyEnumBincode {
-        public static void Serialize(MyEnum value, ISerializer serializer)
+        public abstract void Serialize(ISerializer serializer);
+
+        private static MyEnum DeserializeVariant1(IDeserializer deserializer)
         {
-            serializer.IncreaseContainerDepth();
-            serializer.SerializeVariantIndex((uint)value);
-            serializer.DecreaseContainerDepth();
+            return new Variant1();
         }
 
+        public sealed partial record Variant1
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex(0);
+                serializer.DecreaseContainerDepth();
+            }
+
+        }
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
             var index = deserializer.DeserializeVariantIndex();
-            deserializer.DecreaseContainerDepth();
-            return index switch
+            MyEnum value = index switch
             {
-                0 => MyEnum.Variant1,
+                0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
             }
             ;
+            deserializer.DecreaseContainerDepth();
+            return value;
         }
 
-        public static byte[] BincodeSerialize(MyEnum value)
+        public byte[] BincodeSerialize()
         {
             var serializer = new BincodeSerializer();
-            Serialize(value, serializer);
+            Serialize(serializer);
             return serializer.GetBytes();
         }
 

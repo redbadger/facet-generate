@@ -386,8 +386,8 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as Kotlin).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    enum class MyEnum {
-        VARIANT1;
+    sealed interface MyEnum {
+        data object Variant1: MyEnum
     }
     ");
 }

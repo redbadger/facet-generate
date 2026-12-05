@@ -6,12 +6,12 @@ export class NamedEmptyStruct {
 
 export type Test =
     | { type: "NamedEmptyStruct"; content: NamedEmptyStruct }
-    | { type: "AnonymousEmptyStruct" }
+    | { type: "AnonymousEmptyStruct"; content: {} }
     | { type: "NoStruct" };
 
 export const testNamedEmptyStruct = (value: NamedEmptyStruct): Test => ({ type: "NamedEmptyStruct", content: value });
 
-export const testAnonymousEmptyStruct = (): Test => ({ type: "AnonymousEmptyStruct" });
+export const testAnonymousEmptyStruct = (): Test => ({ type: "AnonymousEmptyStruct", content: {} });
 
 export const testNoStruct = (): Test => ({ type: "NoStruct" });
 

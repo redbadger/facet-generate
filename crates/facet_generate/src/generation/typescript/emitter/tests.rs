@@ -174,7 +174,7 @@ fn empty_tuple_struct_and_variant() {
         | { kind: "Gone" }
         | { kind: "Kept"; value: uint8 };
 
-    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone" });
 
     export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
 

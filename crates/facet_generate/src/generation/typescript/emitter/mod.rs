@@ -630,16 +630,17 @@ fn write_variant_type_expr<W: std::io::Write>(
         }
         VariantFormat::Struct(fields) => {
             if let Some(content) = content_field {
-                write!(w, r#"{{ {tag_field}: "{variant_name}"; {content}: {{ "#)?;
+                write!(w, r#"{{ {tag_field}: "{variant_name}"; {content}: {{"#)?;
                 for field in fields {
                     write!(
                         w,
-                        "{}: {}; ",
+                        " {}: {};",
                         naming::property_key(&field.name),
                         quote_type(&field.value, lang)
                     )?;
                 }
-                write!(w, "}} }}")?;
+                let space = if fields.is_empty() { "" } else { " " };
+                write!(w, "{space}}} }}")?;
             } else {
                 write!(w, r#"{{ {tag_field}: "{variant_name}""#)?;
                 for field in fields {
@@ -793,10 +794,7 @@ fn write_variant_constructor<W: std::io::Write>(
                     field_names.join(", ")
                 )
             } else {
-                format!(
-                    r#"{{ {tag_field}: "{variant_name}", {} }}"#,
-                    field_names.join(", ")
-                )
+                tagged_object(tag_field, variant_name, &field_names)
             };
             (params.join(", "), obj)
         }
@@ -819,15 +817,14 @@ fn write_variant_constructor<W: std::io::Write>(
                 })
                 .collect();
             let obj = if let Some(content) = content_field {
-                format!(
-                    r#"{{ {tag_field}: "{variant_name}", {content}: {{ {} }} }}"#,
-                    field_names.join(", ")
-                )
+                let fields = if field_names.is_empty() {
+                    "{}".to_string()
+                } else {
+                    format!("{{ {} }}", field_names.join(", "))
+                };
+                format!(r#"{{ {tag_field}: "{variant_name}", {content}: {fields} }}"#)
             } else {
-                format!(
-                    r#"{{ {tag_field}: "{variant_name}", {} }}"#,
-                    field_names.join(", ")
-                )
+                tagged_object(tag_field, variant_name, &field_names)
             };
             (params.join(", "), obj)
         }
@@ -839,6 +836,18 @@ fn write_variant_constructor<W: std::io::Write>(
         "export const {fn_name} = ({params_str}): {enum_name} => ({object_str});"
     )?;
     Ok(())
+}
+
+/// The object literal `{ tag: "Variant", member, … }` of a variant whose
+/// members sit beside the tag. A variant with no members has only the tag.
+fn tagged_object(tag_field: &str, variant_name: &str, members: &[impl AsRef<str>]) -> String {
+    let mut object = format!(r#"{{ {tag_field}: "{variant_name}""#);
+    for member in members {
+        object.push_str(", ");
+        object.push_str(member.as_ref());
+    }
+    object.push_str(" }");
+    object
 }
 
 fn write_match_function<W: std::io::Write>(

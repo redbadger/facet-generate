@@ -413,7 +413,7 @@ impl Codec<'_> {
                 )
             }
             ContainerFormat::Struct(fields, _) => {
-                writeln!(w, "const obj = {JSON}.readObject(json, {});", literal(name))?;
+                write_read_object(w, fields, "json", &literal(name))?;
                 self.write_new(w, name, fields, "obj")
             }
             ContainerFormat::Enum(..) => unreachable!("an enum is not a class"),
@@ -756,16 +756,28 @@ impl Codec<'_> {
                     return write_return(w, content);
                 }
                 with_block(w, Newlines::BOTH, |w| {
-                    writeln!(
-                        w,
-                        "const obj = {JSON}.readObject({content}, {});",
-                        literal(&format!("{enum_name}::{vname}"))
-                    )?;
+                    let what = literal(&format!("{enum_name}::{vname}"));
+                    write_read_object(w, fields, content, &what)?;
                     write_return(w, "obj")
                 })
             }
             VariantFormat::Variable(_) => panic!("unexpected variable in a variant"),
         }
+    }
+}
+
+/// Reads the object `source` into the local `obj`, or, when there are no
+/// `fields` to read from it, only checks that `source` is an object.
+fn write_read_object(
+    w: &mut dyn IndentWrite,
+    fields: &[Named<Format>],
+    source: &str,
+    what: &str,
+) -> io::Result<()> {
+    if fields.is_empty() {
+        writeln!(w, "{JSON}.readObject({source}, {what});")
+    } else {
+        writeln!(w, "const obj = {JSON}.readObject({source}, {what});")
     }
 }
 

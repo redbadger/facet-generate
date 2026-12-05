@@ -65,11 +65,11 @@ fn unit_struct_2() {
         }
 
         static toJson(value: UnitStruct): $json.JsonValue {
-            return null;
+            return {};
         }
 
         static fromJson(json: unknown): UnitStruct {
-            $json.readUnitStruct(json, "UnitStruct");
+            $json.readObject(json, "UnitStruct");
             return new UnitStruct();
         }
 
@@ -139,7 +139,7 @@ fn empty_tuple_struct_and_variant() {
         | { kind: "Gone" }
         | { kind: "Kept"; value: uint8 };
 
-    export const myEnumGone = (): MyEnum => ({ kind: "Gone",  });
+    export const myEnumGone = (): MyEnum => ({ kind: "Gone" });
 
     export const myEnumKept = (value: uint8): MyEnum => ({ kind: "Kept", value });
 
@@ -655,15 +655,20 @@ fn enum_with_unit_struct_variants() {
 
     export function toJsonMyEnum(value: MyEnum): $json.JsonValue {
         switch (value.kind) {
-            case "Variant1": return "Variant1";
+            case "Variant1": return { "Variant1": {} };
             default: throw $json.unknownVariant("MyEnum", value);
         }
     }
 
     export function fromJsonMyEnum(json: unknown): MyEnum {
-        const [variant] = $json.readExternal(json, "MyEnum", ["Variant1"]);
+        const [variant, content] = $json.readExternal(json, "MyEnum", []);
         switch (variant) {
-            case "Variant1": return { kind: "Variant1" };
+            case "Variant1": {
+                $json.readObject(content, "MyEnum::Variant1");
+                return {
+                    kind: "Variant1",
+                };
+            }
             default: throw $json.unknownVariant("MyEnum", variant);
         }
     }

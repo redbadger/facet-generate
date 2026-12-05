@@ -1717,7 +1717,9 @@ fn struct_with_only_opaque() {
     insta::assert_yaml_snapshot!(reflect!(WithFacet).unwrap(), @"
     ? namespace: ROOT
       name: WithFacet
-    : UNITSTRUCT: []
+    : STRUCT:
+        - []
+        - []
     ");
 }
 
@@ -1740,7 +1742,7 @@ fn struct_variant_with_only_opaque() {
     : ENUM:
         - 0:
             Ignore:
-              - UNIT
+              - STRUCT: []
               - []
         - EXTERNAL
         - []
@@ -2193,7 +2195,6 @@ fn tuple_variant_with_every_field_skipped_stays_empty_tuple() {
 /// A struct with named fields, in which every field is skipped, must stay an empty `Struct`.
 /// serde writes it as an empty map (`{}` in JSON), not as a unit struct (`null`) (#316).
 #[test]
-#[ignore = "#316"]
 fn struct_with_every_field_skipped_stays_empty_struct() {
     #[derive(Facet)]
     #[allow(dead_code)]
@@ -2216,7 +2217,6 @@ fn struct_with_every_field_skipped_stays_empty_struct() {
 /// A struct with braces and no fields must be an empty `Struct`. serde writes it as an empty map
 /// (`{}` in JSON), not as a unit struct (`null`) (#316).
 #[test]
-#[ignore = "#316"]
 fn struct_with_no_fields_is_empty_struct() {
     #[derive(Facet)]
     struct MyStruct {}
@@ -2233,7 +2233,6 @@ fn struct_with_no_fields_is_empty_struct() {
 /// A struct variant in which every field is skipped must stay an empty `Struct`. serde writes it
 /// with an empty map (`{"V":{}}` in JSON), not as a unit variant (`"V"`) (#316).
 #[test]
-#[ignore = "#316"]
 fn struct_variant_with_every_field_skipped_stays_empty_struct() {
     #[derive(Facet)]
     #[repr(C)]
@@ -2264,7 +2263,6 @@ fn struct_variant_with_every_field_skipped_stays_empty_struct() {
 /// an empty `Struct`. serde writes them with an empty sequence (`{"T":[]}`) and an empty map
 /// (`{"S":{}}`), not as unit variants (#316).
 #[test]
-#[ignore = "#316"]
 fn variants_with_no_fields_are_empty_tuple_and_struct() {
     #[derive(Facet)]
     #[repr(C)]

@@ -585,13 +585,11 @@ impl RegistryBuilder {
             }
             StructKind::Struct => {
                 let fields = self.named_fields(owner, struct_type.fields, FieldPosition::Struct)?;
-                // If no field is left, the struct is a unit struct, so that no language gets an
-                // empty data class.
-                if fields.is_empty() {
-                    ContainerFormat::UnitStruct(shape.into())
-                } else {
-                    ContainerFormat::Struct(fields, shape.into())
-                }
+                // A struct with no field left, because it declares none (`struct S {}`) or skips
+                // them all, stays an empty `Struct`. serde writes it as an empty map (`{}` in
+                // JSON), not as a unit struct (`null`). Each emitter declares an empty struct as
+                // it declares a unit struct, so that no language gets an empty data class.
+                ContainerFormat::Struct(fields, shape.into())
             }
             StructKind::Tuple => unreachable!("anonymous tuples are not containers"),
         };
@@ -791,13 +789,14 @@ impl RegistryBuilder {
         variant: &Variant,
         shape: &Shape,
     ) -> Result<VariantFormat, Error> {
-        let fields = variant.data.fields;
-        if fields.is_empty() {
-            // A unit variant, or a struct or tuple variant with no fields
+        // A struct or tuple variant with no fields keeps its kind. serde writes `T()` with an
+        // empty sequence (`{"T":[]}` in JSON) and `S {}` with an empty map (`{"S":{}}`), not as
+        // a unit variant (`"T"`). Only a unit variant is `VariantFormat::Unit`.
+        if variant.data.kind == StructKind::Unit {
             Ok(VariantFormat::Unit)
         } else if variant.data.kind == StructKind::Struct {
             self.process_struct_variant(variant, shape)
-        } else if fields.len() == 1 {
+        } else if variant.data.fields.len() == 1 {
             self.process_newtype_variant(variant, shape)
         } else {
             self.process_tuple_variant(variant, shape)
@@ -832,12 +831,10 @@ impl RegistryBuilder {
         let owner = FieldOwner::variant(shape, variant);
         let fields = self.named_fields(owner, variant.data.fields, FieldPosition::StructVariant)?;
 
-        // If all fields were skipped, this is a unit variant
-        Ok(if fields.is_empty() {
-            VariantFormat::Unit
-        } else {
-            VariantFormat::Struct(fields)
-        })
+        // If no field is left, the variant stays an empty `Struct`, not a unit variant. serde
+        // writes such a variant with an empty map (`{"V":{}}` in JSON), and an empty `Struct`
+        // agrees with it.
+        Ok(VariantFormat::Struct(fields))
     }
 
     fn process_tuple_variant(

@@ -453,6 +453,18 @@ pub fn case_name(variant_name: &str) -> String {
     super::naming::case_identifier(variant_name)
 }
 
+/// The format that the Swift case of a variant declares. A tuple or struct
+/// variant with no members is a case without associated values, as a unit
+/// variant is, because Swift rejects a case with an empty list of associated
+/// values.
+pub(crate) fn case_format(format: &VariantFormat) -> &VariantFormat {
+    if Shape::of_variant(format).is_some_and(|shape| shape.is_empty()) {
+        &VariantFormat::Unit
+    } else {
+        format
+    }
+}
+
 /// The Swift property name the emitter gives to a struct field, a
 /// struct-variant field, or a tuple/newtype member.
 ///
@@ -643,7 +655,7 @@ impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
             Usage::IndirectField => {
                 unreachable!("@Indirect is only used for struct fields, not enum variants")
             }
-            Usage::Field => match format {
+            Usage::Field => match case_format(format) {
                 VariantFormat::Variable(_variable) => {
                     unreachable!("placeholders should not get this far")
                 }
@@ -654,20 +666,14 @@ impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
                     writeln!(w, ")")
                 }
                 VariantFormat::Tuple(formats) => {
-                    write!(w, "case {name}")?;
-                    // Swift rejects a case with an empty list of associated
-                    // values, so a tuple with no elements has none.
-                    if !formats.is_empty() {
-                        write!(w, "(")?;
-                        for (i, format) in formats.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            format.write(w, lang)?;
+                    write!(w, "case {name}(")?;
+                    for (i, format) in formats.iter().enumerate() {
+                        if i > 0 {
+                            write!(w, ", ")?;
                         }
-                        write!(w, ")")?;
+                        format.write(w, lang)?;
                     }
-                    writeln!(w)
+                    writeln!(w, ")")
                 }
                 VariantFormat::Struct(nameds) => {
                     write!(w, "case {name}(")?;
@@ -890,7 +896,7 @@ fn write_enum_eq<W: IndentWrite>(
         w.unindent();
         for variant in variants {
             let variant_name = case_name(&variant.name);
-            match &variant.value {
+            match case_format(&variant.value) {
                 VariantFormat::Unit => {
                     writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
                 }
@@ -899,9 +905,6 @@ fn write_enum_eq<W: IndentWrite>(
                         w,
                         "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
                     )?;
-                }
-                VariantFormat::Tuple(formats) if formats.is_empty() => {
-                    writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
                 }
                 VariantFormat::Tuple(formats) => {
                     write!(w, "case (.{variant_name}(")?;

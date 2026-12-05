@@ -301,7 +301,9 @@ pub enum EnumTagging {
 #[derive(Serialize, Deserialize, Debug, Eq, Clone, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum ContainerFormat {
-    /// An empty struct, e.g. `struct A`.
+    /// A unit struct, e.g. `struct A;`. A braced struct with no fields left,
+    /// such as `struct A {}`, is an empty [`ContainerFormat::Struct`], because
+    /// serde writes it as an empty map.
     UnitStruct(Doc),
     /// A struct with a single unnamed parameter, e.g. `struct A(u16)`
     NewTypeStruct(Box<Format>, Doc),

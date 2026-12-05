@@ -1081,14 +1081,8 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as Kotlin with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    enum class MyEnum {
-        VARIANT1;
-
-        fun serialize(serializer: Serializer) {
-            serializer.increase_container_depth()
-            serializer.serialize_variant_index(ordinal)
-            serializer.decrease_container_depth()
-        }
+    sealed interface MyEnum {
+        fun serialize(serializer: Serializer)
 
         fun bincodeSerialize(): ByteArray {
             val serializer = BincodeSerializer()
@@ -1096,14 +1090,24 @@ fn enum_with_unit_struct_variants() {
             return serializer.get_bytes()
         }
 
+        data object Variant1: MyEnum {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): Variant1 {
+                return Variant1
+            }
+        }
+
         companion object {
             @Throws(DeserializationError::class)
             fun deserialize(deserializer: Deserializer): MyEnum {
-                deserializer.increase_container_depth()
                 val index = deserializer.deserialize_variant_index()
-                deserializer.decrease_container_depth()
                 return when (index) {
-                    0 -> VARIANT1
+                    0 -> Variant1.deserialize(deserializer)
                     else -> throw DeserializationError("Unknown variant index for MyEnum: $index")
                 }
             }

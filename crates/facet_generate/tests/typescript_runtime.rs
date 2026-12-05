@@ -1531,7 +1531,6 @@ console.log("JSON:" + Holder.jsonSerialize(expected));
 /// `{"T":[]}` and `{"S":{}}`. It also reads what `serde_json` writes for them
 /// (#316).
 #[test]
-#[ignore = "#316"]
 fn test_typescript_json_runtime_empty_structs_round_trip() {
     use common::empty_structs::{check_json_outputs, get_registry, reference_json};
 
