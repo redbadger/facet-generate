@@ -126,6 +126,7 @@ const RUNTIME_SERIALIZERS: &[&str] = &[
     "JsonElementSerializer",
     "JsonNewTypeSerializer",
     "JsonPairSerializer",
+    "JsonSingleSerializer",
     "JsonTripleSerializer",
     "JsonUnitSerializer",
 ];
@@ -419,12 +420,17 @@ fn serde_package(config: &CodeGeneratorConfig) -> String {
 /// has no serializer for `BigInteger` or for the runtime's `Tuple4` to
 /// `Tuple12`. It writes a map's string, number,
 /// boolean and enum keys as strings, as Rust does. It reads a fixed-size
-/// array as a `List` of any length, where Rust rejects the wrong length.
+/// array as a `List` of any length, where Rust rejects the wrong length. The
+/// emitter declares a one-element tuple `(T,)` as `T`, which kotlinx writes as
+/// the element alone, where Rust writes an array of one.
 fn is_native(format: &Format) -> bool {
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
-        Format::Unit | Format::I128 | Format::U128 | Format::TupleArray { .. } => false,
-        Format::Tuple(formats) => formats.len() == 1 && is_native(&formats[0]),
+        Format::Unit
+        | Format::I128
+        | Format::U128
+        | Format::TupleArray { .. }
+        | Format::Tuple(_) => false,
         Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => is_native(inner),
         Format::Map { key, value } => is_native(key) && is_native(value),
         _ => true,
@@ -514,7 +520,15 @@ impl<'a> Names<'a> {
             Format::Bytes => "BytesSerializer".to_string(),
             Format::Uuid => "UUIDSerializer".to_string(),
             // Kotlin has no `T??`: an optional option is the same `T?`.
-            Format::Option(inner) if is_nullable(inner) => self.serializer(inner),
+            Format::Option(inner) if is_nullable(inner) => match inner.as_ref() {
+                // `(T?,)` is declared as `T?`, so its `null` is this option's
+                // `None` (#359).
+                Format::Tuple(formats) if formats.len() == 1 => format!(
+                    "JsonSingleSerializer({}, optional = true)",
+                    self.serializer(&formats[0])
+                ),
+                _ => self.serializer(inner),
+            },
             Format::Option(inner) => format!("{}.nullable", self.serializer(inner)),
             Format::Seq(inner) => format!("ListSerializer({})", self.serializer(inner)),
             Format::TupleArray { content, size } => {
@@ -528,7 +542,8 @@ impl<'a> Names<'a> {
             ),
             Format::Tuple(formats) => match formats.as_slice() {
                 [] => "JsonUnitSerializer".to_string(),
-                [format] => self.serializer(format),
+                // Declared as its element, but written as an array of one.
+                [format] => format!("JsonSingleSerializer({})", self.serializer(format)),
                 _ => {
                     let serializers = formats
                         .iter()

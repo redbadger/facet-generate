@@ -1504,7 +1504,6 @@ fn test_swift_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
 /// generated Swift. Swift declares `(u8,)` as `UInt8`, but writes it as a
 /// one-element array, as `serde_json` does (#357).
 #[test]
-#[ignore = "#357"]
 fn test_swift_json_runtime_on_one_element_tuples() {
     use common::single_tuples::{Singles, get_registry, sample};
 

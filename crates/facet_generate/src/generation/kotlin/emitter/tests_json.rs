@@ -1573,3 +1573,54 @@ fn renamed_variants_that_are_not_identifiers() {
     }
     "#);
 }
+
+/// A one-element tuple is declared as its element but written as a
+/// one-element array, as `serde_json` does (#357).
+#[test]
+fn one_element_tuples_are_one_element_arrays() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Singles {
+        number: (u8,),
+        text: (String,),
+        list: Vec<(u8,)>,
+        maybe_text: Option<(String,)>,
+        nested: ((u8,), u16),
+    }
+
+    let actual = emit!(Singles as Kotlin with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    @Serializable(with = Singles.JsonSerializer::class)
+    data class Singles(
+        val number: UByte,
+        val text: String,
+        val list: List<UByte>,
+        val maybeText: String? = null,
+        val nested: Pair<UByte, UShort>,
+    ) {
+        object JsonSerializer : JsonElementSerializer<Singles>(
+            "Singles",
+            toJson = { value ->
+                obj(
+                    "number" to encode(JsonSingleSerializer(UByte.serializer()), value.number),
+                    "text" to encode(JsonSingleSerializer(String.serializer()), value.text),
+                    "list" to encode(ListSerializer(JsonSingleSerializer(UByte.serializer())), value.list),
+                    "maybe_text" to encode(JsonSingleSerializer(String.serializer()).nullable, value.maybeText),
+                    "nested" to encode(JsonPairSerializer(JsonSingleSerializer(UByte.serializer()), UShort.serializer()), value.nested),
+                )
+            },
+            fromJson = { element ->
+                val fields = fields(element)
+                Singles(
+                    number = decode(JsonSingleSerializer(UByte.serializer()), fields.required("number")),
+                    text = decode(JsonSingleSerializer(String.serializer()), fields.required("text")),
+                    list = decode(ListSerializer(JsonSingleSerializer(UByte.serializer())), fields.required("list")),
+                    maybeText = decode(JsonSingleSerializer(String.serializer()).nullable, fields.optional("maybe_text")),
+                    nested = decode(JsonPairSerializer(JsonSingleSerializer(UByte.serializer()), UShort.serializer()), fields.required("nested")),
+                )
+            },
+        )
+    }
+    "#);
+}

@@ -241,11 +241,14 @@ fn json_key(name: &str) -> String {
 
 /// Whether a value of this format encodes, through its Swift type's own
 /// `Codable` conformance, exactly the way `serde_json` encodes the Rust value.
+///
+/// `serde_json` writes every tuple as an array. Swift declares a one-element
+/// tuple `(T,)` as `T`, which encodes as the element alone, so no tuple is
+/// native.
 fn is_native(format: &Format) -> bool {
     match format {
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
-        Format::Unit | Format::Char | Format::Uuid => false,
-        Format::Tuple(formats) => formats.len() == 1 && is_native(&formats[0]),
+        Format::Unit | Format::Char | Format::Uuid | Format::Tuple(_) => false,
         Format::Option(inner)
         | Format::Seq(inner)
         | Format::Set(inner)
@@ -262,7 +265,6 @@ fn is_native(format: &Format) -> bool {
 fn decodes_natively(format: &Format) -> bool {
     match format {
         Format::TupleArray { .. } => false,
-        Format::Tuple(formats) => formats.len() == 1 && decodes_natively(&formats[0]),
         Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => decodes_natively(inner),
         Format::Map { value, .. } => is_native(format) && decodes_natively(value),
         _ => is_native(format),
@@ -289,8 +291,9 @@ fn adapt(format: &Format, adapter: &str, expr: &str) -> String {
     }
 }
 
-/// The single element of a one-element tuple, which Swift writes as the
-/// element itself.
+/// The single element of a one-element tuple, which Swift declares as the
+/// element itself. This is for questions about the Swift type only:
+/// `serde_json` writes a one-element tuple as an array of one.
 fn unwrap_single(format: &Format) -> &Format {
     match format {
         Format::Tuple(formats) if formats.len() == 1 => unwrap_single(&formats[0]),
@@ -312,7 +315,6 @@ enum MapKey<'a> {
 }
 
 fn map_key<'a>(key: &'a Format, names: &Names) -> MapKey<'a> {
-    let key = unwrap_single(key);
     if matches!(key, Format::Str) {
         MapKey::Str
     } else if let Some(adapter) = adapter(key) {
@@ -390,7 +392,6 @@ fn write_encode(
     depth: usize,
     names: &Names,
 ) -> io::Result<()> {
-    let format = unwrap_single(format);
     if is_native(format) {
         return write_encode_value(w, expr, slot, depth);
     }
@@ -434,10 +435,16 @@ fn write_encode(
             with_block(w, Newlines::BOTH, |w| {
                 writeln!(w, "var {nested} = {}", slot.nested_unkeyed())?;
                 for (i, format) in formats.iter().enumerate() {
+                    // Swift declares a one-element tuple as its element.
+                    let element = if formats.len() == 1 {
+                        expr.to_string()
+                    } else {
+                        format!("{expr}.{i}")
+                    };
                     write_encode(
                         w,
                         format,
-                        &format!("{expr}.{i}"),
+                        &element,
                         Slot::Unkeyed(&nested),
                         depth + 1,
                         names,
@@ -479,7 +486,7 @@ fn write_encode(
                         }
                         MapKey::Adapted(adapter) => format!(
                             "{JSON_KEY}(try Serde.jsonMapKey({}))",
-                            adapt(unwrap_single(key), adapter, &key_var)
+                            adapt(key, adapter, &key_var)
                         ),
                         MapKey::Unsupported(_) => unreachable!("handled above"),
                     };
@@ -549,7 +556,6 @@ fn write_decode(
     depth: usize,
     names: &Names,
 ) -> io::Result<()> {
-    let format = unwrap_single(format);
     if decodes_natively(format) {
         return match (slot, format) {
             (Slot::Keyed { container, key }, Format::Option(inner)) => write!(
@@ -636,15 +642,24 @@ fn write_decode(
             let nested = format!("nested{depth}");
             let result = format!("result{depth}");
             writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            writeln!(w, "let {result}: {ty} = (")?;
-            w.indent();
-            for (i, format) in formats.iter().enumerate() {
+            let label = if let [format] = formats.as_slice() {
+                // Swift declares a one-element tuple as its element.
+                write!(w, "let {result}: {ty} = ")?;
                 write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
-                writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
-            }
-            w.unindent();
-            writeln!(w, ")")?;
-            write_end_check(w, &nested, &ty, names)?;
+                writeln!(w)?;
+                format!("({},)", names.render(format))
+            } else {
+                writeln!(w, "let {result}: {ty} = (")?;
+                w.indent();
+                for (i, format) in formats.iter().enumerate() {
+                    write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
+                    writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
+                }
+                w.unindent();
+                writeln!(w, ")")?;
+                ty.clone()
+            };
+            write_end_check(w, &nested, &label, names)?;
             writeln!(w, "return {result}")
         }
         Format::Map { key, value } => {
@@ -1395,10 +1410,7 @@ fn write_unknown_tag(
 /// Whether a newtype variant's payload can share an internally tagged object
 /// with the tag: Rust accepts only a payload written as an object.
 fn is_object_like(format: &Format) -> bool {
-    matches!(
-        unwrap_single(format),
-        Format::TypeName(_) | Format::Map { .. }
-    )
+    matches!(format, Format::TypeName(_) | Format::Map { .. })
 }
 
 /// `{"tag": "Name", …fields}` — `#[facet(tag = "…")]`.

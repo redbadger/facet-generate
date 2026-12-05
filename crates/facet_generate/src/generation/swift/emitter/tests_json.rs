@@ -2536,3 +2536,163 @@ fn recursive_struct() {
     }
     ");
 }
+
+/// A one-element tuple is declared as its element but written as a
+/// one-element array, as `serde_json` does (#357).
+#[test]
+fn one_element_tuples_are_one_element_arrays() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Singles {
+        number: (u8,),
+        text: (String,),
+        list: Vec<(u8,)>,
+        maybe_text: Option<(String,)>,
+        nested: ((u8,), u16),
+    }
+
+    let actual = emit!(Singles as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Singles: Equatable, Codable {
+        public var number: UInt8
+        public var text: String
+        public var list: [UInt8]
+        public var maybeText: String?
+        public var nested: (UInt8, UInt16)
+
+        public init(number: UInt8, text: String, list: [UInt8], maybeText: String?, nested: (UInt8, UInt16)) {
+            self.number = number
+            self.text = text
+            self.list = list
+            self.maybeText = maybeText
+            self.nested = nested
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case number
+            case text
+            case list
+            case maybeText = "maybe_text"
+            case nested
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.number = try { () throws -> UInt8 in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .number)
+                let result0: UInt8 = try nested0.decode(UInt8.self)
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8,)")
+                }
+                return result0
+            }()
+            self.text = try { () throws -> String in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .text)
+                let result0: String = try nested0.decode(String.self)
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (String,)")
+                }
+                return result0
+            }()
+            self.list = try { () throws -> [UInt8] in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .list)
+                var result0: [UInt8] = []
+                while !nested0.isAtEnd {
+                    result0.append(try { () throws -> UInt8 in
+                        var nested1 = try nested0.nestedUnkeyedContainer()
+                        let result1: UInt8 = try nested1.decode(UInt8.self)
+                        guard nested1.isAtEnd else {
+                            throw DecodingError.dataCorruptedError(in: nested1, debugDescription: "Too many elements for (UInt8,)")
+                        }
+                        return result1
+                    }())
+                }
+                return result0
+            }()
+            self.maybeText = try { () throws -> String? in
+                guard container.contains(.maybeText), try !container.decodeNil(forKey: .maybeText) else { return nil }
+                return try { () throws -> String in
+                    var nested1 = try container.nestedUnkeyedContainer(forKey: .maybeText)
+                    let result1: String = try nested1.decode(String.self)
+                    guard nested1.isAtEnd else {
+                        throw DecodingError.dataCorruptedError(in: nested1, debugDescription: "Too many elements for (String,)")
+                    }
+                    return result1
+                }()
+            }()
+            self.nested = try { () throws -> (UInt8, UInt16) in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .nested)
+                let result0: (UInt8, UInt16) = (
+                    try { () throws -> UInt8 in
+                        var nested1 = try nested0.nestedUnkeyedContainer()
+                        let result1: UInt8 = try nested1.decode(UInt8.self)
+                        guard nested1.isAtEnd else {
+                            throw DecodingError.dataCorruptedError(in: nested1, debugDescription: "Too many elements for (UInt8,)")
+                        }
+                        return result1
+                    }(),
+                    try nested0.decode(UInt16.self)
+                )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, UInt16)")
+                }
+                return result0
+            }()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .number)
+                try nested0.encode(self.number)
+            }
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .text)
+                try nested0.encode(self.text)
+            }
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .list)
+                for item0 in self.list {
+                    do {
+                        var nested1 = nested0.nestedUnkeyedContainer()
+                        try nested1.encode(item0)
+                    }
+                }
+            }
+            if let value0 = self.maybeText {
+                do {
+                    var nested1 = container.nestedUnkeyedContainer(forKey: .maybeText)
+                    try nested1.encode(value0)
+                }
+            } else {
+                try container.encodeNil(forKey: .maybeText)
+            }
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .nested)
+                do {
+                    var nested1 = nested0.nestedUnkeyedContainer()
+                    try nested1.encode(self.nested.0)
+                }
+                try nested0.encode(self.nested.1)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Singles {
+            return try Serde.jsonDeserialize(Singles.self, from: input)
+        }
+
+        public static func == (lhs: Singles, rhs: Singles) -> Bool {
+            return lhs.number == rhs.number
+                && lhs.text == rhs.text
+                && lhs.list == rhs.list
+                && lhs.maybeText == rhs.maybeText
+                && lhs.nested == rhs.nested
+        }
+    }
+    "#);
+}

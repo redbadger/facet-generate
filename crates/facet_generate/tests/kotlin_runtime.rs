@@ -1799,7 +1799,6 @@ fn test_kotlin_json_runtime_rejects_fixed_size_arrays_of_the_wrong_length() {
 /// generated Kotlin. Kotlin declares `(u8,)` as `UByte`, but writes it as a
 /// one-element array, as `serde_json` does (#357).
 #[test]
-#[ignore = "#357"]
 fn test_kotlin_json_runtime_on_one_element_tuples() {
     use common::single_tuples::{Singles, Solo, get_registry, sample};
 
@@ -1860,6 +1859,51 @@ fun main() {
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// Kotlin declares `Option<(Option<u8>,)>` as `UByte?`, so it cannot tell
+/// `None` from `Some((None,))` (#359). It still reads and writes `None` as
+/// `null`, and a value as an array of one.
+#[test]
+fn test_kotlin_json_runtime_on_an_optional_one_element_tuple_of_an_option() {
+    #[derive(facet::Facet, serde::Serialize)]
+    struct Maybe {
+        value: Option<(Option<u8>,)>,
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Maybe).unwrap())
+        .unwrap();
+
+    let none = serde_json::to_string(&Maybe { value: None }).unwrap();
+    let some = serde_json::to_string(&Maybe {
+        value: Some((Some(4),)),
+    })
+    .unwrap();
+    assert_eq!(none, r#"{"value":null}"#);
+    assert_eq!(some, r#"{"value":[4]}"#);
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.testing.Maybe
+import kotlinx.serialization.json.Json
+
+fun main() {
+    println("JSON:" + Json.encodeToString(Maybe.serializer(), Maybe(null)))
+    println("JSON:" + Json.encodeToString(Maybe.serializer(), Maybe(4u)))
+    check(Json.decodeFromString(Maybe.serializer(), "{\"value\":null}") == Maybe(null))
+    check(Json.decodeFromString(Maybe.serializer(), "{\"value\":[4]}") == Maybe(4u))
+    // Rust's `Some((None,))` reads as `null`, the only value Kotlin has for it.
+    check(Json.decodeFromString(Maybe.serializer(), "{\"value\":[null]}") == Maybe(null))
+}
+"#,
+        b"",
+    );
+
+    assert_eq!(outputs, [none, some]);
 }
 
 /// Round-trips a `PhantomData` field and payload through JSON between
