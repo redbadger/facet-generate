@@ -62,7 +62,7 @@ use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, Var
 use super::JsonPlugin;
 
 /// The `Bytes` JSON helper — a custom `KSerializer<com.novi.serde.Bytes>` that
-/// writes the serde runtime's `Bytes` value class as a JSON array of numbers
+/// writes the serde runtime's `Bytes` class as a JSON array of numbers
 /// from 0 to 255, as `serde_json` writes a `Vec<u8>`, plus the `Bytes` alias
 /// that binds it to the emitted type name.
 ///
