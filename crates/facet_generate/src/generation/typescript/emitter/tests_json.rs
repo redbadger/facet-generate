@@ -1843,7 +1843,7 @@ fn internally_tagged_enum() {
         const [variant, obj] = $json.readInternal(json, "type", "Shape");
         switch (variant) {
             case "Unit": return { type: "Unit" };
-            case "Wrapped": return { type: "Wrapped", ...Point.fromJson(obj) };
+            case "Wrapped": return { type: "Wrapped", ...Point.fromJson($json.untag(obj, "type")) };
             case "Struct": return {
                 type: "Struct",
                 x: $json.readI32($json.field(obj, "x")),

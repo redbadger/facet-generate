@@ -1950,9 +1950,8 @@ fn test_typescript_json_runtime_internal_tagging_agrees_with_serde_json() {
 
 /// `serde_json` writes the entries of a newtype struct over a map into the
 /// object of the tag, and leaves the tag out when it reads them. TypeScript
-/// reads the tag as an entry of the map.
+/// reads the same entries.
 #[test]
-#[ignore = "TypeScript reads the tag into a map in a newtype struct payload (#370)"]
 fn test_typescript_json_runtime_internal_tagging_round_trips_newtype_over_map_payloads() {
     common::internal_payloads::check_outputs(
         "TypeScript",
@@ -1964,9 +1963,8 @@ fn test_typescript_json_runtime_internal_tagging_round_trips_newtype_over_map_pa
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
 /// externally tagged enum as `{"type":"External","Plain":null}`. TypeScript refuses
 /// to write it.
-/// It also fails to read it.
 #[test]
-#[ignore = "TypeScript refuses to write or read a unit variant of an externally tagged enum payload (#371)"]
+#[ignore = "TypeScript refuses to write a unit variant of an externally tagged enum payload (#371)"]
 fn test_typescript_json_runtime_internal_tagging_round_trips_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "TypeScript",
@@ -1975,11 +1973,10 @@ fn test_typescript_json_runtime_internal_tagging_round_trips_external_unit_varia
     );
 }
 
-/// TypeScript writes a data variant of an externally tagged enum payload as
-/// `serde_json` does, but it fails to read it, because it counts the tag as a
-/// second variant.
+/// `serde_json` writes a data variant of an externally tagged enum payload into
+/// the object of the tag, and leaves the tag out when it reads it. TypeScript
+/// reads the same variant.
 #[test]
-#[ignore = "TypeScript counts the tag as a variant of an externally tagged enum payload (#372)"]
 fn test_typescript_json_runtime_internal_tagging_reads_external_data_variants() {
     common::internal_payloads::check_outputs(
         "TypeScript",

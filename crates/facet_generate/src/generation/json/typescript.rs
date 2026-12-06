@@ -709,7 +709,7 @@ impl Codec<'_> {
                 (Some(_), _, f @ Format::TypeName(_)) => writeln!(
                     w,
                     "return {{ {tag_entry}, ...{} }};",
-                    self.read_json(f, content, 0)
+                    self.read_json(f, &untagged(content), 0)
                 ),
                 (_, Some(key), f) => writeln!(
                     w,
