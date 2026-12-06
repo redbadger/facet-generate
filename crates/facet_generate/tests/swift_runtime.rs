@@ -2198,11 +2198,10 @@ fn test_swift_json_runtime_internal_tagging_rejects_tuple_struct_payloads() {
     payloads.check_rejected("TupleStruct", r#"{"type":"TupleStruct"}"#);
 }
 
-/// `serde_json` writes a unit variant of an externally tagged enum as
-/// `{"type":"External","Plain":null}`. Swift writes the variant name as a
-/// single value after the keyed container of the tag, so the name is lost.
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum as `{"type":"External","Plain":null}`, not as the
+/// variant name alone. Swift writes and reads the same JSON.
 #[test]
-#[ignore = "Swift writes the tag without the unit variant: the encode must write \"Variant\":null (#368)"]
 fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants() {
     let payloads = InternalPayloads::build();
     payloads.check_round_trip("ExternalPlain");

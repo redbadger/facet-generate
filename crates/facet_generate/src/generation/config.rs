@@ -35,7 +35,10 @@ use thiserror::Error;
 use crate::{
     Registry,
     generation::indent::IndentConfig,
-    reflection::format::{ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName},
+    reflection::format::{
+        ContainerFormat, EnumTagging, Format, FormatHolder, Namespace, QualifiedTypeName,
+        VariantFormat,
+    },
 };
 
 /// Code generation options meant to be supported by all languages.
@@ -174,6 +177,11 @@ pub struct CodeGeneratorConfig {
     /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
     /// [`is_written_as_object`](Self::is_written_as_object).
     non_object_types: BTreeSet<QualifiedTypeName>,
+    /// The names of the unit variants of each externally tagged enum in the
+    /// registry that has a unit variant. Filled and keyed like
+    /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
+    /// [`external_unit_variants`](Self::external_unit_variants).
+    external_unit_variants: BTreeMap<QualifiedTypeName, Vec<String>>,
 }
 
 /// Container or leaf types in the registry that need a runtime support file
@@ -279,6 +287,7 @@ impl CodeGeneratorConfig {
             declared_type_names: BTreeSet::new(),
             registry_type_names: BTreeSet::new(),
             non_object_types: BTreeSet::new(),
+            external_unit_variants: BTreeMap::new(),
             #[allow(deprecated)]
             indent: IndentConfig::Space(4),
         }
@@ -587,6 +596,9 @@ impl CodeGeneratorConfig {
             if !container_written_as_object(registry, format, 0) {
                 self.non_object_types.insert(name.clone());
             }
+            if let Some(variants) = external_unit_variants(format) {
+                self.external_unit_variants.insert(name.clone(), variants);
+            }
         }
     }
 
@@ -612,6 +624,11 @@ impl CodeGeneratorConfig {
         let mut enums = respell(&self.enum_type_names);
         let mut unit_enums = respell(&self.unit_variant_enums);
         let mut non_objects = respell(&self.non_object_types);
+        let mut unit_variants: BTreeMap<_, _> = self
+            .external_unit_variants
+            .iter()
+            .map(|(name, variants)| (requalify(self, name), variants.clone()))
+            .collect();
 
         for (raw, format) in local {
             let name = requalify(self, raw);
@@ -619,6 +636,10 @@ impl CodeGeneratorConfig {
             non_objects.remove(&name);
             if self.non_object_types.contains(raw) {
                 non_objects.insert(name.clone());
+            }
+            unit_variants.remove(&name);
+            if let Some(variants) = self.external_unit_variants.get(raw) {
+                unit_variants.insert(name.clone(), variants.clone());
             }
             if let ContainerFormat::Enum(..) = format {
                 if is_unit_only(format) {
@@ -633,6 +654,7 @@ impl CodeGeneratorConfig {
         self.enum_type_names = enums;
         self.unit_variant_enums = unit_enums;
         self.non_object_types = non_objects;
+        self.external_unit_variants = unit_variants;
     }
 
     /// Whether `name` is an enum, in the spelling the emitter sees (see
@@ -670,6 +692,17 @@ impl CodeGeneratorConfig {
     #[cfg_attr(not(feature = "swift"), allow(dead_code))]
     pub(crate) fn is_written_as_object(&self, name: &QualifiedTypeName) -> bool {
         !self.non_object_types.contains(name)
+    }
+
+    /// The names of the unit variants of the externally tagged enum `name`, in
+    /// the spelling the emitter sees, as with [`is_enum`](Self::is_enum).
+    ///
+    /// `serde` writes such a variant as its name alone, but as
+    /// `{"Name":null}` in the object of an internally tagged enum. `None` if
+    /// `name` is not an externally tagged enum with a unit variant.
+    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
+    pub(crate) fn external_unit_variants(&self, name: &QualifiedTypeName) -> Option<&[String]> {
+        self.external_unit_variants.get(name).map(Vec::as_slice)
     }
 
     /// Whether the module's registry uses `feature` (see
@@ -773,6 +806,20 @@ fn container_written_as_object(
             _ => false,
         },
     }
+}
+
+/// The names of the unit variants of the container `format`, if it is an
+/// externally tagged enum with a unit variant.
+fn external_unit_variants(format: &ContainerFormat) -> Option<Vec<String>> {
+    let ContainerFormat::Enum(variants, EnumTagging::External, _) = format else {
+        return None;
+    };
+    let names: Vec<String> = variants
+        .values()
+        .filter(|variant| matches!(variant.value, VariantFormat::Unit))
+        .map(|variant| variant.name.clone())
+        .collect();
+    (!names.is_empty()).then_some(names)
 }
 
 /// Returns `true` for an enum whose variants are all unit variants.
@@ -1127,6 +1174,55 @@ mod tests {
         );
         // A name that the registry does not declare keeps the accept.
         assert!(config.is_written_as_object(&name("Missing")));
+    }
+
+    #[test]
+    fn external_unit_variants_lists_the_unit_variants_of_externally_tagged_enums() {
+        let name = |name: &str| QualifiedTypeName::root(name.to_string());
+        let variants = |tagging| {
+            let mut variants = BTreeMap::new();
+            variants.insert(0u32, Named::new(&VariantFormat::Unit, "Plain".to_string()));
+            variants.insert(
+                1u32,
+                Named::new(
+                    &VariantFormat::NewType(Box::new(Format::U8)),
+                    "Wrapped".to_string(),
+                ),
+            );
+            variants.insert(2u32, Named::new(&VariantFormat::Unit, "Other".to_string()));
+            ContainerFormat::Enum(variants, tagging, Doc::default())
+        };
+        let mut data_only = BTreeMap::new();
+        data_only.insert(
+            0u32,
+            Named::new(
+                &VariantFormat::NewType(Box::new(Format::U8)),
+                "Wrapped".to_string(),
+            ),
+        );
+
+        let registry = Registry::from([
+            (name("External"), variants(EnumTagging::External)),
+            (
+                name("Internal"),
+                variants(EnumTagging::Internal {
+                    tag: "type".to_string(),
+                }),
+            ),
+            (
+                name("DataOnly"),
+                ContainerFormat::Enum(data_only, EnumTagging::External, Doc::default()),
+            ),
+        ]);
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.index_types(&registry);
+
+        assert_eq!(
+            config.external_unit_variants(&name("External")),
+            Some(["Plain".to_string(), "Other".to_string()].as_slice())
+        );
+        assert_eq!(config.external_unit_variants(&name("Internal")), None);
+        assert_eq!(config.external_unit_variants(&name("DataOnly")), None);
     }
 
     #[test]

@@ -1513,19 +1513,8 @@ fn write_internal_enum(
                             string_literal(&variant.name)
                         )?;
                         match format {
-                            // The payload's fields join the tag in its object.
-                            VariantFormat::NewType(format) if is_native(format) => {
-                                writeln!(w, "try payload0.encode(to: encoder)")?;
-                            }
                             VariantFormat::NewType(format) => {
-                                write_encode(
-                                    w,
-                                    format,
-                                    "payload0",
-                                    Slot::Whole("encoder"),
-                                    0,
-                                    names,
-                                )?;
+                                write_internal_payload_encode(w, format, names)?;
                             }
                             VariantFormat::Struct(fields) if !fields.is_empty() => {
                                 writeln!(
@@ -1545,6 +1534,52 @@ fn write_internal_enum(
             Ok(())
         })
     })
+}
+
+/// Writes the payload `payload0` of an internally tagged newtype variant into
+/// the object that holds the tag, in `tagContainer`. The payload's fields join
+/// the tag in its object.
+///
+/// An externally tagged enum writes a unit variant as its name alone, which
+/// cannot join the object. So in the object, `serde` writes the unit variant as
+/// `{"Name":null}`, and the code here writes that key itself.
+fn write_internal_payload_encode(
+    w: &mut dyn IndentWrite,
+    format: &Format,
+    names: &Names,
+) -> io::Result<()> {
+    let units = match format {
+        Format::TypeName(name) => names
+            .config
+            .external_unit_variants(name)
+            .map(|units| (units, names.config.is_unit_enum(name))),
+        _ => None,
+    };
+    if let Some((units, all_unit)) = units {
+        write!(w, "switch payload0 ")?;
+        return with_block(w, Newlines::BOTH, |w| {
+            w.unindent();
+            for unit in units {
+                writeln!(w, "case .{}:", case_name(unit))?;
+                w.indent();
+                writeln!(w, "try tagContainer.encodeNil(forKey: {})", json_key(unit))?;
+                w.unindent();
+            }
+            if !all_unit {
+                writeln!(w, "default:")?;
+                w.indent();
+                writeln!(w, "try payload0.encode(to: encoder)")?;
+                w.unindent();
+            }
+            w.indent();
+            Ok(())
+        });
+    }
+    if is_native(format) {
+        writeln!(w, "try payload0.encode(to: encoder)")
+    } else {
+        write_encode(w, format, "payload0", Slot::Whole("encoder"), 0, names)
+    }
 }
 
 fn unsupported_internal(name: &str, variant: &str) -> String {

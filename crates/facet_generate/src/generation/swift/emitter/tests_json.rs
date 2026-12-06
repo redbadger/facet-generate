@@ -2276,17 +2276,79 @@ fn internally_tagged_enum_payload_kinds() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(unused)]
+    enum AllUnit {
+        Low,
+        High,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
     #[facet(tag = "type")]
     enum MyEnum {
         Map(BTreeMap<String, u32>),
         NewTypeOverPrimitive(NewTypeOverPrimitive),
         TupleStruct(TupleStruct),
         External(External),
+        AllUnit(AllUnit),
         Optional(Option<u8>),
     }
 
     let actual = emit!(MyEnum as Swift with JsonPlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum AllUnit: Hashable, Equatable, Codable {
+        case low
+        case high
+
+        enum CodingKeys: String, CodingKey {
+            case low = "Low"
+            case high = "High"
+        }
+
+        public init(from decoder: Decoder) throws {
+            if let container = try? decoder.singleValueContainer(), let name = try? container.decode(String.self) {
+                switch name {
+                case "Low":
+                    self = .low
+                case "High":
+                    self = .high
+                default:
+                    throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for AllUnit")
+                }
+                return
+            }
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.allKeys.count == 1, let key = container.allKeys.first else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected exactly one variant of AllUnit"))
+            }
+            switch key {
+            case .low:
+                self = .low
+            case .high:
+                self = .high
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .low:
+                var container = encoder.singleValueContainer()
+                try container.encode("Low")
+            case .high:
+                var container = encoder.singleValueContainer()
+                try container.encode("High")
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> AllUnit {
+            return try Serde.jsonDeserialize(AllUnit.self, from: input)
+        }
+    }
 
     indirect public enum External: Hashable, Equatable, Codable {
         case plain
@@ -2346,6 +2408,7 @@ fn internally_tagged_enum_payload_kinds() {
         case newTypeOverPrimitive(NewTypeOverPrimitive)
         case tupleStruct(TupleStruct)
         case external(External)
+        case allUnit(AllUnit)
         case optional(UInt8?)
 
         public init(from decoder: Decoder) throws {
@@ -2363,6 +2426,10 @@ fn internally_tagged_enum_payload_kinds() {
             case "External":
                 self = .external(
                     try decoder.singleValueContainer().decode(External.self)
+                )
+            case "AllUnit":
+                self = .allUnit(
+                    try decoder.singleValueContainer().decode(AllUnit.self)
                 )
             case "Optional":
                 throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.Optional cannot be internally tagged: its payload is not written as an object")
@@ -2384,7 +2451,21 @@ fn internally_tagged_enum_payload_kinds() {
             case .external(let payload0):
                 var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
                 try tagContainer.encode("External", forKey: Serde.JsonKey("type"))
-                try payload0.encode(to: encoder)
+                switch payload0 {
+                case .plain:
+                    try tagContainer.encodeNil(forKey: Serde.JsonKey("Plain"))
+                default:
+                    try payload0.encode(to: encoder)
+                }
+            case .allUnit(let payload0):
+                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                try tagContainer.encode("AllUnit", forKey: Serde.JsonKey("type"))
+                switch payload0 {
+                case .low:
+                    try tagContainer.encodeNil(forKey: Serde.JsonKey("Low"))
+                case .high:
+                    try tagContainer.encodeNil(forKey: Serde.JsonKey("High"))
+                }
             case .optional:
                 throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "MyEnum.Optional cannot be internally tagged: its payload is not written as an object"))
             }
