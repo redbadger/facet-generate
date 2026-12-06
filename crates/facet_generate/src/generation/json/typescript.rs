@@ -626,9 +626,15 @@ impl Codec<'_> {
             VariantFormat::Unit => None,
             VariantFormat::NewType(inner) => Some(match (tagging, inner.as_ref()) {
                 (EnumTagging::Adjacent { .. }, f) => self.write_json(f, &holder, 0),
-                // The emitter spreads a named type into the variant.
-                (EnumTagging::Internal { .. }, f @ Format::TypeName(_)) => {
-                    self.write_json(f, "value", 0)
+                // The emitter spreads a named type into the variant. An
+                // externally tagged enum writes a unit variant as an object.
+                (EnumTagging::Internal { .. }, f @ Format::TypeName(name)) => {
+                    let json = self.write_json(f, "value", 0);
+                    if self.config.external_unit_variants(name).is_some() {
+                        format!("{JSON}.writeExternalInTag({json})")
+                    } else {
+                        json
+                    }
                 }
                 (_, f) => self.write_json(f, "value.value", 0),
             }),

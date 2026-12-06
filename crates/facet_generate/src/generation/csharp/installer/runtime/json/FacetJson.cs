@@ -398,7 +398,18 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
     }
 
     /// <summary>Writes the variant <paramref name="variant"/>, holding what <paramref name="payload"/> writes.</summary>
-    public void WriteVariant(Utf8JsonWriter writer, string variant, Action<Utf8JsonWriter> payload)
+    public void WriteVariant(Utf8JsonWriter writer, string variant, Action<Utf8JsonWriter> payload) =>
+        WriteVariant(writer, variant, payload, external: false);
+
+    /// <summary>
+    /// Writes the variant <paramref name="variant"/>, holding an externally tagged enum that
+    /// <paramref name="payload"/> writes. In the object of an internal tag, Rust writes a unit
+    /// variant of the payload as <c>"Name": null</c>, not as the string <c>"Name"</c>.
+    /// </summary>
+    public void WriteExternalVariant(Utf8JsonWriter writer, string variant, Action<Utf8JsonWriter> payload) =>
+        WriteVariant(writer, variant, payload, external: true);
+
+    private void WriteVariant(Utf8JsonWriter writer, string variant, Action<Utf8JsonWriter> payload, bool external)
     {
         if (tag is null)
         {
@@ -437,6 +448,9 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
                 }
                 break;
             case JsonValueKind.Null:
+                break;
+            case JsonValueKind.String when external:
+                writer.WriteNull(root.GetString()!);
                 break;
             default:
                 throw new JsonException(

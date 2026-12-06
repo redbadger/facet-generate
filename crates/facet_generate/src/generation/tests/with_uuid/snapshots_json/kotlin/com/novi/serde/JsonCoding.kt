@@ -117,6 +117,16 @@ class JsonWriter internal constructor(
             "$name.$variant cannot be internally tagged: its payload is not written as an object"
         )
     }
+
+    /**
+     * The JSON [payload] of an externally tagged enum in the object of an
+     * internally tagged enum. Rust writes a unit variant there as
+     * `{"Name": null}`, not as the string `"Name"`. Other JSON does not change.
+     */
+    fun externalInTag(payload: JsonElement): JsonElement = when {
+        payload is JsonPrimitive && payload.isString -> JsonObject(mapOf(payload.content to JsonNull))
+        else -> payload
+    }
 }
 
 /** A variant's name, and its payload if the JSON has one. */
@@ -188,6 +198,17 @@ class JsonReader internal constructor(
             null -> JsonVariant(variant.content, JsonObject(obj - tag))
             else -> JsonVariant(variant.content, obj[content])
         }
+    }
+
+    /**
+     * The JSON [payload] of an externally tagged enum with unit variants only,
+     * in the object of an internally tagged enum. Rust writes a variant there
+     * as `{"Name": null}`, and Kotlin reads such an enum from the string
+     * `"Name"`. Other JSON does not change.
+     */
+    fun unitVariantInTag(payload: JsonElement): JsonElement {
+        val entry = (payload as? JsonObject)?.entries?.singleOrNull() ?: return payload
+        return if (entry.value is JsonNull) JsonPrimitive(entry.key) else payload
     }
 
     /** The payload of a variant, which must have one. */

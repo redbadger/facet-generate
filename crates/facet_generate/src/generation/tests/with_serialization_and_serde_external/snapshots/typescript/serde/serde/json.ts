@@ -351,6 +351,15 @@ export function writeKey(json: JsonValue): string {
 }
 
 /**
+ * The JSON of an externally tagged enum in the object of an internally tagged
+ * enum. `serde` writes a unit variant there as `{"Name": null}`, not as the
+ * string `"Name"`. Other JSON does not change.
+ */
+export function writeExternalInTag(json: JsonValue): JsonValue {
+  return typeof json === "string" ? { [json]: null } : json;
+}
+
+/**
  * `{"tag": variant, ...content}`: an internally tagged newtype variant, whose
  * content must be an object, or `null` for a unit struct.
  */

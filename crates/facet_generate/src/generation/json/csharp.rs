@@ -785,7 +785,7 @@ impl<'a> Converter<'a> {
             writeln!(w, "switch (value)")?;
             with_block(w, Newlines::BOTH, |w| {
                 for (variant, first) in variants.values().zip(&firsts) {
-                    self.write_variant(w, variant, *first, unit_enum)?;
+                    self.write_variant(w, variant, tagging, *first, unit_enum)?;
                 }
                 writeln!(w, "default:")?;
                 w.indent();
@@ -878,6 +878,7 @@ impl<'a> Converter<'a> {
         &self,
         w: &mut dyn IndentWrite,
         variant: &Named<VariantFormat>,
+        tagging: &EnumTagging,
         first: usize,
         unit_enum: bool,
     ) -> io::Result<()> {
@@ -895,12 +896,22 @@ impl<'a> Converter<'a> {
                 w.indent();
                 writeln!(w, "_enum.WriteVariant(writer, {wire});")?;
             }
-            VariantFormat::NewType(_) => {
+            VariantFormat::NewType(format) => {
+                // An externally tagged enum writes a unit variant as an
+                // object in the object of an internal tag.
+                let method = match (tagging, format.as_ref()) {
+                    (EnumTagging::Internal { .. }, Format::TypeName(name))
+                        if self.config.external_unit_variants(name).is_some() =>
+                    {
+                        "WriteExternalVariant"
+                    }
+                    _ => "WriteVariant",
+                };
                 writeln!(w, "case {ty}.{csharp} v:")?;
                 w.indent();
                 writeln!(
                     w,
-                    "_enum.WriteVariant(writer, {wire}, w => _{first}.Write(w, v.{}, options));",
+                    "_enum.{method}(writer, {wire}, w => _{first}.Write(w, v.{}, options));",
                     properties[0]
                 )?;
             }

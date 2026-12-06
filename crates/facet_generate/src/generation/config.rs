@@ -700,7 +700,15 @@ impl CodeGeneratorConfig {
     /// `serde` writes such a variant as its name alone, but as
     /// `{"Name":null}` in the object of an internally tagged enum. `None` if
     /// `name` is not an externally tagged enum with a unit variant.
-    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
+    #[cfg_attr(
+        not(any(
+            feature = "swift",
+            feature = "typescript",
+            feature = "kotlin",
+            feature = "csharp"
+        )),
+        allow(dead_code)
+    )]
     pub(crate) fn external_unit_variants(&self, name: &QualifiedTypeName) -> Option<&[String]> {
         self.external_unit_variants.get(name).map(Vec::as_slice)
     }

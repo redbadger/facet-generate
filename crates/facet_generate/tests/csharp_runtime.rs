@@ -3644,10 +3644,9 @@ fn test_csharp_json_runtime_internal_tagging_agrees_with_serde_json() {
 }
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
-/// externally tagged enum as `{"type":"External","Plain":null}`. C# refuses
-/// to write it.
+/// externally tagged enum as `{"type":"External","Plain":null}`, not as the
+/// variant name alone. C# writes and reads the same JSON.
 #[test]
-#[ignore = "C# refuses to write a unit variant of an externally tagged enum payload (#371)"]
 fn test_csharp_json_runtime_internal_tagging_round_trips_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "C#",
