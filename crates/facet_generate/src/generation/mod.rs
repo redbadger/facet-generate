@@ -22,36 +22,25 @@
 //! - [`module`] — splits a registry by namespace into separate output modules
 //! - [`plugin`] — extension point trait for injecting additional code into the pipeline
 
-/// Utility function to generate indented text
 pub mod indent;
 
-/// Modules for code generation that map to Namespaces declared as `#[facet(fg::namespace = "my_namespace")]`
 pub mod module;
 
-/// Plugin infrastructure for extending code generation.
 pub mod plugin;
 
-/// Bincode serialization plugin — provides bincode-specific imports and helpers
-/// through the plugin trait.
 pub mod bincode;
 
-/// JSON serialization plugin — provides JSON-specific imports, annotations, and
-/// helpers through the plugin trait.
 pub mod json;
 
-/// Support for code-generation in C#
 #[cfg(feature = "csharp")]
 pub mod csharp;
 
-/// Support for code-generation in Kotlin
 #[cfg(feature = "kotlin")]
 pub mod kotlin;
 
-/// Support for code-generation in Swift
 #[cfg(feature = "swift")]
 pub mod swift;
 
-/// Support for code-generation in TypeScript
 #[cfg(feature = "typescript")]
 pub mod typescript;
 
