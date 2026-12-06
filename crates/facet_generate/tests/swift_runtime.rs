@@ -1931,6 +1931,7 @@ let values: [String: Tagged] = [
     "ExternalPlain": .external(.plain),
     "ExternalWrapped": .external(.wrapped(3)),
     "AllUnit": .allUnit(.high),
+    "NewTypeOverExternal": .newTypeOverExternal(NewTypeOverExternal(value: .plain)),
 ]
 let args = CommandLine.arguments
 let value = values[args[2]]!
@@ -2092,6 +2093,17 @@ fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants()
     let payloads = InternalPayloads::build();
     payloads.check_round_trip("ExternalPlain");
     payloads.check_round_trip("AllUnit");
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum in a newtype struct payload as
+/// `{"type":"NewTypeOverExternal","Plain":null}`. Swift reads it, but it writes
+/// `{"type":"NewTypeOverExternal"}` and loses the variant.
+#[test]
+#[ignore = "Swift loses a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("NewTypeOverExternal");
 }
 
 /// `serde_json` writes the entries of a newtype struct over a map into the

@@ -2382,6 +2382,7 @@ pub mod internal_payloads {
         Adjacent(Adjacent),
         External(External),
         AllUnit(AllUnit),
+        NewTypeOverExternal(NewTypeOverExternal),
     }
 
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -2436,6 +2437,9 @@ pub mod internal_payloads {
         Wrapped(u8),
     }
 
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverExternal(pub External);
+
     /// Swift codes an enum with only unit variants as a bare string.
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     #[repr(C)]
@@ -2475,6 +2479,9 @@ pub mod internal_payloads {
             "ExternalPlain" => Tagged::External(External::Plain),
             "ExternalWrapped" => Tagged::External(External::Wrapped(3)),
             "AllUnit" => Tagged::AllUnit(AllUnit::High),
+            "NewTypeOverExternal" => {
+                Tagged::NewTypeOverExternal(NewTypeOverExternal(External::Plain))
+            }
             _ => panic!("no case {name}"),
         }
     }

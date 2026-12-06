@@ -1870,6 +1870,7 @@ const INTERNAL_PAYLOAD_CASES: &[&str] = &[
     "ExternalPlain",
     "ExternalWrapped",
     "AllUnit",
+    "NewTypeOverExternal",
 ];
 
 /// Generates TypeScript for [`common::internal_payloads::Tagged`], and runs a
@@ -1902,6 +1903,7 @@ const values: [string, M.Tagged][] = [
     ["ExternalPlain", M.taggedExternal(M.externalPlain())],
     ["ExternalWrapped", M.taggedExternal(M.externalWrapped(3))],
     ["AllUnit", M.taggedAllUnit(M.allUnitHigh())],
+    ["NewTypeOverExternal", M.taggedNewTypeOverExternal(new M.NewTypeOverExternal(M.externalPlain()))],
 ];
 for (const [name, value] of values) {
     let encoded: string;
@@ -1968,6 +1970,20 @@ fn test_typescript_json_runtime_internal_tagging_round_trips_external_unit_varia
     common::internal_payloads::check_outputs(
         "TypeScript",
         &["ExternalPlain", "AllUnit"],
+        &run_typescript_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum in a newtype struct payload as
+/// `{"type":"NewTypeOverExternal","Plain":null}`. TypeScript reads it, but refuses
+/// to write it.
+#[test]
+#[ignore = "TypeScript refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
+fn test_typescript_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "TypeScript",
+        &["NewTypeOverExternal"],
         &run_typescript_internal_payloads(),
     );
 }
