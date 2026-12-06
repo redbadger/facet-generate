@@ -1,0 +1,221 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 506" width="1040" height="506" role="img" aria-labelledby="title desc">
+  <title id="title">facet_generate architecture</title>
+  <desc id="desc">Rust types that derive Facet go into a RegistryBuilder, which builds a language-neutral Registry. The RegistryBuilder also adds each type that a field uses, so it finds Point through Shape. For each of Swift, Kotlin, TypeScript and C#, an Installer, a Generator and an Emitter turn the Registry into a package. Emitter plugins add runtime files and manifest dependencies through the Installer, and serialization code through the Emitter. BincodePlugin and JsonPlugin are built in, and you can write your own plugin.</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .head { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; fill: #59636e; }
+    .note { font-size: 11px; fill: #59636e; }
+    .title { font-size: 14px; font-weight: 600; }
+    .body { font-size: 12px; }
+    .small { font-size: 11px; }
+    .lang { font-size: 12px; font-weight: 700; }
+    .box { fill: #ffffff; stroke: #8c959f; stroke-width: 1.5; }
+    .data { fill: #f6f8fa; stroke: #8c959f; stroke-width: 1.5; }
+    .edge { fill: none; stroke: #59636e; stroke-width: 1.5; }
+    .plug { fill: none; stroke: #9a6700; stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .plugbox { fill: #fff8c5; stroke: #9a6700; stroke-width: 1.5; }
+    .arrow { fill: #59636e; }
+    .plugarrow { fill: #9a6700; }
+    .chip { fill: #ffffff; stroke: #9a6700; stroke-width: 1.2; }
+    .custom { stroke-dasharray: 4 3; fill: none; }
+    .swift { --c: #f05138; }
+    .kotlin { --c: #7f52ff; }
+    .ts { --c: #3178c6; }
+    .cs { --c: #239120; }
+    .lane { fill: var(--c); fill-opacity: 0.08; stroke: var(--c); stroke-opacity: 0.55; stroke-width: 1.5; }
+    .lbox { fill: #ffffff; stroke: var(--c); stroke-width: 1.5; }
+    .lang, .ltext { fill: var(--c); }
+    .code.rust text { font-size: 10.5px; }
+    .ref { fill: none; stroke: #953800; stroke-width: 1.2; stroke-dasharray: 3 3; }
+    .refarrow { fill: #953800; }
+    .code, .code text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+    .attr, .fn { fill: #8250df; }
+    .kw { fill: #cf222e; }
+    .ty { fill: #953800; }
+    @media (prefers-color-scheme: dark) {
+      .attr, .fn { fill: #d2a8ff; }
+      .kw { fill: #ff7b72; }
+      .ty { fill: #ffa657; }
+      .ref { stroke: #ffa657; }
+      .refarrow { fill: #ffa657; }
+      text { fill: #e6edf3; }
+      .head, .note { fill: #9198a1; }
+      .box, .lbox { fill: #0d1117; }
+      .box, .data { stroke: #656c76; }
+      .data { fill: #161b22; }
+      .edge { stroke: #9198a1; }
+      .arrow { fill: #9198a1; }
+      .plug { stroke: #d29922; }
+      .plugarrow { fill: #d29922; }
+      .plugbox { fill: #272115; stroke: #d29922; }
+      .chip { fill: #0d1117; stroke: #d29922; }
+      .custom { fill: none; }
+      .swift { --c: #ff7a5c; }
+      .kotlin { --c: #a98bff; }
+      .ts { --c: #5aa2ff; }
+      .cs { --c: #4cc44a; }
+      .lane { fill-opacity: 0.12; }
+    }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+    <marker id="p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="plugarrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+    <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="refarrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- Column headings -->
+  <text class="head" x="105" y="24" text-anchor="middle">YOUR CRATE</text>
+  <text class="head" x="305" y="24" text-anchor="middle">REFLECTION</text>
+  <text class="head" x="646" y="24" text-anchor="middle">GENERATION</text>
+  <text class="head" x="950" y="24" text-anchor="middle">OUTPUT</text>
+  <text class="note" x="508" y="48" text-anchor="middle">package, runtimes</text>
+  <text class="note" x="646" y="48" text-anchor="middle">a module per namespace</text>
+  <text class="note" x="784" y="48" text-anchor="middle">code for each type</text>
+
+  <!-- Your crate -->
+  <rect class="data" x="20" y="60" width="170" height="304" rx="8"/>
+  <text class="title" x="105" y="84" text-anchor="middle">Rust types</text>
+  <g class="code mono rust">
+    <text x="34" y="110"><tspan class="attr">#[derive(Facet)]</tspan></text>
+    <text x="34" y="125"><tspan class="kw">struct</tspan> <tspan class="ty">Point</tspan> {</text>
+    <text x="59.2" y="140">x: <tspan class="ty">f64</tspan>,</text>
+    <text x="59.2" y="155">y: <tspan class="ty">f64</tspan>,</text>
+    <text x="34" y="170">}</text>
+    <text x="34" y="194"><tspan class="attr">#[derive(Facet)]</tspan></text>
+    <text x="34" y="209"><tspan class="attr">#[repr(C)]</tspan></text>
+    <text x="34" y="224"><tspan class="kw">enum</tspan> <tspan class="ty">Shape</tspan> {</text>
+    <text x="59.2" y="239"><tspan class="ty">Circle</tspan> {</text>
+    <text x="84.4" y="254">centre: <tspan class="ty">Point</tspan>,</text>
+    <text x="84.4" y="269">radius: <tspan class="ty">f64</tspan>,</text>
+    <text x="59.2" y="284">},</text>
+    <text x="59.2" y="299"><tspan class="ty">Rectangle</tspan> { … },</text>
+    <text x="34" y="314">}</text>
+  </g>
+  <!-- Point is found through the type of Shape::Circle's field -->
+  <path class="ref" d="M180,249 C188,205 182,140 130,121" marker-end="url(#r)"/>
+  <text class="note" x="105" y="338" text-anchor="middle"><tspan class="mono">fg::</tspan> attributes set</text>
+  <text class="note" x="105" y="353" text-anchor="middle">namespaces and renames</text>
+
+  <!-- Reflection -->
+  <rect class="box" x="220" y="120" width="170" height="70" rx="8"/>
+  <text class="title mono" x="305" y="146" text-anchor="middle">RegistryBuilder</text>
+  <text class="small mono code" x="305" y="166" text-anchor="middle">.<tspan class="fn">add_type</tspan>::&lt;<tspan class="ty">Shape</tspan>&gt;()</text>
+  <text class="note" x="305" y="181" text-anchor="middle">finds Point through Shape</text>
+
+  <rect class="data" x="220" y="240" width="170" height="70" rx="8"/>
+  <text class="title mono" x="305" y="272" text-anchor="middle">Registry</text>
+  <text class="note" x="305" y="292" text-anchor="middle">language-neutral</text>
+
+  <path class="edge" d="M190,155 H218" marker-end="url(#a)"/>
+  <path class="edge" d="M305,190 V238" marker-end="url(#a)"/>
+  <text class="small mono code" x="314" y="219">.<tspan class="fn">build</tspan>()</text>
+
+  <!-- Fan-out from the Registry to each language -->
+  <path class="edge" d="M390,275 H420"/>
+  <path class="edge" d="M420,99 V339"/>
+  <path class="edge" d="M420,99 H438" marker-end="url(#a)"/>
+  <path class="edge" d="M420,179 H438" marker-end="url(#a)"/>
+  <path class="edge" d="M420,259 H438" marker-end="url(#a)"/>
+  <path class="edge" d="M420,339 H438" marker-end="url(#a)"/>
+
+  <!-- Language lanes (backgrounds) -->
+  <rect class="lane swift" x="440" y="60" width="410" height="64" rx="8"/>
+  <rect class="lane kotlin" x="440" y="140" width="410" height="64" rx="8"/>
+  <rect class="lane ts" x="440" y="220" width="410" height="64" rx="8"/>
+  <rect class="lane cs" x="440" y="300" width="410" height="64" rx="8"/>
+
+  <!-- Plugin bus: runs behind the Installer and Emitter boxes of every lane -->
+  <path class="plug" d="M508,408 V82"/>
+  <path class="plug" d="M784,408 V82"/>
+
+  <!-- Swift -->
+  <g class="swift">
+    <text class="lang" x="646" y="76" text-anchor="middle">Swift</text>
+    <rect class="lbox" x="452" y="82" width="112" height="34" rx="6"/>
+    <text class="body" x="508" y="104" text-anchor="middle">Installer</text>
+    <rect class="lbox" x="590" y="82" width="112" height="34" rx="6"/>
+    <text class="body" x="646" y="104" text-anchor="middle">Generator</text>
+    <rect class="lbox" x="728" y="82" width="112" height="34" rx="6"/>
+    <text class="body" x="784" y="104" text-anchor="middle">Emitter</text>
+    <rect class="lbox" x="880" y="82" width="140" height="34" rx="6"/>
+    <text class="body mono ltext" x="950" y="104" text-anchor="middle">Package.swift</text>
+  </g>
+
+  <!-- Kotlin -->
+  <g class="kotlin">
+    <text class="lang" x="646" y="156" text-anchor="middle">Kotlin</text>
+    <rect class="lbox" x="452" y="162" width="112" height="34" rx="6"/>
+    <text class="body" x="508" y="184" text-anchor="middle">Installer</text>
+    <rect class="lbox" x="590" y="162" width="112" height="34" rx="6"/>
+    <text class="body" x="646" y="184" text-anchor="middle">Generator</text>
+    <rect class="lbox" x="728" y="162" width="112" height="34" rx="6"/>
+    <text class="body" x="784" y="184" text-anchor="middle">Emitter</text>
+    <rect class="lbox" x="880" y="162" width="140" height="34" rx="6"/>
+    <text class="body mono ltext" x="950" y="184" text-anchor="middle">build.gradle.kts</text>
+  </g>
+
+  <!-- TypeScript -->
+  <g class="ts">
+    <text class="lang" x="646" y="236" text-anchor="middle">TypeScript</text>
+    <rect class="lbox" x="452" y="242" width="112" height="34" rx="6"/>
+    <text class="body" x="508" y="264" text-anchor="middle">Installer</text>
+    <rect class="lbox" x="590" y="242" width="112" height="34" rx="6"/>
+    <text class="body" x="646" y="264" text-anchor="middle">Generator</text>
+    <rect class="lbox" x="728" y="242" width="112" height="34" rx="6"/>
+    <text class="body" x="784" y="264" text-anchor="middle">Emitter</text>
+    <rect class="lbox" x="880" y="242" width="140" height="34" rx="6"/>
+    <text class="body mono ltext" x="950" y="264" text-anchor="middle">package.json</text>
+  </g>
+
+  <!-- C# -->
+  <g class="cs">
+    <text class="lang" x="646" y="316" text-anchor="middle">C#</text>
+    <rect class="lbox" x="452" y="322" width="112" height="34" rx="6"/>
+    <text class="body" x="508" y="344" text-anchor="middle">Installer</text>
+    <rect class="lbox" x="590" y="322" width="112" height="34" rx="6"/>
+    <text class="body" x="646" y="344" text-anchor="middle">Generator</text>
+    <rect class="lbox" x="728" y="322" width="112" height="34" rx="6"/>
+    <text class="body" x="784" y="344" text-anchor="middle">Emitter</text>
+    <rect class="lbox" x="880" y="322" width="140" height="34" rx="6"/>
+    <text class="body mono ltext" x="950" y="344" text-anchor="middle">.csproj</text>
+  </g>
+
+  <!-- Arrows inside each lane, and out to the package -->
+  <g>
+    <path class="edge" d="M564,99 H588" marker-end="url(#a)"/>
+    <path class="edge" d="M702,99 H726" marker-end="url(#a)"/>
+    <path class="edge" d="M840,99 H878" marker-end="url(#a)"/>
+    <path class="edge" d="M564,179 H588" marker-end="url(#a)"/>
+    <path class="edge" d="M702,179 H726" marker-end="url(#a)"/>
+    <path class="edge" d="M840,179 H878" marker-end="url(#a)"/>
+    <path class="edge" d="M564,259 H588" marker-end="url(#a)"/>
+    <path class="edge" d="M702,259 H726" marker-end="url(#a)"/>
+    <path class="edge" d="M840,259 H878" marker-end="url(#a)"/>
+    <path class="edge" d="M564,339 H588" marker-end="url(#a)"/>
+    <path class="edge" d="M702,339 H726" marker-end="url(#a)"/>
+    <path class="edge" d="M840,339 H878" marker-end="url(#a)"/>
+  </g>
+
+  <!-- Plugins -->
+  <path class="plug" d="M508,408 V368" marker-end="url(#p)"/>
+  <path class="plug" d="M784,408 V368" marker-end="url(#p)"/>
+  <text class="note" x="500" y="392" text-anchor="end">runtime files, manifest dependencies</text>
+  <text class="note" x="792" y="392">serialization code, annotations</text>
+
+  <rect class="plugbox" x="440" y="408" width="410" height="84" rx="8"/>
+  <text class="title mono" x="645" y="430" text-anchor="middle">EmitterPlugin</text>
+  <rect class="chip" x="463" y="441" width="120" height="24" rx="12"/>
+  <text class="small mono" x="523" y="457" text-anchor="middle">BincodePlugin</text>
+  <rect class="chip" x="595" y="441" width="100" height="24" rx="12"/>
+  <text class="small mono" x="645" y="457" text-anchor="middle">JsonPlugin</text>
+  <rect class="chip custom" x="707" y="441" width="120" height="24" rx="12"/>
+  <text class="small" x="767" y="457" text-anchor="middle">+ your own</text>
+  <text class="note" x="645" y="483" text-anchor="middle">optional, used by every language · implement the trait to write your own</text>
+</svg>
