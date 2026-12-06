@@ -168,6 +168,12 @@ pub struct CodeGeneratorConfig {
     /// This field becomes private in 0.23. Read it with
     /// [`registry_type_names()`](Self::registry_type_names()).
     pub registry_type_names: BTreeSet<QualifiedTypeName>,
+    /// Every container in the registry that `serde` does not write as a map
+    /// or a struct: a tuple struct, or a newtype struct that wraps such a
+    /// type or a format that is not a map. Filled and keyed like
+    /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
+    /// [`is_written_as_object`](Self::is_written_as_object).
+    non_object_types: BTreeSet<QualifiedTypeName>,
 }
 
 /// Container or leaf types in the registry that need a runtime support file
@@ -272,6 +278,7 @@ impl CodeGeneratorConfig {
             enum_type_names: BTreeSet::new(),
             declared_type_names: BTreeSet::new(),
             registry_type_names: BTreeSet::new(),
+            non_object_types: BTreeSet::new(),
             #[allow(deprecated)]
             indent: IndentConfig::Space(4),
         }
@@ -577,6 +584,9 @@ impl CodeGeneratorConfig {
                     self.unit_variant_enums.insert(name.clone());
                 }
             }
+            if !container_written_as_object(registry, format, 0) {
+                self.non_object_types.insert(name.clone());
+            }
         }
     }
 
@@ -601,10 +611,15 @@ impl CodeGeneratorConfig {
         };
         let mut enums = respell(&self.enum_type_names);
         let mut unit_enums = respell(&self.unit_variant_enums);
+        let mut non_objects = respell(&self.non_object_types);
 
-        for (name, format) in local {
-            let name = requalify(self, name);
+        for (raw, format) in local {
+            let name = requalify(self, raw);
             unit_enums.remove(&name);
+            non_objects.remove(&name);
+            if self.non_object_types.contains(raw) {
+                non_objects.insert(name.clone());
+            }
             if let ContainerFormat::Enum(..) = format {
                 if is_unit_only(format) {
                     unit_enums.insert(name.clone());
@@ -617,6 +632,7 @@ impl CodeGeneratorConfig {
 
         self.enum_type_names = enums;
         self.unit_variant_enums = unit_enums;
+        self.non_object_types = non_objects;
     }
 
     /// Whether `name` is an enum, in the spelling the emitter sees (see
@@ -640,6 +656,20 @@ impl CodeGeneratorConfig {
     #[must_use]
     pub fn is_unit_enum(&self, name: &QualifiedTypeName) -> bool {
         self.unit_variant_enums.contains(name)
+    }
+
+    /// Whether `serde` writes the type `name` as a map or a struct, which is a
+    /// JSON object. The name is in the spelling the emitter sees, as with
+    /// [`is_enum`](Self::is_enum).
+    ///
+    /// Only a type that the registry declares can be `false`: a tuple struct,
+    /// or a newtype struct that wraps a format that is not written as an
+    /// object. A struct, a unit struct and an enum are written as objects
+    /// inside an internally tagged enum. A name that the registry does not
+    /// declare is `true`.
+    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
+    pub(crate) fn is_written_as_object(&self, name: &QualifiedTypeName) -> bool {
+        !self.non_object_types.contains(name)
     }
 
     /// Whether the module's registry uses `feature` (see
@@ -720,6 +750,29 @@ pub(crate) fn registry_references(registry: &Registry) -> BTreeSet<QualifiedType
         });
     }
     names
+}
+
+/// Whether `serde` writes a value of the container `format` as a map or a
+/// struct. `depth` stops a chain of newtype structs that refers to itself.
+fn container_written_as_object(
+    registry: &Registry,
+    format: &ContainerFormat,
+    depth: usize,
+) -> bool {
+    match format {
+        ContainerFormat::UnitStruct(_)
+        | ContainerFormat::Struct(..)
+        | ContainerFormat::Enum(..) => true,
+        ContainerFormat::TupleStruct(..) => false,
+        // `serde` writes a newtype struct as the value that it wraps.
+        ContainerFormat::NewTypeStruct(format, _) => match format.as_ref() {
+            Format::Map { .. } | Format::Unit => true,
+            Format::TypeName(name) => registry.get(name).is_none_or(|inner| {
+                depth < registry.len() && container_written_as_object(registry, inner, depth + 1)
+            }),
+            _ => false,
+        },
+    }
 }
 
 /// Returns `true` for an enum whose variants are all unit variants.
@@ -1014,6 +1067,94 @@ mod tests {
         // A bare `Presence` in this module means the local struct.
         assert!(!config.is_enum(&root_presence));
         assert!(!config.is_unit_enum(&root_presence));
+    }
+
+    #[test]
+    fn written_as_object_follows_newtype_structs_through_the_registry() {
+        let name = |name: &str| QualifiedTypeName::root(name.to_string());
+        let kit = |name: &str| QualifiedTypeName::namespaced("kit".to_string(), name.to_string());
+        let newtype =
+            |format: Format| ContainerFormat::NewTypeStruct(Box::new(format), Doc::default());
+        let to = |name: QualifiedTypeName| newtype(Format::TypeName(name));
+        let map = Format::Map {
+            key: Box::new(Format::Str),
+            value: Box::new(Format::U8),
+        };
+
+        let registry = Registry::from([
+            (
+                name("Fields"),
+                ContainerFormat::Struct(vec![], Doc::default()),
+            ),
+            (name("Unit"), ContainerFormat::UnitStruct(Doc::default())),
+            (name("Enum"), unit_enum()),
+            (
+                kit("Tuple"),
+                ContainerFormat::TupleStruct(vec![Format::U8], Doc::default()),
+            ),
+            (name("OverPrimitive"), newtype(Format::U8)),
+            (
+                name("OverOption"),
+                newtype(Format::Option(Box::new(Format::U8))),
+            ),
+            (name("OverMap"), newtype(map)),
+            (name("OverFields"), to(name("Fields"))),
+            (name("OverOverFields"), to(name("OverFields"))),
+            (name("OverTuple"), to(kit("Tuple"))),
+            (name("OverOverPrimitive"), to(name("OverPrimitive"))),
+            (name("OverMissing"), to(name("Missing"))),
+            (name("Loop"), to(name("Loop"))),
+        ]);
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.index_types(&registry);
+
+        let objects: Vec<_> = registry
+            .keys()
+            .filter(|name| config.is_written_as_object(name))
+            .map(|name| name.name.as_str())
+            .collect();
+        assert_eq!(
+            objects,
+            [
+                "Enum",
+                "Fields",
+                "OverFields",
+                "OverMap",
+                "OverMissing",
+                "OverOverFields",
+                "Unit"
+            ]
+        );
+        // A name that the registry does not declare keeps the accept.
+        assert!(config.is_written_as_object(&name("Missing")));
+    }
+
+    #[test]
+    fn requalified_object_names_defer_to_the_module_s_own_types() {
+        let kit_wrapper = QualifiedTypeName::namespaced("kit".to_string(), "Wrapper".to_string());
+        let root_wrapper = QualifiedTypeName::root("Wrapper".to_string());
+
+        // A ROOT tuple struct, and a struct of the same name in the module
+        // being generated, whose references are respelled bare like ROOT ones.
+        let mut local = Registry::new();
+        local.insert(kit_wrapper, ContainerFormat::UnitStruct(Doc::default()));
+        let mut config = CodeGeneratorConfig::new("kit".to_string());
+        config.index_types(&Registry::from([(
+            root_wrapper.clone(),
+            ContainerFormat::TupleStruct(vec![Format::U8], Doc::default()),
+        )]));
+        config.update_from(&local);
+        assert!(!config.is_written_as_object(&root_wrapper));
+
+        config.requalify_enums(&local, |config, name| match &name.namespace {
+            Namespace::Named(namespace) if namespace == config.module_name() => {
+                QualifiedTypeName::root(name.name.clone())
+            }
+            _ => name.clone(),
+        });
+
+        // A bare `Wrapper` in this module means the local struct.
+        assert!(config.is_written_as_object(&root_wrapper));
     }
 
     #[test]

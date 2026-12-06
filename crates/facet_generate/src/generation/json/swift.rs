@@ -1407,9 +1407,14 @@ fn write_unknown_tag(
 }
 
 /// Whether a newtype variant's payload can share an internally tagged object
-/// with the tag: Rust accepts only a payload written as an object.
-fn is_object_like(format: &Format) -> bool {
-    matches!(format, Format::TypeName(_) | Format::Map { .. })
+/// with the tag: Rust accepts only a payload written as an object. The config
+/// tells which named types are written as objects.
+fn is_object_like(format: &Format, names: &Names) -> bool {
+    match format {
+        Format::Map { .. } => true,
+        Format::TypeName(name) => names.config.is_written_as_object(name),
+        _ => false,
+    }
 }
 
 /// `{"tag": "Name", …fields}` — `#[facet(tag = "…")]`.
@@ -1442,7 +1447,7 @@ fn write_internal_enum(
                         unreachable!("placeholders should not get this far")
                     }
                     VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name))?,
-                    VariantFormat::NewType(format) if is_object_like(format) => {
+                    VariantFormat::NewType(format) if is_object_like(format, names) => {
                         write_construct(w, variant, |w, _, format| {
                             write_decode(w, format, Slot::Whole("decoder"), 0, names)
                         })?;
@@ -1477,7 +1482,7 @@ fn write_internal_enum(
             w.unindent();
             for variant in variants {
                 let unsupported = match &variant.value {
-                    VariantFormat::NewType(format) => !is_object_like(format),
+                    VariantFormat::NewType(format) => !is_object_like(format, names),
                     VariantFormat::Tuple(_) => true,
                     _ => false,
                 };
@@ -1491,7 +1496,7 @@ fn write_internal_enum(
                     VariantFormat::Variable(_) => {
                         unreachable!("placeholders should not get this far")
                     }
-                    VariantFormat::NewType(format) if !is_object_like(format) => {
+                    VariantFormat::NewType(format) if !is_object_like(format, names) => {
                         write_unsupported_internal_encode(w, name, variant, names)?;
                     }
                     VariantFormat::Tuple(_) => {

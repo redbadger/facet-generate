@@ -2357,13 +2357,9 @@ fn internally_tagged_enum_payload_kinds() {
                     try decoder.singleValueContainer().decode([String: UInt32].self)
                 )
             case "NewTypeOverPrimitive":
-                self = .newTypeOverPrimitive(
-                    try decoder.singleValueContainer().decode(NewTypeOverPrimitive.self)
-                )
+                throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.NewTypeOverPrimitive cannot be internally tagged: its payload is not written as an object")
             case "TupleStruct":
-                self = .tupleStruct(
-                    try decoder.singleValueContainer().decode(TupleStruct.self)
-                )
+                throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.TupleStruct cannot be internally tagged: its payload is not written as an object")
             case "External":
                 self = .external(
                     try decoder.singleValueContainer().decode(External.self)
@@ -2381,14 +2377,10 @@ fn internally_tagged_enum_payload_kinds() {
                 var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
                 try tagContainer.encode("Map", forKey: Serde.JsonKey("type"))
                 try payload0.encode(to: encoder)
-            case .newTypeOverPrimitive(let payload0):
-                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
-                try tagContainer.encode("NewTypeOverPrimitive", forKey: Serde.JsonKey("type"))
-                try payload0.encode(to: encoder)
-            case .tupleStruct(let payload0):
-                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
-                try tagContainer.encode("TupleStruct", forKey: Serde.JsonKey("type"))
-                try payload0.encode(to: encoder)
+            case .newTypeOverPrimitive:
+                throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "MyEnum.NewTypeOverPrimitive cannot be internally tagged: its payload is not written as an object"))
+            case .tupleStruct:
+                throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "MyEnum.TupleStruct cannot be internally tagged: its payload is not written as an object"))
             case .external(let payload0):
                 var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
                 try tagContainer.encode("External", forKey: Serde.JsonKey("type"))

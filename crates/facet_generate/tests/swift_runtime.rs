@@ -2185,7 +2185,6 @@ fn test_swift_json_runtime_internal_tagging_round_trips_map_payloads() {
 /// `serde_json` refuses to write a newtype struct over a primitive. Swift
 /// writes the tag and loses the payload.
 #[test]
-#[ignore = "Swift writes the tag without the payload: is_object_like must resolve the payload type (#368)"]
 fn test_swift_json_runtime_internal_tagging_rejects_newtype_over_primitive_payloads() {
     let payloads = InternalPayloads::build();
     payloads.check_rejected("NewTypeOverPrimitive", r#"{"type":"NewTypeOverPrimitive"}"#);
@@ -2194,7 +2193,6 @@ fn test_swift_json_runtime_internal_tagging_rejects_newtype_over_primitive_paylo
 /// `serde_json` refuses to write a tuple struct. Swift crashes when it asks
 /// for an unkeyed container after the keyed container of the tag.
 #[test]
-#[ignore = "Swift crashes: is_object_like must resolve the payload type (#368)"]
 fn test_swift_json_runtime_internal_tagging_rejects_tuple_struct_payloads() {
     let payloads = InternalPayloads::build();
     payloads.check_rejected("TupleStruct", r#"{"type":"TupleStruct"}"#);
