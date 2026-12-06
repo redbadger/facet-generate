@@ -1857,3 +1857,133 @@ console.log("JSON:" + Example.App.jsonSerialize(expected));
         assert_eq!(actual, expected, "{output}");
     }
 }
+
+/// The cases of [`common::internal_payloads`] that the TypeScript program runs.
+const INTERNAL_PAYLOAD_CASES: &[&str] = &[
+    "Fields",
+    "Map",
+    "StringMap",
+    "NewTypeOverMap",
+    "NewTypeOverIntMap",
+    "NewTypeOverPrimitive",
+    "TupleStruct",
+    "ExternalPlain",
+    "ExternalWrapped",
+    "AllUnit",
+];
+
+/// Generates TypeScript for [`common::internal_payloads::Tagged`], and runs a
+/// program that writes and reads each case of [`INTERNAL_PAYLOAD_CASES`].
+/// Returns what it printed, for [`common::internal_payloads::check_outputs`].
+fn run_typescript_internal_payloads() -> String {
+    use common::internal_payloads::{Tagged, inputs};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Tagged).unwrap())
+        .unwrap();
+
+    let input = serde_json::to_vec(&inputs(INTERNAL_PAYLOAD_CASES)).unwrap();
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        r#"import * as M from "./example";
+import assert from "node:assert";
+const inputs: Record<string, string> = JSON.parse(Deno.readTextFileSync("input.json"));
+const line = (text: string) => text.replaceAll("\n", " ");
+const values: [string, M.Tagged][] = [
+    ["Fields", M.taggedFields(new M.Point(1, -1))],
+    ["Map", M.taggedMap(new Map([["a", 1]]))],
+    ["StringMap", M.taggedStringMap(new Map([["a", "b"]]))],
+    ["NewTypeOverMap", M.taggedNewTypeOverMap(new M.NewTypeOverMap(new Map([["a", "b"]])))],
+    ["NewTypeOverIntMap", M.taggedNewTypeOverIntMap(new M.NewTypeOverIntMap(new Map([["a", 1]])))],
+    ["NewTypeOverPrimitive", M.taggedNewTypeOverPrimitive(new M.NewTypeOverPrimitive(5))],
+    ["TupleStruct", M.taggedTupleStruct(new M.TupleStruct(1, -1))],
+    ["ExternalPlain", M.taggedExternal(M.externalPlain())],
+    ["ExternalWrapped", M.taggedExternal(M.externalWrapped(3))],
+    ["AllUnit", M.taggedAllUnit(M.allUnitHigh())],
+];
+for (const [name, value] of values) {
+    let encoded: string;
+    try {
+        encoded = M.jsonSerializeTagged(value);
+    } catch (e) {
+        encoded = "THROWS " + String(e);
+    }
+    console.log(`JSON:ENC:${name}:` + line(encoded));
+    let decoded: string;
+    try {
+        const read = M.jsonDeserializeTagged(inputs[name]);
+        try {
+            assert.deepStrictEqual(read, value);
+            decoded = "EQUAL";
+        } catch {
+            decoded = "DIFFERENT " + Deno.inspect(read);
+        }
+    } catch (e) {
+        decoded = "THROWS " + String(e);
+    }
+    console.log(`JSON:DEC:${name}:` + line(decoded));
+}
+"#,
+        &input,
+    );
+    outputs.join("\n")
+}
+
+/// The generated TypeScript writes and reads each newtype payload of an internally
+/// tagged enum that it agrees on with `serde_json`, as `serde_json` does.
+#[test]
+fn test_typescript_json_runtime_internal_tagging_agrees_with_serde_json() {
+    common::internal_payloads::check_outputs(
+        "TypeScript",
+        &[
+            "Fields",
+            "Map",
+            "StringMap",
+            "NewTypeOverPrimitive",
+            "TupleStruct",
+        ],
+        &run_typescript_internal_payloads(),
+    );
+}
+
+/// `serde_json` writes the entries of a newtype struct over a map into the
+/// object of the tag, and leaves the tag out when it reads them. TypeScript
+/// reads the tag as an entry of the map.
+#[test]
+#[ignore = "TypeScript reads the tag into a map in a newtype struct payload (#370)"]
+fn test_typescript_json_runtime_internal_tagging_round_trips_newtype_over_map_payloads() {
+    common::internal_payloads::check_outputs(
+        "TypeScript",
+        &["NewTypeOverMap", "NewTypeOverIntMap"],
+        &run_typescript_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum as `{"type":"External","Plain":null}`. TypeScript refuses
+/// to write it.
+/// It also fails to read it.
+#[test]
+#[ignore = "TypeScript refuses to write or read a unit variant of an externally tagged enum payload (#371)"]
+fn test_typescript_json_runtime_internal_tagging_round_trips_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "TypeScript",
+        &["ExternalPlain", "AllUnit"],
+        &run_typescript_internal_payloads(),
+    );
+}
+
+/// TypeScript writes a data variant of an externally tagged enum payload as
+/// `serde_json` does, but it fails to read it, because it counts the tag as a
+/// second variant.
+#[test]
+#[ignore = "TypeScript counts the tag as a variant of an externally tagged enum payload (#372)"]
+fn test_typescript_json_runtime_internal_tagging_reads_external_data_variants() {
+    common::internal_payloads::check_outputs(
+        "TypeScript",
+        &["ExternalWrapped"],
+        &run_typescript_internal_payloads(),
+    );
+}
