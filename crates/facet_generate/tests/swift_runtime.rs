@@ -1286,6 +1286,29 @@ let sample = JsonData(
 /// generated in `dir`, runs it, and returns what it printed on lines starting
 /// `JSON:`, without that prefix.
 fn run_swift_main(dir: &Path, main_swift: &str) -> Vec<String> {
+    write_swift_main(dir, main_swift);
+
+    let output = Command::new("swift")
+        .current_dir(dir)
+        .args(["run", "--disable-index-store", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "swift run failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("JSON:").map(str::to_string))
+        .collect()
+}
+
+/// Writes `main_swift` as the `main` target of the package the installer
+/// generated in `dir`.
+fn write_swift_main(dir: &Path, main_swift: &str) {
     std::fs::create_dir_all(dir.join("Sources/main")).unwrap();
     std::fs::write(dir.join("Sources/main/main.swift"), main_swift).unwrap();
 
@@ -1311,23 +1334,6 @@ fn run_swift_main(dir: &Path, main_swift: &str) -> Vec<String> {
         &manifest[at + "targets: [".len()..]
     );
     std::fs::write(&manifest_path, manifest).unwrap();
-
-    let output = Command::new("swift")
-        .current_dir(dir)
-        .args(["run", "--disable-index-store", "main"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "swift run failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.strip_prefix("JSON:").map(str::to_string))
-        .collect()
 }
 
 /// Round-trips JSON between `serde_json` and the generated Swift, both ways:
@@ -1892,4 +1898,209 @@ for (input, expected) in zip(inputs, expected) {{
         let expected: serde_json::Value = serde_json::from_slice(reference).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// The `main.swift` that encodes or decodes one case. `main encode NAME`
+/// prints `JSON:` and the JSON of the case's value. `main decode NAME JSON`
+/// decodes `JSON` and prints `EQUAL` if the result is the case's value.
+/// When Swift throws, `main` prints `THROWS:` and the error.
+const INTERNAL_PAYLOADS_MAIN: &str = r#"
+import Foundation
+import Serde
+import Example
+
+let point = Point(x: 1, y: -1)
+let values: [String: Tagged] = [
+    "Fields": .fields(point),
+    "Map": .map(["a": 1]),
+    "StringMap": .stringMap(["a": "b"]),
+    "Unit": .unit(UnitStruct()),
+    "Empty": .empty(Empty()),
+    "NewTypeOverStruct": .newTypeOverStruct(NewTypeOverStruct(value: point)),
+    "NewTypeOverPrimitive": .newTypeOverPrimitive(NewTypeOverPrimitive(value: 5)),
+    "TupleStruct": .tupleStruct(TupleStruct(field0: 1, field1: -1)),
+    "NewTypeOverMap": .newTypeOverMap(NewTypeOverMap(value: ["a": "b"])),
+    "NewTypeOverIntMap": .newTypeOverIntMap(NewTypeOverIntMap(value: ["a": 1])),
+    "OptionalSome": .optional(point),
+    "OptionalNone": .optional(nil),
+    "Primitive": .primitive(5),
+    "InternalPlain": .internal(.plain),
+    "InternalFields": .internal(.fields(n: 3)),
+    "AdjacentPlain": .adjacent(.plain),
+    "AdjacentWrapped": .adjacent(.wrapped(3)),
+    "ExternalPlain": .external(.plain),
+    "ExternalWrapped": .external(.wrapped(3)),
+    "AllUnit": .allUnit(.high),
+]
+let args = CommandLine.arguments
+let value = values[args[2]]!
+do {
+    if args[1] == "encode" {
+        print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+    } else {
+        let decoded = try Tagged.jsonDeserialize(input: Array(args[3].utf8))
+        print(decoded == value ? "EQUAL" : "DIFFERENT:\(decoded)")
+    }
+} catch {
+    print("THROWS:\(error)")
+}
+"#;
+
+/// The built `main` of [`INTERNAL_PAYLOADS_MAIN`].
+struct InternalPayloads {
+    _dir: tempfile::TempDir,
+    main: std::path::PathBuf,
+}
+
+impl InternalPayloads {
+    fn build() -> Self {
+        use common::internal_payloads::Tagged;
+
+        let dir = tempfile::tempdir().unwrap();
+        swift::Installer::new("Example", dir.path())
+            .plugin(JsonPlugin)
+            .generate(&facet_generate::reflect!(Tagged).unwrap())
+            .unwrap();
+        write_swift_main(dir.path(), INTERNAL_PAYLOADS_MAIN);
+        let output = Command::new("swift")
+            .current_dir(dir.path())
+            .args(["build", "--disable-index-store", "--product", "main"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "swift build failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        let main = dir.path().join(".build/debug/main");
+        Self { _dir: dir, main }
+    }
+
+    /// Runs `main` with `args`, and returns what it printed. A crash fails the
+    /// test.
+    fn run(&self, args: &[&str]) -> String {
+        let output = Command::new(&self.main).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "main {args:?} failed ({}):\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    /// Checks that Swift reads the JSON that `serde_json` writes for the case
+    /// `name`, and that it writes the same JSON.
+    fn check_round_trip(&self, name: &str) {
+        let value = common::internal_payloads::value(name);
+        let reference = serde_json::to_string(&value).unwrap();
+        assert_eq!(
+            self.run(&["decode", name, &reference]),
+            "EQUAL",
+            "{name}: {reference}"
+        );
+
+        let output = self.run(&["encode", name]);
+        let json = output
+            .strip_prefix("JSON:")
+            .unwrap_or_else(|| panic!("{name}: Swift did not write JSON: {output}"));
+        let actual: serde_json::Value = serde_json::from_str(json).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(&reference).unwrap();
+        assert_eq!(actual, expected, "{name}");
+    }
+
+    /// Checks that `serde_json` and Swift both refuse to write the case `name`,
+    /// and that Swift refuses to read `input`.
+    fn check_rejected(&self, name: &str, input: &str) {
+        let value = common::internal_payloads::value(name);
+        assert!(serde_json::to_string(&value).is_err(), "{name}");
+        let output = self.run(&["encode", name]);
+        assert!(
+            output.starts_with("THROWS:"),
+            "{name}: Swift wrote {output}"
+        );
+        let output = self.run(&["decode", name, input]);
+        assert!(
+            output.starts_with("THROWS:"),
+            "{name}: Swift read {input}: {output}"
+        );
+    }
+}
+
+/// Round-trips each newtype variant of an internally tagged enum whose payload
+/// is written as an object, between `serde_json` and the generated Swift.
+#[test]
+fn test_swift_json_runtime_internal_tagging_round_trips_object_payloads() {
+    let payloads = InternalPayloads::build();
+    for name in [
+        "Fields",
+        "Unit",
+        "Empty",
+        "NewTypeOverStruct",
+        "InternalPlain",
+        "InternalFields",
+        "AdjacentPlain",
+        "AdjacentWrapped",
+        "ExternalWrapped",
+    ] {
+        payloads.check_round_trip(name);
+    }
+}
+
+/// Swift refuses an internally tagged `Option` or primitive payload, as
+/// `serde_json` does.
+#[test]
+fn test_swift_json_runtime_internal_tagging_rejects_option_and_primitive_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("OptionalSome", r#"{"type":"Optional","x":1,"y":-1}"#);
+    payloads.check_rejected("OptionalNone", r#"{"type":"Optional"}"#);
+    payloads.check_rejected("Primitive", r#"{"type":"Primitive"}"#);
+}
+
+/// `serde_json` removes the tag before it reads a map payload, so the tag is not
+/// an entry of the map. Swift reads the same entries.
+#[test]
+fn test_swift_json_runtime_internal_tagging_round_trips_map_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("StringMap");
+    payloads.check_round_trip("Map");
+}
+
+/// `serde_json` refuses to write a newtype struct over a primitive. Swift
+/// writes the tag and loses the payload.
+#[test]
+fn test_swift_json_runtime_internal_tagging_rejects_newtype_over_primitive_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("NewTypeOverPrimitive", r#"{"type":"NewTypeOverPrimitive"}"#);
+}
+
+/// `serde_json` refuses to write a tuple struct. Swift crashes when it asks
+/// for an unkeyed container after the keyed container of the tag.
+#[test]
+fn test_swift_json_runtime_internal_tagging_rejects_tuple_struct_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("TupleStruct", r#"{"type":"TupleStruct"}"#);
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum as `{"type":"External","Plain":null}`, not as the
+/// variant name alone. Swift writes and reads the same JSON.
+#[test]
+fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("ExternalPlain");
+    payloads.check_round_trip("AllUnit");
+}
+
+/// `serde_json` writes the entries of a newtype struct over a map into the
+/// object of the tag, and leaves the tag out when it reads them. Swift reads
+/// the tag as an entry of the map.
+#[test]
+#[ignore = "Swift reads the tag into a map in a newtype struct payload (#370)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_map_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("NewTypeOverMap");
+    payloads.check_round_trip("NewTypeOverIntMap");
 }

@@ -2351,3 +2351,183 @@ pub mod across_namespaces {
         }
     }
 }
+
+/// An internally tagged enum with one newtype variant for each kind of payload.
+/// `serde_json` writes a payload's fields into the object that holds the tag.
+/// It refuses to write a payload that is not written as an object.
+pub mod internal_payloads {
+    use std::collections::BTreeMap;
+
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "type")]
+    #[serde(tag = "type")]
+    pub enum Tagged {
+        Fields(Point),
+        Map(BTreeMap<String, u32>),
+        StringMap(BTreeMap<String, String>),
+        Unit(UnitStruct),
+        Empty(Empty),
+        NewTypeOverStruct(NewTypeOverStruct),
+        NewTypeOverPrimitive(NewTypeOverPrimitive),
+        TupleStruct(TupleStruct),
+        NewTypeOverMap(NewTypeOverMap),
+        NewTypeOverIntMap(NewTypeOverIntMap),
+        Optional(Option<Point>),
+        Primitive(u8),
+        Internal(Internal),
+        Adjacent(Adjacent),
+        External(External),
+        AllUnit(AllUnit),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Point {
+        pub x: i32,
+        pub y: i32,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct UnitStruct;
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Empty {}
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverStruct(pub Point);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverPrimitive(pub u8);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct TupleStruct(pub u8, pub i16);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverMap(pub BTreeMap<String, String>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverIntMap(pub BTreeMap<String, u32>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "kind")]
+    #[serde(tag = "kind")]
+    pub enum Internal {
+        Plain,
+        Fields { n: u8 },
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "c")]
+    #[serde(tag = "t", content = "c")]
+    pub enum Adjacent {
+        Plain,
+        Wrapped(u8),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum External {
+        Plain,
+        Wrapped(u8),
+    }
+
+    /// Swift codes an enum with only unit variants as a bare string.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum AllUnit {
+        Low,
+        High,
+    }
+
+    const POINT: Point = Point { x: 1, y: -1 };
+
+    /// Returns the Rust value for the case `name`. The Swift side builds the
+    /// same value under the same name.
+    pub fn value(name: &str) -> Tagged {
+        match name {
+            "Fields" => Tagged::Fields(POINT),
+            "Map" => Tagged::Map(BTreeMap::from([("a".to_string(), 1)])),
+            "StringMap" => Tagged::StringMap(BTreeMap::from([("a".to_string(), "b".to_string())])),
+            "Unit" => Tagged::Unit(UnitStruct),
+            "Empty" => Tagged::Empty(Empty {}),
+            "NewTypeOverStruct" => Tagged::NewTypeOverStruct(NewTypeOverStruct(POINT)),
+            "NewTypeOverPrimitive" => Tagged::NewTypeOverPrimitive(NewTypeOverPrimitive(5)),
+            "TupleStruct" => Tagged::TupleStruct(TupleStruct(1, -1)),
+            "NewTypeOverMap" => Tagged::NewTypeOverMap(NewTypeOverMap(BTreeMap::from([(
+                "a".to_string(),
+                "b".to_string(),
+            )]))),
+            "NewTypeOverIntMap" => {
+                Tagged::NewTypeOverIntMap(NewTypeOverIntMap(BTreeMap::from([("a".to_string(), 1)])))
+            }
+            "OptionalSome" => Tagged::Optional(Some(POINT)),
+            "OptionalNone" => Tagged::Optional(None),
+            "Primitive" => Tagged::Primitive(5),
+            "InternalPlain" => Tagged::Internal(Internal::Plain),
+            "InternalFields" => Tagged::Internal(Internal::Fields { n: 3 }),
+            "AdjacentPlain" => Tagged::Adjacent(Adjacent::Plain),
+            "AdjacentWrapped" => Tagged::Adjacent(Adjacent::Wrapped(3)),
+            "ExternalPlain" => Tagged::External(External::Plain),
+            "ExternalWrapped" => Tagged::External(External::Wrapped(3)),
+            "AllUnit" => Tagged::AllUnit(AllUnit::High),
+            _ => panic!("no case {name}"),
+        }
+    }
+
+    /// The JSON that each case in `names` is read from: what `serde_json`
+    /// writes for it, or, if `serde_json` refuses to write it, an object with
+    /// the tag only. The result maps each name to its JSON.
+    pub fn inputs(names: &[&str]) -> serde_json::Value {
+        names
+            .iter()
+            .map(|name| {
+                let json = serde_json::to_string(&value(name)).unwrap_or_else(|_| {
+                    let tag = name.trim_end_matches("Some").trim_end_matches("None");
+                    format!(r#"{{"type":"{tag}"}}"#)
+                });
+                ((*name).to_string(), serde_json::Value::String(json))
+            })
+            .collect()
+    }
+
+    /// Checks the lines that a program printed for each case in `names`, as
+    /// `ENC:NAME:…` and `DEC:NAME:…`. If `serde_json` writes the case, the
+    /// program must write the same JSON and read `serde_json`'s JSON back as
+    /// an equal value (`EQUAL`). If `serde_json` refuses to write it, the
+    /// program must refuse to write it and to read the tag alone (`THROWS`).
+    pub fn check_outputs(language: &str, names: &[&str], output: &str) {
+        let line = |kind: &str, name: &str| {
+            let prefix = format!("{kind}:{name}:");
+            output
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .unwrap_or_else(|| panic!("{language} printed no {prefix}\n{output}"))
+                .to_string()
+        };
+        for name in names {
+            let encoded = line("ENC", name);
+            let decoded = line("DEC", name);
+            if let Ok(reference) = serde_json::to_string(&value(name)) {
+                let actual: serde_json::Value = serde_json::from_str(&encoded)
+                    .unwrap_or_else(|_| panic!("{language} {name}: wrote {encoded}"));
+                let expected: serde_json::Value = serde_json::from_str(&reference).unwrap();
+                assert_eq!(actual, expected, "{language} {name}: wrote {encoded}");
+                assert_eq!(decoded, "EQUAL", "{language} {name}: read {reference}");
+            } else {
+                assert!(
+                    encoded.starts_with("THROWS"),
+                    "{language} {name}: wrote {encoded}"
+                );
+                assert!(
+                    decoded.starts_with("THROWS"),
+                    "{language} {name}: read {decoded}"
+                );
+            }
+        }
+    }
+}

@@ -2079,3 +2079,112 @@ fun main() {
         assert_eq!(actual, expected, "{output}");
     }
 }
+
+/// The cases of [`common::internal_payloads`] that the Kotlin program runs.
+const INTERNAL_PAYLOAD_CASES: &[&str] = &[
+    "Fields",
+    "Map",
+    "StringMap",
+    "NewTypeOverMap",
+    "NewTypeOverIntMap",
+    "NewTypeOverPrimitive",
+    "TupleStruct",
+    "ExternalPlain",
+    "ExternalWrapped",
+    "AllUnit",
+];
+
+/// Generates Kotlin for [`common::internal_payloads::Tagged`], and runs a
+/// program that writes and reads each case of [`INTERNAL_PAYLOAD_CASES`].
+/// Returns what it printed, for [`common::internal_payloads::check_outputs`].
+fn run_kotlin_internal_payloads() -> String {
+    use common::internal_payloads::{Tagged, inputs};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Tagged).unwrap())
+        .unwrap();
+
+    let input = serde_json::to_vec(&inputs(INTERNAL_PAYLOAD_CASES)).unwrap();
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.*
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+fun line(text: String): String = text.replace("\n", " ")
+
+fun main() {
+    val inputs = Json.parseToJsonElement(File("input.json").readText()).jsonObject
+    val values: List<Pair<String, Tagged>> = listOf(
+        "Fields" to Tagged.Fields(Point(1, -1)),
+        "Map" to Tagged.Map(mapOf("a" to 1u)),
+        "StringMap" to Tagged.StringMap(mapOf("a" to "b")),
+        "NewTypeOverMap" to Tagged.NewTypeOverMap(NewTypeOverMap(mapOf("a" to "b"))),
+        "NewTypeOverIntMap" to Tagged.NewTypeOverIntMap(NewTypeOverIntMap(mapOf("a" to 1u))),
+        "NewTypeOverPrimitive" to Tagged.NewTypeOverPrimitive(NewTypeOverPrimitive(5u.toUByte())),
+        "TupleStruct" to Tagged.TupleStruct(TupleStruct(1u.toUByte(), (-1).toShort())),
+        "ExternalPlain" to Tagged.External(External.Plain),
+        "ExternalWrapped" to Tagged.External(External.Wrapped(3u.toUByte())),
+        "AllUnit" to Tagged.AllUnit(AllUnit.HIGH),
+    )
+    for ((name, value) in values) {
+        val encoded = try {
+            Json.encodeToString(Tagged.serializer(), value)
+        } catch (e: Exception) {
+            "THROWS ${e.message}"
+        }
+        println("JSON:ENC:$name:" + line(encoded))
+        val input = inputs.getValue(name).jsonPrimitive.content
+        val decoded = try {
+            val read = Json.decodeFromString(Tagged.serializer(), input)
+            if (read == value) "EQUAL" else "DIFFERENT $read"
+        } catch (e: Exception) {
+            "THROWS ${e.message}"
+        }
+        println("JSON:DEC:$name:" + line(decoded))
+    }
+}
+"#,
+        &input,
+    );
+    outputs.join("\n")
+}
+
+/// The generated Kotlin writes and reads each newtype payload of an internally
+/// tagged enum that it agrees on with `serde_json`, as `serde_json` does.
+#[test]
+fn test_kotlin_json_runtime_internal_tagging_agrees_with_serde_json() {
+    common::internal_payloads::check_outputs(
+        "Kotlin",
+        &[
+            "Fields",
+            "Map",
+            "StringMap",
+            "NewTypeOverMap",
+            "NewTypeOverIntMap",
+            "NewTypeOverPrimitive",
+            "TupleStruct",
+            "ExternalWrapped",
+        ],
+        &run_kotlin_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum as `{"type":"External","Plain":null}`. Kotlin refuses
+/// to write it.
+/// It also fails to read the variant of an enum with unit variants only.
+#[test]
+#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum payload (#371)"]
+fn test_kotlin_json_runtime_internal_tagging_round_trips_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "Kotlin",
+        &["ExternalPlain", "AllUnit"],
+        &run_kotlin_internal_payloads(),
+    );
+}
