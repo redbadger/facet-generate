@@ -1286,6 +1286,29 @@ let sample = JsonData(
 /// generated in `dir`, runs it, and returns what it printed on lines starting
 /// `JSON:`, without that prefix.
 fn run_swift_main(dir: &Path, main_swift: &str) -> Vec<String> {
+    write_swift_main(dir, main_swift);
+
+    let output = Command::new("swift")
+        .current_dir(dir)
+        .args(["run", "--disable-index-store", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "swift run failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("JSON:").map(str::to_string))
+        .collect()
+}
+
+/// Writes `main_swift` as the `main` target of the package the installer
+/// generated in `dir`.
+fn write_swift_main(dir: &Path, main_swift: &str) {
     std::fs::create_dir_all(dir.join("Sources/main")).unwrap();
     std::fs::write(dir.join("Sources/main/main.swift"), main_swift).unwrap();
 
@@ -1311,23 +1334,6 @@ fn run_swift_main(dir: &Path, main_swift: &str) -> Vec<String> {
         &manifest[at + "targets: [".len()..]
     );
     std::fs::write(&manifest_path, manifest).unwrap();
-
-    let output = Command::new("swift")
-        .current_dir(dir)
-        .args(["run", "--disable-index-store", "main"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "swift run failed:\nstdout: {}\nstderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.strip_prefix("JSON:").map(str::to_string))
-        .collect()
 }
 
 /// Round-trips JSON between `serde_json` and the generated Swift, both ways:
@@ -1892,4 +1898,315 @@ for (input, expected) in zip(inputs, expected) {{
         let expected: serde_json::Value = serde_json::from_slice(reference).unwrap();
         assert_eq!(actual, expected, "{output}");
     }
+}
+
+/// An internally tagged enum with one newtype variant for each kind of payload.
+/// `serde_json` writes a payload's fields into the object that holds the tag.
+/// It refuses to write a payload that is not written as an object.
+#[allow(clippy::unsafe_derive_deserialize)]
+mod internal_payloads {
+    use std::collections::BTreeMap;
+
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "type")]
+    #[serde(tag = "type")]
+    pub enum Tagged {
+        Fields(Point),
+        Map(BTreeMap<String, u32>),
+        StringMap(BTreeMap<String, String>),
+        Unit(UnitStruct),
+        Empty(Empty),
+        NewTypeOverStruct(NewTypeOverStruct),
+        NewTypeOverPrimitive(NewTypeOverPrimitive),
+        TupleStruct(TupleStruct),
+        Optional(Option<Point>),
+        Primitive(u8),
+        Internal(Internal),
+        Adjacent(Adjacent),
+        External(External),
+        AllUnit(AllUnit),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Point {
+        pub x: i32,
+        pub y: i32,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct UnitStruct;
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Empty {}
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverStruct(pub Point);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverPrimitive(pub u8);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct TupleStruct(pub u8, pub i16);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "kind")]
+    #[serde(tag = "kind")]
+    pub enum Internal {
+        Plain,
+        Fields { n: u8 },
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "c")]
+    #[serde(tag = "t", content = "c")]
+    pub enum Adjacent {
+        Plain,
+        Wrapped(u8),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum External {
+        Plain,
+        Wrapped(u8),
+    }
+
+    /// Swift codes an enum with only unit variants as a bare string.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum AllUnit {
+        Low,
+        High,
+    }
+
+    const POINT: Point = Point { x: 1, y: -1 };
+
+    /// Returns the Rust value for the case `name`. The Swift side builds the
+    /// same value under the same name.
+    pub fn value(name: &str) -> Tagged {
+        match name {
+            "Fields" => Tagged::Fields(POINT),
+            "Map" => Tagged::Map(BTreeMap::from([("a".to_string(), 1)])),
+            "StringMap" => Tagged::StringMap(BTreeMap::from([("a".to_string(), "b".to_string())])),
+            "Unit" => Tagged::Unit(UnitStruct),
+            "Empty" => Tagged::Empty(Empty {}),
+            "NewTypeOverStruct" => Tagged::NewTypeOverStruct(NewTypeOverStruct(POINT)),
+            "NewTypeOverPrimitive" => Tagged::NewTypeOverPrimitive(NewTypeOverPrimitive(5)),
+            "TupleStruct" => Tagged::TupleStruct(TupleStruct(1, -1)),
+            "OptionalSome" => Tagged::Optional(Some(POINT)),
+            "OptionalNone" => Tagged::Optional(None),
+            "Primitive" => Tagged::Primitive(5),
+            "InternalPlain" => Tagged::Internal(Internal::Plain),
+            "InternalFields" => Tagged::Internal(Internal::Fields { n: 3 }),
+            "AdjacentPlain" => Tagged::Adjacent(Adjacent::Plain),
+            "AdjacentWrapped" => Tagged::Adjacent(Adjacent::Wrapped(3)),
+            "ExternalPlain" => Tagged::External(External::Plain),
+            "ExternalWrapped" => Tagged::External(External::Wrapped(3)),
+            "AllUnit" => Tagged::AllUnit(AllUnit::High),
+            _ => panic!("no case {name}"),
+        }
+    }
+
+    /// The `main.swift` that encodes or decodes one case. `main encode NAME`
+    /// prints `JSON:` and the JSON of the case's value. `main decode NAME JSON`
+    /// decodes `JSON` and prints `EQUAL` if the result is the case's value.
+    /// When Swift throws, `main` prints `THROWS:` and the error.
+    pub const MAIN_SWIFT: &str = r#"
+import Foundation
+import Serde
+import Example
+
+let point = Point(x: 1, y: -1)
+let values: [String: Tagged] = [
+    "Fields": .fields(point),
+    "Map": .map(["a": 1]),
+    "StringMap": .stringMap(["a": "b"]),
+    "Unit": .unit(UnitStruct()),
+    "Empty": .empty(Empty()),
+    "NewTypeOverStruct": .newTypeOverStruct(NewTypeOverStruct(value: point)),
+    "NewTypeOverPrimitive": .newTypeOverPrimitive(NewTypeOverPrimitive(value: 5)),
+    "TupleStruct": .tupleStruct(TupleStruct(field0: 1, field1: -1)),
+    "OptionalSome": .optional(point),
+    "OptionalNone": .optional(nil),
+    "Primitive": .primitive(5),
+    "InternalPlain": .internal(.plain),
+    "InternalFields": .internal(.fields(n: 3)),
+    "AdjacentPlain": .adjacent(.plain),
+    "AdjacentWrapped": .adjacent(.wrapped(3)),
+    "ExternalPlain": .external(.plain),
+    "ExternalWrapped": .external(.wrapped(3)),
+    "AllUnit": .allUnit(.high),
+]
+let args = CommandLine.arguments
+let value = values[args[2]]!
+do {
+    if args[1] == "encode" {
+        print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+    } else {
+        let decoded = try Tagged.jsonDeserialize(input: Array(args[3].utf8))
+        print(decoded == value ? "EQUAL" : "DIFFERENT:\(decoded)")
+    }
+} catch {
+    print("THROWS:\(error)")
+}
+"#;
+}
+
+/// The built `main` of [`internal_payloads::MAIN_SWIFT`].
+struct InternalPayloads {
+    _dir: tempfile::TempDir,
+    main: std::path::PathBuf,
+}
+
+impl InternalPayloads {
+    fn build() -> Self {
+        use internal_payloads::Tagged;
+
+        let dir = tempfile::tempdir().unwrap();
+        swift::Installer::new("Example", dir.path())
+            .plugin(JsonPlugin)
+            .generate(&facet_generate::reflect!(Tagged).unwrap())
+            .unwrap();
+        write_swift_main(dir.path(), internal_payloads::MAIN_SWIFT);
+        let output = Command::new("swift")
+            .current_dir(dir.path())
+            .args(["build", "--disable-index-store", "--product", "main"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "swift build failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        let main = dir.path().join(".build/debug/main");
+        Self { _dir: dir, main }
+    }
+
+    /// Runs `main` with `args`, and returns what it printed. A crash fails the
+    /// test.
+    fn run(&self, args: &[&str]) -> String {
+        let output = Command::new(&self.main).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "main {args:?} failed ({}):\nstdout: {}\nstderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    }
+
+    /// Checks that Swift reads the JSON that `serde_json` writes for the case
+    /// `name`, and that it writes the same JSON.
+    fn check_round_trip(&self, name: &str) {
+        let value = internal_payloads::value(name);
+        let reference = serde_json::to_string(&value).unwrap();
+        assert_eq!(
+            self.run(&["decode", name, &reference]),
+            "EQUAL",
+            "{name}: {reference}"
+        );
+
+        let output = self.run(&["encode", name]);
+        let json = output
+            .strip_prefix("JSON:")
+            .unwrap_or_else(|| panic!("{name}: Swift did not write JSON: {output}"));
+        let actual: serde_json::Value = serde_json::from_str(json).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(&reference).unwrap();
+        assert_eq!(actual, expected, "{name}");
+    }
+
+    /// Checks that `serde_json` and Swift both refuse to write the case `name`,
+    /// and that Swift refuses to read `input`.
+    fn check_rejected(&self, name: &str, input: &str) {
+        let value = internal_payloads::value(name);
+        assert!(serde_json::to_string(&value).is_err(), "{name}");
+        let output = self.run(&["encode", name]);
+        assert!(
+            output.starts_with("THROWS:"),
+            "{name}: Swift wrote {output}"
+        );
+        let output = self.run(&["decode", name, input]);
+        assert!(
+            output.starts_with("THROWS:"),
+            "{name}: Swift read {input}: {output}"
+        );
+    }
+}
+
+/// Round-trips each newtype variant of an internally tagged enum whose payload
+/// is written as an object, between `serde_json` and the generated Swift.
+#[test]
+fn test_swift_json_runtime_internal_tagging_round_trips_object_payloads() {
+    let payloads = InternalPayloads::build();
+    for name in [
+        "Fields",
+        "Unit",
+        "Empty",
+        "NewTypeOverStruct",
+        "InternalPlain",
+        "InternalFields",
+        "AdjacentPlain",
+        "AdjacentWrapped",
+        "ExternalWrapped",
+    ] {
+        payloads.check_round_trip(name);
+    }
+}
+
+/// Swift refuses an internally tagged `Option` or primitive payload, as
+/// `serde_json` does.
+#[test]
+fn test_swift_json_runtime_internal_tagging_rejects_option_and_primitive_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("OptionalSome", r#"{"type":"Optional","x":1,"y":-1}"#);
+    payloads.check_rejected("OptionalNone", r#"{"type":"Optional"}"#);
+    payloads.check_rejected("Primitive", r#"{"type":"Primitive"}"#);
+}
+
+/// `serde_json` removes the tag before it reads a map payload. Swift reads the
+/// tag as an entry of the map. If the map's values are not strings, Swift
+/// cannot read the tag as a value and throws.
+#[test]
+#[ignore = "Swift reads the tag into a map payload: the map decode must leave the tag out (#368)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_map_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("StringMap");
+    payloads.check_round_trip("Map");
+}
+
+/// `serde_json` refuses to write a newtype struct over a primitive. Swift
+/// writes the tag and loses the payload.
+#[test]
+#[ignore = "Swift writes the tag without the payload: is_object_like must resolve the payload type (#368)"]
+fn test_swift_json_runtime_internal_tagging_rejects_newtype_over_primitive_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("NewTypeOverPrimitive", r#"{"type":"NewTypeOverPrimitive"}"#);
+}
+
+/// `serde_json` refuses to write a tuple struct. Swift crashes when it asks
+/// for an unkeyed container after the keyed container of the tag.
+#[test]
+#[ignore = "Swift crashes: is_object_like must resolve the payload type (#368)"]
+fn test_swift_json_runtime_internal_tagging_rejects_tuple_struct_payloads() {
+    let payloads = InternalPayloads::build();
+    payloads.check_rejected("TupleStruct", r#"{"type":"TupleStruct"}"#);
+}
+
+/// `serde_json` writes a unit variant of an externally tagged enum as
+/// `{"type":"External","Plain":null}`. Swift writes the variant name as a
+/// single value after the keyed container of the tag, so the name is lost.
+#[test]
+#[ignore = "Swift writes the tag without the unit variant: the encode must write \"Variant\":null (#368)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("ExternalPlain");
+    payloads.check_round_trip("AllUnit");
 }

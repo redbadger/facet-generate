@@ -2253,6 +2253,220 @@ fn internally_tagged_enum() {
     "#);
 }
 
+/// Pins the payload kinds for which `is_object_like` guesses from the `Format`
+/// alone. `serde_json` refuses a newtype struct over a primitive and a tuple
+/// struct. It removes the tag before it reads a map. It writes a unit variant of
+/// an externally tagged enum as `{"tag":…,"Variant":null}`.
+#[test]
+fn internally_tagged_enum_payload_kinds() {
+    #[derive(Facet)]
+    struct NewTypeOverPrimitive(u8);
+
+    #[derive(Facet)]
+    struct TupleStruct(u8, i16);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum External {
+        Plain,
+        Wrapped(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    #[facet(tag = "type")]
+    enum MyEnum {
+        Map(BTreeMap<String, u32>),
+        NewTypeOverPrimitive(NewTypeOverPrimitive),
+        TupleStruct(TupleStruct),
+        External(External),
+        Optional(Option<u8>),
+    }
+
+    let actual = emit!(MyEnum as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum External: Hashable, Equatable, Codable {
+        case plain
+        case wrapped(UInt8)
+
+        enum CodingKeys: String, CodingKey {
+            case plain = "Plain"
+            case wrapped = "Wrapped"
+        }
+
+        public init(from decoder: Decoder) throws {
+            if let container = try? decoder.singleValueContainer(), let name = try? container.decode(String.self) {
+                switch name {
+                case "Plain":
+                    self = .plain
+                default:
+                    throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for External")
+                }
+                return
+            }
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.allKeys.count == 1, let key = container.allKeys.first else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected exactly one variant of External"))
+            }
+            switch key {
+            case .plain:
+                self = .plain
+            case .wrapped:
+                self = .wrapped(
+                    try container.decode(UInt8.self, forKey: .wrapped)
+                )
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .plain:
+                var container = encoder.singleValueContainer()
+                try container.encode("Plain")
+            case .wrapped(let payload0):
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(payload0, forKey: .wrapped)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> External {
+            return try Serde.jsonDeserialize(External.self, from: input)
+        }
+    }
+
+    indirect public enum MyEnum: Hashable, Equatable, Codable {
+        case map([String: UInt32])
+        case newTypeOverPrimitive(NewTypeOverPrimitive)
+        case tupleStruct(TupleStruct)
+        case external(External)
+        case optional(UInt8?)
+
+        public init(from decoder: Decoder) throws {
+            let tagContainer = try decoder.container(keyedBy: Serde.JsonKey.self)
+            let tag = try tagContainer.decode(String.self, forKey: Serde.JsonKey("type"))
+            switch tag {
+            case "Map":
+                self = .map(
+                    try decoder.singleValueContainer().decode([String: UInt32].self)
+                )
+            case "NewTypeOverPrimitive":
+                self = .newTypeOverPrimitive(
+                    try decoder.singleValueContainer().decode(NewTypeOverPrimitive.self)
+                )
+            case "TupleStruct":
+                self = .tupleStruct(
+                    try decoder.singleValueContainer().decode(TupleStruct.self)
+                )
+            case "External":
+                self = .external(
+                    try decoder.singleValueContainer().decode(External.self)
+                )
+            case "Optional":
+                throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.Optional cannot be internally tagged: its payload is not written as an object")
+            default:
+                throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "Unknown variant \(tag) for MyEnum")
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .map(let payload0):
+                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                try tagContainer.encode("Map", forKey: Serde.JsonKey("type"))
+                try payload0.encode(to: encoder)
+            case .newTypeOverPrimitive(let payload0):
+                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                try tagContainer.encode("NewTypeOverPrimitive", forKey: Serde.JsonKey("type"))
+                try payload0.encode(to: encoder)
+            case .tupleStruct(let payload0):
+                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                try tagContainer.encode("TupleStruct", forKey: Serde.JsonKey("type"))
+                try payload0.encode(to: encoder)
+            case .external(let payload0):
+                var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                try tagContainer.encode("External", forKey: Serde.JsonKey("type"))
+                try payload0.encode(to: encoder)
+            case .optional:
+                throw EncodingError.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: "MyEnum.Optional cannot be internally tagged: its payload is not written as an object"))
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> MyEnum {
+            return try Serde.jsonDeserialize(MyEnum.self, from: input)
+        }
+    }
+
+    public struct NewTypeOverPrimitive: Hashable, Equatable, Codable {
+        public var value: UInt8
+
+        public init(value: UInt8) {
+            self.value = value
+        }
+
+        public init(from decoder: Decoder) throws {
+            self.value = try decoder.singleValueContainer().decode(UInt8.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var single0 = encoder.singleValueContainer()
+            try single0.encode(self.value)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> NewTypeOverPrimitive {
+            return try Serde.jsonDeserialize(NewTypeOverPrimitive.self, from: input)
+        }
+    }
+
+    public struct TupleStruct: Hashable, Equatable, Codable {
+        public var field0: UInt8
+        public var field1: Int16
+
+        public init(field0: UInt8, field1: Int16) {
+            self.field0 = field0
+            self.field1 = field1
+        }
+
+        public init(from decoder: Decoder) throws {
+            var container = try decoder.unkeyedContainer()
+            self.field0 = try container.decode(UInt8.self)
+            self.field1 = try container.decode(Int16.self)
+            guard container.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for TupleStruct")
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.unkeyedContainer()
+            try container.encode(self.field0)
+            try container.encode(self.field1)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> TupleStruct {
+            return try Serde.jsonDeserialize(TupleStruct.self, from: input)
+        }
+    }
+    "#);
+}
+
 #[test]
 fn adjacently_tagged_enum() {
     #[derive(Facet)]
