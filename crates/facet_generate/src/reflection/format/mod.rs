@@ -597,9 +597,7 @@ where
 
     #[allow(deprecated)]
     fn is_unknown(&self) -> bool {
-        self.borrow()
-            .as_ref()
-            .map_or_else(|| true, FormatHolder::is_unknown)
+        self.borrow().as_ref().is_none_or(FormatHolder::is_unknown)
     }
 }
 

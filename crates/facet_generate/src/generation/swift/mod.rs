@@ -1,19 +1,19 @@
 //! Swift code generation.
 //!
-//! This module translates a [`Registry`] of reflected type
+//! This module translates a [`Registry`](crate::Registry) of reflected type
 //! definitions into idiomatic Swift source code.
 //!
 //! # Submodules (in pipeline order)
 //!
-//! 1. **`generator`** — Top-level orchestrator. [`SwiftCodeGenerator`](crate::generation::swift::SwiftCodeGenerator) implements
-//!    [`CodeGenerator`] to produce a complete Swift source file from a
+//! 1. **`generator`** — Top-level orchestrator. [`SwiftCodeGenerator`] implements
+//!    [`CodeGenerator`](crate::generation::CodeGenerator) to produce a complete Swift source file from a
 //!    registry. It resolves qualified type names against the configuration
 //!    (external packages, namespaces) and then delegates writing to the emitter
 //!    layer.
 //!
 //! 2. **`emitter`** — AST-to-source rendering. Implements
-//!    [`Emitter<Swift>`] for each AST node type
-//!    ([`Module`](crate::generation::module::Module), [`Container`],
+//!    [`Emitter<Swift>`](crate::generation::Emitter) for each AST node type
+//!    ([`Module`](crate::generation::module::Module), [`Container`](crate::generation::Container),
 //!    `Named<Format>`, `Format`, `Doc`). This is where the Swift language
 //!    mapping lives: type names, `Serializer`/`Deserializer` protocol methods,
 //!    `public struct` / `indirect public enum` selection, and bincode
@@ -21,8 +21,8 @@
 //!    `SetOfT`, etc.) are embedded as `include_bytes!` snippets and emitted as
 //!    needed.
 //!
-//! 3. **`installer`** — Project scaffolding. [`Installer`](crate::generation::swift::Installer) implements
-//!    [`SourceInstaller`] to write a ready-to-build
+//! 3. **`installer`** — Project scaffolding. [`Installer`] implements
+//!    [`SourceInstaller`](crate::generation::SourceInstaller) to write a ready-to-build
 //!    Swift package: it copies serde runtime sources, splits the registry by
 //!    namespace into per-module files, and generates a `Package.swift` manifest
 //!    with SPM targets.

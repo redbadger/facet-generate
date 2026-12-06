@@ -42,7 +42,7 @@
 //! ## Where `after_type` fires
 //!
 //! `after_type` is called once for **every top-level container**, in all four
-//! languages, with a top-level [`EmitContext`](crate::generation::plugin::EmitContext) (never a variant one):
+//! languages, with a top-level [`EmitContext`] (never a variant one):
 //!
 //! | Language | Call sites |
 //! |---|---|
@@ -53,11 +53,11 @@
 //!
 //! It is **not** called for the individual variants of an enum, so a plugin
 //! that only wants to act on one container shape must say so — see
-//! [`EmitterPlugin::after_type`](crate::generation::plugin::EmitterPlugin::after_type).
+//! [`EmitterPlugin::after_type`].
 //!
 //! ## Where `companion_files` land
 //!
-//! A [`CompanionFile`](crate::generation::plugin::CompanionFile) is a whole source file that belongs to the module but
+//! A [`CompanionFile`] is a whole source file that belongs to the module but
 //! does not fit in the module's own file. The generator renders the module
 //! header in front of it (imports merged with the file's own, no module
 //! helpers) and the installer writes it into the module's directory:
@@ -69,7 +69,7 @@
 //! | C# | the module's namespace directory |
 //! | TypeScript | — a module is a single file, so the hook is ignored |
 //!
-//! Unlike [`RuntimeFile`](crate::generation::plugin::RuntimeFile)s, companion files are written even when the serde
+//! Unlike [`RuntimeFile`]s, companion files are written even when the serde
 //! runtime comes from an external package.
 
 use std::io;

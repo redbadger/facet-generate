@@ -1,10 +1,10 @@
-//! Indentation-aware writer used by [`Emitter`]
+//! Indentation-aware writer used by [`Emitter`](crate::generation::Emitter)
 //! implementations to produce correctly indented source code.
 //!
-//! Wrap any [`Write`] in an [`IndentedWriter`](crate::generation::indent::IndentedWriter) and use [`indent()`] /
+//! Wrap any [`Write`] in an [`IndentedWriter`] and use [`indent()`] /
 //! [`unindent()`] to change the nesting level — every new line is
 //! automatically prefixed with the right amount of whitespace. For `{ }`
-//! blocks, [`block()`] returns an RAII [`Block`](crate::generation::indent::Block) guard that indents on
+//! blocks, [`block()`] returns an RAII [`Block`] guard that indents on
 //! creation and writes the closing brace on drop.
 //!
 //! [`indent()`]: crate::generation::indent::IndentWrite::indent

@@ -363,13 +363,13 @@ pub fn get_sample_with_container_depth(depth: usize) -> Option<Vec<u8>> {
         Box::new(List::Empty),
     ))
     .unwrap();
-    let f = f0[..f0.len() - e.len()].to_vec();
+    let node = f0[..f0.len() - e.len()].to_vec();
 
     let h0 = bincode::serialize(&SerdeData::ListWithMutualRecursion(List::Empty)).unwrap();
     let mut result = h0[..h0.len() - e.len()].to_vec();
 
     for _ in 2..depth {
-        result.append(&mut f.clone());
+        result.append(&mut node.clone());
     }
     result.append(&mut e);
     Some(result)
@@ -384,13 +384,13 @@ pub fn get_alternate_sample_with_container_depth(depth: usize) -> Option<Vec<u8>
     let mut e = bincode::serialize::<SimpleList>(&SimpleList(None)).unwrap();
 
     let f0 = bincode::serialize(&SimpleList(Some(Box::new(SimpleList(None))))).unwrap();
-    let f = f0[..f0.len() - e.len()].to_vec();
+    let node = f0[..f0.len() - e.len()].to_vec();
 
     let h0 = bincode::serialize(&SerdeData::SimpleList(SimpleList(None))).unwrap();
     let mut result = h0[..h0.len() - e.len()].to_vec();
 
     for _ in 2..depth {
-        result.append(&mut f.clone());
+        result.append(&mut node.clone());
     }
     result.append(&mut e);
     Some(result)

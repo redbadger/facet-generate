@@ -22,7 +22,7 @@ facet::define_attr_grammar! {
     ns "fg";
     crate_path ::facet_generate_attrs;
 
-    /// Extension attributes for facet_generate code generation.
+    /// Extension attributes for `facet_generate` code generation.
     pub enum Attr {
         /// Assign a type or field to a namespace for code generation module organization.
         ///
