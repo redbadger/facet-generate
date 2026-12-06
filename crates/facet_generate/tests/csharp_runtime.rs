@@ -3541,3 +3541,117 @@ fn test_csharp_structural_equality_fast_path_on_sets_and_maps() {
 
     dotnet_run(&dir);
 }
+
+/// The cases of [`common::internal_payloads`] that the C# program runs.
+const INTERNAL_PAYLOAD_CASES: &[&str] = &[
+    "Fields",
+    "Map",
+    "StringMap",
+    "NewTypeOverMap",
+    "NewTypeOverIntMap",
+    "NewTypeOverPrimitive",
+    "TupleStruct",
+    "ExternalPlain",
+    "ExternalWrapped",
+    "AllUnit",
+];
+
+/// Generates C# for [`common::internal_payloads::Tagged`], and runs a program
+/// that writes and reads each case of [`INTERNAL_PAYLOAD_CASES`]. Returns what
+/// it printed, for [`common::internal_payloads::check_outputs`].
+///
+/// The generated classes compare by reference, so the program compares a
+/// value that it reads with its own value by the JSON that it writes for each.
+fn run_csharp_internal_payloads() -> String {
+    use common::internal_payloads::{Tagged, inputs};
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Tagged).unwrap())
+        .unwrap();
+
+    let input = serde_json::to_vec(&inputs(INTERNAL_PAYLOAD_CASES)).unwrap();
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Example;
+
+static string Line(string text) => text.Replace("\n", " ").Replace("\r", " ");
+
+var inputs = JsonDocument.Parse(File.ReadAllText("input.json")).RootElement;
+var values = new List<(string, Tagged)>
+{
+    ("Fields", new Tagged.Fields(new Point { X = 1, Y = -1 })),
+    ("Map", new Tagged.Map(new Dictionary<string, uint> { ["a"] = 1 })),
+    ("StringMap", new Tagged.StringMap(new Dictionary<string, string> { ["a"] = "b" })),
+    ("NewTypeOverMap", new Tagged.NewTypeOverMap(new NewTypeOverMap { Value = new Dictionary<string, string> { ["a"] = "b" } })),
+    ("NewTypeOverIntMap", new Tagged.NewTypeOverIntMap(new NewTypeOverIntMap { Value = new Dictionary<string, uint> { ["a"] = 1 } })),
+    ("NewTypeOverPrimitive", new Tagged.NewTypeOverPrimitive(new NewTypeOverPrimitive { Value = 5 })),
+    ("TupleStruct", new Tagged.TupleStruct(new TupleStruct { Field0 = 1, Field1 = -1 })),
+    ("ExternalPlain", new Tagged.External(new External.Plain())),
+    ("ExternalWrapped", new Tagged.External(new External.Wrapped(3))),
+    ("AllUnit", new Tagged.AllUnit(AllUnit.High)),
+};
+foreach (var (name, value) in values)
+{
+    string encoded;
+    try { encoded = value.JsonSerialize(); }
+    catch (Exception e) { encoded = "THROWS " + e.Message; }
+    Console.WriteLine($"JSON:ENC:{name}:{Line(encoded)}");
+    var input = inputs.GetProperty(name).GetString()!;
+    string decoded;
+    try
+    {
+        var read = Tagged.JsonDeserialize(input);
+        string again;
+        try { again = read.JsonSerialize(); }
+        catch (Exception e) { again = "THROWS " + e.Message; }
+        decoded = again == encoded ? "EQUAL" : "DIFFERENT " + again;
+    }
+    catch (Exception e) { decoded = "THROWS " + e.Message; }
+    Console.WriteLine($"JSON:DEC:{name}:{Line(decoded)}");
+}
+"#,
+        &input,
+    );
+    outputs.join("\n")
+}
+
+/// The generated C# writes and reads each newtype payload of an internally
+/// tagged enum that it agrees on with `serde_json`, as `serde_json` does.
+#[test]
+fn test_csharp_json_runtime_internal_tagging_agrees_with_serde_json() {
+    common::internal_payloads::check_outputs(
+        "C#",
+        &[
+            "Fields",
+            "Map",
+            "StringMap",
+            "NewTypeOverMap",
+            "NewTypeOverIntMap",
+            "NewTypeOverPrimitive",
+            "TupleStruct",
+            "ExternalWrapped",
+        ],
+        &run_csharp_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum as `{"type":"External","Plain":null}`. C# refuses
+/// to write it.
+#[test]
+#[ignore = "C# refuses to write a unit variant of an externally tagged enum payload (#371)"]
+fn test_csharp_json_runtime_internal_tagging_round_trips_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "C#",
+        &["ExternalPlain", "AllUnit"],
+        &run_csharp_internal_payloads(),
+    );
+}
