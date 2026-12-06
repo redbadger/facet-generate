@@ -5,7 +5,8 @@
 // Rust types. This file holds the little that the generated code shares:
 // `Codable` for the runtime's `Int128` / `UInt128`, adapters for the values
 // Swift cannot encode the way Rust does (`()`, `char`, `Uuid`), the key type
-// for objects with computed keys, and the `jsonSerialize` / `jsonDeserialize`
+// for objects with computed keys, a decoder that hides the tag of an
+// internally tagged payload, and the `jsonSerialize` / `jsonDeserialize`
 // entry points.
 
 import Foundation
@@ -151,6 +152,129 @@ private func isKeyLiteral(_ literal: String) -> Bool {
     }
     let digits = literal.hasPrefix("-") ? literal.dropFirst() : Substring(literal)
     return !digits.isEmpty && digits.allSatisfy { $0 >= "0" && $0 <= "9" }
+}
+
+// MARK: - Internally tagged payloads
+//
+// `serde_json` removes the tag of an internally tagged enum before it reads the
+// payload of a newtype variant. The generated code reads such a payload from
+// `jsonUntagged(decoder, tag:)`, which hides the tag in the same way.
+
+/// A decoder that reads the same JSON as `decoder`, but without the key `tag`
+/// in its object.
+///
+/// Use it to read the payload of an internally tagged newtype variant. Only the
+/// top-level object hides the key: a nested container is the container of
+/// `decoder`. A single-value container reads a `Decodable` value from the
+/// returned decoder, so that a newtype struct over a map does not read the tag.
+public func jsonUntagged(_ decoder: Decoder, tag: String) -> Decoder {
+    return UntaggedDecoder(base: decoder, tag: tag)
+}
+
+private struct UntaggedDecoder: Decoder {
+    let base: Decoder
+    let tag: String
+
+    var codingPath: [CodingKey] { base.codingPath }
+    var userInfo: [CodingUserInfoKey: Any] { base.userInfo }
+
+    func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
+        return KeyedDecodingContainer(UntaggedKeyedContainer(base: try base.container(keyedBy: type), tag: tag))
+    }
+
+    func unkeyedContainer() throws -> UnkeyedDecodingContainer {
+        return try base.unkeyedContainer()
+    }
+
+    func singleValueContainer() throws -> SingleValueDecodingContainer {
+        return UntaggedSingleValueContainer(base: try base.singleValueContainer(), decoder: self)
+    }
+}
+
+/// The object of an `UntaggedDecoder`, without the key `tag`.
+private struct UntaggedKeyedContainer<Key: CodingKey>: KeyedDecodingContainerProtocol {
+    let base: KeyedDecodingContainer<Key>
+    let tag: String
+
+    var codingPath: [CodingKey] { base.codingPath }
+    var allKeys: [Key] { base.allKeys.filter { $0.stringValue != tag } }
+
+    func contains(_ key: Key) -> Bool {
+        return key.stringValue != tag && base.contains(key)
+    }
+
+    /// `key`, if it is not the hidden tag.
+    private func visible(_ key: Key) throws -> Key {
+        guard key.stringValue != tag else {
+            throw DecodingError.keyNotFound(
+                key,
+                .init(codingPath: codingPath, debugDescription: "No value for the tag \"\(tag)\" in its payload")
+            )
+        }
+        return key
+    }
+
+    func decodeNil(forKey key: Key) throws -> Bool { try base.decodeNil(forKey: visible(key)) }
+    func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: String.Type, forKey key: Key) throws -> String { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Double.Type, forKey key: Key) throws -> Double { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Float.Type, forKey key: Key) throws -> Float { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Int.Type, forKey key: Key) throws -> Int { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: Int64.Type, forKey key: Key) throws -> Int64 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 { try base.decode(type, forKey: visible(key)) }
+    func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 { try base.decode(type, forKey: visible(key)) }
+    func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T { try base.decode(type, forKey: visible(key)) }
+
+    func nestedContainer<NestedKey: CodingKey>(
+        keyedBy type: NestedKey.Type,
+        forKey key: Key
+    ) throws -> KeyedDecodingContainer<NestedKey> {
+        return try base.nestedContainer(keyedBy: type, forKey: visible(key))
+    }
+
+    func nestedUnkeyedContainer(forKey key: Key) throws -> UnkeyedDecodingContainer {
+        return try base.nestedUnkeyedContainer(forKey: visible(key))
+    }
+
+    func superDecoder() throws -> Decoder {
+        return try base.superDecoder()
+    }
+
+    func superDecoder(forKey key: Key) throws -> Decoder {
+        return try base.superDecoder(forKey: visible(key))
+    }
+}
+
+/// The single value of an `UntaggedDecoder`. It reads a `Decodable` value from
+/// the `UntaggedDecoder`, so that the value does not read the tag.
+private struct UntaggedSingleValueContainer: SingleValueDecodingContainer {
+    let base: SingleValueDecodingContainer
+    let decoder: UntaggedDecoder
+
+    var codingPath: [CodingKey] { base.codingPath }
+
+    func decodeNil() -> Bool { base.decodeNil() }
+    func decode(_ type: Bool.Type) throws -> Bool { try base.decode(type) }
+    func decode(_ type: String.Type) throws -> String { try base.decode(type) }
+    func decode(_ type: Double.Type) throws -> Double { try base.decode(type) }
+    func decode(_ type: Float.Type) throws -> Float { try base.decode(type) }
+    func decode(_ type: Int.Type) throws -> Int { try base.decode(type) }
+    func decode(_ type: Int8.Type) throws -> Int8 { try base.decode(type) }
+    func decode(_ type: Int16.Type) throws -> Int16 { try base.decode(type) }
+    func decode(_ type: Int32.Type) throws -> Int32 { try base.decode(type) }
+    func decode(_ type: Int64.Type) throws -> Int64 { try base.decode(type) }
+    func decode(_ type: UInt.Type) throws -> UInt { try base.decode(type) }
+    func decode(_ type: UInt8.Type) throws -> UInt8 { try base.decode(type) }
+    func decode(_ type: UInt16.Type) throws -> UInt16 { try base.decode(type) }
+    func decode(_ type: UInt32.Type) throws -> UInt32 { try base.decode(type) }
+    func decode(_ type: UInt64.Type) throws -> UInt64 { try base.decode(type) }
+    func decode<T: Decodable>(_ type: T.Type) throws -> T { try T(from: decoder) }
 }
 
 // MARK: - 128-bit integers

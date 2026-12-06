@@ -2096,9 +2096,8 @@ fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants()
 
 /// `serde_json` writes the entries of a newtype struct over a map into the
 /// object of the tag, and leaves the tag out when it reads them. Swift reads
-/// the tag as an entry of the map.
+/// the same entries.
 #[test]
-#[ignore = "Swift reads the tag into a map in a newtype struct payload (#370)"]
 fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_map_payloads() {
     let payloads = InternalPayloads::build();
     payloads.check_round_trip("NewTypeOverMap");
