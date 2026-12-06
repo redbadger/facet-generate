@@ -2417,7 +2417,15 @@ fn internally_tagged_enum_payload_kinds() {
             switch tag {
             case "Map":
                 self = .map(
-                    try decoder.singleValueContainer().decode([String: UInt32].self)
+                    try { () throws -> [String: UInt32] in
+                        let nested0 = try decoder.container(keyedBy: Serde.JsonKey.self)
+                        var result0: [String: UInt32] = [:]
+                        for key0 in nested0.allKeys where key0.stringValue != "type" {
+                            let mapKey0 = key0.stringValue
+                            result0.updateValue(try nested0.decode(UInt32.self, forKey: key0), forKey: mapKey0)
+                        }
+                        return result0
+                    }()
                 )
             case "NewTypeOverPrimitive":
                 throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.NewTypeOverPrimitive cannot be internally tagged: its payload is not written as an object")

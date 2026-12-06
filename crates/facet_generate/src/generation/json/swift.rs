@@ -662,56 +662,79 @@ fn write_decode(
             write_end_check(w, &nested, &label, names)?;
             writeln!(w, "return {result}")
         }
-        Format::Map { key, value } => {
-            let map_key = map_key(key, names);
-            if let MapKey::Unsupported(key) = map_key {
-                return writeln!(
-                    w,
-                    "throw {}.dataCorrupted(.init(codingPath: {}, debugDescription: {}))",
-                    names.decoding_error,
-                    slot.coding_path(),
-                    string_literal(&format!(
-                        "A JSON object key cannot be a {}",
-                        names.render(key)
-                    )),
-                );
-            }
-            let nested = format!("nested{depth}");
-            let result = format!("result{depth}");
-            let key_var = format!("key{depth}");
-            writeln!(w, "let {nested} = try {}", slot.nested_keyed(JSON_KEY))?;
-            writeln!(w, "var {result}: {ty} = [:]")?;
-            write!(w, "for {key_var} in {nested}.allKeys ")?;
-            with_block(w, Newlines::BOTH, |w| {
-                let map_key_expr = match map_key {
-                    MapKey::Str => format!("{key_var}.stringValue"),
-                    MapKey::Coded(ty) => {
-                        format!("try Serde.jsonMapKey({key_var}.stringValue, as: {ty}.self)")
-                    }
-                    MapKey::Adapted(adapter) => format!(
-                        "try Serde.jsonMapKey({key_var}.stringValue, as: {adapter}.self).value"
-                    ),
-                    MapKey::Unsupported(_) => unreachable!("handled above"),
-                };
-                let map_key_var = format!("mapKey{depth}");
-                writeln!(w, "let {map_key_var} = {map_key_expr}")?;
-                write!(w, "{result}.updateValue(")?;
-                write_decode(
-                    w,
-                    value,
-                    Slot::Keyed {
-                        container: &nested,
-                        key: &key_var,
-                    },
-                    depth + 1,
-                    names,
-                )?;
-                writeln!(w, ", forKey: {map_key_var})")
-            })?;
-            writeln!(w, "return {result}")
-        }
+        Format::Map { .. } => write_map_decode(w, format, slot, depth, None, names),
         _ => unreachable!("native and adapted formats are handled above"),
     })
+}
+
+/// Writes the statements of a closure that decodes the map `format` from the
+/// object at `slot`, and returns it. The entry with the key `skip`, if given,
+/// is not read: it is the tag of an internally tagged enum.
+fn write_map_decode(
+    w: &mut dyn IndentWrite,
+    format: &Format,
+    slot: Slot,
+    depth: usize,
+    skip: Option<&str>,
+    names: &Names,
+) -> io::Result<()> {
+    let Format::Map { key, value } = format else {
+        unreachable!("only a map is decoded as a map")
+    };
+    let ty = names.render(format);
+    let map_key = map_key(key, names);
+    if let MapKey::Unsupported(key) = map_key {
+        return writeln!(
+            w,
+            "throw {}.dataCorrupted(.init(codingPath: {}, debugDescription: {}))",
+            names.decoding_error,
+            slot.coding_path(),
+            string_literal(&format!(
+                "A JSON object key cannot be a {}",
+                names.render(key)
+            )),
+        );
+    }
+    let nested = format!("nested{depth}");
+    let result = format!("result{depth}");
+    let key_var = format!("key{depth}");
+    writeln!(w, "let {nested} = try {}", slot.nested_keyed(JSON_KEY))?;
+    writeln!(w, "var {result}: {ty} = [:]")?;
+    match skip {
+        Some(skip) => write!(
+            w,
+            "for {key_var} in {nested}.allKeys where {key_var}.stringValue != {} ",
+            string_literal(skip)
+        )?,
+        None => write!(w, "for {key_var} in {nested}.allKeys ")?,
+    }
+    with_block(w, Newlines::BOTH, |w| {
+        let map_key_expr = match map_key {
+            MapKey::Str => format!("{key_var}.stringValue"),
+            MapKey::Coded(ty) => {
+                format!("try Serde.jsonMapKey({key_var}.stringValue, as: {ty}.self)")
+            }
+            MapKey::Adapted(adapter) => {
+                format!("try Serde.jsonMapKey({key_var}.stringValue, as: {adapter}.self).value")
+            }
+            MapKey::Unsupported(_) => unreachable!("handled above"),
+        };
+        let map_key_var = format!("mapKey{depth}");
+        writeln!(w, "let {map_key_var} = {map_key_expr}")?;
+        write!(w, "{result}.updateValue(")?;
+        write_decode(
+            w,
+            value,
+            Slot::Keyed {
+                container: &nested,
+                key: &key_var,
+            },
+            depth + 1,
+            names,
+        )?;
+        writeln!(w, ", forKey: {map_key_var})")
+    })?;
+    writeln!(w, "return {result}")
 }
 
 /// Writes an expression decoding a `Decodable` value of type `ty` from `slot`.
@@ -1447,6 +1470,21 @@ fn write_internal_enum(
                         unreachable!("placeholders should not get this far")
                     }
                     VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name))?,
+                    // The tag is not an entry of a map payload.
+                    VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
+                        write_construct(w, variant, |w, _, format| {
+                            write_closure(w, &names.render(format), |w| {
+                                write_map_decode(
+                                    w,
+                                    format,
+                                    Slot::Whole("decoder"),
+                                    0,
+                                    Some(tag),
+                                    names,
+                                )
+                            })
+                        })?;
+                    }
                     VariantFormat::NewType(format) if is_object_like(format, names) => {
                         write_construct(w, variant, |w, _, format| {
                             write_decode(w, format, Slot::Whole("decoder"), 0, names)

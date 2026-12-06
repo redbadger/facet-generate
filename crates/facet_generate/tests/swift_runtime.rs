@@ -2171,11 +2171,9 @@ fn test_swift_json_runtime_internal_tagging_rejects_option_and_primitive_payload
     payloads.check_rejected("Primitive", r#"{"type":"Primitive"}"#);
 }
 
-/// `serde_json` removes the tag before it reads a map payload. Swift reads the
-/// tag as an entry of the map. If the map's values are not strings, Swift
-/// cannot read the tag as a value and throws.
+/// `serde_json` removes the tag before it reads a map payload, so the tag is not
+/// an entry of the map. Swift reads the same entries.
 #[test]
-#[ignore = "Swift reads the tag into a map payload: the map decode must leave the tag out (#368)"]
 fn test_swift_json_runtime_internal_tagging_round_trips_map_payloads() {
     let payloads = InternalPayloads::build();
     payloads.check_round_trip("StringMap");
