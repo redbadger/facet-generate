@@ -1,5 +1,8 @@
 #![expect(deprecated)]
 #![expect(unused)]
+// Some items leave out `since` on purpose: the test covers a note with no
+// version. The lint is new in nightly clippy, so stable does not know it.
+#![allow(unknown_lints, clippy::deprecated_attributes_without_since)]
 
 use facet::Facet;
 
