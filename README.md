@@ -2,6 +2,10 @@
 
 Reflect types annotated with [`#[derive(Facet)]`](https://crates.io/crates/facet) into Swift, Kotlin, TypeScript, and C#. Optionally generates serialization and deserialization code for [Bincode](https://github.com/bincode-org/bincode) and JSON encodings.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/redbadger/facet-generate/main/docs/architecture.svg" width="100%" alt="Architecture of facet_generate. RegistryBuilder reflects Rust types that derive Facet into a language-neutral Registry. It also adds each type that a field uses, so it finds Point through Shape. For Swift, Kotlin, TypeScript and C#, an Installer, a Generator and an Emitter turn the Registry into a package. An EmitterPlugin adds runtime files through the Installer and serialization code through the Emitter. BincodePlugin and JsonPlugin are built in, and you can write your own plugin.">
+</p>
+
 ## Documentation
 
 The [API documentation](https://docs.rs/facet_generate) is on docs.rs, together with a [guide](https://docs.rs/facet_generate/latest/facet_generate/guide/index.html) that covers the crate in more depth:
