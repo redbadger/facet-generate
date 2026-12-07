@@ -10,6 +10,7 @@
 #![allow(clippy::too_many_lines)]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::Write as _;
 use std::rc::Rc;
 use std::sync::Arc;
 

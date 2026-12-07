@@ -75,11 +75,7 @@ use super::naming::{
     self, backing_field, builtin, format_qualified_type_name, global_name, namespace_name,
     variant_properties,
 };
-use std::{
-    borrow::Cow,
-    io::{Result, Write},
-    sync::Arc,
-};
+use std::{borrow::Cow, io::Result, sync::Arc};
 
 use crate::Registry;
 
@@ -89,7 +85,7 @@ use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter,
         collision::TypeName,
-        indent::{IndentWrite, Newlines},
+        indent::{self, IndentWrite},
         module::Module,
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
@@ -303,12 +299,12 @@ fn write_sealed_record<W: IndentWrite>(
     }
 
     write!(w, "public sealed record {record_name}{conforms} ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
         for plugin in lang.plugins() {
-            plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
+            plugin.type_body(w, &ctx)?;
         }
-    }
+        Ok(())
+    })?;
 
     write_after_type(w, &ctx, lang)
 }
@@ -330,7 +326,7 @@ fn write_type_annotations<W: IndentWrite>(
 /// level of the type declaration itself.
 fn write_after_type<W: IndentWrite>(w: &mut W, ctx: &EmitContext<'_>, lang: &CSharp) -> Result<()> {
     for plugin in lang.plugins() {
-        plugin.after_type(w as &mut dyn IndentWrite, ctx)?;
+        plugin.after_type(w, ctx)?;
     }
     Ok(())
 }
@@ -364,14 +360,13 @@ fn write_class<W: IndentWrite>(
     let has_plugin_body = any_plugin(lang.plugins(), |p| p.has_type_body(&ctx));
 
     if fields.is_empty() && !has_plugin_body {
-        let _ = w.block(Newlines::CLOSE)?;
+        writeln!(w, "{{}}")?;
         return write_after_type(w, &ctx, lang);
     }
 
-    {
-        let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
         for field in fields {
-            write_field(&mut w, field, &ctx, lang)?;
+            write_field(w, field, &ctx, lang)?;
         }
 
         for plugin in lang.plugins() {
@@ -379,10 +374,11 @@ fn write_class<W: IndentWrite>(
                 if !fields.is_empty() {
                     writeln!(w)?;
                 }
-                plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
+                plugin.type_body(w, &ctx)?;
             }
         }
-    }
+        Ok(())
+    })?;
 
     write_after_type(w, &ctx, lang)
 }
@@ -402,11 +398,10 @@ fn write_enum<W: IndentWrite>(
     write_type_annotations(w, &ctx, lang)?;
 
     write!(w, "public enum {enum_name} ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
         let len = variants.len();
         for (index, variant) in variants.values().enumerate() {
-            variant.doc.write(&mut w, lang)?;
+            variant.doc.write(w, lang)?;
             write!(
                 w,
                 "{}",
@@ -418,7 +413,8 @@ fn write_enum<W: IndentWrite>(
                 writeln!(w)?;
             }
         }
-    }
+        Ok(())
+    })?;
 
     // After-type content from plugins (e.g. {EnumName}Bincode static class).
     write_after_type(w, &ctx, lang)
@@ -455,16 +451,16 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
     };
 
     write!(w, "public abstract record {base_name}{conforms} ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        write_variant_records(&mut w, name, variants, partial, lang)?;
+    indent::block(w, |w| {
+        write_variant_records(w, name, variants, partial, lang)?;
 
         // Plugin type bodies (JSON helpers or Bincode abstract method +
         // partial record overrides).
         for plugin in lang.plugins() {
-            plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
+            plugin.type_body(w, &ctx)?;
         }
-    }
+        Ok(())
+    })?;
 
     write_after_type(w, &ctx, lang)
 }
@@ -533,32 +529,34 @@ fn write_variant_records<W: IndentWrite>(
             writeln!(w, ";")?;
         } else {
             write!(w, " ")?;
-            let mut w = w.block(Newlines::BOTH)?;
-            for (ty, name) in &hiding {
-                // An explicit property does not take the doc of its `<param>`.
-                if let Some((_, comments)) = params.iter().find(|(param, _)| param == name) {
-                    super::doc::write_doc(&mut w, comments)?;
+            indent::block(w, |w| {
+                for (ty, name) in &hiding {
+                    // An explicit property does not take the doc of its `<param>`.
+                    if let Some((_, comments)) = params.iter().find(|(param, _)| param == name) {
+                        super::doc::write_doc(w, comments)?;
+                    }
+                    writeln!(w, "public new {ty} {name} {{ get; init; }} = {name};")?;
                 }
-                writeln!(w, "public new {ty} {name} {{ get; init; }} = {name};")?;
-            }
-            if deep {
-                if !hiding.is_empty() {
-                    writeln!(w)?;
+                if deep {
+                    if !hiding.is_empty() {
+                        writeln!(w)?;
+                    }
+                    // A property hides a name in an expression, and a nested
+                    // record hides it in an expression and in a type.
+                    let hidden: Vec<String> = nested
+                        .iter()
+                        .chain(properties.iter().map(|(_, name)| name))
+                        .cloned()
+                        .collect();
+                    let members: Vec<_> = properties
+                        .iter()
+                        .zip(&formats)
+                        .map(|((ty, name), (_, format))| (ty.as_str(), name.as_str(), *format))
+                        .collect();
+                    write_deep_equality(w, variant_name, &members, &hidden, &lang.config)?;
                 }
-                // A property hides a name in an expression, and a nested
-                // record hides it in an expression and in a type.
-                let hidden: Vec<String> = nested
-                    .iter()
-                    .chain(properties.iter().map(|(_, name)| name))
-                    .cloned()
-                    .collect();
-                let members: Vec<_> = properties
-                    .iter()
-                    .zip(&formats)
-                    .map(|((ty, name), (_, format))| (ty.as_str(), name.as_str(), *format))
-                    .collect();
-                write_deep_equality(&mut w, variant_name, &members, &hidden, &lang.config)?;
-            }
+                Ok(())
+            })?;
         }
         writeln!(w)?;
     }
@@ -630,16 +628,17 @@ fn write_deep_equality<W: IndentWrite>(
     writeln!(w)?;
 
     write!(w, "public override int GetHashCode() ")?;
-    let mut w = w.block(Newlines::BOTH)?;
-    writeln!(w, "var hash = new global::System.HashCode();")?;
-    writeln!(w, "hash.Add(base.GetHashCode());")?;
-    for ((_, name, _), comparer) in members.iter().zip(&comparers) {
-        match comparer {
-            Some(comparer) => writeln!(w, "hash.Add({name}, {comparer});")?,
-            None => writeln!(w, "hash.Add({name});")?,
+    indent::block(w, |w| {
+        writeln!(w, "var hash = new global::System.HashCode();")?;
+        writeln!(w, "hash.Add(base.GetHashCode());")?;
+        for ((_, name, _), comparer) in members.iter().zip(&comparers) {
+            match comparer {
+                Some(comparer) => writeln!(w, "hash.Add({name}, {comparer});")?,
+                None => writeln!(w, "hash.Add({name});")?,
+            }
         }
-    }
-    writeln!(w, "return hash.ToHashCode();")
+        writeln!(w, "return hash.ToHashCode();")
+    })
 }
 
 /// `name`, with more leading underscores until it is not one of `taken`.

@@ -53,12 +53,7 @@
 
 #[cfg(test)]
 use std::collections::BTreeSet;
-use std::{
-    borrow::Cow,
-    collections::BTreeMap,
-    io::{Result, Write},
-    sync::Arc,
-};
+use std::{borrow::Cow, collections::BTreeMap, io::Result, sync::Arc};
 
 use heck::ToUpperCamelCase;
 
@@ -66,7 +61,7 @@ use super::naming::{self, builtin};
 use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter, doc_comment,
-        indent::{IndentConfig, IndentWrite, IndentedWriter, Newlines},
+        indent::{self, IndentConfig, IndentWrite, IndentedWriter},
         module::Module,
         naming::{Owner, qualify_helper},
         plugin::{EmitContext, EmitterPlugin, collect_from_plugins},
@@ -269,7 +264,7 @@ impl Emitter<TypeScript> for Container<'_> {
 
         // Plugin after-type hook — fires once per top-level type.
         for plugin in lang.plugins() {
-            plugin.after_type(w as &mut dyn IndentWrite, &ctx)?;
+            plugin.after_type(w, &ctx)?;
         }
 
         Ok(())
@@ -490,81 +485,81 @@ fn output_struct_or_variant<W: IndentWrite>(
     writeln!(w)?;
     doc.write(w, lang)?;
     write!(w, "export class {name} ")?;
-    let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
+        // A field whose name is a reserved word, or no identifier at all, cannot
+        // be a parameter property: the parameter is a binding identifier. When
+        // any field needs renaming the
+        // whole class switches to the explicit style — every field declared, every
+        // parameter plain, every assignment written in the constructor body — so
+        // that declaration order and property-insertion order still match the
+        // registry. A class with no reserved field name keeps its parameter
+        // properties and is emitted exactly as before.
+        let binding = |field: &Named<Format>| {
+            naming::RULES.member_identifier(Owner::Container(name), &field.name)
+        };
+        let explicit = fields.iter().any(|f| binding(f) != f.name);
 
-    // A field whose name is a reserved word, or no identifier at all, cannot
-    // be a parameter property: the parameter is a binding identifier. When
-    // any field needs renaming the
-    // whole class switches to the explicit style — every field declared, every
-    // parameter plain, every assignment written in the constructor body — so
-    // that declaration order and property-insertion order still match the
-    // registry. A class with no reserved field name keeps its parameter
-    // properties and is emitted exactly as before.
-    let binding = |field: &Named<Format>| {
-        naming::RULES.member_identifier(Owner::Container(name), &field.name)
-    };
-    let explicit = fields.iter().any(|f| binding(f) != f.name);
-
-    if explicit {
-        for field in fields {
-            field.doc.write(&mut w, lang)?;
-            writeln!(
-                w,
-                "public {}: {};",
-                naming::property_key(&field.name),
-                quote_type(&field.value, lang)
-            )?;
-        }
-        writeln!(w)?;
-    }
-
-    let args: Vec<String> = fields
-        .iter()
-        .map(|f| {
-            let type_str = quote_type(&f.value, lang);
-            if explicit {
-                format!("{}: {}", binding(f), type_str)
-            } else {
-                format!("public {}: {}", f.name, type_str)
-            }
-        })
-        .collect();
-    // A doc on its own line before a parameter property documents the
-    // property. A doc on the same line as the property after another one
-    // does not, so a documented constructor puts each parameter on its own
-    // line.
-    let documented = !explicit && fields.iter().any(|f| has_doc(&f.doc));
-    if documented {
-        writeln!(w, "constructor (")?;
-        w.indent();
-        for (field, arg) in fields.iter().zip(&args) {
-            field.doc.write(&mut w, lang)?;
-            writeln!(w, "{arg},")?;
-        }
-        w.unindent();
-        write!(w, ") ")?;
-    } else {
-        write!(w, "constructor ({}) ", args.join(", "))?;
-    }
-    {
-        let mut w = w.block(Newlines::BOTH)?;
         if explicit {
             for field in fields {
+                field.doc.write(w, lang)?;
                 writeln!(
                     w,
-                    "{} = {};",
-                    naming::member("this", &field.name),
-                    binding(field)
+                    "public {}: {};",
+                    naming::property_key(&field.name),
+                    quote_type(&field.value, lang)
                 )?;
             }
+            writeln!(w)?;
         }
-    }
 
-    for plugin in lang.plugins() {
-        plugin.type_body(&mut w as &mut dyn IndentWrite, ctx)?;
-    }
+        let args: Vec<String> = fields
+            .iter()
+            .map(|f| {
+                let type_str = quote_type(&f.value, lang);
+                if explicit {
+                    format!("{}: {}", binding(f), type_str)
+                } else {
+                    format!("public {}: {}", f.name, type_str)
+                }
+            })
+            .collect();
+        // A doc on its own line before a parameter property documents the
+        // property. A doc on the same line as the property after another one
+        // does not, so a documented constructor puts each parameter on its own
+        // line.
+        let documented = !explicit && fields.iter().any(|f| has_doc(&f.doc));
+        if documented {
+            writeln!(w, "constructor (")?;
+            w.indent();
+            for (field, arg) in fields.iter().zip(&args) {
+                field.doc.write(w, lang)?;
+                writeln!(w, "{arg},")?;
+            }
+            w.unindent();
+            write!(w, ") ")?;
+        } else {
+            write!(w, "constructor ({}) ", args.join(", "))?;
+        }
+        indent::block(w, |w| {
+            if explicit {
+                for field in fields {
+                    writeln!(
+                        w,
+                        "{} = {};",
+                        naming::member("this", &field.name),
+                        binding(field)
+                    )?;
+                }
+            }
+            Ok(())
+        })?;
 
-    Ok(())
+        for plugin in lang.plugins() {
+            plugin.type_body(w, ctx)?;
+        }
+
+        Ok(())
+    })
 }
 
 /// Returns the name of the tag property of an enum with `tagging`. The name is
@@ -706,9 +701,8 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
         is_internal,
     } = tagging;
     let mut intersection = None;
-    {
-        let mut w = w.block(Newlines::OPEN)?;
-        variant.doc.write(&mut w, lang)?;
+    indent::expr_block(w, |w| {
+        variant.doc.write(w, lang)?;
         writeln!(w, r#"{tag_key}: "{}";"#, variant.name)?;
         match &variant.value {
             VariantFormat::Unit => {}
@@ -747,18 +741,16 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
                 };
                 if let Some(content) = content_key {
                     write!(w, "{content}: ")?;
-                    {
-                        let mut w = w.block(Newlines::OPEN)?;
-                        write_fields(&mut w)?;
-                    }
+                    indent::expr_block(w, |w| write_fields(w))?;
                     writeln!(w, ";")?;
                 } else {
-                    write_fields(&mut w)?;
+                    write_fields(w)?;
                 }
             }
             VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         }
-    }
+        Ok(())
+    })?;
     if let Some(type_str) = intersection {
         write!(w, " & {type_str}")?;
     }
@@ -948,7 +940,7 @@ fn output_enum_container<W: IndentWrite>(
     // 4. Plugin after_type hook (for standalone serialize/deserialize functions)
     let ctx = EmitContext::top_level(container, &lang.config);
     for plugin in lang.plugins() {
-        plugin.after_type(w as &mut dyn IndentWrite, &ctx)?;
+        plugin.after_type(w, &ctx)?;
     }
 
     Ok(())

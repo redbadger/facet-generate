@@ -58,7 +58,7 @@ use super::naming::builtin;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    io::{self, Result, Write},
+    io::{self, Result},
     sync::Arc,
 };
 
@@ -71,7 +71,7 @@ use crate::{
     Registry,
     generation::{
         Container, Emitter, doc_comment,
-        indent::{IndentWrite, Newlines},
+        indent::{self, IndentWrite},
         module::Module,
         plugin::{EmitContext, EmitterPlugin},
         shape::{Shape, container_doc},
@@ -316,7 +316,7 @@ impl Emitter<Swift> for Container<'_> {
         // closing brace. Never called for individual enum cases.
         let ctx = EmitContext::top_level(self, &lang.config);
         for plugin in lang.plugins() {
-            plugin.after_type(w as &mut dyn IndentWrite, &ctx)?;
+            plugin.after_type(w, &ctx)?;
         }
 
         Ok(())
@@ -745,49 +745,50 @@ fn struct_<W: IndentWrite>(
         write!(w, "public struct {name} ")?;
     }
 
-    let mut w = w.block(Newlines::BOTH)?;
-
-    for field in fields {
-        let usage = if has_plugins && lang.indirection.needs_wrapper(container.name, &field.name) {
-            Usage::IndirectField
-        } else {
-            Usage::Field
-        };
-        (*field, usage).write(&mut w, lang)?;
-    }
-
-    if !fields.is_empty() {
-        writeln!(w)?;
-    }
-
-    write!(w, "public init(")?;
-    for (i, field) in fields.iter().enumerate() {
-        if i > 0 {
-            write!(w, ", ")?;
-        }
-        (*field, Usage::Parameter).write(&mut w, lang)?;
-    }
-    write!(w, ") ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
         for field in fields {
-            (*field, Usage::Assignment).write(&mut w, lang)?;
+            let usage =
+                if has_plugins && lang.indirection.needs_wrapper(container.name, &field.name) {
+                    Usage::IndirectField
+                } else {
+                    Usage::Field
+                };
+            (*field, usage).write(w, lang)?;
         }
-    }
 
-    // Plugin type bodies (serialize / deserialize methods).
-    for plugin in lang.plugins() {
-        plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
-    }
+        if !fields.is_empty() {
+            writeln!(w)?;
+        }
 
-    // Emit manual Equatable implementation when auto-synthesis is blocked
-    // (because one or more fields are native tuples) but == can still be
-    // written field-by-field using Swift's built-in tuple == operator.
-    if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
-        write_struct_eq(&mut w, name, fields)?;
-    }
+        write!(w, "public init(")?;
+        for (i, field) in fields.iter().enumerate() {
+            if i > 0 {
+                write!(w, ", ")?;
+            }
+            (*field, Usage::Parameter).write(w, lang)?;
+        }
+        write!(w, ") ")?;
+        indent::block(w, |w| {
+            for field in fields {
+                (*field, Usage::Assignment).write(w, lang)?;
+            }
+            Ok(())
+        })?;
 
-    Ok(())
+        // Plugin type bodies (serialize / deserialize methods).
+        for plugin in lang.plugins() {
+            plugin.type_body(w, &ctx)?;
+        }
+
+        // Emit manual Equatable implementation when auto-synthesis is blocked
+        // (because one or more fields are native tuples) but == can still be
+        // written field-by-field using Swift's built-in tuple == operator.
+        if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
+            write_struct_eq(w, name, fields)?;
+        }
+
+        Ok(())
+    })
 }
 
 fn write_struct_eq<W: IndentWrite>(w: &mut W, name: &str, fields: &[&Named<Format>]) -> Result<()> {
@@ -796,22 +797,23 @@ fn write_struct_eq<W: IndentWrite>(w: &mut W, name: &str, fields: &[&Named<Forma
         w,
         "public static func == (lhs: {name}, rhs: {name}) -> Bool "
     )?;
-    let mut w = w.block(Newlines::BOTH)?;
-    if fields.is_empty() {
-        writeln!(w, "return true")?;
-    } else {
-        write!(w, "return ")?;
-        for (i, field) in fields.iter().enumerate() {
-            let fname = field_name(&field.name);
-            if i > 0 {
-                writeln!(w)?;
-                write!(w, "    && ")?;
+    indent::block(w, |w| {
+        if fields.is_empty() {
+            writeln!(w, "return true")?;
+        } else {
+            write!(w, "return ")?;
+            for (i, field) in fields.iter().enumerate() {
+                let fname = field_name(&field.name);
+                if i > 0 {
+                    writeln!(w)?;
+                    write!(w, "    && ")?;
+                }
+                write!(w, "lhs.{fname} == rhs.{fname}")?;
             }
-            write!(w, "lhs.{fname} == rhs.{fname}")?;
+            writeln!(w)?;
         }
-        writeln!(w)?;
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -860,23 +862,23 @@ fn enum_<W: IndentWrite>(
         write!(w, "indirect public enum {name} ")?;
     }
 
-    let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
+        for variant in variants.values() {
+            (variant, Usage::Field).write(w, lang)?;
+        }
 
-    for variant in variants.values() {
-        (variant, Usage::Field).write(&mut w, lang)?;
-    }
+        // Plugin type bodies (serialize / deserialize methods).
+        for plugin in lang.plugins() {
+            plugin.type_body(w, &ctx)?;
+        }
 
-    // Plugin type bodies (serialize / deserialize methods).
-    for plugin in lang.plugins() {
-        plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
-    }
+        // Emit manual Equatable implementation when auto-synthesis is blocked.
+        if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
+            write_enum_eq(w, name, &variants.values().collect::<Vec<_>>())?;
+        }
 
-    // Emit manual Equatable implementation when auto-synthesis is blocked.
-    if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
-        write_enum_eq(&mut w, name, &variants.values().collect::<Vec<_>>())?;
-    }
-
-    Ok(())
+        Ok(())
+    })
 }
 
 fn write_enum_eq<W: IndentWrite>(
@@ -889,82 +891,79 @@ fn write_enum_eq<W: IndentWrite>(
         w,
         "public static func == (lhs: {name}, rhs: {name}) -> Bool "
     )?;
-    let mut w = w.block(Newlines::BOTH)?;
-    write!(w, "switch (lhs, rhs) ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        w.unindent();
-        for variant in variants {
-            let variant_name = case_name(&variant.name);
-            match case_format(&variant.value) {
-                VariantFormat::Unit => {
-                    writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
-                }
-                VariantFormat::NewType(_) => {
-                    writeln!(
-                        w,
-                        "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
-                    )?;
-                }
-                VariantFormat::Tuple(formats) => {
-                    write!(w, "case (.{variant_name}(")?;
-                    for (i, _) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        write!(w, "let l{i}")?;
+    indent::block(w, |w| {
+        write!(w, "switch (lhs, rhs) ")?;
+        indent::switch(w, |w| {
+            for variant in variants {
+                let variant_name = case_name(&variant.name);
+                match case_format(&variant.value) {
+                    VariantFormat::Unit => {
+                        writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
                     }
-                    write!(w, "), .{variant_name}(")?;
-                    for (i, _) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        write!(w, "let r{i}")?;
+                    VariantFormat::NewType(_) => {
+                        writeln!(
+                            w,
+                            "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
+                        )?;
                     }
-                    write!(w, ")): return ")?;
-                    for (i, _) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, " && ")?;
+                    VariantFormat::Tuple(formats) => {
+                        write!(w, "case (.{variant_name}(")?;
+                        for (i, _) in formats.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            write!(w, "let l{i}")?;
                         }
-                        write!(w, "l{i} == r{i}")?;
-                    }
-                    writeln!(w)?;
-                }
-                VariantFormat::Struct(nameds) => {
-                    write!(w, "case (.{variant_name}(")?;
-                    for (i, n) in nameds.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
+                        write!(w, "), .{variant_name}(")?;
+                        for (i, _) in formats.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            write!(w, "let r{i}")?;
                         }
-                        let fname = field_name(&n.name);
-                        write!(w, "{fname}: let l{i}")?;
-                    }
-                    write!(w, "), .{variant_name}(")?;
-                    for (i, n) in nameds.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
+                        write!(w, ")): return ")?;
+                        for (i, _) in formats.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, " && ")?;
+                            }
+                            write!(w, "l{i} == r{i}")?;
                         }
-                        let fname = field_name(&n.name);
-                        write!(w, "{fname}: let r{i}")?;
+                        writeln!(w)?;
                     }
-                    write!(w, ")): return ")?;
-                    for (i, _) in nameds.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, " && ")?;
+                    VariantFormat::Struct(nameds) => {
+                        write!(w, "case (.{variant_name}(")?;
+                        for (i, n) in nameds.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            let fname = field_name(&n.name);
+                            write!(w, "{fname}: let l{i}")?;
                         }
-                        write!(w, "l{i} == r{i}")?;
+                        write!(w, "), .{variant_name}(")?;
+                        for (i, n) in nameds.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, ", ")?;
+                            }
+                            let fname = field_name(&n.name);
+                            write!(w, "{fname}: let r{i}")?;
+                        }
+                        write!(w, ")): return ")?;
+                        for (i, _) in nameds.iter().enumerate() {
+                            if i > 0 {
+                                write!(w, " && ")?;
+                            }
+                            write!(w, "l{i} == r{i}")?;
+                        }
+                        writeln!(w)?;
                     }
-                    writeln!(w)?;
-                }
-                VariantFormat::Variable(_) => {
-                    unreachable!("placeholders should not get this far")
+                    VariantFormat::Variable(_) => {
+                        unreachable!("placeholders should not get this far")
+                    }
                 }
             }
-        }
-        writeln!(w, "default: return false")?;
-        w.indent();
-    }
-    Ok(())
+            writeln!(w, "default: return false")
+        })
+    })
 }
 
 // ---------------------------------------------------------------------------
