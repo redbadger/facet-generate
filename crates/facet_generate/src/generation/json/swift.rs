@@ -810,9 +810,9 @@ fn write_closure(
     ty: &str,
     body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
 ) -> io::Result<()> {
-    writeln!(w, "try {{ () throws -> {ty} in")?;
-    indent::indent(w, |w| body(w))?;
-    write!(w, "}}()")
+    write!(w, "try ")?;
+    indent::lambda(w, &format!("() throws -> {ty} in"), |w| body(w))?;
+    write!(w, "()")
 }
 
 // ---------------------------------------------------------------------------

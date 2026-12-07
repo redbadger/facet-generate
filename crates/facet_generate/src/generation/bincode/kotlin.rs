@@ -422,7 +422,8 @@ fn write_serialize_lambda<W: IndentWrite>(w: &mut W, format: &Format, level: usi
         let param_name = format!("level{}", level + 1);
         indent::lambda(w, &format!("{param_name} ->"), |w| {
             write_serialize(w, &param_name, format, level + 1)
-        })
+        })?;
+        writeln!(w)
     }
 }
 
@@ -435,7 +436,8 @@ fn write_map_serialize_lambda<W: IndentWrite>(
     indent::lambda(w, "key, value ->", |w| {
         write_serialize(w, "key", key_format, level + 1)?;
         write_serialize(w, "value", value_format, level + 1)
-    })
+    })?;
+    writeln!(w)
 }
 
 fn write_deserialize<W: IndentWrite>(

@@ -11,7 +11,7 @@
 //! |---|---|
 //! | [`block`] | `{`, the body one level in, `}` and a newline |
 //! | [`expr_block`] | `{`, the body one level in, `}`. The caller ends the line |
-//! | [`lambda`] | `{ ` and the closure parameters, the body one level in, `}` and a newline |
+//! | [`lambda`] | `{ ` and the closure parameters, the body one level in, `}`. The caller ends the line |
 //! | [`indent`] | the body one level in |
 //! | [`switch`] | `{`, the body at the same level, `}` and a newline (Swift) |
 //! | [`case`] | `case {pattern}:`, then the body one level in |
@@ -407,11 +407,13 @@ pub fn expr_block<W: IndentWrite + ?Sized>(
     write!(w, "}}")
 }
 
-/// Writes a trailing closure that has parameters: `{ ` and `params` on the
-/// first line, the body one level in, then `}` and a newline.
+/// Writes a closure that has parameters: `{ ` and `params` on the first line,
+/// the body one level in, then `}`.
 ///
 /// For example, `params` is `value, serializer in` for a Swift closure, or
-/// `key, value ->` for a Kotlin lambda.
+/// `key, value ->` for a Kotlin lambda. The caller writes the rest of the
+/// line after `}`: a newline for a trailing closure, or more of the
+/// expression, such as `()` or `,`.
 ///
 /// # Errors
 ///
@@ -424,7 +426,7 @@ pub fn lambda<W: IndentWrite + ?Sized>(
 ) -> Result<()> {
     writeln!(w, "{{ {params}")?;
     indent(w, f)?;
-    writeln!(w, "}}")
+    write!(w, "}}")
 }
 
 /// Writes the body one level in.
@@ -742,6 +744,10 @@ end
                 writeln!(w, "key.serialize()")?;
                 writeln!(w, "value.serialize()")
             })?;
+            writeln!(w)?;
+            write!(w, "let x = try ")?;
+            lambda(w, "() throws -> Int in", |w| writeln!(w, "return 1"))?;
+            writeln!(w, "()")?;
             writeln!(w, "after")
         });
         insta::assert_snapshot!(actual, @"
@@ -749,6 +755,9 @@ end
             key.serialize()
             value.serialize()
         }
+        let x = try { () throws -> Int in
+            return 1
+        }()
         after
         ");
     }
@@ -805,6 +814,7 @@ end
                         write!(w, "when (item) ")?;
                         super::block(w, |w| writeln!(w, "else -> {{}}"))
                     })?;
+                    writeln!(w)?;
                     write!(w, "val y = run ")?;
                     expr_block(w, |w| writeln!(w, "1"))?;
                     writeln!(w)
@@ -921,6 +931,7 @@ end
                 lambda(w, "it ->", |w| {
                     case(w, 1, |w| super::indent(w, |w| writeln!(w, "deep")))
                 })?;
+                writeln!(w)?;
                 write!(w, "switch x ")?;
                 switch(w, |w| writeln!(w, "default: break"))?;
                 write!(w, "val y = ")?;

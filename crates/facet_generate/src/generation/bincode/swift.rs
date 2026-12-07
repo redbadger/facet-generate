@@ -660,7 +660,8 @@ fn write_format_serialize(
             )?;
             indent::lambda(w, "value, serializer in", |w| {
                 write_format_serialize(w, inner, "value")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Seq(inner) => {
             write!(
@@ -669,7 +670,8 @@ fn write_format_serialize(
             )?;
             indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, inner, "item")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Set(inner) => {
             write!(
@@ -678,7 +680,8 @@ fn write_format_serialize(
             )?;
             indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, inner, "item")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Map { key, value } => {
             write!(
@@ -688,7 +691,8 @@ fn write_format_serialize(
             indent::lambda(w, "key, value, serializer in", |w| {
                 write_format_serialize(w, key, "key")?;
                 write_format_serialize(w, value, "value")
-            })
+            })?;
+            writeln!(w)
         }
         // A one-element tuple is declared as its element.
         Format::Tuple(formats) if formats.len() == 1 => {
@@ -707,7 +711,8 @@ fn write_format_serialize(
             )?;
             indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, content, "item")
-            })
+            })?;
+            writeln!(w)
         }
         _ => unreachable!("leaf formats are handled above"),
     }
@@ -753,49 +758,33 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
             write!(w, "try {type_name}.deserialize(deserializer: deserializer)")
         }
         Format::Option(inner) => {
-            writeln!(
-                w,
-                "try deserializeOption(deserializer: deserializer) {{ deserializer in"
-            )?;
-            indent::indent(w, |w| {
+            write!(w, "try deserializeOption(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
                 write_deserialize_expr(w, inner)?;
                 writeln!(w)
-            })?;
-            write!(w, "}}")
+            })
         }
         Format::Seq(inner) => {
-            writeln!(
-                w,
-                "try deserializeArray(deserializer: deserializer) {{ deserializer in"
-            )?;
-            indent::indent(w, |w| {
+            write!(w, "try deserializeArray(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
                 write_deserialize_expr(w, inner)?;
                 writeln!(w)
-            })?;
-            write!(w, "}}")
+            })
         }
         Format::Set(inner) => {
-            writeln!(
-                w,
-                "try deserializeSet(deserializer: deserializer) {{ deserializer in"
-            )?;
-            indent::indent(w, |w| {
+            write!(w, "try deserializeSet(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
                 write_deserialize_expr(w, inner)?;
                 writeln!(w)
-            })?;
-            write!(w, "}}")
+            })
         }
         Format::Map { key, value } => {
-            writeln!(
-                w,
-                "try deserializeMap(deserializer: deserializer) {{ deserializer in"
-            )?;
-            indent::indent(w, |w| {
+            write!(w, "try deserializeMap(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
                 write_format_deserialize(w, key, "key")?;
                 write_format_deserialize(w, value, "value")?;
                 writeln!(w, "return (key, value)")
-            })?;
-            write!(w, "}}")
+            })
         }
         Format::Tuple(formats) if formats.len() == 1 => write_deserialize_expr(w, &formats[0]),
         Format::Tuple(formats) => {
@@ -812,15 +801,14 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
             write!(w, ")")
         }
         Format::TupleArray { content, size } => {
-            writeln!(
+            write!(
                 w,
-                "try deserializeTupleArray(deserializer: deserializer, size: {size}) {{ deserializer in"
+                "try deserializeTupleArray(deserializer: deserializer, size: {size}) "
             )?;
-            indent::indent(w, |w| {
+            indent::lambda(w, "deserializer in", |w| {
                 write_deserialize_expr(w, content)?;
                 writeln!(w)
-            })?;
-            write!(w, "}}")
+            })
         }
         _ => unreachable!("leaf formats are handled above"),
     }

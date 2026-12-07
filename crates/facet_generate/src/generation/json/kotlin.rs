@@ -588,9 +588,9 @@ fn write_lambda(
     param: &str,
     body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
 ) -> io::Result<()> {
-    writeln!(w, "{label} = {{ {param} ->")?;
-    indent::indent(w, |w| body(w))?;
-    writeln!(w, "}},")
+    write!(w, "{label} = ")?;
+    indent::lambda(w, &format!("{param} ->"), |w| body(w))?;
+    writeln!(w, ",")
 }
 
 /// Writes `call(`, one argument per line (the last followed by `suffix`), and
