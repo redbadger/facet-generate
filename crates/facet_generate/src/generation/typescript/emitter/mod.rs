@@ -862,7 +862,7 @@ fn tagged_object(tag_key: &str, variant_name: &str, members: &[impl AsRef<str>])
     object
 }
 
-fn write_match_function<W: std::io::Write>(
+fn write_match_function<W: IndentWrite>(
     w: &mut W,
     name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
@@ -870,20 +870,25 @@ fn write_match_function<W: std::io::Write>(
 ) -> Result<()> {
     let tag_key = naming::property_key(tag_field);
     writeln!(w, "export function match{name}<R>(value: {name}, cases: {{")?;
-    for variant in variants.values() {
-        let vname = &variant.name;
-        let key = naming::property_key(vname);
+    indent::indent(w, |w| {
+        for variant in variants.values() {
+            let vname = &variant.name;
+            let key = naming::property_key(vname);
+            writeln!(
+                w,
+                r#"{key}: (v: Extract<{name}, {{ {tag_key}: "{vname}" }}>) => R;"#
+            )?;
+        }
+        Ok(())
+    })?;
+    writeln!(w, "}}): R {{")?;
+    indent::indent(w, |w| {
         writeln!(
             w,
-            r#"    {key}: (v: Extract<{name}, {{ {tag_key}: "{vname}" }}>) => R;"#
-        )?;
-    }
-    writeln!(w, "}}): R {{")?;
-    writeln!(
-        w,
-        r#"    return cases[{} as {name}["{tag_field}"]](value as never);"#,
-        naming::member("value", tag_field),
-    )?;
+            r#"return cases[{} as {name}["{tag_field}"]](value as never);"#,
+            naming::member("value", tag_field),
+        )
+    })?;
     writeln!(w, "}}")
 }
 
@@ -912,8 +917,10 @@ fn output_enum_container<W: IndentWrite>(
                 write_documented_variant_type_expr(w, variant, &tagging, lang)
             })?;
         } else {
-            write!(w, "    | ")?;
-            write_variant_type_expr(w, &variant.name, &variant.value, &tagging, lang)?;
+            indent::indent(w, |w| {
+                write!(w, "| ")?;
+                write_variant_type_expr(w, &variant.name, &variant.value, &tagging, lang)
+            })?;
         }
     }
     writeln!(w, ";")?;

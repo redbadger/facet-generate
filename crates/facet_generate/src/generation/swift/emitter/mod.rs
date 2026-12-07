@@ -802,15 +802,18 @@ fn write_struct_eq<W: IndentWrite>(w: &mut W, name: &str, fields: &[&Named<Forma
             writeln!(w, "return true")?;
         } else {
             write!(w, "return ")?;
-            for (i, field) in fields.iter().enumerate() {
-                let fname = field_name(&field.name);
-                if i > 0 {
-                    writeln!(w)?;
-                    write!(w, "    && ")?;
+            // Each `&&` line is one level in from `return`.
+            indent::indent(w, |w| {
+                for (i, field) in fields.iter().enumerate() {
+                    let fname = field_name(&field.name);
+                    if i > 0 {
+                        writeln!(w)?;
+                        write!(w, "&& ")?;
+                    }
+                    write!(w, "lhs.{fname} == rhs.{fname}")?;
                 }
-                write!(w, "lhs.{fname} == rhs.{fname}")?;
-            }
-            writeln!(w)?;
+                writeln!(w)
+            })?;
         }
         Ok(())
     })

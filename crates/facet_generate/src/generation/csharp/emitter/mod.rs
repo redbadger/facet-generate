@@ -613,18 +613,21 @@ fn write_deep_equality<W: IndentWrite>(
     writeln!(w)?;
 
     writeln!(w, "public bool Equals({record}? other) =>")?;
-    write!(w, "    other is not null")?;
-    write!(w, "\n    && base.Equals(other)")?;
-    for ((ty, name, _), comparer) in members.iter().zip(&comparers) {
-        match comparer {
-            Some(comparer) => write!(w, "\n    && {comparer}.Equals({name}, other.{name})")?,
-            None => write!(
-                w,
-                "\n    && {EQUALITY_COMPARER}<{ty}>.Default.Equals({name}, other.{name})"
-            )?,
+    indent::indent(w, |w| {
+        writeln!(w, "other is not null")?;
+        write!(w, "&& base.Equals(other)")?;
+        for ((ty, name, _), comparer) in members.iter().zip(&comparers) {
+            writeln!(w)?;
+            match comparer {
+                Some(comparer) => write!(w, "&& {comparer}.Equals({name}, other.{name})")?,
+                None => write!(
+                    w,
+                    "&& {EQUALITY_COMPARER}<{ty}>.Default.Equals({name}, other.{name})"
+                )?,
+            }
         }
-    }
-    writeln!(w, ";")?;
+        writeln!(w, ";")
+    })?;
     writeln!(w)?;
 
     write!(w, "public override int GetHashCode() ")?;

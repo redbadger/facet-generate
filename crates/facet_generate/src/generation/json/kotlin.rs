@@ -358,10 +358,12 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         if Shape::of_container(format).all_unit() {
             writeln!(w)?;
             writeln!(w, "val serialName: String")?;
-            writeln!(
-                w,
-                "    get() = javaClass.getDeclaredField(name).getAnnotation(SerialName::class.java)!!.value"
-            )?;
+            indent::indent(w, |w| {
+                writeln!(
+                    w,
+                    "get() = javaClass.getDeclaredField(name).getAnnotation(SerialName::class.java)!!.value"
+                )
+            })?;
         }
 
         if !has_serializer(format) {
