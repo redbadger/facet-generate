@@ -103,7 +103,7 @@ pub(crate) mod shape;
 pub(crate) mod literal;
 
 /// The check for a tuple that is too long for a language's runtime.
-#[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
 pub(crate) mod tuple_size;
 
 use std::io::{Result, Write};
@@ -219,9 +219,7 @@ pub trait Emitter<L> {
 mod tests;
 
 #[cfg(all(test, feature = "generate"))]
-#[path = "./requalify_tests.rs"]
 mod requalify_tests;
 
 #[cfg(all(test, feature = "generate"))]
-#[path = "./generates_tests.rs"]
 mod generates_tests;
