@@ -31,6 +31,7 @@ All notable changes to this project will be documented in this file.
 - **Kotlin: the installer can set the package version.** The Kotlin `Installer` wrote the fixed version `1.0.0` in `build.gradle.kts`, as the project `version` and as the `Implementation-Version` of the JAR. The new builder method `version` sets a different version, for example `.version("2.1.0")`. If the version is empty or has only whitespace, `generate` fails before it writes anything. The default stays `1.0.0`, so the output does not change [#224](https://github.com/redbadger/facet-generate/issues/224)
 - **`reflect!` takes any type.** The macro took only a plain name, such as `reflect!(Point)`. Now it takes a path and a generic type too, and a comma can follow the last type, as in `reflect!(shapes::Circle, Labelled<u32>,)` [#313](https://github.com/redbadger/facet-generate/issues/313)
 - **`Config` implements `Clone` and `Debug`.** A tool that keeps a `Config` can now copy it and print it [#313](https://github.com/redbadger/facet-generate/issues/313)
+- **Seven functions in `generation::indent` write indented code.** `block`, `expr_block`, `lambda`, `indent`, `switch`, `case` and `default_case` each take the body as a closure. Each one restores the indentation after the body, also when the body fails, and returns each error. They work with a concrete writer and with a `&mut dyn IndentWrite`, so an emitter and a plugin write a block in the same way [#313](https://github.com/redbadger/facet-generate/issues/313)
 
 ### 🐛 Bug Fixes
 
