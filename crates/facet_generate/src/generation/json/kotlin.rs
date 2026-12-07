@@ -679,12 +679,12 @@ fn decode_fields(fields: &[Named<Format>], names: &Names) -> Vec<String> {
 }
 
 /// The `encode(…)` elements of an array holding `formats`, read from the
-/// properties `field0`, … of `value`.
+/// properties of `value` that [`Shape::member_refs`] names.
 fn encode_elements(formats: &[Format], value: &str, names: &Names) -> Vec<String> {
-    formats
-        .iter()
-        .enumerate()
-        .map(|(i, format)| encode(format, &format!("{value}.field{i}"), names))
+    Shape::Tuple(formats)
+        .member_refs()
+        .into_iter()
+        .map(|(member, format)| encode(format, &format!("{value}.{}", field_name(&member)), names))
         .collect()
 }
 

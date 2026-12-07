@@ -55,6 +55,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
     swift::{Swift, case_name, field_name, naming, render_type, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
@@ -884,8 +885,8 @@ fn write_tuple_struct(
         // With no elements to read, the container is never mutated.
         let keyword = if formats.is_empty() { "let" } else { "var" };
         writeln!(w, "{keyword} container = try decoder.unkeyedContainer()")?;
-        for (i, format) in formats.iter().enumerate() {
-            write!(w, "self.field{i} = ")?;
+        for (member, format) in Shape::Tuple(formats).member_refs() {
+            write!(w, "self.{} = ", field_name(&member))?;
             write_decode(w, format, Slot::Unkeyed("container"), 0, names)?;
             writeln!(w)?;
         }
@@ -898,11 +899,11 @@ fn write_tuple_struct(
             "var container ="
         };
         writeln!(w, "{keyword} encoder.unkeyedContainer()")?;
-        for (i, format) in formats.iter().enumerate() {
+        for (member, format) in Shape::Tuple(formats).member_refs() {
             write_encode(
                 w,
                 format,
-                &format!("self.field{i}"),
+                &format!("self.{}", field_name(&member)),
                 Slot::Unkeyed("container"),
                 0,
                 names,

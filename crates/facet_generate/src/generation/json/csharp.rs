@@ -582,8 +582,10 @@ impl<'a> Converter<'a> {
 
     /// Rust writes a tuple struct as an array.
     fn write_tuple_struct(&self, w: &mut dyn IndentWrite, formats: &[Format]) -> io::Result<()> {
-        let properties = (0..formats.len())
-            .map(|i| naming::property_name(self.name, &format!("field{i}")))
+        let properties = Shape::Tuple(formats)
+            .member_refs()
+            .into_iter()
+            .map(|(member, _)| naming::property_name(self.name, &member))
             .collect::<Vec<_>>();
         Self::method(w, &self.read_signature("Read"), |w| {
             self.read_elements(w, 0, formats.len(), self.name)?;
