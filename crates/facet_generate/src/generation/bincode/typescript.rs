@@ -26,7 +26,7 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
-    indent::{IndentWrite, Newlines, with_block},
+    indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -401,7 +401,7 @@ fn write_struct_type_body(
 ) -> io::Result<()> {
     writeln!(w)?;
     write!(w, "public serialize(serializer: Serializer): void ")?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         for field in fields {
             let expr = naming::member("this", &field.name);
             write_serialize(w, &expr, &field.value, config)?;
@@ -410,7 +410,7 @@ fn write_struct_type_body(
     })?;
     writeln!(w)?;
     write!(w, "static deserialize(deserializer: Deserializer): {name} ")?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         let mut locals = Locals::new(fields.iter().map(|f| param_name(&f.name).into_owned()));
         for field in fields {
             write_deserialize(
@@ -452,13 +452,13 @@ fn write_enum_standalone_functions(
         "export function {function}(value: {name}, serializer: Serializer): void ",
         function = naming::enum_function_name(naming::SERIALIZE, name),
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         write!(w, "switch ({tag}) ")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             for (write, _, variant) in wire_indexes(variants) {
                 let vname = &variant.name;
                 write!(w, r#"case "{vname}": "#)?;
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     writeln!(w, "serializer.serializeVariantIndex({write});")?;
                     write_serialize_variant_fields(w, tagging, &variant.value, config)?;
                     writeln!(w, "break;")
@@ -478,13 +478,13 @@ fn write_enum_standalone_functions(
         "export function {function}(deserializer: Deserializer): {name} ",
         function = naming::enum_function_name(naming::DESERIALIZE, name),
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "const index = deserializer.deserializeVariantIndex();")?;
         write!(w, "switch (index) ")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             for (_, read, variant) in wire_indexes(variants) {
                 write!(w, "case {read}: ")?;
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     write_deserialize_variant_return(
                         w,
                         &variant.name,
@@ -695,9 +695,7 @@ fn write_serialize(
                 w,
                 "serializeOption({value_expr}, serializer, (value, serializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
-                write_serialize(w, "value", inner, config)
-            })?;
+            indent::expr_block(w, |w| write_serialize(w, "value", inner, config))?;
             writeln!(w, ");")
         }
         Format::Seq(inner) => {
@@ -705,9 +703,7 @@ fn write_serialize(
                 w,
                 "serializeArray({value_expr}, serializer, (item, serializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
-                write_serialize(w, "item", inner, config)
-            })?;
+            indent::expr_block(w, |w| write_serialize(w, "item", inner, config))?;
             writeln!(w, ");")
         }
         Format::Set(inner) => {
@@ -715,9 +711,7 @@ fn write_serialize(
                 w,
                 "serializeSet({value_expr}, serializer, (item, serializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
-                write_serialize(w, "item", inner, config)
-            })?;
+            indent::expr_block(w, |w| write_serialize(w, "item", inner, config))?;
             writeln!(w, ");")
         }
         Format::Map { key, value } => {
@@ -725,7 +719,7 @@ fn write_serialize(
                 w,
                 "serializeMap({value_expr}, serializer, (key, value, serializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 write_serialize(w, "key", key, config)?;
                 write_serialize(w, "value", value, config)
             })?;
@@ -742,9 +736,7 @@ fn write_serialize(
                 w,
                 "serializeTupleArray({value_expr}, serializer, (item, serializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
-                write_serialize(w, "item[0]", content, config)
-            })?;
+            indent::expr_block(w, |w| write_serialize(w, "item[0]", content, config))?;
             writeln!(w, ");")
         }
         Format::Variable(_) => unreachable!("placeholders should not get this far"),
@@ -837,7 +829,7 @@ fn write_deserialize(
                 w,
                 "{lead}deserializeOption(deserializer, (deserializer) => "
             )?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
             writeln!(w, ");")
@@ -845,7 +837,7 @@ fn write_deserialize(
 
         Format::Seq(inner) => {
             write!(w, "{lead}deserializeArray(deserializer, (deserializer) => ")?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
             writeln!(w, ");")
@@ -853,7 +845,7 @@ fn write_deserialize(
 
         Format::Set(inner) => {
             write!(w, "{lead}deserializeSet(deserializer, (deserializer) => ")?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 write_deserialize(w, None, inner, &mut Locals::default(), config)
             })?;
             writeln!(w, ");")
@@ -861,7 +853,7 @@ fn write_deserialize(
 
         Format::Map { key, value } => {
             write!(w, "{lead}deserializeMap(deserializer, (deserializer) => ")?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 let mut locals = Locals::new(["key".to_string(), "value".to_string()]);
                 write_deserialize(w, Some("key"), key, &mut locals, config)?;
                 write_deserialize(w, Some("value"), value, &mut locals, config)?;
@@ -894,7 +886,7 @@ fn write_deserialize(
             // Typed as a one-element tuple, which `[item]` alone is not
             // inferred as.
             let item_type = render_type(content, config);
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 let mut locals = Locals::new(["item".to_string()]);
                 write_deserialize(w, Some("item"), content, &mut locals, config)?;
                 writeln!(w, "return [item] as [{item_type}];")
