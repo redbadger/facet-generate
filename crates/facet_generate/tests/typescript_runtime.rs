@@ -275,6 +275,76 @@ Deno.test("non-identifier field names round-trip through bincode", () => {{
     project.run();
 }
 
+/// An adjacently tagged enum whose tag and content names are not identifiers
+/// round-trips through bincode (#365, #379).
+///
+/// Today the output does not parse. The emitter writes the tag and content
+/// names with no quotes in the union type, the constructors and the match
+/// function. The Bincode plugin does the same in its serialize and
+/// deserialize functions, except for the content of a struct variant.
+#[test]
+#[ignore = "TypeScript writes a tag or content name that is not an identifier with no quotes (#365, #379)"]
+fn test_typescript_runtime_bincode_non_identifier_adjacent_names_roundtrip() {
+    use facet::Facet;
+    use serde::Serialize;
+
+    #[derive(Facet, Serialize)]
+    struct Holder {
+        items: Vec<Dashed>,
+    }
+
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[facet(tag = "my-tag", content = "my-content")]
+    #[serde(tag = "my-tag", content = "my-content")]
+    #[allow(unused)]
+    enum Dashed {
+        Unit,
+        NewType(u16),
+        Tuple(u8, String),
+        Struct { name: String },
+    }
+
+    let mut project = TsProject::new(&facet_generate::reflect!(Holder).unwrap());
+    let bytes = to_byte_list(
+        &bincode::serialize(&Holder {
+            items: vec![
+                Dashed::Unit,
+                Dashed::NewType(515),
+                Dashed::Tuple(4, "four".to_string()),
+                Dashed::Struct {
+                    name: "adj".to_string(),
+                },
+            ],
+        })
+        .unwrap(),
+    );
+
+    project.write_test(&format!(
+        r#"
+Deno.test("non-identifier adjacent tag and content names round-trip through bincode", () => {{
+  const expectedBytes = new Uint8Array([{bytes}]);
+  const expected = new Holder([
+    dashedUnit(),
+    dashedNewType(515),
+    dashedTuple(4, "four"),
+    dashedStruct("adj"),
+  ]);
+
+  const actual = Holder.deserialize(new BincodeDeserializer(expectedBytes));
+  assertEquals(actual, expected);
+  assertEquals(actual.items[1]["my-content"], 515);
+
+  const serializer = new BincodeSerializer();
+  actual.serialize(serializer);
+  assertEquals(serializer.getBytes(), expectedBytes);
+}});
+"#
+    ));
+
+    project.run();
+}
+
 /// `[T; N]`, in every position a format nests, round-trips through bincode
 /// (#190).
 #[test]
