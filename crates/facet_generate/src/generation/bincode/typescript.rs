@@ -301,9 +301,9 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
     /// into the output directory alongside the generated code.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
         static SERDE: include_dir::Dir<'static> =
-            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/typescript-node/serde");
+            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/typescript/serde");
         static BINCODE: include_dir::Dir<'static> =
-            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/typescript-node/bincode");
+            include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime/typescript/bincode");
 
         let mut files: Vec<RuntimeFile> = SERDE
             .files()
