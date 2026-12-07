@@ -446,13 +446,21 @@ fn write_enum_standalone_functions(
     let tag = naming::member("value", tag_field);
     let any_tag = naming::member("(value as any)", tag_field);
 
+    // An enum with no variants has the type `never`, and `Optional<never>` is
+    // `null`. So `serializeOption` gives this function a `null`, and the
+    // parameter must accept it. A `never` has no tag to switch on (#383).
+    let value_type = if variants.is_empty() { "unknown" } else { name };
     writeln!(w)?;
     write!(
         w,
-        "export function {function}(value: {name}, serializer: Serializer): void ",
+        "export function {function}(value: {value_type}, serializer: Serializer): void ",
         function = naming::enum_function_name(naming::SERIALIZE, name),
     )?;
     indent::block(w, |w| {
+        let error = naming::builtin("Error", config);
+        if variants.is_empty() {
+            return writeln!(w, r#"throw new {error}("Unknown variant: " + {any_tag});"#);
+        }
         write!(w, "switch ({tag}) ")?;
         indent::block(w, |w| {
             for (write, _, variant) in wire_indexes(variants) {
@@ -467,7 +475,6 @@ fn write_enum_standalone_functions(
             writeln!(
                 w,
                 r#"default: throw new {error}("Unknown variant: " + {any_tag});"#,
-                error = naming::builtin("Error", config),
             )
         })
     })?;

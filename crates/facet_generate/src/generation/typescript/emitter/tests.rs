@@ -262,6 +262,30 @@ fn empty_struct_and_variants() {
     "#);
 }
 
+/// An enum with every variant skipped, and a struct that holds one (#383).
+/// The emitter wrote `export type Vacant =;`, which did not parse
+/// (TS1110 "Type expected"). With `never` in its place, `matchVacant` still
+/// read `value.kind` of a `never` (TS2339, TS2349).
+#[test]
+fn enum_with_only_skipped_variants_in_a_struct() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    #[derive(Facet)]
+    struct Holder {
+        maybe: Option<Vacant>,
+    }
+
+    let actual = emit!(Vacant, Holder as TypeScript).unwrap();
+    assert!(actual.contains("export type Vacant = never;\n"), "{actual}");
+    assert!(!actual.contains("value.kind"), "{actual}");
+}
+
 #[test]
 fn tuple_struct() {
     /// line 1

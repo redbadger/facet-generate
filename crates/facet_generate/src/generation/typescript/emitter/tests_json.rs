@@ -2019,11 +2019,11 @@ fn enum_with_only_skipped_variants() {
     insta::assert_snapshot!(actual, @r#"
 
 
-    export type Vacant =;
+    export type Vacant = never;
 
     export function matchVacant<R>(value: Vacant, cases: {
     }): R {
-        return cases[value.kind as Vacant["kind"]](value as never);
+        return value;
     }
 
     export function toJsonVacant(value: Vacant): $json.JsonValue {
@@ -2043,6 +2043,30 @@ fn enum_with_only_skipped_variants() {
         return fromJsonVacant($json.parse(text));
     }
     "#);
+}
+
+/// An enum with every variant skipped, and a struct that holds one (#383).
+/// The emitter wrote `export type Vacant =;`, which did not parse
+/// (TS1110 "Type expected"). With `never` in its place, `matchVacant` still
+/// read `value.kind` of a `never` (TS2339, TS2349).
+#[test]
+fn enum_with_only_skipped_variants_in_a_struct() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    #[derive(Facet)]
+    struct Holder {
+        maybe: Option<Vacant>,
+    }
+
+    let actual = emit!(Vacant, Holder as TypeScript with JsonPlugin).unwrap();
+    assert!(actual.contains("export type Vacant = never;\n"), "{actual}");
+    assert!(!actual.contains("value.kind"), "{actual}");
 }
 
 #[test]
