@@ -51,6 +51,7 @@ use crate::generation::{
     },
     indent::{IndentWrite, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -163,12 +164,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
     /// methods — i.e. everything except all-unit enums (plain C# `enum` types
     /// don't need instance helpers).
     fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        if let ContainerFormat::Enum(variants, _, _) = ctx.container.format
-            && is_unit_enum(variants)
-        {
-            return false;
-        }
-        true
+        !Shape::of_container(ctx.container.format).all_unit()
     }
 
     /// Emits `JsonSerialize` and `JsonDeserialize` convenience methods.
@@ -265,12 +261,6 @@ fn write_json_helpers(
 /// The name of the converter generated for the type `name`.
 fn converter_name(name: &str) -> String {
     format!("{}JsonConverter", name.to_upper_camel_case())
-}
-
-fn is_unit_enum(variants: &BTreeMap<u32, Named<VariantFormat>>) -> bool {
-    variants
-        .values()
-        .all(|v| matches!(v.value, VariantFormat::Unit))
 }
 
 /// The full CLR name of the runtime class that holds the JSON converters, such as
@@ -592,8 +582,10 @@ impl<'a> Converter<'a> {
 
     /// Rust writes a tuple struct as an array.
     fn write_tuple_struct(&self, w: &mut dyn IndentWrite, formats: &[Format]) -> io::Result<()> {
-        let properties = (0..formats.len())
-            .map(|i| naming::property_name(self.name, &format!("field{i}")))
+        let properties = Shape::Tuple(formats)
+            .member_refs()
+            .into_iter()
+            .map(|(member, _)| naming::property_name(self.name, &member))
             .collect::<Vec<_>>();
         Self::method(w, &self.read_signature("Read"), |w| {
             self.read_elements(w, 0, formats.len(), self.name)?;
@@ -767,7 +759,7 @@ impl<'a> Converter<'a> {
         variants: &BTreeMap<u32, Named<VariantFormat>>,
         tagging: &EnumTagging,
     ) -> io::Result<()> {
-        let unit_enum = is_unit_enum(variants);
+        let unit_enum = Shape::Enum(variants).all_unit();
         let ty = &self.type_name;
         // The first converter field of each variant's payload.
         let mut firsts = Vec::with_capacity(variants.len());

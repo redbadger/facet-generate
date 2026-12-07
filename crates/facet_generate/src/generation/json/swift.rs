@@ -44,8 +44,6 @@
 //! tuple structs and every enum always get hand-written coding, since Swift's
 //! own shapes for them differ from Rust's.
 
-#![allow(clippy::too_many_lines)]
-
 use std::collections::BTreeMap;
 use std::io;
 
@@ -57,6 +55,7 @@ use crate::generation::{
     indent::{IndentWrite, Newlines, with_block},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
     swift::{Swift, case_name, field_name, naming, render_type, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
@@ -453,61 +452,75 @@ fn write_encode(
                 Ok(())
             })
         }
-        Format::Map { key, value } => {
-            let map_key = map_key(key, names);
-            if let MapKey::Unsupported(key) = map_key {
-                return writeln!(
-                    w,
-                    "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
-                    names.encoding_error,
-                    slot.coding_path(),
-                    string_literal(&format!(
-                        "A JSON object key cannot be a {}",
-                        names.render(key)
-                    )),
-                );
-            }
-            let nested = format!("nested{depth}");
-            let key_var = format!("key{depth}");
-            let value_var = if matches!(unwrap_single(value), Format::Unit) {
-                "_".to_string()
-            } else {
-                format!("value{depth}")
-            };
-            write!(w, "do ")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(w, "var {nested} = {}", slot.nested_keyed(JSON_KEY))?;
-                write!(w, "for ({key_var}, {value_var}) in {expr} ")?;
-                with_block(w, Newlines::BOTH, |w| {
-                    let key_expr = match map_key {
-                        MapKey::Str => format!("{JSON_KEY}({key_var})"),
-                        MapKey::Coded(_) => {
-                            format!("{JSON_KEY}(try Serde.jsonMapKey({key_var}))")
-                        }
-                        MapKey::Adapted(adapter) => format!(
-                            "{JSON_KEY}(try Serde.jsonMapKey({}))",
-                            adapt(key, adapter, &key_var)
-                        ),
-                        MapKey::Unsupported(_) => unreachable!("handled above"),
-                    };
-                    let object_key = format!("objectKey{depth}");
-                    writeln!(w, "let {object_key} = {key_expr}")?;
-                    write_encode(
-                        w,
-                        value,
-                        &value_var,
-                        Slot::Keyed {
-                            container: &nested,
-                            key: &object_key,
-                        },
-                        depth + 1,
-                        names,
-                    )
-                })
-            })
-        }
+        Format::Map { .. } => write_map_encode(w, format, expr, slot, depth, names),
         _ => unreachable!("native and adapted formats are handled above"),
     }
+}
+
+/// Writes statements encoding `expr`, a value of the map `format`, into
+/// `slot` as an object.
+fn write_map_encode(
+    w: &mut dyn IndentWrite,
+    format: &Format,
+    expr: &str,
+    slot: Slot,
+    depth: usize,
+    names: &Names,
+) -> io::Result<()> {
+    let Format::Map { key, value } = format else {
+        unreachable!("only a map is encoded as a map")
+    };
+    let map_key = map_key(key, names);
+    if let MapKey::Unsupported(key) = map_key {
+        return writeln!(
+            w,
+            "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
+            names.encoding_error,
+            slot.coding_path(),
+            string_literal(&format!(
+                "A JSON object key cannot be a {}",
+                names.render(key)
+            )),
+        );
+    }
+    let nested = format!("nested{depth}");
+    let key_var = format!("key{depth}");
+    let value_var = if matches!(unwrap_single(value), Format::Unit) {
+        "_".to_string()
+    } else {
+        format!("value{depth}")
+    };
+    write!(w, "do ")?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "var {nested} = {}", slot.nested_keyed(JSON_KEY))?;
+        write!(w, "for ({key_var}, {value_var}) in {expr} ")?;
+        with_block(w, Newlines::BOTH, |w| {
+            let key_expr = match map_key {
+                MapKey::Str => format!("{JSON_KEY}({key_var})"),
+                MapKey::Coded(_) => {
+                    format!("{JSON_KEY}(try Serde.jsonMapKey({key_var}))")
+                }
+                MapKey::Adapted(adapter) => format!(
+                    "{JSON_KEY}(try Serde.jsonMapKey({}))",
+                    adapt(key, adapter, &key_var)
+                ),
+                MapKey::Unsupported(_) => unreachable!("handled above"),
+            };
+            let object_key = format!("objectKey{depth}");
+            writeln!(w, "let {object_key} = {key_expr}")?;
+            write_encode(
+                w,
+                value,
+                &value_var,
+                Slot::Keyed {
+                    container: &nested,
+                    key: &object_key,
+                },
+                depth + 1,
+                names,
+            )
+        })
+    })
 }
 
 /// Writes a statement encoding the `Encodable` value `expr` into `slot`.
@@ -574,22 +587,7 @@ fn write_decode(
     let ty = names.render(format);
     write_closure(w, &ty, |w| match format {
         Format::Option(inner) => {
-            match slot {
-                Slot::Keyed { container, key } => writeln!(
-                    w,
-                    "guard {container}.contains({key}), try !{container}.decodeNil(forKey: {key}) else {{ return nil }}"
-                )?,
-                Slot::Unkeyed(container) => {
-                    writeln!(
-                        w,
-                        "guard try !{container}.decodeNil() else {{ return nil }}"
-                    )?;
-                }
-                Slot::Whole(coder) => writeln!(
-                    w,
-                    "guard try !{coder}.singleValueContainer().decodeNil() else {{ return nil }}"
-                )?,
-            }
+            write_decode_nil_guard(w, slot)?;
             write!(w, "return ")?;
             write_decode(w, inner, slot, depth + 1, names)?;
             writeln!(w)
@@ -737,6 +735,25 @@ fn write_map_decode(
     writeln!(w, "return {result}")
 }
 
+/// Writes a statement that returns `nil` from the closure when `slot` holds
+/// `null`. A keyed slot also returns `nil` when its key is missing.
+fn write_decode_nil_guard(w: &mut dyn IndentWrite, slot: Slot) -> io::Result<()> {
+    match slot {
+        Slot::Keyed { container, key } => writeln!(
+            w,
+            "guard {container}.contains({key}), try !{container}.decodeNil(forKey: {key}) else {{ return nil }}"
+        ),
+        Slot::Unkeyed(container) => writeln!(
+            w,
+            "guard try !{container}.decodeNil() else {{ return nil }}"
+        ),
+        Slot::Whole(coder) => writeln!(
+            w,
+            "guard try !{coder}.singleValueContainer().decodeNil() else {{ return nil }}"
+        ),
+    }
+}
+
 /// Writes an expression decoding a `Decodable` value of type `ty` from `slot`.
 fn write_decode_value(w: &mut dyn IndentWrite, ty: &str, slot: Slot) -> io::Result<()> {
     match slot {
@@ -868,8 +885,8 @@ fn write_tuple_struct(
         // With no elements to read, the container is never mutated.
         let keyword = if formats.is_empty() { "let" } else { "var" };
         writeln!(w, "{keyword} container = try decoder.unkeyedContainer()")?;
-        for (i, format) in formats.iter().enumerate() {
-            write!(w, "self.field{i} = ")?;
+        for (member, format) in Shape::Tuple(formats).member_refs() {
+            write!(w, "self.{} = ", field_name(&member))?;
             write_decode(w, format, Slot::Unkeyed("container"), 0, names)?;
             writeln!(w)?;
         }
@@ -882,11 +899,11 @@ fn write_tuple_struct(
             "var container ="
         };
         writeln!(w, "{keyword} encoder.unkeyedContainer()")?;
-        for (i, format) in formats.iter().enumerate() {
+        for (member, format) in Shape::Tuple(formats).member_refs() {
             write_encode(
                 w,
                 format,
-                &format!("self.field{i}"),
+                &format!("self.{}", field_name(&member)),
                 Slot::Unkeyed("container"),
                 0,
                 names,
@@ -1183,25 +1200,21 @@ fn write_external_enum(
                 names.string
             )?;
             with_block(w, Newlines::BOTH, |w| {
-                write!(w, "switch name ")?;
-                with_block(w, Newlines::BOTH, |w| {
-                    w.unindent();
+                with_switch(w, "name", |w| {
                     for variant in &units {
-                        writeln!(w, "case {}:", string_literal(&variant.name))?;
-                        w.indent();
-                        writeln!(w, "self = .{}", case_name(&variant.name))?;
-                        w.unindent();
+                        case(
+                            w,
+                            &format!("case {}:", string_literal(&variant.name)),
+                            |w| writeln!(w, "self = .{}", case_name(&variant.name)),
+                        )?;
                     }
-                    writeln!(w, "default:")?;
-                    w.indent();
-                    writeln!(
-                        w,
-                        r#"throw {}.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for {name}")"#,
-                        names.decoding_error,
-                    )?;
-                    w.unindent();
-                    w.indent();
-                    Ok(())
+                    case(w, "default:", |w| {
+                        writeln!(
+                            w,
+                            r#"throw {}.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for {name}")"#,
+                            names.decoding_error,
+                        )
+                    })
                 })?;
                 writeln!(w, "return")
             })?;
@@ -1222,42 +1235,33 @@ fn write_external_enum(
                 string_literal(&format!("Expected exactly one variant of {name}")),
             )
         })?;
-        write!(w, "switch key ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "key", |w| {
             for variant in variants {
-                let case = case_name(&variant.name);
-                let key = format!(".{case}");
-                writeln!(w, "case .{case}:")?;
-                w.indent();
-                write_payload_decode(w, name, variant, "container", &key, names)?;
-                w.unindent();
+                let key = format!(".{}", case_name(&variant.name));
+                case(w, &format!("case {key}:"), |w| {
+                    write_payload_decode(w, name, variant, "container", &key, names)
+                })?;
             }
-            w.indent();
             Ok(())
         })
     })?;
     write_encode_to(w, names, |w| {
-        write!(w, "switch self ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "self", |w| {
             for variant in variants {
-                writeln!(w, "{}", case_pattern(variant))?;
-                w.indent();
-                if let VariantFormat::Unit = variant.value {
-                    writeln!(w, "var container = encoder.singleValueContainer()")?;
-                    writeln!(w, "try container.encode({})", string_literal(&variant.name))?;
-                } else {
-                    writeln!(
-                        w,
-                        "var container = encoder.container(keyedBy: CodingKeys.self)"
-                    )?;
-                    let key = format!(".{}", case_name(&variant.name));
-                    write_payload_encode(w, variant, "container", &key, names)?;
-                }
-                w.unindent();
+                case(w, &case_pattern(variant), |w| {
+                    if let VariantFormat::Unit = variant.value {
+                        writeln!(w, "var container = encoder.singleValueContainer()")?;
+                        writeln!(w, "try container.encode({})", string_literal(&variant.name))
+                    } else {
+                        writeln!(
+                            w,
+                            "var container = encoder.container(keyedBy: CodingKeys.self)"
+                        )?;
+                        let key = format!(".{}", case_name(&variant.name));
+                        write_payload_encode(w, variant, "container", &key, names)
+                    }
+                })?;
             }
-            w.indent();
             Ok(())
         })
     })
@@ -1410,6 +1414,34 @@ fn write_struct_variant_fields_encode(
     Ok(())
 }
 
+/// Writes `switch subject { … }`, with `body` writing the cases.
+/// Swift style puts each case label at the indent of `switch`.
+fn with_switch<F>(w: &mut dyn IndentWrite, subject: &str, body: F) -> io::Result<()>
+where
+    F: FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
+{
+    write!(w, "switch {subject} ")?;
+    with_block(w, Newlines::BOTH, |w| {
+        w.unindent();
+        body(w)?;
+        w.indent();
+        Ok(())
+    })
+}
+
+/// Writes the case label `label`, such as `case .name:` or `default:`, and
+/// then the statements that `body` writes, one level in.
+fn case<F>(w: &mut dyn IndentWrite, label: &str, body: F) -> io::Result<()>
+where
+    F: FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
+{
+    writeln!(w, "{label}")?;
+    w.indent();
+    body(w)?;
+    w.unindent();
+    Ok(())
+}
+
 /// Writes the `default:` case of a switch over a decoded tag.
 fn write_unknown_tag(
     w: &mut dyn IndentWrite,
@@ -1418,15 +1450,13 @@ fn write_unknown_tag(
     container: &str,
     names: &Names,
 ) -> io::Result<()> {
-    writeln!(w, "default:")?;
-    w.indent();
-    writeln!(
-        w,
-        r#"throw {}.dataCorruptedError(forKey: {tag_key}, in: {container}, debugDescription: "Unknown variant \(tag) for {name}")"#,
-        names.decoding_error,
-    )?;
-    w.unindent();
-    Ok(())
+    case(w, "default:", |w| {
+        writeln!(
+            w,
+            r#"throw {}.dataCorruptedError(forKey: {tag_key}, in: {container}, debugDescription: "Unknown variant \(tag) for {name}")"#,
+            names.decoding_error,
+        )
+    })
 }
 
 /// Whether a newtype variant's payload can share an internally tagged object
@@ -1459,125 +1489,133 @@ fn write_internal_enum(
             "let tag = try tagContainer.decode({}.self, forKey: {tag_key})",
             names.string
         )?;
-        write!(w, "switch tag ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "tag", |w| {
             for variant in variants {
-                writeln!(w, "case {}:", string_literal(&variant.name))?;
-                w.indent();
-                match &variant.value {
-                    VariantFormat::Variable(_) => {
-                        unreachable!("placeholders should not get this far")
-                    }
-                    VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name))?,
-                    // The tag is not an entry of a map payload.
-                    VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
-                        write_construct(w, variant, |w, _, format| {
-                            write_closure(w, &names.render(format), |w| {
-                                write_map_decode(
-                                    w,
-                                    format,
-                                    Slot::Whole("decoder"),
-                                    0,
-                                    Some(tag),
-                                    names,
-                                )
-                            })
-                        })?;
-                    }
-                    // The tag is not a field or an entry of a named payload.
-                    VariantFormat::NewType(format) if is_object_like(format, names) => {
-                        write_construct(w, variant, |w, _, format| {
-                            write!(
-                                w,
-                                "try {}(from: Serde.jsonUntagged(decoder, tag: {}))",
-                                names.render(format),
-                                string_literal(tag)
-                            )
-                        })?;
-                    }
-                    VariantFormat::NewType(_) | VariantFormat::Tuple(_) => writeln!(
-                        w,
-                        "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
-                        names.decoding_error,
-                        string_literal(&unsupported_internal(name, &variant.name)),
-                    )?,
-                    VariantFormat::Struct(fields) => {
-                        let keys = variant_keys_type(variant, fields);
-                        if !fields.is_empty() {
-                            writeln!(
-                                w,
-                                "let nested = try decoder.container(keyedBy: {keys}.self)"
-                            )?;
-                        }
-                        write_struct_variant_construct(w, variant, fields, "nested", names)?;
-                    }
-                }
-                w.unindent();
+                case(
+                    w,
+                    &format!("case {}:", string_literal(&variant.name)),
+                    |w| write_internal_variant_decode(w, name, variant, tag, &tag_key, names),
+                )?;
             }
-            write_unknown_tag(w, name, &tag_key, "tagContainer", names)?;
-            w.indent();
-            Ok(())
+            write_unknown_tag(w, name, &tag_key, "tagContainer", names)
         })
     })?;
     write_encode_to(w, names, |w| {
-        write!(w, "switch self ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "self", |w| {
             for variant in variants {
                 let unsupported = match &variant.value {
                     VariantFormat::NewType(format) => !is_object_like(format, names),
                     VariantFormat::Tuple(_) => true,
                     _ => false,
                 };
-                if unsupported {
-                    writeln!(w, "case .{}:", case_name(&variant.name))?;
+                let label = if unsupported {
+                    format!("case .{}:", case_name(&variant.name))
                 } else {
-                    writeln!(w, "{}", case_pattern(variant))?;
-                }
-                w.indent();
-                match &variant.value {
-                    VariantFormat::Variable(_) => {
-                        unreachable!("placeholders should not get this far")
-                    }
-                    VariantFormat::NewType(format) if !is_object_like(format, names) => {
-                        write_unsupported_internal_encode(w, name, variant, names)?;
-                    }
-                    VariantFormat::Tuple(_) => {
-                        write_unsupported_internal_encode(w, name, variant, names)?;
-                    }
-                    format => {
-                        writeln!(
-                            w,
-                            "var tagContainer = encoder.container(keyedBy: {JSON_KEY}.self)"
-                        )?;
-                        writeln!(
-                            w,
-                            "try tagContainer.encode({}, forKey: {tag_key})",
-                            string_literal(&variant.name)
-                        )?;
-                        match format {
-                            VariantFormat::NewType(format) => {
-                                write_internal_payload_encode(w, format, names)?;
-                            }
-                            VariantFormat::Struct(fields) if !fields.is_empty() => {
-                                writeln!(
-                                    w,
-                                    "var nested = encoder.container(keyedBy: {}.self)",
-                                    variant_keys(variant)
-                                )?;
-                                write_struct_variant_fields_encode(w, fields, "nested", names)?;
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                w.unindent();
+                    case_pattern(variant)
+                };
+                case(w, &label, |w| {
+                    write_internal_variant_encode(w, name, variant, &tag_key, names)
+                })?;
             }
-            w.indent();
             Ok(())
         })
     })
+}
+
+/// Writes statements decoding an internally tagged variant from `decoder`,
+/// and assigning the variant to `self`. The tag `tag` is already read from
+/// `tagContainer` under `tag_key`. `name` is the name of the enum, for error
+/// messages.
+fn write_internal_variant_decode(
+    w: &mut dyn IndentWrite,
+    name: &str,
+    variant: &Named<VariantFormat>,
+    tag: &str,
+    tag_key: &str,
+    names: &Names,
+) -> io::Result<()> {
+    match &variant.value {
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+        VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
+        // The tag is not an entry of a map payload.
+        VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
+            write_construct(w, variant, |w, _, format| {
+                write_closure(w, &names.render(format), |w| {
+                    write_map_decode(w, format, Slot::Whole("decoder"), 0, Some(tag), names)
+                })
+            })
+        }
+        // The tag is not a field or an entry of a named payload.
+        VariantFormat::NewType(format) if is_object_like(format, names) => {
+            write_construct(w, variant, |w, _, format| {
+                write!(
+                    w,
+                    "try {}(from: Serde.jsonUntagged(decoder, tag: {}))",
+                    names.render(format),
+                    string_literal(tag)
+                )
+            })
+        }
+        VariantFormat::NewType(_) | VariantFormat::Tuple(_) => writeln!(
+            w,
+            "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
+            names.decoding_error,
+            string_literal(&unsupported_internal(name, &variant.name)),
+        ),
+        VariantFormat::Struct(fields) => {
+            let keys = variant_keys_type(variant, fields);
+            if !fields.is_empty() {
+                writeln!(
+                    w,
+                    "let nested = try decoder.container(keyedBy: {keys}.self)"
+                )?;
+            }
+            write_struct_variant_construct(w, variant, fields, "nested", names)
+        }
+    }
+}
+
+/// Writes statements encoding an internally tagged variant, with its payloads
+/// bound, into `encoder`: the tag under `tag_key`, and then the payload in the
+/// same object. A payload that is not written as an object throws instead.
+/// `name` is the name of the enum, for error messages.
+fn write_internal_variant_encode(
+    w: &mut dyn IndentWrite,
+    name: &str,
+    variant: &Named<VariantFormat>,
+    tag_key: &str,
+    names: &Names,
+) -> io::Result<()> {
+    match &variant.value {
+        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+        VariantFormat::NewType(format) if !is_object_like(format, names) => {
+            write_unsupported_internal_encode(w, name, variant, names)
+        }
+        VariantFormat::Tuple(_) => write_unsupported_internal_encode(w, name, variant, names),
+        format => {
+            writeln!(
+                w,
+                "var tagContainer = encoder.container(keyedBy: {JSON_KEY}.self)"
+            )?;
+            writeln!(
+                w,
+                "try tagContainer.encode({}, forKey: {tag_key})",
+                string_literal(&variant.name)
+            )?;
+            match format {
+                VariantFormat::NewType(format) => write_internal_payload_encode(w, format, names),
+                VariantFormat::Struct(fields) if !fields.is_empty() => {
+                    writeln!(
+                        w,
+                        "var nested = encoder.container(keyedBy: {}.self)",
+                        variant_keys(variant)
+                    )?;
+                    write_struct_variant_fields_encode(w, fields, "nested", names)
+                }
+                _ => Ok(()),
+            }
+        }
+    }
 }
 
 /// Writes the payload `payload0` of an internally tagged newtype variant into
@@ -1600,22 +1638,17 @@ fn write_internal_payload_encode(
     if let Some(units) = units {
         // A newtype struct holds the enum in its `value` property.
         let value = format!("payload0{}", ".value".repeat(units.newtypes));
-        write!(w, "switch {value} ")?;
-        return with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        return with_switch(w, &value, |w| {
             for unit in &units.names {
-                writeln!(w, "case .{}:", case_name(unit))?;
-                w.indent();
-                writeln!(w, "try tagContainer.encodeNil(forKey: {})", json_key(unit))?;
-                w.unindent();
+                case(w, &format!("case .{}:", case_name(unit)), |w| {
+                    writeln!(w, "try tagContainer.encodeNil(forKey: {})", json_key(unit))
+                })?;
             }
             if !units.all_unit {
-                writeln!(w, "default:")?;
-                w.indent();
-                writeln!(w, "try payload0.encode(to: encoder)")?;
-                w.unindent();
+                case(w, "default:", |w| {
+                    writeln!(w, "try payload0.encode(to: encoder)")
+                })?;
             }
-            w.indent();
             Ok(())
         });
     }
@@ -1665,40 +1698,33 @@ fn write_adjacent_enum(
             "let tag = try container.decode({}.self, forKey: {tag_key})",
             names.string
         )?;
-        write!(w, "switch tag ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "tag", |w| {
             for variant in variants {
-                writeln!(w, "case {}:", string_literal(&variant.name))?;
-                w.indent();
-                write_payload_decode(w, name, variant, "container", &content_key, names)?;
-                w.unindent();
+                case(
+                    w,
+                    &format!("case {}:", string_literal(&variant.name)),
+                    |w| write_payload_decode(w, name, variant, "container", &content_key, names),
+                )?;
             }
-            write_unknown_tag(w, name, &tag_key, "container", names)?;
-            w.indent();
-            Ok(())
+            write_unknown_tag(w, name, &tag_key, "container", names)
         })
     })?;
     write_encode_to(w, names, |w| {
-        write!(w, "switch self ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        with_switch(w, "self", |w| {
             for variant in variants {
-                writeln!(w, "{}", case_pattern(variant))?;
-                w.indent();
-                writeln!(
-                    w,
-                    "var container = encoder.container(keyedBy: {JSON_KEY}.self)"
-                )?;
-                writeln!(
-                    w,
-                    "try container.encode({}, forKey: {tag_key})",
-                    string_literal(&variant.name)
-                )?;
-                write_payload_encode(w, variant, "container", &content_key, names)?;
-                w.unindent();
+                case(w, &case_pattern(variant), |w| {
+                    writeln!(
+                        w,
+                        "var container = encoder.container(keyedBy: {JSON_KEY}.self)"
+                    )?;
+                    writeln!(
+                        w,
+                        "try container.encode({}, forKey: {tag_key})",
+                        string_literal(&variant.name)
+                    )?;
+                    write_payload_encode(w, variant, "container", &content_key, names)
+                })?;
             }
-            w.indent();
             Ok(())
         })
     })

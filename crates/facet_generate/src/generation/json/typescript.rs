@@ -46,6 +46,7 @@ use crate::generation::{
     CodeGeneratorConfig, SERDE_NAMESPACE,
     indent::{IndentWrite, IndentedWriter, Newlines, with_block},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
     typescript::{TypeScript, naming, render_type, tag_field_name},
 };
 use crate::reflection::format::{
@@ -383,10 +384,10 @@ impl Codec<'_> {
             }
             ContainerFormat::TupleStruct(formats, _) => {
                 let array = self.write_json_array(
-                    formats
-                        .iter()
-                        .enumerate()
-                        .map(|(i, f)| (f, format!("value.field{i}"))),
+                    Shape::Tuple(formats)
+                        .member_refs()
+                        .into_iter()
+                        .map(|(member, f)| (f, format!("value.{member}"))),
                     0,
                 );
                 writeln!(w, "return {array};")
@@ -614,13 +615,11 @@ impl Codec<'_> {
         tagging: &EnumTagging,
     ) -> io::Result<()> {
         let vname = variant.name.as_str();
-        // The TypeScript value holding the variant's content, and the
-        // elements of a tuple variant.
-        let (holder, element): (String, fn(&str, usize) -> String) = match tagging {
-            EnumTagging::Adjacent { content, .. } => {
-                (naming::member("value", content), |h, i| format!("{h}[{i}]"))
-            }
-            _ => ("value".to_string(), |h, i| format!("{h}.field{i}")),
+        // The TypeScript value holding the variant's content. An adjacently
+        // tagged tuple variant holds its elements in an array.
+        let (holder, adjacent) = match tagging {
+            EnumTagging::Adjacent { content, .. } => (naming::member("value", content), true),
+            _ => ("value".to_string(), false),
         };
         let content = match &variant.value {
             VariantFormat::Unit => None,
@@ -641,10 +640,18 @@ impl Codec<'_> {
             }),
             VariantFormat::Tuple(formats) => Some(
                 self.write_json_array(
-                    formats
-                        .iter()
+                    Shape::Tuple(formats)
+                        .member_refs()
+                        .into_iter()
                         .enumerate()
-                        .map(|(i, f)| (f, element(&holder, i))),
+                        .map(|(i, (member, f))| {
+                            let element = if adjacent {
+                                format!("{holder}[{i}]")
+                            } else {
+                                format!("{holder}.{member}")
+                            };
+                            (f, element)
+                        }),
                     0,
                 ),
             ),
@@ -741,8 +748,11 @@ impl Codec<'_> {
                 }
                 with_block(w, Newlines::BOTH, |w| {
                     writeln!(w, "const items = {items};")?;
-                    let fields: Vec<String> = (0..formats.len())
-                        .map(|i| format!("field{i}: items[{i}]"))
+                    let fields: Vec<String> = Shape::Tuple(formats)
+                        .member_refs()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (member, _))| format!("{member}: items[{i}]"))
                         .collect();
                     writeln!(w, "return {{ {tag_entry}, {} }};", fields.join(", "))
                 })
