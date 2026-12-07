@@ -416,6 +416,53 @@ fn test_that_typescript_json_code_type_checks() {
     }
 }
 
+/// A tag or content name that is not an identifier type-checks, in the union
+/// type, the constructors and the match function (#379). The emitter wrote
+/// these names bare, so `{ my-tag: "Unit" }` did not parse
+/// (`SyntaxError: Expected '{', got 'Adjacent'`).
+#[test]
+fn test_that_typescript_code_with_non_identifier_tag_and_content_names_type_checks() {
+    #[derive(Facet)]
+    struct Point {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[facet(tag = "my-tag", content = "my-content")]
+    #[allow(unused)]
+    enum Adjacent {
+        Unit,
+        NewType(u16),
+        Tuple(u8, String),
+        Struct {
+            name: String,
+        },
+        /// A documented variant.
+        Documented {
+            /// A documented field.
+            x: i32,
+        },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[facet(tag = "my-tag")]
+    #[allow(unused)]
+    enum Internal {
+        Unit,
+        Wrapped(Point),
+        Struct {
+            name: String,
+        },
+        /// A documented variant.
+        Documented(Point),
+    }
+
+    let registry = facet_generate::reflect!(Adjacent, Internal).unwrap();
+    assert_json_modules_type_check(&registry);
+}
+
 /// A ROOT type holding one in the namespace `serde`, whose module is
 /// `serde.ts`, beside the JSON runtime in `serde/`.
 fn serde_namespace_registry() -> facet_generate::Registry {
