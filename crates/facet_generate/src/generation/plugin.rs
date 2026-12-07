@@ -272,11 +272,9 @@ pub struct VariantInfo<'a> {
 /// object) rather than a generic `W: IndentWrite`, which preserves object
 /// safety. Plugins can call
 /// [`indent()`](IndentWrite::indent) / [`unindent()`](IndentWrite::unindent)
-/// and all [`Write`](io::Write) methods on this object. For `{ }` block
-/// scoping, use the free function
-/// [`with_block()`](super::indent::with_block) (the RAII
-/// [`block()`](IndentWrite::block) helper requires `Self: Sized` and is
-/// therefore unavailable on `dyn IndentWrite`).
+/// and all [`Write`](io::Write) methods on this object. To write a `{ }`
+/// block, use the functions in the [`indent`](super::indent) module, such as
+/// [`block`](super::indent::block). They take a `dyn IndentWrite`.
 ///
 /// # Names and formats from outside `EmitContext`
 ///

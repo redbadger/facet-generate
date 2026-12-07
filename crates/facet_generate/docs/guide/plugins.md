@@ -119,8 +119,11 @@ The type and field hooks receive an [`EmitContext`](crate::generation::plugin::E
 
 The writer the body hooks receive is a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite), already indented to the right level.
-Use `writeln!`, `indent()` and `unindent()` on it, or
-[`with_block`](crate::generation::indent::with_block) to write a `{ }` block.
+Use `writeln!` on it. To write a `{ }` block or an indented body, use the functions in the
+[`indent`](crate::generation::indent) module, such as
+[`block`](crate::generation::indent::block) and
+[`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
+the indentation after it.
 
 ### Module hooks
 
@@ -520,7 +523,7 @@ use facet::Facet;
 use facet_generate::{
     generation::{
         CodeGeneratorConfig,
-        indent::IndentWrite,
+        indent::{self, IndentWrite},
         kotlin::{Kotlin, KotlinCodeGenerator},
         plugin::{EmitContext, EmitterPlugin},
         typescript::{TypeScript, TypeScriptCodeGenerator},
@@ -560,11 +563,10 @@ impl EmitterPlugin<Kotlin> for TypeNamePlugin {
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if Self::applies(ctx) {
-            writeln!(w, "companion object {{")?;
-            w.indent();
-            writeln!(w, r#"const val TYPE_NAME = "{}""#, ctx.name())?;
-            w.unindent();
-            writeln!(w, "}}")?;
+            write!(w, "companion object ")?;
+            indent::block(w, |w| {
+                writeln!(w, r#"const val TYPE_NAME = "{}""#, ctx.name())
+            })?;
         }
         Ok(())
     }
