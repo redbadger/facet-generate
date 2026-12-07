@@ -5,7 +5,7 @@
 
 pub mod common;
 
-use crate::common::Tree;
+use crate::common::{SwiftSerdeData, Tree, get_swift_registry};
 
 use facet::Facet;
 use facet_generate as fg;
@@ -24,112 +24,6 @@ use facet_generate::{
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs::File, io::Write, process::Command, sync::Arc};
 use tempfile::{TempDir, tempdir};
-
-// ---------------------------------------------------------------------------
-// Swift-compatible test fixture
-//
-// `common::SerdeData` includes `ComplexMap(BTreeMap<([u32; 2], [u8; 4]), ()>)`
-// whose key is a native tuple — valid in Rust but not representable as a
-// Swift `Dictionary` key (native tuples do not conform to `Hashable`).
-// The types below cover the same surface area without that variant.
-// ---------------------------------------------------------------------------
-
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq)]
-#[repr(C)]
-#[allow(dead_code)]
-pub enum SwiftSerdeData {
-    PrimitiveTypes(SwiftPrimitiveTypes),
-    OtherTypes(SwiftOtherTypes),
-    UnitVariant,
-    NewTypeVariant(String),
-    TupleVariant(u32, u64),
-    StructVariant {
-        f0: SwiftUnitStruct,
-        f1: SwiftNewTypeStruct,
-        f2: SwiftTupleStruct,
-        f3: SwiftStruct,
-    },
-    ListWithMutualRecursion(SwiftList<Box<Self>>),
-    TreeWithMutualRecursion(Tree<Box<Self>>),
-    TupleArray([u32; 3]),
-    UnitVector(Vec<()>),
-    SimpleList(SwiftSimpleList),
-    EmptyStructVariant {},
-}
-
-#[allow(dead_code, clippy::struct_field_names)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq)]
-pub struct SwiftPrimitiveTypes {
-    f_bool: bool,
-    f_u8: u8,
-    f_u16: u16,
-    f_u32: u32,
-    f_u64: u64,
-    f_u128: u128,
-    f_i8: i8,
-    f_i16: i16,
-    f_i32: i32,
-    f_i64: i64,
-    f_i128: i128,
-    f_f32: Option<f32>,
-    f_f64: Option<f64>,
-    f_char: Option<char>,
-}
-
-#[allow(dead_code, clippy::struct_field_names)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftOtherTypes {
-    f_string: String,
-    #[facet(fg::bytes)]
-    f_bytes: Vec<u8>,
-    f_option: Option<SwiftStruct>,
-    f_unit: (),
-    f_seq: Vec<SwiftStruct>,
-    f_opt_seq: Option<Vec<i32>>,
-    f_tuple: (u8, u16),
-    f_stringmap: BTreeMap<String, u32>,
-    f_nested_seq: Vec<Vec<SwiftStruct>>,
-}
-
-#[allow(dead_code)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftUnitStruct;
-
-#[allow(dead_code)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftNewTypeStruct(u64);
-
-#[allow(dead_code)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftTupleStruct(u32, u64);
-
-#[allow(dead_code)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftStruct {
-    x: u32,
-    y: u64,
-}
-
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[repr(C)]
-#[allow(dead_code)]
-pub enum SwiftList<T> {
-    Empty,
-    Node(T, Box<Self>),
-}
-
-#[allow(dead_code)]
-#[derive(Facet, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct SwiftSimpleList(pub Option<Box<Self>>);
-
-/// Registry used for Swift compilation tests.
-///
-/// Excludes `ComplexMap(BTreeMap<([u32; 2], [u8; 4]), ()>)` from the common
-/// `SerdeData` fixture because native Swift tuples are not `Hashable` and
-/// cannot be used as `Dictionary` keys.
-fn get_swift_registry() -> Registry {
-    reflect!(SwiftSerdeData).unwrap()
-}
 
 #[derive(Serialize, Deserialize)]
 struct Test {
