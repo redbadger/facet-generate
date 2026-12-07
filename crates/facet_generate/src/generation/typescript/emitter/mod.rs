@@ -883,6 +883,11 @@ fn write_match_function<W: IndentWrite>(
     })?;
     writeln!(w, "}}): R {{")?;
     indent::indent(w, |w| {
+        if variants.is_empty() {
+            // The type is `never`, so no value reaches this line, and it has
+            // no tag to read (#383).
+            return writeln!(w, "return value;");
+        }
         writeln!(
             w,
             r#"return cases[{} as {name}["{tag_field}"]](value as never);"#,
@@ -909,6 +914,10 @@ fn output_enum_container<W: IndentWrite>(
 
     // 1. Union type alias
     write!(w, "export type {name} =")?;
+    if variants.is_empty() {
+        // An enum with no variants left has no values (#383).
+        write!(w, " never")?;
+    }
     for variant in variants.values() {
         writeln!(w)?;
         if variant_has_doc(variant) {

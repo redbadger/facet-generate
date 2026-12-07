@@ -622,8 +622,10 @@ fn test_that_typescript_code_with_one_element_tuples_type_checks() {
 /// 'Vacant'`). With `never` in its place, `matchVacant` still read
 /// `value.kind` of a `never` (`TS2339 [ERROR]: Property 'kind' does not exist
 /// on type 'never'.`, `TS2349 [ERROR]: This expression is not callable.`).
+/// With Bincode, `Optional<never>` is `null`, so `serializeOption` gave
+/// `serializeVacant` a `null` (`TS2345 [ERROR]: Argument of type 'null' is
+/// not assignable to parameter of type 'never'.`).
 #[test]
-#[ignore = "#383"]
 fn test_that_typescript_code_with_an_enum_with_only_skipped_variants_type_checks() {
     #[derive(Facet)]
     #[repr(C)]
