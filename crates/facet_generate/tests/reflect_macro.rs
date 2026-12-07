@@ -22,3 +22,28 @@ mod caller {
         assert_eq!(registry.len(), 1);
     }
 }
+
+mod types {
+    use facet::Facet;
+    use facet_generate::reflect;
+
+    mod shapes {
+        #[derive(facet::Facet)]
+        pub struct Circle {
+            pub radius: f64,
+        }
+    }
+
+    #[derive(Facet)]
+    struct Labelled<T> {
+        label: String,
+        value: T,
+    }
+
+    #[test]
+    fn reflect_takes_paths_generics_and_a_trailing_comma() {
+        let registry = reflect!(shapes::Circle, Labelled<u32>,).unwrap();
+        let names: Vec<_> = registry.keys().map(|key| key.name.as_str()).collect();
+        assert_eq!(names, ["Circle", "Labelled"]);
+    }
+}

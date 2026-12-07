@@ -262,16 +262,35 @@ pub(crate) use emit;
 
 /// Reflects one or more types into a [`Registry`], recursively capturing all reachable types.
 ///
-/// This is a convenience wrapper around [`RegistryBuilder`](reflection::RegistryBuilder) —
-/// used directly by the `emit!` macro and available for cases where you need the registry
-/// without code generation.
+/// This is a short form of [`RegistryBuilder`](reflection::RegistryBuilder). Use it when you
+/// need the registry without code generation.
 ///
-/// ```ignore
-/// let registry = reflect!(MyStruct, MyEnum)?;
+/// Each argument is a type. It can be a path or a generic type, and a comma can follow the
+/// last type.
+///
+/// ```rust
+/// use facet::Facet;
+///
+/// mod shapes {
+///     #[derive(facet::Facet)]
+///     pub struct Circle {
+///         pub radius: f64,
+///     }
+/// }
+///
+/// #[derive(Facet)]
+/// struct Labelled<T> {
+///     label: String,
+///     value: T,
+/// }
+///
+/// let registry = facet_generate::reflect!(shapes::Circle, Labelled<u32>,)?;
+/// assert_eq!(registry.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[macro_export]
 macro_rules! reflect {
-    ($($ty:ident),*) => {
+    ($($ty:ty),* $(,)?) => {
         || -> $crate::__anyhow::Result<::std::collections::BTreeMap<$crate::reflection::format::QualifiedTypeName, $crate::reflection::format::ContainerFormat>> {
             let registry = $crate::reflection::RegistryBuilder::new()
                 $(.add_type::<$ty>().map_err(|e| $crate::__anyhow::anyhow!("failed to add type {}: {}", stringify!($ty), e))?)*
