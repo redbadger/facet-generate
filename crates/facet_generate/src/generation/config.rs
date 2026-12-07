@@ -268,6 +268,13 @@ pub enum Error {
 /// declared by the active plugins.
 pub trait SourceInstaller {
     /// Create a module exposing the container types contained in the registry.
+    ///
+    /// This method checks only the one module that it writes. It does not run the checks
+    /// that each installer's `generate` runs before it writes anything. Examples are the
+    /// checks that compare one module with another, the checks of the installer's settings
+    /// (such as the Kotlin `version`), and the check for a cycle between Swift targets. So
+    /// this method can write a module, and a later call can then fail. To check all of the
+    /// registry before anything is written, use the installer's `generate`.
     fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,

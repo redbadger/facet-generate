@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 ### 📝 Documentation
 
 - **TypeScript: the guide says how map keys compare.** A Rust map becomes a JavaScript `Map`, which compares keys with `SameValueZero`. So `get` and `has` find a `string`, `number`, `bigint`, `boolean` or `Uuid` key by value. They find a `Uint8Array`, struct, enum, tuple or array key only by reference. The new "Equality" section of the TypeScript guide shows how to find such an entry by content. A Rust set becomes an array, so it has no lookup by key. The code does not change [#347](https://github.com/redbadger/facet-generate/issues/347)
+- **`SourceInstaller::install_module` says which checks it does not run.** It checks only the module that it writes. The checks that each `generate` runs before it writes anything, such as the checks that compare modules, do not run. The docs now say this and point to `generate` [#313](https://github.com/redbadger/facet-generate/issues/313)
 
 ### ⚙️ Miscellaneous Tasks
 
