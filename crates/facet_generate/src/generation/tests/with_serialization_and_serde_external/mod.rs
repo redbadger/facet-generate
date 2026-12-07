@@ -97,6 +97,7 @@ fn test() {
                 installer.install_serde_runtime().unwrap();
                 installer.install_manifest(package_name).unwrap();
             }
+            TargetLanguage::CSharp => unreachable!(),
         },
     );
 }

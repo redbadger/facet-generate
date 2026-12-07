@@ -51,6 +51,7 @@ fn test_bincode() {
                     .generate(&registry)
                     .unwrap();
             }
+            TargetLanguage::CSharp => unreachable!(),
         },
     );
 }
@@ -92,6 +93,7 @@ fn test_json() {
                     .generate(&registry)
                     .unwrap();
             }
+            TargetLanguage::CSharp => unreachable!(),
         },
     );
 }

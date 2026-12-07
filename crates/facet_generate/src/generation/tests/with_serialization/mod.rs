@@ -62,6 +62,7 @@ fn test1() {
                     .generate(&registry)
                     .unwrap();
             }
+            TargetLanguage::CSharp => unreachable!(),
         },
     );
 }

@@ -15,6 +15,7 @@ pub enum TargetLanguage {
     Kotlin,
     Swift,
     TypeScript,
+    CSharp,
 }
 
 impl Display for TargetLanguage {
@@ -23,6 +24,7 @@ impl Display for TargetLanguage {
             Self::Kotlin => write!(f, "Kotlin"),
             Self::Swift => write!(f, "Swift"),
             Self::TypeScript => write!(f, "TypeScript"),
+            Self::CSharp => write!(f, "CSharp"),
         }
     }
 }
