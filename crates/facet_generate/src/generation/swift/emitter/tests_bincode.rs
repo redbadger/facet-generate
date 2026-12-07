@@ -1405,6 +1405,98 @@ fn enum_with_mixed_variants() {
     "#);
 }
 
+/// A tuple in a payload stops Swift from making `==`, so the emitter writes
+/// it, with one `case` for each kind of variant.
+#[test]
+fn enum_with_tuple_payloads_writes_equality() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum MyEnum {
+        Empty,
+        Pair(u8, (u8, u16)),
+        Named { pair: (u8, u16), label: String },
+    }
+
+    let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum MyEnum: Equatable {
+        case empty
+        case pair(UInt8, (UInt8, UInt16))
+        case named(pair: (UInt8, UInt16), label: String)
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            case .empty:
+                try serializer.serialize_variant_index(value: 0)
+            case .pair(let x0, let x1):
+                try serializer.serialize_variant_index(value: 1)
+                try serializer.serialize_u8(value: x0)
+                try serializer.serialize_u8(value: x1.0)
+                try serializer.serialize_u16(value: x1.1)
+            case .named(let pair, let label):
+                try serializer.serialize_variant_index(value: 2)
+                try serializer.serialize_u8(value: pair.0)
+                try serializer.serialize_u16(value: pair.1)
+                try serializer.serialize_str(value: label)
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        public func bincodeSerialize() throws -> [UInt8] {
+            let serializer = BincodeSerializer.init();
+            try self.serialize(serializer: serializer)
+            return serializer.get_bytes()
+        }
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> MyEnum {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            case 0:
+                try deserializer.decrease_container_depth()
+                return .empty
+            case 1:
+                let x0 = try deserializer.deserialize_u8()
+                let x1Field0 = try deserializer.deserialize_u8()
+                let x1Field1 = try deserializer.deserialize_u16()
+                let x1 = (x1Field0, x1Field1)
+                try deserializer.decrease_container_depth()
+                return .pair(x0, x1)
+            case 2:
+                let pairField0 = try deserializer.deserialize_u8()
+                let pairField1 = try deserializer.deserialize_u16()
+                let pair = (pairField0, pairField1)
+                let label = try deserializer.deserialize_str()
+                try deserializer.decrease_container_depth()
+                return .named(pair: pair, label: label)
+            default: throw DeserializationError.invalidInput(issue: "Unknown variant index for MyEnum: \(index)")
+            }
+        }
+
+        public static func bincodeDeserialize(input: [UInt8]) throws -> MyEnum {
+            let deserializer = BincodeDeserializer.init(input: input);
+            let obj = try deserialize(deserializer: deserializer)
+            if deserializer.get_buffer_offset() < input.count {
+                throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+            }
+            return obj
+        }
+
+        public static func == (lhs: MyEnum, rhs: MyEnum) -> Bool {
+            switch (lhs, rhs) {
+            case (.empty, .empty): return true
+            case (.pair(let l0, let l1), .pair(let r0, let r1)): return l0 == r0 && l1 == r1
+            case (.named(pair: let l0, label: let l1), .named(pair: let r0, label: let r1)): return l0 == r0 && l1 == r1
+            default: return false
+            }
+        }
+    }
+    "#);
+}
+
 #[test]
 fn struct_with_vec_field() {
     #[derive(Facet)]

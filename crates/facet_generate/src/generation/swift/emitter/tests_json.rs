@@ -2971,3 +2971,39 @@ fn one_element_tuples_are_one_element_arrays() {
     }
     "#);
 }
+
+/// An enum with no variants left throws when it decodes, and its `encode`
+/// switches over no cases.
+#[test]
+fn enum_with_only_skipped_variants() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    let actual = emit!(Vacant as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    indirect public enum Vacant: Hashable, Equatable, Codable {
+
+        public init(from decoder: Decoder) throws {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Vacant has no variants"))
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {}
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Vacant {
+            return try Serde.jsonDeserialize(Vacant.self, from: input)
+        }
+    }
+    "#);
+}
