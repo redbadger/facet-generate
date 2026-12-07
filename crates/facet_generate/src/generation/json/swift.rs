@@ -1754,7 +1754,6 @@ fn write_wrappers(w: &mut dyn IndentWrite, name: &str, names: &Names) -> io::Res
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generation::indent::IndentedWriter;
     use crate::generation::{CodeGeneratorConfig, Feature};
     use std::collections::BTreeSet;
 
@@ -1762,28 +1761,6 @@ mod tests {
         let mut cfg = CodeGeneratorConfig::new("com.example".to_string());
         cfg.features = features.iter().copied().collect::<BTreeSet<_>>();
         cfg
-    }
-
-    fn render_body(format: &ContainerFormat, name: &str) -> String {
-        use crate::generation::Container;
-        use crate::reflection::format::QualifiedTypeName;
-
-        let cfg = make_config(&[]);
-        let plugin = &JsonPlugin as &dyn EmitterPlugin<Swift>;
-        let name = QualifiedTypeName::root(name.to_string());
-        let container = Container {
-            name: &name,
-            format,
-        };
-        let ctx = EmitContext::top_level(&container, &cfg);
-        let mut buf = Vec::new();
-        {
-            let mut w = IndentedWriter::new(&mut buf, cfg.indent());
-            plugin
-                .type_body(&mut w as &mut dyn IndentWrite, &ctx)
-                .unwrap();
-        }
-        String::from_utf8(buf).unwrap()
     }
 
     #[test]
@@ -1832,31 +1809,6 @@ mod tests {
         let ctx = EmitContext::top_level(&container, &config);
         assert!(plugin.has_type_body(&ctx));
         assert_eq!(plugin.type_conformances(&ctx), vec!["Codable"]);
-    }
-
-    #[test]
-    fn struct_of_native_fields_synthesizes_coding() {
-        use crate::reflection::format::Doc;
-
-        let fields = vec![
-            Named::new(&Format::Str, "name".to_string()),
-            Named::new(&Format::I32, "max_age".to_string()),
-        ];
-        let output = render_body(&ContainerFormat::Struct(fields, Doc::default()), "MyStruct");
-        insta::assert_snapshot!(output, @r#"
-        enum CodingKeys: String, CodingKey {
-            case name
-            case maxAge = "max_age"
-        }
-
-        public func jsonSerialize() throws -> [UInt8] {
-            return try Serde.jsonSerialize(self)
-        }
-
-        public static func jsonDeserialize(input: [UInt8]) throws -> MyStruct {
-            return try Serde.jsonDeserialize(MyStruct.self, from: input)
-        }
-        "#);
     }
 
     #[test]

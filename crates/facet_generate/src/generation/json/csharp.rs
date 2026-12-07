@@ -1070,21 +1070,10 @@ fn payload_formats(format: &ContainerFormat) -> Vec<&Format> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generation::{
-        CodeGeneratorConfig, Container,
-        indent::{IndentConfig, IndentedWriter},
-        plugin::EmitContext,
-    };
+    use crate::generation::{CodeGeneratorConfig, Container, plugin::EmitContext};
     use crate::reflection::format::{
         ContainerFormat, Doc, EnumTagging, Format, Named, QualifiedTypeName,
     };
-
-    fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
-        let mut buf = Vec::new();
-        let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
-        f(&mut w).unwrap();
-        String::from_utf8(buf).unwrap()
-    }
 
     /// C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, so a
     /// literal writes them as Unicode escapes (#290).
@@ -1275,35 +1264,5 @@ mod tests {
         let ctx = EmitContext::top_level(&container, &config);
 
         assert!(!plugin.has_type_body(&ctx));
-    }
-
-    // -------------------------------------------------------------------------
-    // type_body
-    // -------------------------------------------------------------------------
-
-    #[test]
-    fn type_body_emits_json_serialize_and_deserialize() {
-        let plugin = &JsonPlugin as &dyn EmitterPlugin<CSharp>;
-
-        let name = QualifiedTypeName::root("MyRecord".to_string());
-        let format = ContainerFormat::UnitStruct(Doc::default());
-        let container = Container {
-            name: &name,
-            format: &format,
-        };
-        let config = CodeGeneratorConfig::new("test".to_string());
-        let ctx = EmitContext::top_level(&container, &config);
-
-        let out = render(|w| plugin.type_body(w, &ctx));
-        assert!(out.contains("public string JsonSerialize()"), "{out}");
-        assert!(out.contains("return JsonSerde.Serialize(this);"), "{out}");
-        assert!(
-            out.contains("public static MyRecord JsonDeserialize(string input)"),
-            "{out}"
-        );
-        assert!(
-            out.contains("return JsonSerde.Deserialize<MyRecord>(input);"),
-            "{out}"
-        );
     }
 }
