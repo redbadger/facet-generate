@@ -44,8 +44,6 @@
 //! tuple structs and every enum always get hand-written coding, since Swift's
 //! own shapes for them differ from Rust's.
 
-#![allow(clippy::too_many_lines)]
-
 use std::collections::BTreeMap;
 use std::io;
 
@@ -588,22 +586,7 @@ fn write_decode(
     let ty = names.render(format);
     write_closure(w, &ty, |w| match format {
         Format::Option(inner) => {
-            match slot {
-                Slot::Keyed { container, key } => writeln!(
-                    w,
-                    "guard {container}.contains({key}), try !{container}.decodeNil(forKey: {key}) else {{ return nil }}"
-                )?,
-                Slot::Unkeyed(container) => {
-                    writeln!(
-                        w,
-                        "guard try !{container}.decodeNil() else {{ return nil }}"
-                    )?;
-                }
-                Slot::Whole(coder) => writeln!(
-                    w,
-                    "guard try !{coder}.singleValueContainer().decodeNil() else {{ return nil }}"
-                )?,
-            }
+            write_decode_nil_guard(w, slot)?;
             write!(w, "return ")?;
             write_decode(w, inner, slot, depth + 1, names)?;
             writeln!(w)
@@ -749,6 +732,25 @@ fn write_map_decode(
         writeln!(w, ", forKey: {map_key_var})")
     })?;
     writeln!(w, "return {result}")
+}
+
+/// Writes a statement that returns `nil` from the closure when `slot` holds
+/// `null`. A keyed slot also returns `nil` when its key is missing.
+fn write_decode_nil_guard(w: &mut dyn IndentWrite, slot: Slot) -> io::Result<()> {
+    match slot {
+        Slot::Keyed { container, key } => writeln!(
+            w,
+            "guard {container}.contains({key}), try !{container}.decodeNil(forKey: {key}) else {{ return nil }}"
+        ),
+        Slot::Unkeyed(container) => writeln!(
+            w,
+            "guard try !{container}.decodeNil() else {{ return nil }}"
+        ),
+        Slot::Whole(coder) => writeln!(
+            w,
+            "guard try !{coder}.singleValueContainer().decodeNil() else {{ return nil }}"
+        ),
+    }
 }
 
 /// Writes an expression decoding a `Decodable` value of type `ty` from `slot`.
