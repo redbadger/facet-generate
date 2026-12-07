@@ -35,7 +35,6 @@ use std::{
 
 use heck::ToUpperCamelCase as _;
 
-use indent::indent_all_with;
 use indoc::formatdoc;
 
 use crate::{
@@ -1018,7 +1017,7 @@ impl Installer {
                         dependencies: [{dependencies}]
                     ),"#};
 
-                indent_all_with("        ", &base_target)
+                install::indent_lines("        ", &base_target)
             })
             .collect()
     }
@@ -1036,7 +1035,7 @@ impl Installer {
                 self.plugins
                     .iter()
                     .flat_map(|p| p.manifest_dependencies())
-                    .map(|d| indent_all_with("        ", &d)),
+                    .map(|d| install::indent_lines("        ", &d)),
             )
             .collect();
 

@@ -114,3 +114,68 @@ pub(crate) fn write_runtime_files(
     }
     Ok(written)
 }
+
+/// Puts `prefix` at the start of each line of `text` that is not empty.
+///
+/// The function splits `text` with [`str::lines`], so a line can end with `\n` or `\r\n`. The
+/// result joins the lines with `\n`. If `text` ends with `\n`, the result ends with `\n` too.
+#[cfg(any(feature = "swift", feature = "csharp"))]
+pub(crate) fn indent_lines(prefix: &str, text: &str) -> String {
+    let mut output = String::with_capacity(text.len() + text.len() / 2);
+    for (i, line) in text.lines().enumerate() {
+        if i > 0 {
+            output.push('\n');
+        }
+        if !line.is_empty() {
+            output.push_str(prefix);
+        }
+        output.push_str(line);
+    }
+    if text.ends_with('\n') {
+        output.push('\n');
+    }
+    output
+}
+
+#[cfg(all(test, any(feature = "swift", feature = "csharp")))]
+mod tests {
+    use super::indent_lines;
+
+    // These tests come from the `indent_all_*` tests of the `indent` crate (0.1.1), which this
+    // function replaces.
+
+    #[test]
+    fn single_line_without_newline() {
+        assert_eq!(indent_lines("  ", "foo"), "  foo");
+    }
+
+    #[test]
+    fn single_line_with_newline() {
+        assert_eq!(indent_lines("  ", "foo\n"), "  foo\n");
+    }
+
+    #[test]
+    fn empty_text() {
+        assert_eq!(indent_lines("  ", ""), "");
+    }
+
+    #[test]
+    fn empty_first_line() {
+        assert_eq!(indent_lines("  ", "\nfoo\n\nbar"), "\n  foo\n\n  bar");
+    }
+
+    #[test]
+    fn empty_line_in_the_middle() {
+        assert_eq!(indent_lines("  ", "foo\n\nbar"), "  foo\n\n  bar");
+    }
+
+    #[test]
+    fn multiline_with_newline() {
+        assert_eq!(indent_lines("- ", "foo\nbar\n"), "- foo\n- bar\n");
+    }
+
+    #[test]
+    fn crlf_becomes_lf() {
+        assert_eq!(indent_lines("  ", "foo\r\nbar\r\n"), "  foo\n  bar\n");
+    }
+}

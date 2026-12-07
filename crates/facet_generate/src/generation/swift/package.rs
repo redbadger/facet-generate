@@ -1,7 +1,6 @@
-use indent::indent_all_with;
 use indoc::formatdoc;
 
-use crate::generation::{ExternalPackage, PackageLocation, swift::string_literal};
+use crate::generation::{ExternalPackage, PackageLocation, install, swift::string_literal};
 
 impl ExternalPackage {
     #[must_use]
@@ -29,7 +28,7 @@ impl ExternalPackage {
             }
         };
 
-        indent_all_with(&indent_str, &base_string)
+        install::indent_lines(&indent_str, &base_string)
     }
 }
 
