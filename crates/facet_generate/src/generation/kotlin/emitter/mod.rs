@@ -898,16 +898,17 @@ fn data_class<W: IndentWrite>(
 
         writeln!(w, "data class {name}(")?;
 
-        w.indent();
-        for field in fields {
-            let annotations: Vec<String> = lang
-                .plugins()
-                .iter()
-                .flat_map(|p| p.field_annotations(field, ctx))
-                .collect();
-            write_property(w, field, &annotations, lang)?;
-        }
-        w.unindent();
+        indent::indent(w, |w| {
+            for field in fields {
+                let annotations: Vec<String> = lang
+                    .plugins()
+                    .iter()
+                    .flat_map(|p| p.field_annotations(field, ctx))
+                    .collect();
+                write_property(w, field, &annotations, lang)?;
+            }
+            Ok(())
+        })?;
 
         write!(w, ")")?;
 

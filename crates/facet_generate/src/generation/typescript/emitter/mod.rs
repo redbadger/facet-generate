@@ -530,12 +530,13 @@ fn output_struct_or_variant<W: IndentWrite>(
         let documented = !explicit && fields.iter().any(|f| has_doc(&f.doc));
         if documented {
             writeln!(w, "constructor (")?;
-            w.indent();
-            for (field, arg) in fields.iter().zip(&args) {
-                field.doc.write(w, lang)?;
-                writeln!(w, "{arg},")?;
-            }
-            w.unindent();
+            indent::indent(w, |w| {
+                for (field, arg) in fields.iter().zip(&args) {
+                    field.doc.write(w, lang)?;
+                    writeln!(w, "{arg},")?;
+                }
+                Ok(())
+            })?;
             write!(w, ") ")?;
         } else {
             write!(w, "constructor ({}) ", args.join(", "))?;
@@ -906,10 +907,10 @@ fn output_enum_container<W: IndentWrite>(
     for variant in variants.values() {
         writeln!(w)?;
         if variant_has_doc(variant) {
-            w.indent();
-            write!(w, "| ")?;
-            write_documented_variant_type_expr(w, variant, &tagging, lang)?;
-            w.unindent();
+            indent::indent(w, |w| {
+                write!(w, "| ")?;
+                write_documented_variant_type_expr(w, variant, &tagging, lang)
+            })?;
         } else {
             write!(w, "    | ")?;
             write_variant_type_expr(w, &variant.name, &variant.value, &tagging, lang)?;

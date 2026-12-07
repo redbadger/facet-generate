@@ -50,7 +50,7 @@ use std::io;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
-    indent::IndentWrite,
+    indent::{self, IndentWrite},
     kotlin::{
         Kotlin, enum_constant_name, field_name, naming, render_type, serde_runtime_files,
         string_literal, variant_class_name,
@@ -565,19 +565,19 @@ fn write_element_serializer(
     from_json: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
 ) -> io::Result<()> {
     writeln!(w, "object {SERIALIZER} : JsonElementSerializer<{name}>(")?;
-    w.indent();
-    writeln!(w, "{},", string_literal(name))?;
-    match tagging {
-        None | Some(EnumTagging::External) => {}
-        Some(EnumTagging::Internal { tag }) => writeln!(w, "tag = {},", string_literal(tag))?,
-        Some(EnumTagging::Adjacent { tag, content }) => {
-            writeln!(w, "tag = {},", string_literal(tag))?;
-            writeln!(w, "content = {},", string_literal(content))?;
+    indent::indent(w, |w| {
+        writeln!(w, "{},", string_literal(name))?;
+        match tagging {
+            None | Some(EnumTagging::External) => {}
+            Some(EnumTagging::Internal { tag }) => writeln!(w, "tag = {},", string_literal(tag))?,
+            Some(EnumTagging::Adjacent { tag, content }) => {
+                writeln!(w, "tag = {},", string_literal(tag))?;
+                writeln!(w, "content = {},", string_literal(content))?;
+            }
         }
-    }
-    write_lambda(w, "toJson", "value", to_json)?;
-    write_lambda(w, "fromJson", "element", from_json)?;
-    w.unindent();
+        write_lambda(w, "toJson", "value", to_json)?;
+        write_lambda(w, "fromJson", "element", from_json)
+    })?;
     writeln!(w, ")")
 }
 
@@ -589,9 +589,7 @@ fn write_lambda(
     body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
 ) -> io::Result<()> {
     writeln!(w, "{label} = {{ {param} ->")?;
-    w.indent();
-    body(w)?;
-    w.unindent();
+    indent::indent(w, |w| body(w))?;
     writeln!(w, "}},")
 }
 
@@ -607,11 +605,12 @@ fn write_call(
         return writeln!(w, "{call}(){suffix}");
     }
     writeln!(w, "{call}(")?;
-    w.indent();
-    for arg in args {
-        writeln!(w, "{arg},")?;
-    }
-    w.unindent();
+    indent::indent(w, |w| {
+        for arg in args {
+            writeln!(w, "{arg},")?;
+        }
+        Ok(())
+    })?;
     writeln!(w, "){suffix}")
 }
 
@@ -724,11 +723,11 @@ fn write_newtype_struct(
         "object {SERIALIZER} : JsonNewTypeSerializer<{name}, {}>(",
         names.render(format)
     )?;
-    w.indent();
-    writeln!(w, "serializer = {{ {} }},", names.serializer(format))?;
-    writeln!(w, "wrap = {{ {name}(it) }},")?;
-    writeln!(w, "unwrap = {{ it.value }},")?;
-    w.unindent();
+    indent::indent(w, |w| {
+        writeln!(w, "serializer = {{ {} }},", names.serializer(format))?;
+        writeln!(w, "wrap = {{ {name}(it) }},")?;
+        writeln!(w, "unwrap = {{ it.value }},")
+    })?;
     writeln!(w, ")")
 }
 
@@ -832,89 +831,91 @@ fn write_enum(
         name,
         Some(tagging),
         |w| {
-            writeln!(w, "when (value) {{")?;
-            w.indent();
-            for variant in variants.values() {
-                let wire = string_literal(&variant.name);
-                let kotlin = kotlin_name(&variant.name);
-                let case = if unit_enum {
-                    kotlin
-                } else {
-                    format!("is {kotlin}")
-                };
-                match &variant.value {
-                    VariantFormat::Variable(_) => {
-                        unreachable!("placeholders should not get this far")
-                    }
-                    VariantFormat::Unit => writeln!(w, "{case} -> variant({wire})")?,
-                    VariantFormat::NewType(format) => {
-                        let payload = encode(format, "value.value", names);
-                        let payload = match external_unit_payload(tagging, format, names) {
-                            Some(_) => format!("externalInTag({payload})"),
-                            None => payload,
-                        };
-                        writeln!(w, "{case} -> variant({wire}, {payload})")?;
-                    }
-                    VariantFormat::Tuple(formats) => {
-                        writeln!(w, "{case} -> variant(")?;
-                        w.indent();
-                        writeln!(w, "{wire},")?;
-                        write_call(w, "array", &encode_elements(formats, "value", names), ",")?;
-                        w.unindent();
-                        writeln!(w, ")")?;
-                    }
-                    VariantFormat::Struct(fields) => {
-                        writeln!(w, "{case} -> variant(")?;
-                        w.indent();
-                        writeln!(w, "{wire},")?;
-                        write_call(w, "obj", &encode_fields(fields, "value", names), ",")?;
-                        w.unindent();
-                        writeln!(w, ")")?;
+            write!(w, "when (value) ")?;
+            indent::block(w, |w| {
+                for variant in variants.values() {
+                    let wire = string_literal(&variant.name);
+                    let kotlin = kotlin_name(&variant.name);
+                    let case = if unit_enum {
+                        kotlin
+                    } else {
+                        format!("is {kotlin}")
+                    };
+                    match &variant.value {
+                        VariantFormat::Variable(_) => {
+                            unreachable!("placeholders should not get this far")
+                        }
+                        VariantFormat::Unit => writeln!(w, "{case} -> variant({wire})")?,
+                        VariantFormat::NewType(format) => {
+                            let payload = encode(format, "value.value", names);
+                            let payload = match external_unit_payload(tagging, format, names) {
+                                Some(_) => format!("externalInTag({payload})"),
+                                None => payload,
+                            };
+                            writeln!(w, "{case} -> variant({wire}, {payload})")?;
+                        }
+                        VariantFormat::Tuple(formats) => {
+                            writeln!(w, "{case} -> variant(")?;
+                            indent::indent(w, |w| {
+                                writeln!(w, "{wire},")?;
+                                write_call(
+                                    w,
+                                    "array",
+                                    &encode_elements(formats, "value", names),
+                                    ",",
+                                )
+                            })?;
+                            writeln!(w, ")")?;
+                        }
+                        VariantFormat::Struct(fields) => {
+                            writeln!(w, "{case} -> variant(")?;
+                            indent::indent(w, |w| {
+                                writeln!(w, "{wire},")?;
+                                write_call(w, "obj", &encode_fields(fields, "value", names), ",")
+                            })?;
+                            writeln!(w, ")")?;
+                        }
                     }
                 }
-            }
-            w.unindent();
-            writeln!(w, "}}")
+                Ok(())
+            })
         },
         |w| {
             let content = if unit_enum { "_" } else { "content" };
             writeln!(w, "val (tag, {content}) = variant(element)")?;
-            writeln!(w, "when (tag) {{")?;
-            w.indent();
-            for variant in variants.values() {
-                let wire = string_literal(&variant.name);
-                let kotlin = kotlin_name(&variant.name);
-                match &variant.value {
-                    VariantFormat::Variable(_) => {
-                        unreachable!("placeholders should not get this far")
-                    }
-                    VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
-                    VariantFormat::NewType(format) => {
-                        let payload = match external_unit_payload(tagging, format, names) {
-                            Some(true) => "unitVariantInTag(payload(content))",
-                            _ => "payload(content)",
-                        };
-                        writeln!(w, "{wire} -> {kotlin}({})", decode(format, payload, names))?;
-                    }
-                    VariantFormat::Tuple(formats) => {
-                        writeln!(w, "{wire} -> {{")?;
-                        w.indent();
-                        write_tuple_decode(w, &kotlin, "content", formats, names)?;
-                        w.unindent();
-                        writeln!(w, "}}")?;
-                    }
-                    VariantFormat::Struct(fields) => {
-                        writeln!(w, "{wire} -> {{")?;
-                        w.indent();
-                        write_fields_decode(w, &kotlin, "content", fields, names)?;
-                        w.unindent();
-                        writeln!(w, "}}")?;
+            write!(w, "when (tag) ")?;
+            indent::block(w, |w| {
+                for variant in variants.values() {
+                    let wire = string_literal(&variant.name);
+                    let kotlin = kotlin_name(&variant.name);
+                    match &variant.value {
+                        VariantFormat::Variable(_) => {
+                            unreachable!("placeholders should not get this far")
+                        }
+                        VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
+                        VariantFormat::NewType(format) => {
+                            let payload = match external_unit_payload(tagging, format, names) {
+                                Some(true) => "unitVariantInTag(payload(content))",
+                                _ => "payload(content)",
+                            };
+                            writeln!(w, "{wire} -> {kotlin}({})", decode(format, payload, names))?;
+                        }
+                        VariantFormat::Tuple(formats) => {
+                            write!(w, "{wire} -> ")?;
+                            indent::block(w, |w| {
+                                write_tuple_decode(w, &kotlin, "content", formats, names)
+                            })?;
+                        }
+                        VariantFormat::Struct(fields) => {
+                            write!(w, "{wire} -> ")?;
+                            indent::block(w, |w| {
+                                write_fields_decode(w, &kotlin, "content", fields, names)
+                            })?;
+                        }
                     }
                 }
-            }
-            writeln!(w, "else -> unknownVariant(tag)")?;
-            w.unindent();
-            writeln!(w, "}}")
+                writeln!(w, "else -> unknownVariant(tag)")
+            })
         },
     )
 }
