@@ -8,7 +8,7 @@ use crate::{self as fg, source_dir};
 use crate::{
     generation::{
         csharp, kotlin, swift,
-        tests::{TargetLanguage, check, read_files_and_create_expect_dirs},
+        tests::{TargetLanguage, check, check_installers, read_files_and_create_expect_dirs},
         typescript,
     },
     reflect,
@@ -56,18 +56,14 @@ fn test() {
 
     let this_dir = source_dir!().join("snapshots");
 
-    for target in [
-        TargetLanguage::Kotlin,
-        TargetLanguage::Swift,
-        TargetLanguage::TypeScript,
-    ] {
-        let tmp_dir = tempdir().unwrap();
-        let tmp_path = tmp_dir.path();
-
-        let snapshot_dir = this_dir.join(target.to_string().to_lowercase());
-        fs::create_dir_all(&snapshot_dir).unwrap();
-
-        match target {
+    check_installers(
+        &this_dir,
+        &[
+            TargetLanguage::Kotlin,
+            TargetLanguage::Swift,
+            TargetLanguage::TypeScript,
+        ],
+        |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 kotlin::Installer::new("com.example", tmp_path)
                     .generate(&registry)
@@ -83,12 +79,8 @@ fn test() {
                     .generate(&registry)
                     .unwrap();
             }
-        }
-
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
-            check(&actual, &expect_file!(&expected));
-        }
-    }
+        },
+    );
 
     // C# is not one of the `TargetLanguage`s the other fixtures loop over.
     let tmp_dir = tempdir().unwrap();

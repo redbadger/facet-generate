@@ -1,17 +1,12 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fs,
-};
+use std::collections::{HashMap, HashSet};
 
-use expect_test::expect_file;
 use facet::Facet;
-use tempfile::tempdir;
 
 use crate::{
     generation::{
         bincode::BincodePlugin,
         kotlin, swift,
-        tests::{TargetLanguage, check, read_files_and_create_expect_dirs},
+        tests::{TargetLanguage, check_installers},
         typescript,
     },
     reflect, source_dir,
@@ -41,21 +36,14 @@ fn test1() {
 
     let registry = reflect!(MyStruct).unwrap();
 
-    let this_dir = source_dir!().join("snapshots");
-
-    for target in [
-        TargetLanguage::Kotlin,
-        TargetLanguage::Swift,
-        TargetLanguage::TypeScript,
-    ] {
-        let tmp_dir = tempdir().unwrap();
-        let tmp_path = tmp_dir.path();
-
-        let snapshot_dir = this_dir.join(target.to_string().to_lowercase());
-
-        fs::create_dir_all(&snapshot_dir).unwrap();
-
-        match target {
+    check_installers(
+        &source_dir!().join("snapshots"),
+        &[
+            TargetLanguage::Kotlin,
+            TargetLanguage::Swift,
+            TargetLanguage::TypeScript,
+        ],
+        |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 kotlin::Installer::new("com.example", tmp_path)
                     .plugin(BincodePlugin)
@@ -74,10 +62,6 @@ fn test1() {
                     .generate(&registry)
                     .unwrap();
             }
-        }
-
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
-            check(&actual, &expect_file!(&expected));
-        }
-    }
+        },
+    );
 }

@@ -4,11 +4,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use expect_test::ExpectFile;
+use expect_test::{ExpectFile, expect_file};
 use ignore::WalkBuilder;
+use tempfile::tempdir;
 
 /// Target languages included in snapshot integration tests. Used to loop over languages
 /// in a single test, dispatching to the appropriate installer for each.
+#[derive(Clone, Copy, Debug)]
 pub enum TargetLanguage {
     Kotlin,
     Swift,
@@ -38,6 +40,32 @@ mod with_serialization_and_serde_internal;
 mod with_serialization_and_serde_local;
 mod with_sibling_namespaces;
 mod with_uuid;
+
+/// Runs `install` once for each language in `targets`, each time into a new
+/// temporary directory. Then checks each file that `install` writes against
+/// the file at the same relative path in `snapshots/<language>`.
+///
+/// The name of the snapshot directory for a language is its `Display` name in
+/// lowercase, for example `kotlin`.
+fn check_installers(
+    snapshots: &Path,
+    targets: &[TargetLanguage],
+    install: impl Fn(TargetLanguage, &Path),
+) {
+    for &target in targets {
+        let tmp_dir = tempdir().unwrap();
+        let tmp_path = tmp_dir.path();
+
+        let snapshot_dir = snapshots.join(target.to_string().to_lowercase());
+        fs::create_dir_all(&snapshot_dir).unwrap();
+
+        install(target, tmp_path);
+
+        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
+            check(&actual, &expect_file!(&expected));
+        }
+    }
+}
 
 fn read_files_and_create_expect_dirs(
     tmp_path: impl AsRef<Path>,
