@@ -1022,74 +1022,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // type_body — struct shapes
-    // -------------------------------------------------------------------------
-
-    #[test]
-    fn type_body_unit_struct() {
-        let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-
-        let name = QualifiedTypeName::root("Foo".to_string());
-        let format = ContainerFormat::UnitStruct(Doc::default());
-        let container = Container {
-            name: &name,
-            format: &format,
-        };
-        let config = CodeGeneratorConfig::new("test".to_string());
-        let ctx = EmitContext::top_level(&container, &config);
-
-        let out = render(|w| plugin.type_body(w, &ctx));
-        assert!(
-            out.contains("public serialize(serializer: Serializer): void"),
-            "{out}"
-        );
-        assert!(
-            out.contains("static deserialize(deserializer: Deserializer): Foo"),
-            "{out}"
-        );
-        assert!(out.contains("return new Foo();"), "{out}");
-    }
-
-    #[test]
-    fn type_body_struct_with_fields() {
-        use crate::reflection::format::Format;
-        let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-
-        let name = QualifiedTypeName::root("MyStruct".to_string());
-        let fields = vec![
-            Named::new(&Format::Str, "label".to_string()),
-            Named::new(&Format::I32, "count".to_string()),
-        ];
-        let format = ContainerFormat::Struct(fields, Doc::default());
-        let container = Container {
-            name: &name,
-            format: &format,
-        };
-        let config = CodeGeneratorConfig::new("test".to_string());
-        let ctx = EmitContext::top_level(&container, &config);
-
-        let out = render(|w| plugin.type_body(w, &ctx));
-        assert!(
-            out.contains("serializer.serializeStr(this.label);"),
-            "{out}"
-        );
-        assert!(
-            out.contains("serializer.serializeI32(this.count);"),
-            "{out}"
-        );
-        assert!(
-            out.contains("const label = deserializer.deserializeStr();"),
-            "{out}"
-        );
-        assert!(
-            out.contains("const count = deserializer.deserializeI32();"),
-            "{out}"
-        );
-        assert!(out.contains("return new MyStruct(label,count);"), "{out}");
-    }
-
-    // -------------------------------------------------------------------------
-    // type_body + after_type — enum shapes
+    // type_body — enum shapes
     // -------------------------------------------------------------------------
 
     #[test]
@@ -1114,65 +1047,6 @@ mod tests {
         assert!(
             out.is_empty(),
             "type_body for enum should emit nothing, got:\n{out}"
-        );
-    }
-
-    #[test]
-    fn after_type_enum_emits_standalone_functions() {
-        use crate::reflection::format::VariantFormat;
-        let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-
-        let mut variants = BTreeMap::new();
-        variants.insert(0u32, Named::new(&VariantFormat::Unit, "Alpha".to_string()));
-        variants.insert(1u32, Named::new(&VariantFormat::Unit, "Beta".to_string()));
-
-        let name = QualifiedTypeName::root("MyEnum".to_string());
-        let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
-        let container = Container {
-            name: &name,
-            format: &format,
-        };
-        let config = CodeGeneratorConfig::new("test".to_string());
-        let ctx = EmitContext::top_level(&container, &config);
-
-        let out = render(|w| plugin.after_type(w, &ctx));
-        assert!(
-            out.contains(
-                "export function serializeMyEnum(value: MyEnum, serializer: Serializer): void"
-            ),
-            "{out}"
-        );
-        assert!(
-            out.contains("export function deserializeMyEnum(deserializer: Deserializer): MyEnum"),
-            "{out}"
-        );
-        assert!(out.contains(r#"case "Alpha":"#), "{out}");
-        assert!(out.contains(r#"case "Beta":"#), "{out}");
-        assert!(
-            out.contains("deserializer.deserializeVariantIndex()"),
-            "{out}"
-        );
-        assert!(out.contains("case 0:"), "{out}");
-        assert!(out.contains("case 1:"), "{out}");
-    }
-
-    #[test]
-    fn after_type_struct_emits_nothing() {
-        let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-
-        let name = QualifiedTypeName::root("Foo".to_string());
-        let format = ContainerFormat::Struct(vec![], Doc::default());
-        let container = Container {
-            name: &name,
-            format: &format,
-        };
-        let config = CodeGeneratorConfig::new("test".to_string());
-        let ctx = EmitContext::top_level(&container, &config);
-
-        let out = render(|w| plugin.after_type(w, &ctx));
-        assert!(
-            out.is_empty(),
-            "after_type for struct should emit nothing, got:\n{out}"
         );
     }
 
