@@ -14,9 +14,8 @@ anyhow.workspace = true
 derive_builder = "0.20"
 facet.workspace = true
 facet-generate-attrs.workspace = true
-heck = "0.5"
+heck = { version = "0.5", optional = true }
 include_dir = { version = "0.7", optional = true }
-indent = "0.1"
 indoc = { version = "2.0", optional = true }
 regex = "1.13"
 serde = { version = "1.0", features = ["derive"] }
@@ -42,7 +41,7 @@ rstest = { version = "0.28", default-features = false }
 [features]
 default = ["generate"]
 generate = ["kotlin", "swift", "typescript", "csharp"]
-kotlin = ["include_dir", "indoc"]
-swift = ["include_dir", "indoc"]
-typescript = ["include_dir", "indoc"]
-csharp = ["indoc"]
+kotlin = ["dep:heck", "dep:include_dir", "dep:indoc"]
+swift = ["dep:heck", "dep:include_dir", "dep:indoc"]
+typescript = ["dep:heck", "dep:include_dir"]
+csharp = ["dep:heck", "dep:indoc"]

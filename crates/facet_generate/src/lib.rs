@@ -216,11 +216,18 @@ pub type Registry = BTreeMap<QualifiedTypeName, ContainerFormat>;
 /// This skips the [`Module`](generation::module::Module) header (no `package`
 /// or `import` statements) — it only emits the type declarations. Useful in
 /// tests to assert on individual type output without the file-level boilerplate.
-#[cfg(test)]
-#[macro_export]
+#[cfg(all(
+    test,
+    any(
+        feature = "kotlin",
+        feature = "swift",
+        feature = "typescript",
+        feature = "csharp"
+    )
+))]
 macro_rules! emit {
     ($($ty:ident),* as $language:ident) => {
-        emit!($($ty),* as $language with)
+        $crate::emit!($($ty),* as $language with)
     };
     ($($ty:ident),* as $language:ident with $($plugin:expr),* $(,)?) => {
         || -> $crate::__anyhow::Result<String> {
@@ -232,7 +239,7 @@ macro_rules! emit {
             cfg.update_from(&registry);
             let mut w = IndentedWriter::new(&mut out, cfg.indent());
             let lang = $language::new(&cfg, &registry)
-                $(.with_plugin(Arc::new($plugin)))*;
+                $(.with_plugin(::std::sync::Arc::new($plugin)))*;
             for container in registry.iter().map(Container::from) {
                 writeln!(&mut w)?;
                 container.write(&mut w, &lang)?;
@@ -242,18 +249,48 @@ macro_rules! emit {
     };
 }
 
+#[cfg(all(
+    test,
+    any(
+        feature = "kotlin",
+        feature = "swift",
+        feature = "typescript",
+        feature = "csharp"
+    )
+))]
+pub(crate) use emit;
+
 /// Reflects one or more types into a [`Registry`], recursively capturing all reachable types.
 ///
-/// This is a convenience wrapper around [`RegistryBuilder`](reflection::RegistryBuilder) —
-/// used directly by the `emit!` macro and available for cases where you need the registry
-/// without code generation.
+/// This is a short form of [`RegistryBuilder`](reflection::RegistryBuilder). Use it when you
+/// need the registry without code generation.
 ///
-/// ```ignore
-/// let registry = reflect!(MyStruct, MyEnum)?;
+/// Each argument is a type. It can be a path or a generic type, and a comma can follow the
+/// last type.
+///
+/// ```rust
+/// use facet::Facet;
+///
+/// mod shapes {
+///     #[derive(facet::Facet)]
+///     pub struct Circle {
+///         pub radius: f64,
+///     }
+/// }
+///
+/// #[derive(Facet)]
+/// struct Labelled<T> {
+///     label: String,
+///     value: T,
+/// }
+///
+/// let registry = facet_generate::reflect!(shapes::Circle, Labelled<u32>,)?;
+/// assert_eq!(registry.len(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[macro_export]
 macro_rules! reflect {
-    ($($ty:ident),*) => {
+    ($($ty:ty),* $(,)?) => {
         || -> $crate::__anyhow::Result<::std::collections::BTreeMap<$crate::reflection::format::QualifiedTypeName, $crate::reflection::format::ContainerFormat>> {
             let registry = $crate::reflection::RegistryBuilder::new()
                 $(.add_type::<$ty>().map_err(|e| $crate::__anyhow::anyhow!("failed to add type {}: {}", stringify!($ty), e))?)*
@@ -275,8 +312,10 @@ macro_rules! reflect {
 /// This exercises the complete generator path *including* the
 /// [`Module`](generation::module::Module) header (package declaration,
 /// imports), unlike [`emit!`] which skips it.
-#[cfg(test)]
-#[macro_export]
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
 macro_rules! emit_two_modules {
     ($generator:ty, $facet:ident, $root:expr) => {{
         use $crate::generation::CodeGenerator;
@@ -305,3 +344,9 @@ macro_rules! emit_two_modules {
         (module_1, module_2)
     }};
 }
+
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
+pub(crate) use emit_two_modules;

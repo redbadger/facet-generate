@@ -33,7 +33,6 @@ use std::{
 };
 
 use heck::ToUpperCamelCase as _;
-use indent::indent_all_with;
 use indoc::writedoc;
 
 use crate::{
@@ -700,7 +699,7 @@ impl Installer {
             self.plugins
                 .iter()
                 .flat_map(|plugin| plugin.manifest_dependencies())
-                .map(|dependency| indent_all_with("    ", dependency)),
+                .map(|dependency| install::indent_lines("    ", &dependency)),
         );
 
         // NuGet warns about a package that is referenced twice (NU1504).

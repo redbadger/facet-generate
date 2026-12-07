@@ -268,6 +268,13 @@ pub enum Error {
 /// declared by the active plugins.
 pub trait SourceInstaller {
     /// Create a module exposing the container types contained in the registry.
+    ///
+    /// This method checks only the one module that it writes. It does not run the checks
+    /// that each installer's `generate` runs before it writes anything. Examples are the
+    /// checks that compare one module with another, the checks of the installer's settings
+    /// (such as the Kotlin `version`), and the check for a cycle between Swift targets. So
+    /// this method can write a module, and a later call can then fail. To check all of the
+    /// registry before anything is written, use the installer's `generate`.
     fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
@@ -887,7 +894,7 @@ fn is_unit_only(format: &ContainerFormat) -> bool {
 /// built on this crate that configures several languages from one set of
 /// settings, as Crux's type generation does: build one with
 /// [`Config::builder`], then pass its fields to each installer.
-#[derive(Default, Builder)]
+#[derive(Clone, Debug, Default, Builder)]
 #[builder(
     custom_constructor,
     create_empty = "empty",
@@ -1422,5 +1429,17 @@ mod tests {
     fn config_builder_defaults_platforms_to_empty() {
         let config = Config::builder("MyPackage", "/tmp/out").build();
         assert_eq!(config.platforms, Vec::<String>::new());
+    }
+
+    #[test]
+    fn config_clones_and_prints_with_debug() {
+        let config = Config::builder("MyPackage", "/tmp/out")
+            .platform(".iOS(.v16)")
+            .build();
+        let copy = config.clone();
+
+        assert_eq!(copy.package_name, "MyPackage");
+        assert_eq!(copy.platforms, config.platforms);
+        assert!(format!("{copy:?}").starts_with("Config { package_name: \"MyPackage\""));
     }
 }
