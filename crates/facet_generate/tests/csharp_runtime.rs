@@ -3555,6 +3555,8 @@ const INTERNAL_PAYLOAD_CASES: &[&str] = &[
     "ExternalWrapped",
     "AllUnit",
     "NewTypeOverExternal",
+    "NewTypeOverNewTypeOverExternal",
+    "NewTypeOverAllUnit",
 ];
 
 /// Generates C# for [`common::internal_payloads::Tagged`], and runs a program
@@ -3599,6 +3601,8 @@ var values = new List<(string, Tagged)>
     ("ExternalWrapped", new Tagged.External(new External.Wrapped(3))),
     ("AllUnit", new Tagged.AllUnit(AllUnit.High)),
     ("NewTypeOverExternal", new Tagged.NewTypeOverExternal(new NewTypeOverExternal { Value = new External.Plain() })),
+    ("NewTypeOverNewTypeOverExternal", new Tagged.NewTypeOverNewTypeOverExternal(new NewTypeOverNewTypeOverExternal { Value = new NewTypeOverExternal { Value = new External.Plain() } })),
+    ("NewTypeOverAllUnit", new Tagged.NewTypeOverAllUnit(new NewTypeOverAllUnit { Value = AllUnit.High })),
 };
 foreach (var (name, value) in values)
 {
@@ -3667,6 +3671,33 @@ fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_external_u
     common::internal_payloads::check_outputs(
         "C#",
         &["NewTypeOverExternal"],
+        &run_csharp_internal_payloads(),
+    );
+}
+
+/// `serde_json` writes a unit variant of an externally tagged enum in a newtype
+/// struct over a newtype struct payload as
+/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. C# reads it, but
+/// refuses to write it.
+#[test]
+#[ignore = "C# refuses to write a unit variant of an externally tagged enum in a nested newtype struct payload (#375)"]
+fn test_csharp_json_runtime_internal_tagging_round_trips_nested_newtype_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "C#",
+        &["NewTypeOverNewTypeOverExternal"],
+        &run_csharp_internal_payloads(),
+    );
+}
+
+/// `serde_json` writes a variant of an enum with only unit variants in a
+/// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`.
+/// C# reads it, but refuses to write it.
+#[test]
+#[ignore = "C# refuses to write a variant of an all-unit enum in a newtype struct payload (#375)"]
+fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "C#",
+        &["NewTypeOverAllUnit"],
         &run_csharp_internal_payloads(),
     );
 }

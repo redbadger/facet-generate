@@ -1932,6 +1932,9 @@ let values: [String: Tagged] = [
     "ExternalWrapped": .external(.wrapped(3)),
     "AllUnit": .allUnit(.high),
     "NewTypeOverExternal": .newTypeOverExternal(NewTypeOverExternal(value: .plain)),
+    "NewTypeOverNewTypeOverExternal": .newTypeOverNewTypeOverExternal(
+        NewTypeOverNewTypeOverExternal(value: NewTypeOverExternal(value: .plain))),
+    "NewTypeOverAllUnit": .newTypeOverAllUnit(NewTypeOverAllUnit(value: .high)),
 ]
 let args = CommandLine.arguments
 let value = values[args[2]]!
@@ -2104,6 +2107,28 @@ fn test_swift_json_runtime_internal_tagging_round_trips_external_unit_variants()
 fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
     let payloads = InternalPayloads::build();
     payloads.check_round_trip("NewTypeOverExternal");
+}
+
+/// `serde_json` writes a unit variant of an externally tagged enum in a newtype
+/// struct over a newtype struct payload as
+/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. Swift reads it, but
+/// it writes `{"type":"NewTypeOverNewTypeOverExternal"}` and loses the variant.
+#[test]
+#[ignore = "Swift loses a unit variant of an externally tagged enum in a nested newtype struct payload (#375)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_nested_newtype_unit_variants() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("NewTypeOverNewTypeOverExternal");
+}
+
+/// `serde_json` writes a variant of an enum with only unit variants in a
+/// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`.
+/// Swift reads it, but it writes `{"type":"NewTypeOverAllUnit"}` and loses the
+/// variant.
+#[test]
+#[ignore = "Swift loses a variant of an all-unit enum in a newtype struct payload (#375)"]
+fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_variants() {
+    let payloads = InternalPayloads::build();
+    payloads.check_round_trip("NewTypeOverAllUnit");
 }
 
 /// `serde_json` writes the entries of a newtype struct over a map into the
