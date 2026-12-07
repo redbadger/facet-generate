@@ -627,6 +627,19 @@ fn encode(format: &Format, expr: &str, names: &Names) -> String {
     format!("encode({}, {expr})", names.serializer(format))
 }
 
+/// Whether `format` is an externally tagged enum with a unit variant, as the
+/// payload of an internally tagged variant. `serde` writes such a unit variant
+/// as `{"Name":null}` in the object of the tag. `Some(true)` if the enum has
+/// unit variants only. Kotlin reads such an enum as a string, so the reader
+/// must change the object to the name.
+fn external_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) -> Option<bool> {
+    let (EnumTagging::Internal { .. }, Format::TypeName(name)) = (tagging, format) else {
+        return None;
+    };
+    names.config.external_unit_variants(name)?;
+    Some(names.config.is_unit_enum(name))
+}
+
 /// `decode(serializer, element)`: the value of `format` the JSON `element`
 /// holds.
 fn decode(format: &Format, element: &str, names: &Names) -> String {
@@ -839,11 +852,14 @@ fn write_enum(
                         unreachable!("placeholders should not get this far")
                     }
                     VariantFormat::Unit => writeln!(w, "{case} -> variant({wire})")?,
-                    VariantFormat::NewType(format) => writeln!(
-                        w,
-                        "{case} -> variant({wire}, {})",
-                        encode(format, "value.value", names)
-                    )?,
+                    VariantFormat::NewType(format) => {
+                        let payload = encode(format, "value.value", names);
+                        let payload = match external_unit_payload(tagging, format, names) {
+                            Some(_) => format!("externalInTag({payload})"),
+                            None => payload,
+                        };
+                        writeln!(w, "{case} -> variant({wire}, {payload})")?;
+                    }
                     VariantFormat::Tuple(formats) => {
                         writeln!(w, "{case} -> variant(")?;
                         w.indent();
@@ -878,11 +894,13 @@ fn write_enum(
                         unreachable!("placeholders should not get this far")
                     }
                     VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
-                    VariantFormat::NewType(format) => writeln!(
-                        w,
-                        "{wire} -> {kotlin}({})",
-                        decode(format, "payload(content)", names)
-                    )?,
+                    VariantFormat::NewType(format) => {
+                        let payload = match external_unit_payload(tagging, format, names) {
+                            Some(true) => "unitVariantInTag(payload(content))",
+                            _ => "payload(content)",
+                        };
+                        writeln!(w, "{wire} -> {kotlin}({})", decode(format, payload, names))?;
+                    }
                     VariantFormat::Tuple(formats) => {
                         writeln!(w, "{wire} -> {{")?;
                         w.indent();

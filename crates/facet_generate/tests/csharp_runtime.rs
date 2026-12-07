@@ -3554,6 +3554,7 @@ const INTERNAL_PAYLOAD_CASES: &[&str] = &[
     "ExternalPlain",
     "ExternalWrapped",
     "AllUnit",
+    "NewTypeOverExternal",
 ];
 
 /// Generates C# for [`common::internal_payloads::Tagged`], and runs a program
@@ -3597,6 +3598,7 @@ var values = new List<(string, Tagged)>
     ("ExternalPlain", new Tagged.External(new External.Plain())),
     ("ExternalWrapped", new Tagged.External(new External.Wrapped(3))),
     ("AllUnit", new Tagged.AllUnit(AllUnit.High)),
+    ("NewTypeOverExternal", new Tagged.NewTypeOverExternal(new NewTypeOverExternal { Value = new External.Plain() })),
 };
 foreach (var (name, value) in values)
 {
@@ -3644,14 +3646,27 @@ fn test_csharp_json_runtime_internal_tagging_agrees_with_serde_json() {
 }
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
-/// externally tagged enum as `{"type":"External","Plain":null}`. C# refuses
-/// to write it.
+/// externally tagged enum as `{"type":"External","Plain":null}`, not as the
+/// variant name alone. C# writes and reads the same JSON.
 #[test]
-#[ignore = "C# refuses to write a unit variant of an externally tagged enum payload (#371)"]
 fn test_csharp_json_runtime_internal_tagging_round_trips_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "C#",
         &["ExternalPlain", "AllUnit"],
+        &run_csharp_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum in a newtype struct payload as
+/// `{"type":"NewTypeOverExternal","Plain":null}`. C# reads it, but refuses to
+/// write it.
+#[test]
+#[ignore = "C# refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
+fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "C#",
+        &["NewTypeOverExternal"],
         &run_csharp_internal_payloads(),
     );
 }

@@ -2189,7 +2189,7 @@ fn internally_tagged_enum() {
                 self = .unit
             case "Wrapped":
                 self = .wrapped(
-                    try decoder.singleValueContainer().decode(Point.self)
+                    try Point(from: Serde.jsonUntagged(decoder, tag: "type"))
                 )
             case "Scalar":
                 throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.Scalar cannot be internally tagged: its payload is not written as an object")
@@ -2433,11 +2433,11 @@ fn internally_tagged_enum_payload_kinds() {
                 throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.TupleStruct cannot be internally tagged: its payload is not written as an object")
             case "External":
                 self = .external(
-                    try decoder.singleValueContainer().decode(External.self)
+                    try External(from: Serde.jsonUntagged(decoder, tag: "type"))
                 )
             case "AllUnit":
                 self = .allUnit(
-                    try decoder.singleValueContainer().decode(AllUnit.self)
+                    try AllUnit(from: Serde.jsonUntagged(decoder, tag: "type"))
                 )
             case "Optional":
                 throw DecodingError.dataCorruptedError(forKey: Serde.JsonKey("type"), in: tagContainer, debugDescription: "MyEnum.Optional cannot be internally tagged: its payload is not written as an object")

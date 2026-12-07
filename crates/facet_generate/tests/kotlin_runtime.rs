@@ -2092,6 +2092,7 @@ const INTERNAL_PAYLOAD_CASES: &[&str] = &[
     "ExternalPlain",
     "ExternalWrapped",
     "AllUnit",
+    "NewTypeOverExternal",
 ];
 
 /// Generates Kotlin for [`common::internal_payloads::Tagged`], and runs a
@@ -2131,6 +2132,7 @@ fun main() {
         "ExternalPlain" to Tagged.External(External.Plain),
         "ExternalWrapped" to Tagged.External(External.Wrapped(3u.toUByte())),
         "AllUnit" to Tagged.AllUnit(AllUnit.HIGH),
+        "NewTypeOverExternal" to Tagged.NewTypeOverExternal(NewTypeOverExternal(External.Plain)),
     )
     for ((name, value) in values) {
         val encoded = try {
@@ -2176,15 +2178,27 @@ fn test_kotlin_json_runtime_internal_tagging_agrees_with_serde_json() {
 }
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
-/// externally tagged enum as `{"type":"External","Plain":null}`. Kotlin refuses
-/// to write it.
-/// It also fails to read the variant of an enum with unit variants only.
+/// externally tagged enum as `{"type":"External","Plain":null}`, not as the
+/// variant name alone. Kotlin writes and reads the same JSON.
 #[test]
-#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum payload (#371)"]
 fn test_kotlin_json_runtime_internal_tagging_round_trips_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "Kotlin",
         &["ExternalPlain", "AllUnit"],
+        &run_kotlin_internal_payloads(),
+    );
+}
+
+/// In an internally tagged enum, `serde_json` writes a unit variant of an
+/// externally tagged enum in a newtype struct payload as
+/// `{"type":"NewTypeOverExternal","Plain":null}`. Kotlin reads it, but refuses to
+/// write it.
+#[test]
+#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
+fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "Kotlin",
+        &["NewTypeOverExternal"],
         &run_kotlin_internal_payloads(),
     );
 }

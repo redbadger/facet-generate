@@ -1485,9 +1485,15 @@ fn write_internal_enum(
                             })
                         })?;
                     }
+                    // The tag is not a field or an entry of a named payload.
                     VariantFormat::NewType(format) if is_object_like(format, names) => {
                         write_construct(w, variant, |w, _, format| {
-                            write_decode(w, format, Slot::Whole("decoder"), 0, names)
+                            write!(
+                                w,
+                                "try {}(from: Serde.jsonUntagged(decoder, tag: {}))",
+                                names.render(format),
+                                string_literal(tag)
+                            )
                         })?;
                     }
                     VariantFormat::NewType(_) | VariantFormat::Tuple(_) => writeln!(
