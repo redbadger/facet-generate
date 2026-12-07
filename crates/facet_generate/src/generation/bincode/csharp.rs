@@ -151,35 +151,27 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         files.extend([
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/BincodeSerializer.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/bincode/BincodeSerializer.cs"
-                )
-                .to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/BincodeSerializer.cs")
+                    .to_vec(),
             },
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/BincodeDeserializer.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/bincode/BincodeDeserializer.cs"
-                )
-                .to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/BincodeDeserializer.cs")
+                    .to_vec(),
             },
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/IFacetSerializable.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/bincode/IFacetSerializable.cs"
-                )
-                .to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/IFacetSerializable.cs")
+                    .to_vec(),
             },
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/IFacetDeserializable.cs".to_string(),
-                contents: include_bytes!(
-                    "../csharp/installer/runtime/bincode/IFacetDeserializable.cs"
-                )
-                .to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/IFacetDeserializable.cs")
+                    .to_vec(),
             },
             RuntimeFile {
                 relative_path: "Facet/Runtime/Bincode/FacetHelpers.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/bincode/FacetHelpers.cs")
+                contents: include_bytes!("../../../runtime/csharp/bincode/FacetHelpers.cs")
                     .to_vec(),
             },
         ]);
