@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fmt::{self, Display, Formatter},
     fs,
     path::{Path, PathBuf},
@@ -75,6 +76,11 @@ const RUNTIME_LIST: &str = "runtime.txt";
 /// If `install` writes no runtime file, there is no `runtime.txt`. The check
 /// compares each other file with the file at the same relative path in the
 /// snapshot directory.
+///
+/// At the end, the check fails if `snapshots` holds a file that no installer
+/// wrote, for example a file of a type that the generator no longer writes.
+/// The check ignores the files that `.gitignore` ignores, such as a Swift
+/// `.build` directory.
 fn check_installers(
     snapshots: &Path,
     targets: &[TargetLanguage],
@@ -93,11 +99,15 @@ fn check_installers_with_runtime_root(
     runtime_root: impl Fn(TargetLanguage) -> &'static str,
     install: impl Fn(TargetLanguage, &Path),
 ) {
+    // The files that the snapshots must hold, relative to `snapshots`.
+    let mut expected_files = BTreeSet::new();
+
     for &target in targets {
+        let language_dir = PathBuf::from(target.to_string().to_lowercase());
         let tmp_dir = tempdir().unwrap();
         let tmp_path = tmp_dir.path();
 
-        let snapshot_dir = snapshots.join(target.to_string().to_lowercase());
+        let snapshot_dir = snapshots.join(&language_dir);
         fs::create_dir_all(&snapshot_dir).unwrap();
 
         install(target, tmp_path);
@@ -110,7 +120,7 @@ fn check_installers_with_runtime_root(
             .collect();
 
         let mut runtime_files = Vec::new();
-        for relative_path in installed_files(tmp_path) {
+        for relative_path in files_in(tmp_path) {
             assert_ne!(
                 relative_path,
                 Path::new(RUNTIME_LIST),
@@ -127,6 +137,7 @@ fn check_installers_with_runtime_root(
                 runtime_files.push(components.join("/"));
                 continue;
             }
+            expected_files.insert(language_dir.join(&relative_path));
             let expected = snapshot_dir.join(&relative_path);
             fs::create_dir_all(expected.parent().unwrap()).unwrap();
             let actual = fs::read_to_string(tmp_path.join(&relative_path)).unwrap();
@@ -139,15 +150,37 @@ fn check_installers_with_runtime_root(
             list.push_str(path);
             list.push('\n');
         }
+        if !list.is_empty() {
+            expected_files.insert(language_dir.join(RUNTIME_LIST));
+        }
         check(&list, &expect_file!(&snapshot_dir.join(RUNTIME_LIST)));
     }
+
+    let stale: Vec<_> = files_in(snapshots)
+        .into_iter()
+        .filter(|path| !expected_files.contains(path))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "{} holds files that no installer writes. Delete them:\n{}",
+        snapshots.display(),
+        stale
+            .iter()
+            .map(|path| format!("  {}", path.display()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
 
-/// Returns the path of each file in `dir`, relative to `dir`.
-fn installed_files(dir: &Path) -> Vec<PathBuf> {
+/// Returns the path of each file in `dir`, relative to `dir`. It does not
+/// return a file that a `.gitignore` file ignores.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
+    // `require_git(false)`: use `.gitignore` also in a checkout with no
+    // `.git`, such as a jj repository that is not colocated.
     for entry in WalkBuilder::new(dir)
         .hidden(false)
+        .require_git(false)
         .follow_links(true)
         .build()
     {
