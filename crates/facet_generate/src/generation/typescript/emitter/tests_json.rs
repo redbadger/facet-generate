@@ -2045,6 +2045,31 @@ fn enum_with_only_skipped_variants() {
     "#);
 }
 
+/// An enum with every variant skipped, and a struct that holds one (#383).
+/// The emitter writes `export type Vacant =;`, which does not parse
+/// (TS1110 "Type expected"). With `never` in its place, `matchVacant` still
+/// reads `value.kind` of a `never` (TS2339, TS2349).
+#[test]
+#[ignore = "#383"]
+fn enum_with_only_skipped_variants_in_a_struct() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    #[derive(Facet)]
+    struct Holder {
+        maybe: Option<Vacant>,
+    }
+
+    let actual = emit!(Vacant, Holder as TypeScript with JsonPlugin).unwrap();
+    assert!(actual.contains("export type Vacant = never;\n"), "{actual}");
+    assert!(!actual.contains("value.kind"), "{actual}");
+}
+
 #[test]
 fn renamed_fields_and_variants() {
     #[derive(Facet)]

@@ -615,3 +615,48 @@ fn test_that_typescript_code_with_one_element_tuples_type_checks() {
     assert_installed_modules_type_check(&registry, BincodePlugin);
     assert_installed_modules_type_check(&registry, JsonPlugin);
 }
+
+/// An enum with every variant skipped, and a struct that holds one,
+/// type-check with no plugin, with Bincode and with JSON (#383). The emitter
+/// wrote `export type Vacant =;` (`SyntaxError: Expected '{', got
+/// 'Vacant'`). With `never` in its place, `matchVacant` still read
+/// `value.kind` of a `never` (`TS2339 [ERROR]: Property 'kind' does not exist
+/// on type 'never'.`, `TS2349 [ERROR]: This expression is not callable.`).
+#[test]
+#[ignore = "#383"]
+fn test_that_typescript_code_with_an_enum_with_only_skipped_variants_type_checks() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    #[derive(Facet)]
+    struct Holder {
+        maybe: Option<Vacant>,
+    }
+
+    let registry = facet_generate::reflect!(Vacant, Holder).unwrap();
+    for install in [
+        (|i| i) as fn(typescript::Installer) -> typescript::Installer,
+        |i| i.plugin(BincodePlugin),
+        |i| i.plugin(JsonPlugin),
+    ] {
+        let dir = tempdir().unwrap();
+        install(typescript::Installer::new("example", dir.path()))
+            .generate(&registry)
+            .unwrap();
+        let module = dir.path().join("example.ts");
+
+        let status = Command::new("deno")
+            .current_dir(dir.path())
+            .arg("check")
+            .arg("--sloppy-imports")
+            .arg(&module)
+            .status()
+            .unwrap();
+        assert!(status.success(), "deno check failed");
+    }
+}
