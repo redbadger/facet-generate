@@ -56,6 +56,7 @@ use crate::generation::{
         string_literal, variant_class_name,
     },
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -354,9 +355,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         }
 
         let format = ctx.container.format;
-        if let ContainerFormat::Enum(variants, _, _) = format
-            && is_unit_enum(variants)
-        {
+        if Shape::of_container(format).all_unit() {
             writeln!(w)?;
             writeln!(w, "val serialName: String")?;
             writeln!(
@@ -444,12 +443,6 @@ fn is_nullable(format: &Format) -> bool {
     }
 }
 
-fn is_unit_enum(variants: &BTreeMap<u32, Named<VariantFormat>>) -> bool {
-    variants
-        .values()
-        .all(|v| matches!(v.value, VariantFormat::Unit))
-}
-
 /// Whether a type of this format has a nested `JsonSerializer`, because the
 /// compiler plugin's serializer would not write the JSON Rust does.
 fn has_serializer(format: &ContainerFormat) -> bool {
@@ -463,7 +456,7 @@ fn has_serializer(format: &ContainerFormat) -> bool {
             fields.is_empty() || !fields.iter().all(|f| is_native(&f.value))
         }
         ContainerFormat::Enum(variants, tagging, _) => {
-            !is_unit_enum(variants)
+            !Shape::Enum(variants).all_unit()
                 || (!variants.is_empty() && !matches!(tagging, EnumTagging::External))
         }
     }
@@ -823,7 +816,7 @@ fn write_enum(
     tagging: &EnumTagging,
     names: &Names,
 ) -> io::Result<()> {
-    let unit_enum = is_unit_enum(variants);
+    let unit_enum = Shape::Enum(variants).all_unit();
     // The Kotlin spelling of a variant: an `enum class` constant, or a class
     // (or object) nested in the `sealed interface`.
     let kotlin_name = |variant: &str| {
