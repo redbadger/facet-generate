@@ -443,6 +443,8 @@ fn write_enum_standalone_functions(
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
     let tag_field = tag_field_name(tagging);
+    let tag = naming::member("value", tag_field);
+    let any_tag = naming::member("(value as any)", tag_field);
 
     writeln!(w)?;
     write!(
@@ -451,7 +453,7 @@ fn write_enum_standalone_functions(
         function = naming::enum_function_name(naming::SERIALIZE, name),
     )?;
     with_block(w, Newlines::BOTH, |w| {
-        write!(w, "switch (value.{tag_field}) ")?;
+        write!(w, "switch ({tag}) ")?;
         with_block(w, Newlines::BOTH, |w| {
             for (write, _, variant) in wire_indexes(variants) {
                 let vname = &variant.name;
@@ -464,7 +466,7 @@ fn write_enum_standalone_functions(
             }
             writeln!(
                 w,
-                r#"default: throw new {error}("Unknown variant: " + (value as any).{tag_field});"#,
+                r#"default: throw new {error}("Unknown variant: " + {any_tag});"#,
                 error = naming::builtin("Error", config),
             )
         })
@@ -517,22 +519,22 @@ fn write_serialize_variant_fields(
     let members: Vec<(String, &Format)> = match tagging {
         // The content property holds the value of a newtype, the array of a
         // tuple, or the object of a struct.
-        EnumTagging::Adjacent { content, .. } => match shape {
-            Shape::NewType(format) => vec![(format!("value.{content}"), format)],
-            Shape::Tuple(formats) => formats
-                .iter()
-                .enumerate()
-                .map(|(i, format)| (format!("value.{content}[{i}]"), format))
-                .collect(),
-            Shape::Struct(fields) => {
-                let owner = naming::member("value", content);
-                fields
+        EnumTagging::Adjacent { content, .. } => {
+            let holder = naming::member("value", content);
+            match shape {
+                Shape::NewType(format) => vec![(holder, format)],
+                Shape::Tuple(formats) => formats
                     .iter()
-                    .map(|field| (naming::member(&owner, &field.name), &field.value))
-                    .collect()
+                    .enumerate()
+                    .map(|(i, format)| (format!("{holder}[{i}]"), format))
+                    .collect(),
+                Shape::Struct(fields) => fields
+                    .iter()
+                    .map(|field| (naming::member(&holder, &field.name), &field.value))
+                    .collect(),
+                Shape::Unit | Shape::Enum(_) => vec![],
             }
-            Shape::Unit | Shape::Enum(_) => vec![],
-        },
+        }
         // The variant holds its members itself.
         _ => shape
             .member_refs()
@@ -566,7 +568,7 @@ fn write_deserialize_variant_return(
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    let tag_field = tag_field_name(tagging);
+    let tag_key = naming::property_key(tag_field_name(tagging));
 
     // Each variant is read in its own `case` block, with its own locals.
     let mut locals = Locals::new(match variant {
@@ -619,9 +621,11 @@ fn write_deserialize_variant_return(
         VariantFormat::Tuple(_) => Some(format!("[{}]", entries.join(", "))),
         VariantFormat::Struct(_) => Some(format!("{{ {} }}", entries.join(", "))),
     };
-    let mut parts = vec![format!(r#"{tag_field}: "{variant_name}""#)];
+    let mut parts = vec![format!(r#"{tag_key}: "{variant_name}""#)];
     match (adjacent, payload) {
-        (Some(content), Some(payload)) => parts.push(format!("{content}: {payload}")),
+        (Some(content), Some(payload)) => {
+            parts.push(format!("{}: {payload}", naming::property_key(content)));
+        }
         _ => parts.extend(entries),
     }
     writeln!(w, "return {{ {} }};", parts.join(", "))

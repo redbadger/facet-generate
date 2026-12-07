@@ -277,13 +277,7 @@ Deno.test("non-identifier field names round-trip through bincode", () => {{
 
 /// An adjacently tagged enum whose tag and content names are not identifiers
 /// round-trips through bincode (#365, #379).
-///
-/// Today the output does not parse. The emitter writes the tag and content
-/// names with no quotes in the union type, the constructors and the match
-/// function. The Bincode plugin does the same in its serialize and
-/// deserialize functions, except for the content of a struct variant.
 #[test]
-#[ignore = "TypeScript writes a tag or content name that is not an identifier with no quotes (#365, #379)"]
 fn test_typescript_runtime_bincode_non_identifier_adjacent_names_roundtrip() {
     use facet::Facet;
     use serde::Serialize;
@@ -333,7 +327,8 @@ Deno.test("non-identifier adjacent tag and content names round-trip through binc
 
   const actual = Holder.deserialize(new BincodeDeserializer(expectedBytes));
   assertEquals(actual, expected);
-  assertEquals(actual.items[1]["my-content"], 515);
+  const newType = actual.items[1] as Extract<Dashed, {{ "my-tag": "NewType" }}>;
+  assertEquals(newType["my-content"], 515);
 
   const serializer = new BincodeSerializer();
   actual.serialize(serializer);
