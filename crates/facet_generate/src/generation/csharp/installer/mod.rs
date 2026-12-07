@@ -755,11 +755,11 @@ impl Installer {
     fn install_core_runtime(&self) -> std::result::Result<(), Error> {
         self.install_runtime_file(
             "Facet/Runtime/Serde/Unit.cs",
-            include_str!("runtime/core/Unit.cs"),
+            include_str!("../../../../runtime/csharp/core/Unit.cs"),
         )?;
         self.install_runtime_file(
             "Facet/Runtime/Serde/StructuralEquality.cs",
-            include_str!("runtime/core/StructuralEquality.cs"),
+            include_str!("../../../../runtime/csharp/core/StructuralEquality.cs"),
         )?;
         Ok(())
     }
@@ -993,23 +993,25 @@ pub(crate) fn serde_runtime_files() -> Vec<RuntimeFile> {
     vec![
         RuntimeFile {
             relative_path: "Facet/Runtime/Serde/Unit.cs".to_string(),
-            contents: include_bytes!("runtime/core/Unit.cs").to_vec(),
+            contents: include_bytes!("../../../../runtime/csharp/core/Unit.cs").to_vec(),
         },
         RuntimeFile {
             relative_path: "Facet/Runtime/Serde/ISerializer.cs".to_string(),
-            contents: include_bytes!("runtime/serde/ISerializer.cs").to_vec(),
+            contents: include_bytes!("../../../../runtime/csharp/serde/ISerializer.cs").to_vec(),
         },
         RuntimeFile {
             relative_path: "Facet/Runtime/Serde/IDeserializer.cs".to_string(),
-            contents: include_bytes!("runtime/serde/IDeserializer.cs").to_vec(),
+            contents: include_bytes!("../../../../runtime/csharp/serde/IDeserializer.cs").to_vec(),
         },
         RuntimeFile {
             relative_path: "Facet/Runtime/Serde/DeserializationError.cs".to_string(),
-            contents: include_bytes!("runtime/serde/DeserializationError.cs").to_vec(),
+            contents: include_bytes!("../../../../runtime/csharp/serde/DeserializationError.cs")
+                .to_vec(),
         },
         RuntimeFile {
             relative_path: "Facet/Runtime/Serde/SerializationError.cs".to_string(),
-            contents: include_bytes!("runtime/serde/SerializationError.cs").to_vec(),
+            contents: include_bytes!("../../../../runtime/csharp/serde/SerializationError.cs")
+                .to_vec(),
         },
     ]
 }

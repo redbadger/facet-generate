@@ -82,11 +82,11 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         files.extend([
             RuntimeFile {
                 relative_path: "Facet/Runtime/Json/JsonSerde.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/json/JsonSerde.cs").to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/json/JsonSerde.cs").to_vec(),
             },
             RuntimeFile {
                 relative_path: "Facet/Runtime/Json/FacetJson.cs".to_string(),
-                contents: include_bytes!("../csharp/installer/runtime/json/FacetJson.cs").to_vec(),
+                contents: include_bytes!("../../../runtime/csharp/json/FacetJson.cs").to_vec(),
             },
         ]);
         files
