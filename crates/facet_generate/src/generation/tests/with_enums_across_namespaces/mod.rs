@@ -1,6 +1,8 @@
-use std::{fs, path::Path};
+use std::{
+    fmt::{self, Display, Formatter},
+    path::Path,
+};
 
-use expect_test::expect_file;
 use facet::Facet;
 use tempfile::tempdir;
 
@@ -11,92 +13,125 @@ use crate::{
         csharp,
         json::JsonPlugin,
         kotlin, swift,
-        tests::{check, read_files_and_create_expect_dirs},
+        tests::{SnapshotTarget, TargetLanguage, check_installers},
         typescript,
     },
     reflect, source_dir,
 };
 
-/// Writes a registry's generated sources into a directory.
-type Generate = fn(&Registry, &Path);
-
-/// Generates `registry` with every installer and encoding whose output depends
-/// on whether a referenced type is an enum, and checks each against the
-/// snapshots in `snapshots/<layout>`.
-///
-/// The runtime sources are removed before comparing: they do not depend on the
-/// registry, and the other fixtures already cover them.
-fn check_all(layout: &str, registry: &Registry) {
-    check_targets(layout, registry, |_| true);
+/// An installer and encoding whose output depends on whether a referenced
+/// type is an enum. Its snapshots are in `snapshots/<layout>/<name>`.
+#[derive(Clone, Copy)]
+struct Target {
+    name: &'static str,
+    language: TargetLanguage,
+    /// Writes the generated sources of a registry into a directory.
+    generate: fn(&Registry, &Path),
 }
 
-/// [`check_all`] for the targets that `include` accepts.
-fn check_targets(layout: &str, registry: &Registry, include: impl Fn(&str) -> bool) {
-    let snapshot_root = source_dir!().join("snapshots").join(layout);
+impl Display for Target {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name)
+    }
+}
 
-    let targets: [(&str, &[&str], Generate); 7] = [
-        ("csharp", &["Facet"], |registry, dir| {
+impl SnapshotTarget for Target {
+    fn dir_name(self) -> String {
+        self.name.to_string()
+    }
+
+    fn runtime_dirs(self) -> &'static [&'static str] {
+        self.language.runtime_dirs()
+    }
+}
+
+const TARGETS: [Target; 7] = [
+    Target {
+        name: "csharp",
+        language: TargetLanguage::CSharp,
+        generate: |registry, dir| {
             csharp::Installer::new("Example", dir)
                 .plugin(BincodePlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("kotlin", &["com/novi"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "kotlin",
+        language: TargetLanguage::Kotlin,
+        generate: |registry, dir| {
             kotlin::Installer::new("com.example", dir)
                 .plugin(BincodePlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("kotlin_json", &["com/novi"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "kotlin_json",
+        language: TargetLanguage::Kotlin,
+        generate: |registry, dir| {
             kotlin::Installer::new("com.example", dir)
                 .plugin(JsonPlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("swift", &["Sources/Serde"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "swift",
+        language: TargetLanguage::Swift,
+        generate: |registry, dir| {
             swift::Installer::new("Example", dir)
                 .plugin(BincodePlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("swift_json", &["Sources/Serde"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "swift_json",
+        language: TargetLanguage::Swift,
+        generate: |registry, dir| {
             swift::Installer::new("Example", dir)
                 .plugin(JsonPlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("typescript", &["serde", "bincode"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "typescript",
+        language: TargetLanguage::TypeScript,
+        generate: |registry, dir| {
             typescript::Installer::new("example", dir)
                 .plugin(BincodePlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-        ("typescript_json", &["serde", "bincode"], |registry, dir| {
+        },
+    },
+    Target {
+        name: "typescript_json",
+        language: TargetLanguage::TypeScript,
+        generate: |registry, dir| {
             typescript::Installer::new("example", dir)
                 .plugin(JsonPlugin)
                 .generate(registry)
                 .unwrap();
-        }),
-    ];
+        },
+    },
+];
 
-    for (target, runtime_dirs, generate) in targets {
-        if !include(target) {
-            continue;
-        }
-        let tmp_dir = tempdir().unwrap();
-        let tmp_path = tmp_dir.path();
-        generate(registry, tmp_path);
-        for runtime_dir in runtime_dirs {
-            let _ = fs::remove_dir_all(tmp_path.join(runtime_dir));
-        }
+/// Generates `registry` with each of [`TARGETS`], and checks each against the
+/// snapshots in `snapshots/<layout>`.
+fn check_all(layout: &str, registry: &Registry) {
+    check_each(layout, |_| registry);
+}
 
-        let snapshot_dir = snapshot_root.join(target);
-        fs::create_dir_all(&snapshot_dir).unwrap();
-
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
-            check(&actual, &expect_file!(&expected));
-        }
-    }
+/// Does the same as [`check_all`], but generates each target from the
+/// registry that `registry_for` gives for the name of the target.
+fn check_each<'r>(layout: &str, registry_for: impl Fn(&str) -> &'r Registry) {
+    check_installers(
+        &source_dir!().join("snapshots").join(layout),
+        &TARGETS,
+        |target, dir| (target.generate)(registry_for(target.name), dir),
+    );
 }
 
 /// A ROOT type holding enums from namespace `kit`, and a `kit` type holding
@@ -248,11 +283,15 @@ fn namespace_to_root() {
         entry: Entry,
     }
 
-    let is_swift = |target: &str| target.starts_with("swift");
-    check_targets("namespace_to_root", &reflect!(App).unwrap(), |t| {
-        !is_swift(t)
+    let app = reflect!(App).unwrap();
+    let entry = reflect!(Entry).unwrap();
+    check_each("namespace_to_root", |target| {
+        if target.starts_with("swift") {
+            &entry
+        } else {
+            &app
+        }
     });
-    check_targets("namespace_to_root", &reflect!(Entry).unwrap(), is_swift);
 
     let error = swift::Installer::new("Example", tempdir().unwrap().path())
         .plugin(BincodePlugin)

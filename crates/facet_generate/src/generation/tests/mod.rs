@@ -44,11 +44,26 @@ mod with_serialization_and_serde_local;
 mod with_sibling_namespaces;
 mod with_uuid;
 
-impl TargetLanguage {
+/// A target of a snapshot test: an installer setup with a snapshot directory
+/// of its own. [`TargetLanguage`] is the usual target.
+trait SnapshotTarget: Copy + Display {
+    /// The name of the snapshot directory of the target.
+    fn dir_name(self) -> String;
+
     /// The directories, relative to the root of a package, into which the
-    /// installer and its plugins write runtime files (see
-    /// `install::write_runtime_files`). The C# installer also writes its core
-    /// runtime files into `Facet/Runtime`.
+    /// installer and its plugins write runtime files.
+    fn runtime_dirs(self) -> &'static [&'static str];
+}
+
+impl SnapshotTarget for TargetLanguage {
+    /// The `Display` name of the language in lowercase, for example `kotlin`.
+    fn dir_name(self) -> String {
+        self.to_string().to_lowercase()
+    }
+
+    /// The plugins write runtime files with `install::write_runtime_files`.
+    /// The C# installer also writes its core runtime files into
+    /// `Facet/Runtime`.
     fn runtime_dirs(self) -> &'static [&'static str] {
         match self {
             Self::Kotlin => &["com/novi"],
@@ -59,18 +74,16 @@ impl TargetLanguage {
     }
 }
 
-/// The name of the snapshot file that lists the runtime files of a language.
+/// The name of the snapshot file that lists the runtime files of a target.
 const RUNTIME_LIST: &str = "runtime.txt";
 
-/// Runs `install` once for each language in `targets`, each time into a new
+/// Runs `install` once for each target in `targets`, each time into a new
 /// temporary directory. Then checks the files that `install` writes against
-/// the snapshot directory of the language, `snapshots/<language>`.
+/// the snapshot directory of the target, `snapshots/<dir name>` (see
+/// [`SnapshotTarget::dir_name`]).
 ///
-/// The name of the snapshot directory for a language is its `Display` name in
-/// lowercase, for example `kotlin`.
-///
-/// A file in a runtime directory of the language (see
-/// [`TargetLanguage::runtime_dirs`]) is a copy of a runtime source of the
+/// A file in a runtime directory of the target (see
+/// [`SnapshotTarget::runtime_dirs`]) is a copy of a runtime source of the
 /// crate, so the check does not compare its contents. The check compares the
 /// list of these files, sorted, with `runtime.txt` in the snapshot directory.
 /// If `install` writes no runtime file, there is no `runtime.txt`. The check
@@ -81,33 +94,33 @@ const RUNTIME_LIST: &str = "runtime.txt";
 /// wrote, for example a file of a type that the generator no longer writes.
 /// The check ignores the files that `.gitignore` ignores, such as a Swift
 /// `.build` directory.
-fn check_installers(
+fn check_installers<T: SnapshotTarget>(
     snapshots: &Path,
-    targets: &[TargetLanguage],
-    install: impl Fn(TargetLanguage, &Path),
+    targets: &[T],
+    install: impl Fn(T, &Path),
 ) {
     check_installers_with_runtime_root(snapshots, targets, |_| "", install);
 }
 
-/// Does the same as [`check_installers`], but for each language the runtime
-/// directories are in `runtime_root(language)`, relative to the temporary
+/// Does the same as [`check_installers`], but for each target the runtime
+/// directories are in `runtime_root(target)`, relative to the temporary
 /// directory. Use it when `install` writes the runtime as a package of its
 /// own, in a subdirectory.
-fn check_installers_with_runtime_root(
+fn check_installers_with_runtime_root<T: SnapshotTarget>(
     snapshots: &Path,
-    targets: &[TargetLanguage],
-    runtime_root: impl Fn(TargetLanguage) -> &'static str,
-    install: impl Fn(TargetLanguage, &Path),
+    targets: &[T],
+    runtime_root: impl Fn(T) -> &'static str,
+    install: impl Fn(T, &Path),
 ) {
     // The files that the snapshots must hold, relative to `snapshots`.
     let mut expected_files = BTreeSet::new();
 
     for &target in targets {
-        let language_dir = PathBuf::from(target.to_string().to_lowercase());
+        let target_dir = PathBuf::from(target.dir_name());
         let tmp_dir = tempdir().unwrap();
         let tmp_path = tmp_dir.path();
 
-        let snapshot_dir = snapshots.join(&language_dir);
+        let snapshot_dir = snapshots.join(&target_dir);
         fs::create_dir_all(&snapshot_dir).unwrap();
 
         install(target, tmp_path);
@@ -137,7 +150,7 @@ fn check_installers_with_runtime_root(
                 runtime_files.push(components.join("/"));
                 continue;
             }
-            expected_files.insert(language_dir.join(&relative_path));
+            expected_files.insert(target_dir.join(&relative_path));
             let expected = snapshot_dir.join(&relative_path);
             fs::create_dir_all(expected.parent().unwrap()).unwrap();
             let actual = fs::read_to_string(tmp_path.join(&relative_path)).unwrap();
@@ -151,7 +164,7 @@ fn check_installers_with_runtime_root(
             list.push('\n');
         }
         if !list.is_empty() {
-            expected_files.insert(language_dir.join(RUNTIME_LIST));
+            expected_files.insert(target_dir.join(RUNTIME_LIST));
         }
         check(&list, &expect_file!(&snapshot_dir.join(RUNTIME_LIST)));
     }
@@ -189,33 +202,6 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
             && file_type.is_file()
         {
             files.push(entry.path().strip_prefix(dir).unwrap().to_path_buf());
-        }
-    }
-    files
-}
-
-fn read_files_and_create_expect_dirs(
-    tmp_path: impl AsRef<Path>,
-    out_dir: impl AsRef<Path>,
-) -> Vec<(String, PathBuf)> {
-    let mut files = Vec::new();
-    for entry in WalkBuilder::new(&tmp_path)
-        .hidden(false)
-        .follow_links(true)
-        .build()
-    {
-        if let Ok(entry) = entry
-            && let Some(file_type) = entry.file_type()
-            && file_type.is_file()
-        {
-            let relative_path = entry.path().strip_prefix(&tmp_path).unwrap();
-            let expected = out_dir.as_ref().join(relative_path);
-
-            fs::create_dir_all(expected.parent().unwrap()).unwrap();
-
-            let actual = fs::read_to_string(entry.path()).unwrap();
-
-            files.push((actual, expected));
         }
     }
     files
