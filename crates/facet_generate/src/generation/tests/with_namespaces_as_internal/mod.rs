@@ -3,7 +3,7 @@ use facet::Facet;
 use crate::{self as fg, source_dir};
 use crate::{
     generation::{
-        kotlin, swift,
+        csharp, kotlin, swift,
         tests::{TargetLanguage, check_installers},
         typescript,
     },
@@ -46,6 +46,7 @@ fn test() {
             TargetLanguage::Kotlin,
             TargetLanguage::Swift,
             TargetLanguage::TypeScript,
+            TargetLanguage::CSharp,
         ],
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
@@ -63,7 +64,11 @@ fn test() {
                     .generate(&registry)
                     .unwrap();
             }
-            TargetLanguage::CSharp => unreachable!(),
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
+                    .generate(&registry)
+                    .unwrap();
+            }
         },
     );
 }

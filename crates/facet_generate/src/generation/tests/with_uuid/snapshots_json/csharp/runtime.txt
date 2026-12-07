@@ -1,0 +1,8 @@
+Facet/Runtime/Json/FacetJson.cs
+Facet/Runtime/Json/JsonSerde.cs
+Facet/Runtime/Serde/DeserializationError.cs
+Facet/Runtime/Serde/IDeserializer.cs
+Facet/Runtime/Serde/ISerializer.cs
+Facet/Runtime/Serde/SerializationError.cs
+Facet/Runtime/Serde/StructuralEquality.cs
+Facet/Runtime/Serde/Unit.cs

@@ -3,7 +3,7 @@ use facet::Facet;
 use crate::{self as fg, source_dir};
 use crate::{
     generation::{
-        ExternalPackage, PackageLocation, kotlin, swift,
+        ExternalPackage, PackageLocation, csharp, kotlin, swift,
         tests::{TargetLanguage, check_installers},
         typescript,
     },
@@ -46,6 +46,7 @@ fn test() {
             TargetLanguage::Kotlin,
             TargetLanguage::Swift,
             TargetLanguage::TypeScript,
+            TargetLanguage::CSharp,
         ],
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
@@ -85,7 +86,19 @@ fn test() {
                     .generate(&registry)
                     .unwrap();
             }
-            TargetLanguage::CSharp => unreachable!(),
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
+                    .external_packages(&[ExternalPackage {
+                        for_namespace: "other".to_string(),
+                        location: PackageLocation::Url(
+                            "https://www.nuget.org/packages/Other".to_string(),
+                        ),
+                        module_name: None,
+                        version: Some("1.0.0".to_string()),
+                    }])
+                    .generate(&registry)
+                    .unwrap();
+            }
         },
     );
 }

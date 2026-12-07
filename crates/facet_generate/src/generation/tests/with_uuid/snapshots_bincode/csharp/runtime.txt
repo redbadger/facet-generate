@@ -1,0 +1,11 @@
+Facet/Runtime/Bincode/BincodeDeserializer.cs
+Facet/Runtime/Bincode/BincodeSerializer.cs
+Facet/Runtime/Bincode/FacetHelpers.cs
+Facet/Runtime/Bincode/IFacetDeserializable.cs
+Facet/Runtime/Bincode/IFacetSerializable.cs
+Facet/Runtime/Serde/DeserializationError.cs
+Facet/Runtime/Serde/IDeserializer.cs
+Facet/Runtime/Serde/ISerializer.cs
+Facet/Runtime/Serde/SerializationError.cs
+Facet/Runtime/Serde/StructuralEquality.cs
+Facet/Runtime/Serde/Unit.cs

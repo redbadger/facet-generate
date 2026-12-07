@@ -43,15 +43,54 @@ mod with_serialization_and_serde_local;
 mod with_sibling_namespaces;
 mod with_uuid;
 
+impl TargetLanguage {
+    /// The directories, relative to the root of a package, into which the
+    /// installer and its plugins write runtime files (see
+    /// `install::write_runtime_files`). The C# installer also writes its core
+    /// runtime files into `Facet/Runtime`.
+    fn runtime_dirs(self) -> &'static [&'static str] {
+        match self {
+            Self::Kotlin => &["com/novi"],
+            Self::Swift => &["Sources/Serde"],
+            Self::TypeScript => &["serde", "bincode"],
+            Self::CSharp => &["Facet/Runtime"],
+        }
+    }
+}
+
+/// The name of the snapshot file that lists the runtime files of a language.
+const RUNTIME_LIST: &str = "runtime.txt";
+
 /// Runs `install` once for each language in `targets`, each time into a new
-/// temporary directory. Then checks each file that `install` writes against
-/// the file at the same relative path in `snapshots/<language>`.
+/// temporary directory. Then checks the files that `install` writes against
+/// the snapshot directory of the language, `snapshots/<language>`.
 ///
 /// The name of the snapshot directory for a language is its `Display` name in
 /// lowercase, for example `kotlin`.
+///
+/// A file in a runtime directory of the language (see
+/// [`TargetLanguage::runtime_dirs`]) is a copy of a runtime source of the
+/// crate, so the check does not compare its contents. The check compares the
+/// list of these files, sorted, with `runtime.txt` in the snapshot directory.
+/// If `install` writes no runtime file, there is no `runtime.txt`. The check
+/// compares each other file with the file at the same relative path in the
+/// snapshot directory.
 fn check_installers(
     snapshots: &Path,
     targets: &[TargetLanguage],
+    install: impl Fn(TargetLanguage, &Path),
+) {
+    check_installers_with_runtime_root(snapshots, targets, |_| "", install);
+}
+
+/// Does the same as [`check_installers`], but for each language the runtime
+/// directories are in `runtime_root(language)`, relative to the temporary
+/// directory. Use it when `install` writes the runtime as a package of its
+/// own, in a subdirectory.
+fn check_installers_with_runtime_root(
+    snapshots: &Path,
+    targets: &[TargetLanguage],
+    runtime_root: impl Fn(TargetLanguage) -> &'static str,
     install: impl Fn(TargetLanguage, &Path),
 ) {
     for &target in targets {
@@ -63,10 +102,63 @@ fn check_installers(
 
         install(target, tmp_path);
 
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
+        let root = Path::new(runtime_root(target));
+        let runtime_dirs: Vec<PathBuf> = target
+            .runtime_dirs()
+            .iter()
+            .map(|dir| root.join(dir))
+            .collect();
+
+        let mut runtime_files = Vec::new();
+        for relative_path in installed_files(tmp_path) {
+            assert_ne!(
+                relative_path,
+                Path::new(RUNTIME_LIST),
+                "{target} installed a file with the name of the runtime list"
+            );
+            if runtime_dirs
+                .iter()
+                .any(|dir| relative_path.starts_with(dir))
+            {
+                let components: Vec<_> = relative_path
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                runtime_files.push(components.join("/"));
+                continue;
+            }
+            let expected = snapshot_dir.join(&relative_path);
+            fs::create_dir_all(expected.parent().unwrap()).unwrap();
+            let actual = fs::read_to_string(tmp_path.join(&relative_path)).unwrap();
             check(&actual, &expect_file!(&expected));
         }
+
+        runtime_files.sort();
+        let mut list = String::new();
+        for path in &runtime_files {
+            list.push_str(path);
+            list.push('\n');
+        }
+        check(&list, &expect_file!(&snapshot_dir.join(RUNTIME_LIST)));
     }
+}
+
+/// Returns the path of each file in `dir`, relative to `dir`.
+fn installed_files(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in WalkBuilder::new(dir)
+        .hidden(false)
+        .follow_links(true)
+        .build()
+    {
+        if let Ok(entry) = entry
+            && let Some(file_type) = entry.file_type()
+            && file_type.is_file()
+        {
+            files.push(entry.path().strip_prefix(dir).unwrap().to_path_buf());
+        }
+    }
+    files
 }
 
 fn read_files_and_create_expect_dirs(

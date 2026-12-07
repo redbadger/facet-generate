@@ -6,7 +6,7 @@ use crate::{
         bincode::BincodePlugin,
         kotlin, module,
         swift::Installer,
-        tests::{TargetLanguage, check_installers},
+        tests::{TargetLanguage, check_installers_with_runtime_root},
         typescript,
     },
     reflect, source_dir,
@@ -28,13 +28,19 @@ fn test() {
 
     let registry = reflect!(Parent).unwrap();
 
-    check_installers(
+    check_installers_with_runtime_root(
         &source_dir!().join("snapshots"),
         &[
             TargetLanguage::Kotlin,
             TargetLanguage::Swift,
             TargetLanguage::TypeScript,
         ],
+        // Swift and TypeScript install the serde runtime as a package of its own.
+        |target| match target {
+            TargetLanguage::Swift => "Serde",
+            TargetLanguage::TypeScript => "serde",
+            _ => "",
+        },
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 let package_name = "com.example";
@@ -97,6 +103,7 @@ fn test() {
                 installer.install_serde_runtime().unwrap();
                 installer.install_manifest(package_name).unwrap();
             }
+            // C# is not in the targets: its installer cannot write a serde runtime package alone.
             TargetLanguage::CSharp => unreachable!(),
         },
     );

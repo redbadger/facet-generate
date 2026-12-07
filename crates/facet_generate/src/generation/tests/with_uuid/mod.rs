@@ -4,6 +4,7 @@ use uuid::Uuid;
 use crate::{
     generation::{
         bincode::BincodePlugin,
+        csharp,
         json::JsonPlugin,
         kotlin, swift,
         tests::{TargetLanguage, check_installers},
@@ -31,6 +32,7 @@ fn test_bincode() {
             TargetLanguage::Kotlin,
             TargetLanguage::Swift,
             TargetLanguage::TypeScript,
+            TargetLanguage::CSharp,
         ],
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
@@ -51,7 +53,12 @@ fn test_bincode() {
                     .generate(&registry)
                     .unwrap();
             }
-            TargetLanguage::CSharp => unreachable!(),
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
+                    .plugin(BincodePlugin)
+                    .generate(&registry)
+                    .unwrap();
+            }
         },
     );
 }
@@ -73,6 +80,7 @@ fn test_json() {
             TargetLanguage::Kotlin,
             TargetLanguage::Swift,
             TargetLanguage::TypeScript,
+            TargetLanguage::CSharp,
         ],
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
@@ -93,7 +101,12 @@ fn test_json() {
                     .generate(&registry)
                     .unwrap();
             }
-            TargetLanguage::CSharp => unreachable!(),
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
+                    .plugin(JsonPlugin)
+                    .generate(&registry)
+                    .unwrap();
+            }
         },
     );
 }

@@ -4,7 +4,7 @@ use crate::{
     self as fg,
     generation::{
         bincode::BincodePlugin,
-        kotlin,
+        csharp, kotlin,
         tests::{TargetLanguage, check_installers},
     },
     reflect, source_dir,
@@ -23,10 +23,16 @@ fn test() {
 
     check_installers(
         &source_dir!().join("snapshots"),
-        &[TargetLanguage::Kotlin],
+        &[TargetLanguage::Kotlin, TargetLanguage::CSharp],
         |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 kotlin::Installer::new("com.example", tmp_path)
+                    .plugin(BincodePlugin)
+                    .generate(&registry)
+                    .unwrap();
+            }
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
                     .plugin(BincodePlugin)
                     .generate(&registry)
                     .unwrap();
