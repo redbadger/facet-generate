@@ -898,7 +898,8 @@ impl<'a> Converter<'a> {
             }
             VariantFormat::NewType(format) => {
                 // An externally tagged enum writes a unit variant as an
-                // object in the object of an internal tag.
+                // object in the object of an internal tag. A newtype struct
+                // that wraps such an enum does the same.
                 let method = match (tagging, format.as_ref()) {
                     (EnumTagging::Internal { .. }, Format::TypeName(name))
                         if self.config.external_unit_variants(name).is_some() =>

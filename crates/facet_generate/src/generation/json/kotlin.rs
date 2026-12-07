@@ -627,17 +627,19 @@ fn encode(format: &Format, expr: &str, names: &Names) -> String {
     format!("encode({}, {expr})", names.serializer(format))
 }
 
-/// Whether `format` is an externally tagged enum with a unit variant, as the
-/// payload of an internally tagged variant. `serde` writes such a unit variant
-/// as `{"Name":null}` in the object of the tag. `Some(true)` if the enum has
-/// unit variants only. Kotlin reads such an enum as a string, so the reader
-/// must change the object to the name.
+/// Whether `format` is an externally tagged enum with a unit variant, or a
+/// newtype struct that wraps one, as the payload of an internally tagged
+/// variant. `serde` writes such a unit variant as `{"Name":null}` in the object
+/// of the tag. `Some(true)` if the enum has unit variants only. Kotlin reads
+/// such an enum as a string, so the reader must change the object to the name.
 fn external_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) -> Option<bool> {
     let (EnumTagging::Internal { .. }, Format::TypeName(name)) = (tagging, format) else {
         return None;
     };
-    names.config.external_unit_variants(name)?;
-    Some(names.config.is_unit_enum(name))
+    names
+        .config
+        .external_unit_variants(name)
+        .map(|variants| variants.all_unit)
 }
 
 /// `decode(serializer, element)`: the value of `format` the JSON `element`

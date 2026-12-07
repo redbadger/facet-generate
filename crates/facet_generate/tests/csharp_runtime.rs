@@ -3663,10 +3663,9 @@ fn test_csharp_json_runtime_internal_tagging_round_trips_external_unit_variants(
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
 /// externally tagged enum in a newtype struct payload as
-/// `{"type":"NewTypeOverExternal","Plain":null}`. C# reads it, but refuses to
-/// write it.
+/// `{"type":"NewTypeOverExternal","Plain":null}`. C# writes and reads the same
+/// JSON.
 #[test]
-#[ignore = "C# refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
 fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "C#",
@@ -3677,10 +3676,9 @@ fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_external_u
 
 /// `serde_json` writes a unit variant of an externally tagged enum in a newtype
 /// struct over a newtype struct payload as
-/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. C# reads it, but
-/// refuses to write it.
+/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. C# writes and
+/// reads the same JSON.
 #[test]
-#[ignore = "C# refuses to write a unit variant of an externally tagged enum in a nested newtype struct payload (#375)"]
 fn test_csharp_json_runtime_internal_tagging_round_trips_nested_newtype_unit_variants() {
     common::internal_payloads::check_outputs(
         "C#",
@@ -3690,10 +3688,9 @@ fn test_csharp_json_runtime_internal_tagging_round_trips_nested_newtype_unit_var
 }
 
 /// `serde_json` writes a variant of an enum with only unit variants in a
-/// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`.
-/// C# reads it, but refuses to write it.
+/// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`. C#
+/// writes and reads the same JSON.
 #[test]
-#[ignore = "C# refuses to write a variant of an all-unit enum in a newtype struct payload (#375)"]
 fn test_csharp_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_variants() {
     common::internal_payloads::check_outputs(
         "C#",

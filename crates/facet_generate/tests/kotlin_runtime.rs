@@ -2197,10 +2197,9 @@ fn test_kotlin_json_runtime_internal_tagging_round_trips_external_unit_variants(
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
 /// externally tagged enum in a newtype struct payload as
-/// `{"type":"NewTypeOverExternal","Plain":null}`. Kotlin reads it, but refuses to
-/// write it.
+/// `{"type":"NewTypeOverExternal","Plain":null}`. Kotlin writes and reads the
+/// same JSON.
 #[test]
-#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
 fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "Kotlin",
@@ -2211,10 +2210,9 @@ fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_external_u
 
 /// `serde_json` writes a unit variant of an externally tagged enum in a newtype
 /// struct over a newtype struct payload as
-/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. Kotlin reads it, but
-/// refuses to write it.
+/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. Kotlin writes and
+/// reads the same JSON.
 #[test]
-#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum in a nested newtype struct payload (#375)"]
 fn test_kotlin_json_runtime_internal_tagging_round_trips_nested_newtype_unit_variants() {
     common::internal_payloads::check_outputs(
         "Kotlin",
@@ -2225,9 +2223,8 @@ fn test_kotlin_json_runtime_internal_tagging_round_trips_nested_newtype_unit_var
 
 /// `serde_json` writes a variant of an enum with only unit variants in a
 /// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`.
-/// Kotlin refuses to write it, and fails to read it.
+/// Kotlin writes and reads the same JSON.
 #[test]
-#[ignore = "Kotlin refuses to write or read a variant of an all-unit enum in a newtype struct payload (#375)"]
 fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_variants() {
     common::internal_payloads::check_outputs(
         "Kotlin",

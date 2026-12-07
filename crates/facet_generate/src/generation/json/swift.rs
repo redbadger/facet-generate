@@ -1586,30 +1586,30 @@ fn write_internal_enum(
 ///
 /// An externally tagged enum writes a unit variant as its name alone, which
 /// cannot join the object. So in the object, `serde` writes the unit variant as
-/// `{"Name":null}`, and the code here writes that key itself.
+/// `{"Name":null}`, and the code here writes that key itself. The code does the
+/// same for a newtype struct that wraps such an enum.
 fn write_internal_payload_encode(
     w: &mut dyn IndentWrite,
     format: &Format,
     names: &Names,
 ) -> io::Result<()> {
     let units = match format {
-        Format::TypeName(name) => names
-            .config
-            .external_unit_variants(name)
-            .map(|units| (units, names.config.is_unit_enum(name))),
+        Format::TypeName(name) => names.config.external_unit_variants(name),
         _ => None,
     };
-    if let Some((units, all_unit)) = units {
-        write!(w, "switch payload0 ")?;
+    if let Some(units) = units {
+        // A newtype struct holds the enum in its `value` property.
+        let value = format!("payload0{}", ".value".repeat(units.newtypes));
+        write!(w, "switch {value} ")?;
         return with_block(w, Newlines::BOTH, |w| {
             w.unindent();
-            for unit in units {
+            for unit in &units.names {
                 writeln!(w, "case .{}:", case_name(unit))?;
                 w.indent();
                 writeln!(w, "try tagContainer.encodeNil(forKey: {})", json_key(unit))?;
                 w.unindent();
             }
-            if !all_unit {
+            if !units.all_unit {
                 writeln!(w, "default:")?;
                 w.indent();
                 writeln!(w, "try payload0.encode(to: encoder)")?;
