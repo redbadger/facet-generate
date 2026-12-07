@@ -453,61 +453,75 @@ fn write_encode(
                 Ok(())
             })
         }
-        Format::Map { key, value } => {
-            let map_key = map_key(key, names);
-            if let MapKey::Unsupported(key) = map_key {
-                return writeln!(
-                    w,
-                    "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
-                    names.encoding_error,
-                    slot.coding_path(),
-                    string_literal(&format!(
-                        "A JSON object key cannot be a {}",
-                        names.render(key)
-                    )),
-                );
-            }
-            let nested = format!("nested{depth}");
-            let key_var = format!("key{depth}");
-            let value_var = if matches!(unwrap_single(value), Format::Unit) {
-                "_".to_string()
-            } else {
-                format!("value{depth}")
-            };
-            write!(w, "do ")?;
-            with_block(w, Newlines::BOTH, |w| {
-                writeln!(w, "var {nested} = {}", slot.nested_keyed(JSON_KEY))?;
-                write!(w, "for ({key_var}, {value_var}) in {expr} ")?;
-                with_block(w, Newlines::BOTH, |w| {
-                    let key_expr = match map_key {
-                        MapKey::Str => format!("{JSON_KEY}({key_var})"),
-                        MapKey::Coded(_) => {
-                            format!("{JSON_KEY}(try Serde.jsonMapKey({key_var}))")
-                        }
-                        MapKey::Adapted(adapter) => format!(
-                            "{JSON_KEY}(try Serde.jsonMapKey({}))",
-                            adapt(key, adapter, &key_var)
-                        ),
-                        MapKey::Unsupported(_) => unreachable!("handled above"),
-                    };
-                    let object_key = format!("objectKey{depth}");
-                    writeln!(w, "let {object_key} = {key_expr}")?;
-                    write_encode(
-                        w,
-                        value,
-                        &value_var,
-                        Slot::Keyed {
-                            container: &nested,
-                            key: &object_key,
-                        },
-                        depth + 1,
-                        names,
-                    )
-                })
-            })
-        }
+        Format::Map { .. } => write_map_encode(w, format, expr, slot, depth, names),
         _ => unreachable!("native and adapted formats are handled above"),
     }
+}
+
+/// Writes statements encoding `expr`, a value of the map `format`, into
+/// `slot` as an object.
+fn write_map_encode(
+    w: &mut dyn IndentWrite,
+    format: &Format,
+    expr: &str,
+    slot: Slot,
+    depth: usize,
+    names: &Names,
+) -> io::Result<()> {
+    let Format::Map { key, value } = format else {
+        unreachable!("only a map is encoded as a map")
+    };
+    let map_key = map_key(key, names);
+    if let MapKey::Unsupported(key) = map_key {
+        return writeln!(
+            w,
+            "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
+            names.encoding_error,
+            slot.coding_path(),
+            string_literal(&format!(
+                "A JSON object key cannot be a {}",
+                names.render(key)
+            )),
+        );
+    }
+    let nested = format!("nested{depth}");
+    let key_var = format!("key{depth}");
+    let value_var = if matches!(unwrap_single(value), Format::Unit) {
+        "_".to_string()
+    } else {
+        format!("value{depth}")
+    };
+    write!(w, "do ")?;
+    with_block(w, Newlines::BOTH, |w| {
+        writeln!(w, "var {nested} = {}", slot.nested_keyed(JSON_KEY))?;
+        write!(w, "for ({key_var}, {value_var}) in {expr} ")?;
+        with_block(w, Newlines::BOTH, |w| {
+            let key_expr = match map_key {
+                MapKey::Str => format!("{JSON_KEY}({key_var})"),
+                MapKey::Coded(_) => {
+                    format!("{JSON_KEY}(try Serde.jsonMapKey({key_var}))")
+                }
+                MapKey::Adapted(adapter) => format!(
+                    "{JSON_KEY}(try Serde.jsonMapKey({}))",
+                    adapt(key, adapter, &key_var)
+                ),
+                MapKey::Unsupported(_) => unreachable!("handled above"),
+            };
+            let object_key = format!("objectKey{depth}");
+            writeln!(w, "let {object_key} = {key_expr}")?;
+            write_encode(
+                w,
+                value,
+                &value_var,
+                Slot::Keyed {
+                    container: &nested,
+                    key: &object_key,
+                },
+                depth + 1,
+                names,
+            )
+        })
+    })
 }
 
 /// Writes a statement encoding the `Encodable` value `expr` into `slot`.
