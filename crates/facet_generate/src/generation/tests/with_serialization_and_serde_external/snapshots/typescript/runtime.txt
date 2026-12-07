@@ -1,0 +1,7 @@
+serde/serde/binaryDeserializer.ts
+serde/serde/binarySerializer.ts
+serde/serde/deserializer.ts
+serde/serde/index.ts
+serde/serde/json.ts
+serde/serde/serializer.ts
+serde/serde/types.ts

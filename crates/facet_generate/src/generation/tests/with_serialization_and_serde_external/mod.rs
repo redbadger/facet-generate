@@ -1,8 +1,4 @@
-use std::fs;
-
-use expect_test::expect_file;
 use facet::Facet;
-use tempfile::tempdir;
 
 use crate::{
     generation::{
@@ -10,14 +6,13 @@ use crate::{
         bincode::BincodePlugin,
         kotlin, module,
         swift::Installer,
-        tests::{TargetLanguage, check, read_files_and_create_expect_dirs},
+        tests::{TargetLanguage, check_installers_with_runtime_root},
         typescript,
     },
     reflect, source_dir,
 };
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn test() {
     #[derive(Facet)]
     struct Child {
@@ -33,21 +28,20 @@ fn test() {
 
     let registry = reflect!(Parent).unwrap();
 
-    let this_dir = source_dir!().join("snapshots");
-
-    for target in [
-        TargetLanguage::Kotlin,
-        TargetLanguage::Swift,
-        TargetLanguage::TypeScript,
-    ] {
-        let tmp_dir = tempdir().unwrap();
-        let tmp_path = tmp_dir.path();
-
-        let snapshot_dir = this_dir.join(target.to_string().to_lowercase());
-        fs::create_dir_all(&snapshot_dir).unwrap();
-
-        #[allow(clippy::match_same_arms)]
-        match target {
+    check_installers_with_runtime_root(
+        &source_dir!().join("snapshots"),
+        &[
+            TargetLanguage::Kotlin,
+            TargetLanguage::Swift,
+            TargetLanguage::TypeScript,
+        ],
+        // Swift and TypeScript install the serde runtime as a package of its own.
+        |target| match target {
+            TargetLanguage::Swift => "Serde",
+            TargetLanguage::TypeScript => "serde",
+            _ => "",
+        },
+        |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 let package_name = "com.example";
                 let mut installer = kotlin::Installer::new(package_name, tmp_path)
@@ -109,10 +103,8 @@ fn test() {
                 installer.install_serde_runtime().unwrap();
                 installer.install_manifest(package_name).unwrap();
             }
-        }
-
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
-            check(&actual, &expect_file!(&expected));
-        }
-    }
+            // C# is not in the targets: its installer cannot write a serde runtime package alone.
+            TargetLanguage::CSharp => unreachable!(),
+        },
+    );
 }

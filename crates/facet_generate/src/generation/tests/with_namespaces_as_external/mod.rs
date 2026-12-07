@@ -1,14 +1,10 @@
-use std::fs;
-
-use expect_test::expect_file;
 use facet::Facet;
-use tempfile::tempdir;
 
 use crate::{self as fg, source_dir};
 use crate::{
     generation::{
-        ExternalPackage, PackageLocation, kotlin, swift,
-        tests::{TargetLanguage, check, read_files_and_create_expect_dirs},
+        ExternalPackage, PackageLocation, csharp, kotlin, swift,
+        tests::{TargetLanguage, check_installers},
         typescript,
     },
     reflect,
@@ -44,20 +40,15 @@ fn test() {
 
     let registry = reflect!(Parent).unwrap();
 
-    let this_dir = source_dir!().join("snapshots");
-
-    for target in [
-        TargetLanguage::Kotlin,
-        TargetLanguage::Swift,
-        TargetLanguage::TypeScript,
-    ] {
-        let tmp_dir = tempdir().unwrap();
-        let tmp_path = tmp_dir.path();
-
-        let snapshot_dir = this_dir.join(target.to_string().to_lowercase());
-        fs::create_dir_all(&snapshot_dir).unwrap();
-
-        match target {
+    check_installers(
+        &source_dir!().join("snapshots"),
+        &[
+            TargetLanguage::Kotlin,
+            TargetLanguage::Swift,
+            TargetLanguage::TypeScript,
+            TargetLanguage::CSharp,
+        ],
+        |target, tmp_path| match target {
             TargetLanguage::Kotlin => {
                 kotlin::Installer::new("com.example", tmp_path)
                     .external_packages(&[ExternalPackage {
@@ -95,10 +86,19 @@ fn test() {
                     .generate(&registry)
                     .unwrap();
             }
-        }
-
-        for (actual, expected) in read_files_and_create_expect_dirs(tmp_path, &snapshot_dir) {
-            check(&actual, &expect_file!(&expected));
-        }
-    }
+            TargetLanguage::CSharp => {
+                csharp::Installer::new("Example", tmp_path)
+                    .external_packages(&[ExternalPackage {
+                        for_namespace: "other".to_string(),
+                        location: PackageLocation::Url(
+                            "https://www.nuget.org/packages/Other".to_string(),
+                        ),
+                        module_name: None,
+                        version: Some("1.0.0".to_string()),
+                    }])
+                    .generate(&registry)
+                    .unwrap();
+            }
+        },
+    );
 }

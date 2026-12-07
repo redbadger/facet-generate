@@ -1,0 +1,9 @@
+bincode/bincodeDeserializer.ts
+bincode/bincodeSerializer.ts
+bincode/index.ts
+serde/binaryDeserializer.ts
+serde/binarySerializer.ts
+serde/deserializer.ts
+serde/index.ts
+serde/serializer.ts
+serde/types.ts
