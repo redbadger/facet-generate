@@ -628,6 +628,7 @@ impl Codec<'_> {
                 (EnumTagging::Adjacent { .. }, f) => self.write_json(f, &holder, 0),
                 // The emitter spreads a named type into the variant. An
                 // externally tagged enum writes a unit variant as an object.
+                // A newtype struct that wraps such an enum does the same.
                 (EnumTagging::Internal { .. }, f @ Format::TypeName(name)) => {
                     let json = self.write_json(f, "value", 0);
                     if self.config.external_unit_variants(name).is_some() {

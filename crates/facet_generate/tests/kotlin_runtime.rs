@@ -2093,6 +2093,8 @@ const INTERNAL_PAYLOAD_CASES: &[&str] = &[
     "ExternalWrapped",
     "AllUnit",
     "NewTypeOverExternal",
+    "NewTypeOverNewTypeOverExternal",
+    "NewTypeOverAllUnit",
 ];
 
 /// Generates Kotlin for [`common::internal_payloads::Tagged`], and runs a
@@ -2133,6 +2135,10 @@ fun main() {
         "ExternalWrapped" to Tagged.External(External.Wrapped(3u.toUByte())),
         "AllUnit" to Tagged.AllUnit(AllUnit.HIGH),
         "NewTypeOverExternal" to Tagged.NewTypeOverExternal(NewTypeOverExternal(External.Plain)),
+        "NewTypeOverNewTypeOverExternal" to Tagged.NewTypeOverNewTypeOverExternal(
+            NewTypeOverNewTypeOverExternal(NewTypeOverExternal(External.Plain)),
+        ),
+        "NewTypeOverAllUnit" to Tagged.NewTypeOverAllUnit(NewTypeOverAllUnit(AllUnit.HIGH)),
     )
     for ((name, value) in values) {
         val encoded = try {
@@ -2191,14 +2197,38 @@ fn test_kotlin_json_runtime_internal_tagging_round_trips_external_unit_variants(
 
 /// In an internally tagged enum, `serde_json` writes a unit variant of an
 /// externally tagged enum in a newtype struct payload as
-/// `{"type":"NewTypeOverExternal","Plain":null}`. Kotlin reads it, but refuses to
-/// write it.
+/// `{"type":"NewTypeOverExternal","Plain":null}`. Kotlin writes and reads the
+/// same JSON.
 #[test]
-#[ignore = "Kotlin refuses to write a unit variant of an externally tagged enum in a newtype struct payload (#375)"]
 fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_external_unit_variants() {
     common::internal_payloads::check_outputs(
         "Kotlin",
         &["NewTypeOverExternal"],
+        &run_kotlin_internal_payloads(),
+    );
+}
+
+/// `serde_json` writes a unit variant of an externally tagged enum in a newtype
+/// struct over a newtype struct payload as
+/// `{"type":"NewTypeOverNewTypeOverExternal","Plain":null}`. Kotlin writes and
+/// reads the same JSON.
+#[test]
+fn test_kotlin_json_runtime_internal_tagging_round_trips_nested_newtype_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "Kotlin",
+        &["NewTypeOverNewTypeOverExternal"],
+        &run_kotlin_internal_payloads(),
+    );
+}
+
+/// `serde_json` writes a variant of an enum with only unit variants in a
+/// newtype struct payload as `{"type":"NewTypeOverAllUnit","High":null}`.
+/// Kotlin writes and reads the same JSON.
+#[test]
+fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_variants() {
+    common::internal_payloads::check_outputs(
+        "Kotlin",
+        &["NewTypeOverAllUnit"],
         &run_kotlin_internal_payloads(),
     );
 }

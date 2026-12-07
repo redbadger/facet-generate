@@ -2383,6 +2383,8 @@ pub mod internal_payloads {
         External(External),
         AllUnit(AllUnit),
         NewTypeOverExternal(NewTypeOverExternal),
+        NewTypeOverNewTypeOverExternal(NewTypeOverNewTypeOverExternal),
+        NewTypeOverAllUnit(NewTypeOverAllUnit),
     }
 
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -2440,6 +2442,12 @@ pub mod internal_payloads {
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     pub struct NewTypeOverExternal(pub External);
 
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverNewTypeOverExternal(pub NewTypeOverExternal);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverAllUnit(pub AllUnit);
+
     /// Swift codes an enum with only unit variants as a bare string.
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     #[repr(C)]
@@ -2482,6 +2490,10 @@ pub mod internal_payloads {
             "NewTypeOverExternal" => {
                 Tagged::NewTypeOverExternal(NewTypeOverExternal(External::Plain))
             }
+            "NewTypeOverNewTypeOverExternal" => Tagged::NewTypeOverNewTypeOverExternal(
+                NewTypeOverNewTypeOverExternal(NewTypeOverExternal(External::Plain)),
+            ),
+            "NewTypeOverAllUnit" => Tagged::NewTypeOverAllUnit(NewTypeOverAllUnit(AllUnit::High)),
             _ => panic!("no case {name}"),
         }
     }

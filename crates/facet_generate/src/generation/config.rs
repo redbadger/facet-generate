@@ -177,11 +177,27 @@ pub struct CodeGeneratorConfig {
     /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
     /// [`is_written_as_object`](Self::is_written_as_object).
     non_object_types: BTreeSet<QualifiedTypeName>,
-    /// The names of the unit variants of each externally tagged enum in the
-    /// registry that has a unit variant. Filled and keyed like
-    /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
-    /// [`external_unit_variants`](Self::external_unit_variants).
-    external_unit_variants: BTreeMap<QualifiedTypeName, Vec<String>>,
+    /// The unit variants of each externally tagged enum in the registry that
+    /// has a unit variant, and of each newtype struct that wraps such an enum.
+    /// Filled and keyed like [`unit_variant_enums`](Self::unit_variant_enums).
+    /// Ask it with [`external_unit_variants`](Self::external_unit_variants).
+    external_unit_variants: BTreeMap<QualifiedTypeName, ExternalUnitVariants>,
+}
+
+/// The unit variants of an externally tagged enum, which a type either is or
+/// wraps in a chain of newtype structs. See
+/// [`CodeGeneratorConfig::external_unit_variants`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExternalUnitVariants {
+    /// The names of the unit variants of the enum.
+    pub names: Vec<String>,
+    /// Whether all the variants of the enum are unit variants.
+    #[cfg_attr(not(any(feature = "swift", feature = "kotlin")), allow(dead_code))]
+    pub all_unit: bool,
+    /// The number of newtype structs that wrap the enum. It is 0 for the enum
+    /// itself.
+    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
+    pub newtypes: usize,
 }
 
 /// Container or leaf types in the registry that need a runtime support file
@@ -596,7 +612,7 @@ impl CodeGeneratorConfig {
             if !container_written_as_object(registry, format, 0) {
                 self.non_object_types.insert(name.clone());
             }
-            if let Some(variants) = external_unit_variants(format) {
+            if let Some(variants) = external_unit_variants(registry, format, 0) {
                 self.external_unit_variants.insert(name.clone(), variants);
             }
         }
@@ -694,12 +710,15 @@ impl CodeGeneratorConfig {
         !self.non_object_types.contains(name)
     }
 
-    /// The names of the unit variants of the externally tagged enum `name`, in
-    /// the spelling the emitter sees, as with [`is_enum`](Self::is_enum).
+    /// The unit variants of the externally tagged enum `name`, in the spelling
+    /// the emitter sees, as with [`is_enum`](Self::is_enum). If `name` is a
+    /// newtype struct, the enum is the type at the end of its chain of newtype
+    /// structs.
     ///
     /// `serde` writes such a variant as its name alone, but as
     /// `{"Name":null}` in the object of an internally tagged enum. `None` if
-    /// `name` is not an externally tagged enum with a unit variant.
+    /// `name` is not an externally tagged enum with a unit variant, or a
+    /// newtype struct that wraps one.
     #[cfg_attr(
         not(any(
             feature = "swift",
@@ -709,8 +728,11 @@ impl CodeGeneratorConfig {
         )),
         allow(dead_code)
     )]
-    pub(crate) fn external_unit_variants(&self, name: &QualifiedTypeName) -> Option<&[String]> {
-        self.external_unit_variants.get(name).map(Vec::as_slice)
+    pub(crate) fn external_unit_variants(
+        &self,
+        name: &QualifiedTypeName,
+    ) -> Option<&ExternalUnitVariants> {
+        self.external_unit_variants.get(name)
     }
 
     /// Whether the module's registry uses `feature` (see
@@ -816,18 +838,39 @@ fn container_written_as_object(
     }
 }
 
-/// The names of the unit variants of the container `format`, if it is an
-/// externally tagged enum with a unit variant.
-fn external_unit_variants(format: &ContainerFormat) -> Option<Vec<String>> {
-    let ContainerFormat::Enum(variants, EnumTagging::External, _) = format else {
-        return None;
-    };
-    let names: Vec<String> = variants
-        .values()
-        .filter(|variant| matches!(variant.value, VariantFormat::Unit))
-        .map(|variant| variant.name.clone())
-        .collect();
-    (!names.is_empty()).then_some(names)
+/// The unit variants of the container `format`, if it is an externally tagged
+/// enum with a unit variant, or a newtype struct that wraps one. `depth` stops
+/// a chain of newtype structs that refers to itself.
+fn external_unit_variants(
+    registry: &Registry,
+    format: &ContainerFormat,
+    depth: usize,
+) -> Option<ExternalUnitVariants> {
+    match format {
+        ContainerFormat::Enum(variants, EnumTagging::External, _) => {
+            let names: Vec<String> = variants
+                .values()
+                .filter(|variant| matches!(variant.value, VariantFormat::Unit))
+                .map(|variant| variant.name.clone())
+                .collect();
+            (!names.is_empty()).then(|| ExternalUnitVariants {
+                names,
+                all_unit: is_unit_only(format),
+                newtypes: 0,
+            })
+        }
+        ContainerFormat::NewTypeStruct(inner, _) if depth < registry.len() => {
+            let Format::TypeName(name) = inner.as_ref() else {
+                return None;
+            };
+            let variants = external_unit_variants(registry, registry.get(name)?, depth + 1)?;
+            Some(ExternalUnitVariants {
+                newtypes: variants.newtypes + 1,
+                ..variants
+            })
+        }
+        _ => None,
+    }
 }
 
 /// Returns `true` for an enum whose variants are all unit variants.
@@ -1227,10 +1270,86 @@ mod tests {
 
         assert_eq!(
             config.external_unit_variants(&name("External")),
-            Some(["Plain".to_string(), "Other".to_string()].as_slice())
+            Some(&ExternalUnitVariants {
+                names: vec!["Plain".to_string(), "Other".to_string()],
+                all_unit: false,
+                newtypes: 0,
+            })
         );
         assert_eq!(config.external_unit_variants(&name("Internal")), None);
         assert_eq!(config.external_unit_variants(&name("DataOnly")), None);
+    }
+
+    #[test]
+    fn external_unit_variants_looks_through_newtype_structs() {
+        let name = |name: &str| QualifiedTypeName::root(name.to_string());
+        let newtype = |inner: &str| {
+            ContainerFormat::NewTypeStruct(Box::new(Format::TypeName(name(inner))), Doc::default())
+        };
+        let mut all_unit = BTreeMap::new();
+        all_unit.insert(0u32, Named::new(&VariantFormat::Unit, "Low".to_string()));
+        all_unit.insert(1u32, Named::new(&VariantFormat::Unit, "High".to_string()));
+        let mut mixed = BTreeMap::new();
+        mixed.insert(0u32, Named::new(&VariantFormat::Unit, "Plain".to_string()));
+        mixed.insert(
+            1u32,
+            Named::new(
+                &VariantFormat::NewType(Box::new(Format::U8)),
+                "Wrapped".to_string(),
+            ),
+        );
+
+        let registry = Registry::from([
+            (
+                name("AllUnit"),
+                ContainerFormat::Enum(all_unit, EnumTagging::External, Doc::default()),
+            ),
+            (
+                name("External"),
+                ContainerFormat::Enum(mixed, EnumTagging::External, Doc::default()),
+            ),
+            (name("OverAllUnit"), newtype("AllUnit")),
+            (name("OverExternal"), newtype("External")),
+            (name("OverOverExternal"), newtype("OverExternal")),
+            (name("SelfRef"), newtype("SelfRef")),
+            (name("Missing"), newtype("NotInRegistry")),
+            (
+                name("Primitive"),
+                ContainerFormat::NewTypeStruct(Box::new(Format::U8), Doc::default()),
+            ),
+        ]);
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.index_types(&registry);
+
+        let plain = vec!["Plain".to_string()];
+        assert_eq!(
+            config.external_unit_variants(&name("OverExternal")),
+            Some(&ExternalUnitVariants {
+                names: plain.clone(),
+                all_unit: false,
+                newtypes: 1,
+            })
+        );
+        assert_eq!(
+            config.external_unit_variants(&name("OverOverExternal")),
+            Some(&ExternalUnitVariants {
+                names: plain,
+                all_unit: false,
+                newtypes: 2,
+            })
+        );
+        assert_eq!(
+            config.external_unit_variants(&name("OverAllUnit")),
+            Some(&ExternalUnitVariants {
+                names: vec!["Low".to_string(), "High".to_string()],
+                all_unit: true,
+                newtypes: 1,
+            })
+        );
+        // The depth guard stops a chain that refers to itself.
+        assert_eq!(config.external_unit_variants(&name("SelfRef")), None);
+        assert_eq!(config.external_unit_variants(&name("Missing")), None);
+        assert_eq!(config.external_unit_variants(&name("Primitive")), None);
     }
 
     #[test]
