@@ -98,9 +98,7 @@ pub struct CodeGeneratorConfig {
     pub features: BTreeSet<Feature>,
     /// The indentation style used when writing generated source code.
     ///
-    /// Defaults to `IndentConfig::Space(4)`. Pass a custom value via
-    /// [`with_indent`](Self::with_indent) if a different style is required
-    /// (e.g. tabs, or a different space width).
+    /// Defaults to `IndentConfig::Space(4)`.
     ///
     /// This field becomes private in 0.23. Read it with
     /// [`indent()`](Self::indent()).
@@ -413,16 +411,6 @@ impl CodeGeneratorConfig {
             namespace.to_string(),
             String::new(),
         ))
-    }
-
-    /// Which indentation style to use when writing generated source code.
-    #[must_use]
-    pub const fn with_indent(mut self, indent: IndentConfig) -> Self {
-        #[allow(deprecated)]
-        {
-            self.indent = indent;
-        }
-        self
     }
 
     /// Container names provided by other modules.
@@ -1091,8 +1079,11 @@ mod tests {
             ),
         )]);
 
-        let mut config =
-            CodeGeneratorConfig::new("test".to_string()).with_indent(IndentConfig::Tab);
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        #[allow(deprecated)]
+        {
+            config.indent = IndentConfig::Tab;
+        }
         config.update_from(&registry);
 
         assert!(config.has_feature(Feature::Uuid));

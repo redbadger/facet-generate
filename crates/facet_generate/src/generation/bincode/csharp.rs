@@ -34,7 +34,7 @@ use crate::generation::{
         CSharp, escape_identifier, naming, needs_deep_equality, render_comparer,
         serde_runtime_files, unwrap_single,
     },
-    indent::{IndentWrite, Newlines, with_block},
+    indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -460,7 +460,7 @@ fn write_class_bincode_methods(
     scope: &Scope<'_>,
 ) -> io::Result<()> {
     writeln!(w, "public void Serialize(ISerializer serializer)")?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "serializer.IncreaseContainerDepth();")?;
         for (field, property) in fields.iter().zip(properties) {
             write_serialize_statement(w, property, &field.value, scope)?;
@@ -474,7 +474,7 @@ fn write_class_bincode_methods(
         w,
         "public static {class_name} Deserialize(IDeserializer deserializer)"
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "deserializer.IncreaseContainerDepth();")?;
         for field in fields {
             let lower_camel_name = field.name.to_lower_camel_case();
@@ -486,7 +486,7 @@ fn write_class_bincode_methods(
             writeln!(w, "return new {class_name}();")?;
         } else {
             write!(w, "return new {class_name} ")?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 for (field, prop_name) in fields.iter().zip(properties) {
                     let lower_camel_name = field.name.to_lower_camel_case();
                     let local_name = escape_identifier(&lower_camel_name);
@@ -528,15 +528,15 @@ fn write_record_bincode_helpers(
             w,
             "private static {base_name} Deserialize{variant_name}(IDeserializer deserializer)"
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             deserializer_variant_body(w, &variant_name, variant, scope)
         })?;
         writeln!(w)?;
 
         writeln!(w, "public sealed partial record {variant_name}")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "public override void Serialize(ISerializer serializer)")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 writeln!(w, "serializer.IncreaseContainerDepth();")?;
                 writeln!(w, "serializer.SerializeVariantIndex({write});")?;
                 serializer_variant_body_write(
@@ -557,11 +557,11 @@ fn write_record_bincode_helpers(
         w,
         "public static {base_name} Deserialize(IDeserializer deserializer)"
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "deserializer.IncreaseContainerDepth();")?;
         writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
         writeln!(w, "{base_name} value = index switch")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             for (_, read, variant) in wire_indexes(variants) {
                 let variant_name = naming::variant_record_name(enum_name, &variant.name);
                 writeln!(w, "{read} => Deserialize{variant_name}(deserializer),")?;
@@ -598,12 +598,12 @@ fn write_enum_bincode_helpers(
     )?;
     writeln!(w, "/// </summary>")?;
     write!(w, "public static class {enum_name}Bincode ")?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(
             w,
             "public static void Serialize({enum_name} value, ISerializer serializer)"
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "serializer.IncreaseContainerDepth();")?;
             writeln!(w, "serializer.SerializeVariantIndex((uint)value);")?;
             writeln!(w, "serializer.DecreaseContainerDepth();")?;
@@ -615,12 +615,12 @@ fn write_enum_bincode_helpers(
             w,
             "public static {enum_name} Deserialize(IDeserializer deserializer)"
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "deserializer.IncreaseContainerDepth();")?;
             writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
             writeln!(w, "deserializer.DecreaseContainerDepth();")?;
             writeln!(w, "return index switch")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for (_, read, variant) in wire_indexes(variants) {
                     writeln!(
                         w,
@@ -666,7 +666,7 @@ fn write_bincode_wrappers(
     } else {
         writeln!(w, "public byte[] BincodeSerialize()")?;
     }
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "var serializer = new BincodeSerializer();")?;
         if let Some(value) = value_param {
             writeln!(w, "Serialize({value}, serializer);")?;
@@ -682,9 +682,9 @@ fn write_bincode_wrappers(
         w,
         "public static {type_name} BincodeDeserialize(byte[] input)"
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "if (input is null)")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(
                 w,
                 "throw new DeserializationError(\"Cannot deserialize null array\");"
@@ -694,7 +694,7 @@ fn write_bincode_wrappers(
         writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
         writeln!(w, "var value = Deserialize(deserializer);")?;
         writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(
                 w,
                 "throw new DeserializationError(\"Some input bytes were not read\");"

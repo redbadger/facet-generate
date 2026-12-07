@@ -32,7 +32,7 @@ use indoc::writedoc;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
-    indent::{IndentWrite, Newlines, with_block},
+    indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     swift::{Swift, case_format, case_name, escape_identifier, field_name, naming},
@@ -352,7 +352,7 @@ fn write_struct_type_body(
         w,
         "public func serialize<S: Serializer>(serializer: S) throws "
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         push_serializer(w)?;
         for field in fields {
             let fname = field_name(&field.name);
@@ -367,7 +367,7 @@ fn write_struct_type_body(
         w,
         "public static func deserialize<D: Deserializer>(deserializer: D) throws -> {name} "
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         push_deserializer(w)?;
         for field in fields {
             let fname = field.name.to_lower_camel_case();
@@ -407,15 +407,13 @@ fn write_enum_type_body(
         w,
         "public func serialize<S: Serializer>(serializer: S) throws "
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         push_serializer(w)?;
         write!(w, "switch self ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        indent::switch(w, |w| {
             for (write, _, variant) in wire_indexes(variants) {
                 write_variant_serialize_case(w, variant, write)?;
             }
-            w.indent();
             Ok(())
         })?;
         pop_serializer(w)
@@ -427,24 +425,21 @@ fn write_enum_type_body(
         w,
         "public static func deserialize<D: Deserializer>(deserializer: D) throws -> {name} "
     )?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(
             w,
             "let index = try deserializer.deserialize_variant_index()"
         )?;
         push_deserializer(w)?;
         write!(w, "switch index ")?;
-        with_block(w, Newlines::BOTH, |w| {
-            w.unindent();
+        indent::switch(w, |w| {
             for (_, read, variant) in wire_indexes(variants) {
                 write_variant_deserialize_case(w, variant, read)?;
             }
             writeln!(
                 w,
                 r#"default: throw DeserializationError.invalidInput(issue: "Unknown variant index for {name}: \(index)")"#
-            )?;
-            w.indent();
-            Ok(())
+            )
         })
     })?;
     write_bincode_deserialize(w, name, cfg)?;
@@ -465,51 +460,39 @@ fn write_variant_serialize_case(
     match case_format(&variant.value) {
         VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => {
-            writeln!(w, "case .{name}:")?;
-            w.indent();
-            writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-            w.unindent();
+            indent::case(w, format_args!(".{name}"), |w| {
+                writeln!(w, "try serializer.serialize_variant_index(value: {index})")
+            })?;
         }
         VariantFormat::NewType(fmt) => {
-            writeln!(w, "case .{name}(let x):")?;
-            w.indent();
-            writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-            write_format_serialize(w, fmt, "x")?;
-            w.unindent();
+            indent::case(w, format_args!(".{name}(let x)"), |w| {
+                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
+                write_format_serialize(w, fmt, "x")
+            })?;
         }
         VariantFormat::Tuple(formats) => {
-            write!(w, "case .{name}(")?;
-            for (i, _) in formats.iter().enumerate() {
-                if i > 0 {
-                    write!(w, ", ")?;
+            let bindings: Vec<String> = (0..formats.len()).map(|i| format!("let x{i}")).collect();
+            indent::case(w, format_args!(".{name}({})", bindings.join(", ")), |w| {
+                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
+                for (i, fmt) in formats.iter().enumerate() {
+                    write_format_serialize(w, fmt, &format!("x{i}"))?;
                 }
-                write!(w, "let x{i}")?;
-            }
-            writeln!(w, "):")?;
-            w.indent();
-            writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-            for (i, fmt) in formats.iter().enumerate() {
-                write_format_serialize(w, fmt, &format!("x{i}"))?;
-            }
-            w.unindent();
+                Ok(())
+            })?;
         }
         VariantFormat::Struct(nameds) => {
-            write!(w, "case .{name}(")?;
-            for (i, named) in nameds.iter().enumerate() {
-                if i > 0 {
-                    write!(w, ", ")?;
+            let bindings: Vec<String> = nameds
+                .iter()
+                .map(|named| format!("let {}", field_name(&named.name)))
+                .collect();
+            indent::case(w, format_args!(".{name}({})", bindings.join(", ")), |w| {
+                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
+                for named in nameds {
+                    let binding = field_name(&named.name);
+                    write_format_serialize(w, &named.value, &binding)?;
                 }
-                let binding = field_name(&named.name);
-                write!(w, "let {binding}")?;
-            }
-            writeln!(w, "):")?;
-            w.indent();
-            writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-            for named in nameds {
-                let binding = field_name(&named.name);
-                write_format_serialize(w, &named.value, &binding)?;
-            }
-            w.unindent();
+                Ok(())
+            })?;
         }
     }
     Ok(())
@@ -521,52 +504,51 @@ fn write_variant_deserialize_case(
     index: u32,
 ) -> io::Result<()> {
     let name = case_name(&variant.name);
-    writeln!(w, "case {index}:")?;
-    w.indent();
-    match case_format(&variant.value) {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
-        VariantFormat::Unit => {
-            pop_deserializer(w)?;
-            writeln!(w, "return .{name}")?;
-        }
-        VariantFormat::NewType(fmt) => {
-            write_format_deserialize(w, fmt, "x")?;
-            pop_deserializer(w)?;
-            writeln!(w, "return .{name}(x)")?;
-        }
-        VariantFormat::Tuple(formats) => {
-            for (i, fmt) in formats.iter().enumerate() {
-                write_format_deserialize(w, fmt, &format!("x{i}"))?;
+    indent::case(w, index, |w| {
+        match case_format(&variant.value) {
+            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
+            VariantFormat::Unit => {
+                pop_deserializer(w)?;
+                writeln!(w, "return .{name}")?;
             }
-            pop_deserializer(w)?;
-            write!(w, "return .{name}(")?;
-            for (i, _) in formats.iter().enumerate() {
-                if i > 0 {
-                    write!(w, ", ")?;
+            VariantFormat::NewType(fmt) => {
+                write_format_deserialize(w, fmt, "x")?;
+                pop_deserializer(w)?;
+                writeln!(w, "return .{name}(x)")?;
+            }
+            VariantFormat::Tuple(formats) => {
+                for (i, fmt) in formats.iter().enumerate() {
+                    write_format_deserialize(w, fmt, &format!("x{i}"))?;
                 }
-                write!(w, "x{i}")?;
-            }
-            writeln!(w, ")")?;
-        }
-        VariantFormat::Struct(nameds) => {
-            for named in nameds {
-                write_format_deserialize(w, &named.value, &named.name.to_lower_camel_case())?;
-            }
-            pop_deserializer(w)?;
-            write!(w, "return .{name}(")?;
-            for (i, named) in nameds.iter().enumerate() {
-                if i > 0 {
-                    write!(w, ", ")?;
+                pop_deserializer(w)?;
+                write!(w, "return .{name}(")?;
+                for (i, _) in formats.iter().enumerate() {
+                    if i > 0 {
+                        write!(w, ", ")?;
+                    }
+                    write!(w, "x{i}")?;
                 }
-                let label = named.name.to_lower_camel_case();
-                let binding = field_name(&named.name);
-                write!(w, "{label}: {binding}")?;
+                writeln!(w, ")")?;
             }
-            writeln!(w, ")")?;
+            VariantFormat::Struct(nameds) => {
+                for named in nameds {
+                    write_format_deserialize(w, &named.value, &named.name.to_lower_camel_case())?;
+                }
+                pop_deserializer(w)?;
+                write!(w, "return .{name}(")?;
+                for (i, named) in nameds.iter().enumerate() {
+                    if i > 0 {
+                        write!(w, ", ")?;
+                    }
+                    let label = named.name.to_lower_camel_case();
+                    let binding = field_name(&named.name);
+                    write!(w, "{label}: {binding}")?;
+                }
+                writeln!(w, ")")?;
+            }
         }
-    }
-    w.unindent();
-    Ok(())
+        Ok(())
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -676,41 +658,41 @@ fn write_format_serialize(
                 w,
                 "try serializeOption(value: {value_expr}, serializer: serializer) "
             )?;
-            with_block(w, Newlines::CLOSE, |w| {
-                writeln!(w, " value, serializer in")?;
+            indent::lambda(w, "value, serializer in", |w| {
                 write_format_serialize(w, inner, "value")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Seq(inner) => {
             write!(
                 w,
                 "try serializeArray(value: {value_expr}, serializer: serializer) "
             )?;
-            with_block(w, Newlines::CLOSE, |w| {
-                writeln!(w, " item, serializer in")?;
+            indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, inner, "item")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Set(inner) => {
             write!(
                 w,
                 "try serializeSet(value: {value_expr}, serializer: serializer) "
             )?;
-            with_block(w, Newlines::CLOSE, |w| {
-                writeln!(w, " item, serializer in")?;
+            indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, inner, "item")
-            })
+            })?;
+            writeln!(w)
         }
         Format::Map { key, value } => {
             write!(
                 w,
                 "try serializeMap(value: {value_expr}, serializer: serializer) "
             )?;
-            with_block(w, Newlines::CLOSE, |w| {
-                writeln!(w, " key, value, serializer in")?;
+            indent::lambda(w, "key, value, serializer in", |w| {
                 write_format_serialize(w, key, "key")?;
                 write_format_serialize(w, value, "value")
-            })
+            })?;
+            writeln!(w)
         }
         // A one-element tuple is declared as its element.
         Format::Tuple(formats) if formats.len() == 1 => {
@@ -727,10 +709,10 @@ fn write_format_serialize(
                 w,
                 "try serializeTupleArray(value: {value_expr}, serializer: serializer) "
             )?;
-            with_block(w, Newlines::CLOSE, |w| {
-                writeln!(w, " item, serializer in")?;
+            indent::lambda(w, "item, serializer in", |w| {
                 write_format_serialize(w, content, "item")
-            })
+            })?;
+            writeln!(w)
         }
         _ => unreachable!("leaf formats are handled above"),
     }
@@ -776,49 +758,33 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
             write!(w, "try {type_name}.deserialize(deserializer: deserializer)")
         }
         Format::Option(inner) => {
-            writeln!(
-                w,
-                "try deserializeOption(deserializer: deserializer) {{ deserializer in"
-            )?;
-            w.indent();
-            write_deserialize_expr(w, inner)?;
-            writeln!(w)?;
-            w.unindent();
-            write!(w, "}}")
+            write!(w, "try deserializeOption(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
+                write_deserialize_expr(w, inner)?;
+                writeln!(w)
+            })
         }
         Format::Seq(inner) => {
-            writeln!(
-                w,
-                "try deserializeArray(deserializer: deserializer) {{ deserializer in"
-            )?;
-            w.indent();
-            write_deserialize_expr(w, inner)?;
-            writeln!(w)?;
-            w.unindent();
-            write!(w, "}}")
+            write!(w, "try deserializeArray(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
+                write_deserialize_expr(w, inner)?;
+                writeln!(w)
+            })
         }
         Format::Set(inner) => {
-            writeln!(
-                w,
-                "try deserializeSet(deserializer: deserializer) {{ deserializer in"
-            )?;
-            w.indent();
-            write_deserialize_expr(w, inner)?;
-            writeln!(w)?;
-            w.unindent();
-            write!(w, "}}")
+            write!(w, "try deserializeSet(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
+                write_deserialize_expr(w, inner)?;
+                writeln!(w)
+            })
         }
         Format::Map { key, value } => {
-            writeln!(
-                w,
-                "try deserializeMap(deserializer: deserializer) {{ deserializer in"
-            )?;
-            w.indent();
-            write_format_deserialize(w, key, "key")?;
-            write_format_deserialize(w, value, "value")?;
-            writeln!(w, "return (key, value)")?;
-            w.unindent();
-            write!(w, "}}")
+            write!(w, "try deserializeMap(deserializer: deserializer) ")?;
+            indent::lambda(w, "deserializer in", |w| {
+                write_format_deserialize(w, key, "key")?;
+                write_format_deserialize(w, value, "value")?;
+                writeln!(w, "return (key, value)")
+            })
         }
         Format::Tuple(formats) if formats.len() == 1 => write_deserialize_expr(w, &formats[0]),
         Format::Tuple(formats) => {
@@ -835,15 +801,14 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
             write!(w, ")")
         }
         Format::TupleArray { content, size } => {
-            writeln!(
+            write!(
                 w,
-                "try deserializeTupleArray(deserializer: deserializer, size: {size}) {{ deserializer in"
+                "try deserializeTupleArray(deserializer: deserializer, size: {size}) "
             )?;
-            w.indent();
-            write_deserialize_expr(w, content)?;
-            writeln!(w)?;
-            w.unindent();
-            write!(w, "}}")
+            indent::lambda(w, "deserializer in", |w| {
+                write_deserialize_expr(w, content)?;
+                writeln!(w)
+            })
         }
         _ => unreachable!("leaf formats are handled above"),
     }

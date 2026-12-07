@@ -62,7 +62,7 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter, Feature,
-        indent::{IndentWrite, Newlines},
+        indent::{self, IndentWrite},
         module::Module,
         naming::qualify_helper,
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
@@ -347,7 +347,7 @@ impl Emitter<Kotlin> for Container<'_> {
         // container), and `after_type` is a top-level-only hook.
         let ctx = EmitContext::top_level(self, &lang.config);
         for plugin in lang.plugins() {
-            plugin.after_type(w as &mut dyn IndentWrite, &ctx)?;
+            plugin.after_type(w, &ctx)?;
         }
 
         Ok(())
@@ -898,16 +898,17 @@ fn data_class<W: IndentWrite>(
 
         writeln!(w, "data class {name}(")?;
 
-        w.indent();
-        for field in fields {
-            let annotations: Vec<String> = lang
-                .plugins()
-                .iter()
-                .flat_map(|p| p.field_annotations(field, ctx))
-                .collect();
-            write_property(w, field, &annotations, lang)?;
-        }
-        w.unindent();
+        indent::indent(w, |w| {
+            for field in fields {
+                let annotations: Vec<String> = lang
+                    .plugins()
+                    .iter()
+                    .flat_map(|p| p.field_annotations(field, ctx))
+                    .collect();
+                write_property(w, field, &annotations, lang)?;
+            }
+            Ok(())
+        })?;
 
         write!(w, ")")?;
 
@@ -936,28 +937,25 @@ fn enum_class<W: IndentWrite>(
     write_plugin_annotations(w, lang, &EmitContext::top_level(container, &lang.config))?;
 
     write!(w, "enum class {name} ")?;
-    let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
+        // The keys can have gaps (a skipped variant keeps its index), so the
+        // position decides where a comma goes.
+        for (position, variant) in variants.values().enumerate() {
+            if position > 0 {
+                writeln!(w, ",")?;
+            }
 
-    // The keys can have gaps (a skipped variant keeps its index), so the
-    // position decides where a comma goes.
-    for (position, variant) in variants.values().enumerate() {
-        if position > 0 {
-            writeln!(w, ",")?;
+            (variant, &VariantContext::EnumClass).write(w, lang)?;
         }
+        writeln!(w, ";")?;
 
-        (variant, &VariantContext::EnumClass).write(&mut w, lang)?;
-    }
-    writeln!(w, ";")?;
-
-    // Plugin type body (e.g. JSON serialName accessor)
-    {
+        // Plugin type body (e.g. JSON serialName accessor)
         let ctx = EmitContext::top_level(container, &lang.config);
         for plugin in lang.plugins() {
-            plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
+            plugin.type_body(w, &ctx)?;
         }
-    }
-
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Emits a Kotlin `sealed interface` — used when at least one variant
@@ -979,33 +977,28 @@ fn sealed_interface<W: IndentWrite>(
     write_plugin_annotations(w, lang, &EmitContext::top_level(container, &lang.config))?;
 
     write!(w, "sealed interface {name} ")?;
-    let mut w = w.block(Newlines::BOTH)?;
-
-    // Plugin type body preamble (before variants)
-    {
+    indent::block(w, |w| {
         let ctx = EmitContext::top_level(container, &lang.config);
+
+        // Plugin type body preamble (before variants)
         for plugin in lang.plugins() {
-            plugin.type_body_preamble(&mut w as &mut dyn IndentWrite, &ctx)?;
+            plugin.type_body_preamble(w, &ctx)?;
         }
-    }
 
-    for (index, variant) in variants.iter().enumerate() {
-        if index > 0 {
-            writeln!(w)?;
+        for (index, variant) in variants.iter().enumerate() {
+            if index > 0 {
+                writeln!(w)?;
+            }
+            let ctx = VariantContext::SealedInterface(name.to_string(), index);
+            (variant, &ctx).write(w, lang)?;
         }
-        let ctx = VariantContext::SealedInterface(name.to_string(), index);
-        (variant, &ctx).write(&mut w, lang)?;
-    }
 
-    // Plugin type body (after variants)
-    {
-        let ctx = EmitContext::top_level(container, &lang.config);
+        // Plugin type body (after variants)
         for plugin in lang.plugins() {
-            plugin.type_body(&mut w as &mut dyn IndentWrite, &ctx)?;
+            plugin.type_body(w, &ctx)?;
         }
-    }
-
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Run plugin type-body hooks, opening a `{ }` block if any plugin needs one.
@@ -1014,10 +1007,12 @@ fn write_plugin_body<W: IndentWrite>(w: &mut W, lang: &Kotlin, ctx: &EmitContext
     let needs_body = lang.plugins().iter().any(|p| p.has_type_body(ctx));
     if needs_body {
         write!(w, " ")?;
-        let mut w = w.block(Newlines::BOTH)?;
-        for plugin in lang.plugins() {
-            plugin.type_body(&mut w as &mut dyn IndentWrite, ctx)?;
-        }
+        indent::block(w, |w| {
+            for plugin in lang.plugins() {
+                plugin.type_body(w, ctx)?;
+            }
+            Ok(())
+        })?;
     } else {
         writeln!(w)?;
     }

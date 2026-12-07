@@ -2004,6 +2004,47 @@ fn adjacently_tagged_enum() {
     "#);
 }
 
+/// An enum with no variants left throws in both directions.
+#[test]
+fn enum_with_only_skipped_variants() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Vacant {
+        #[facet(skip)]
+        Hidden,
+    }
+
+    let actual = emit!(Vacant as TypeScript with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Vacant =;
+
+    export function matchVacant<R>(value: Vacant, cases: {
+    }): R {
+        return cases[value.kind as Vacant["kind"]](value as never);
+    }
+
+    export function toJsonVacant(value: Vacant): $json.JsonValue {
+        throw $json.unknownVariant("Vacant", value);
+    }
+
+    export function fromJsonVacant(json: unknown): Vacant {
+        const [variant] = $json.readExternal(json, "Vacant", []);
+        throw $json.unknownVariant("Vacant", variant);
+    }
+
+    export function jsonSerializeVacant(value: Vacant): string {
+        return $json.stringify(toJsonVacant(value));
+    }
+
+    export function jsonDeserializeVacant(text: string): Vacant {
+        return fromJsonVacant($json.parse(text));
+    }
+    "#);
+}
+
 #[test]
 fn renamed_fields_and_variants() {
     #[derive(Facet)]

@@ -2274,6 +2274,70 @@ fn struct_with_nested_map_field() {
     "#);
 }
 
+/// A map key that is not a leaf is read on its own indented line.
+#[test]
+fn struct_with_map_field_with_a_list_key() {
+    #[derive(Facet)]
+    struct MyStruct {
+        by_path: HashMap<Vec<i32>, String>,
+    }
+
+    let actual = emit!(MyStruct as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    data class MyStruct(
+        val byPath: Map<List<Int>, String>,
+    ) {
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            byPath.serialize(serializer) { key, value ->
+                key.serialize(serializer) {
+                    serializer.serialize_i32(it)
+                }
+                serializer.serialize_str(value)
+            }
+            serializer.decrease_container_depth()
+        }
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        companion object {
+            fun deserialize(deserializer: Deserializer): MyStruct {
+                deserializer.increase_container_depth()
+                val byPath =
+                    deserializer.deserializeMapOf {
+                        val key =
+                            deserializer.deserializeListOf {
+                                deserializer.deserialize_i32()
+                            }
+                        val value = deserializer.deserialize_str()
+                        Pair(key, value)
+                    }
+                deserializer.decrease_container_depth()
+                return MyStruct(byPath)
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): MyStruct {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}
+
 #[test]
 fn struct_with_hashset_field() {
     // NOTE: HashSet<T> now maps to Set<T> in Kotlin with the new Format::Set variant.

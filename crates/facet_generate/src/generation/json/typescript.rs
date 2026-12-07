@@ -44,7 +44,7 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, SERDE_NAMESPACE,
-    indent::{IndentWrite, IndentedWriter, Newlines, with_block},
+    indent::{self, IndentWrite, IndentedWriter},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
     typescript::{TypeScript, naming, render_type, tag_field_name},
@@ -377,7 +377,7 @@ impl Codec<'_> {
     ) -> io::Result<()> {
         writeln!(w)?;
         write!(w, "static toJson(value: {name}): {JSON}.JsonValue ")?;
-        with_block(w, Newlines::BOTH, |w| match format {
+        indent::block(w, |w| match format {
             ContainerFormat::UnitStruct(_) => writeln!(w, "return null;"),
             ContainerFormat::NewTypeStruct(inner, _) => {
                 writeln!(w, "return {};", self.write_json(inner, "value.value", 0))
@@ -402,7 +402,7 @@ impl Codec<'_> {
 
         writeln!(w)?;
         write!(w, "static fromJson(json: unknown): {name} ")?;
-        with_block(w, Newlines::BOTH, |w| match format {
+        indent::block(w, |w| match format {
             ContainerFormat::UnitStruct(_) => {
                 writeln!(w, "{JSON}.readUnitStruct(json, {});", literal(name))?;
                 writeln!(w, "return new {name}();")
@@ -430,13 +430,13 @@ impl Codec<'_> {
 
         writeln!(w)?;
         write!(w, "static jsonSerialize(value: {name}): string ")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "return {JSON}.stringify({name}.toJson(value));")
         })?;
 
         writeln!(w)?;
         write!(w, "static jsonDeserialize(text: string): {name} ")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "return {name}.fromJson({JSON}.parse(text));")
         })?;
         Ok(())
@@ -454,22 +454,21 @@ impl Codec<'_> {
         if prefix.is_empty() && fields.is_empty() {
             return write!(w, "{{}}");
         }
-        writeln!(w, "{{")?;
-        w.indent();
-        for (key, expr) in prefix {
-            writeln!(w, "{}: {expr},", json_key(key))?;
-        }
-        for field in fields {
-            let expr = naming::member(owner, &field.name);
-            writeln!(
-                w,
-                "{}: {},",
-                json_key(&field.name),
-                self.write_json(&field.value, &expr, 0)
-            )?;
-        }
-        w.unindent();
-        write!(w, "}}")
+        indent::expr_block(w, |w| {
+            for (key, expr) in prefix {
+                writeln!(w, "{}: {expr},", json_key(key))?;
+            }
+            for field in fields {
+                let expr = naming::member(owner, &field.name);
+                writeln!(
+                    w,
+                    "{}: {},",
+                    json_key(&field.name),
+                    self.write_json(&field.value, &expr, 0)
+                )?;
+            }
+            Ok(())
+        })
     }
 
     /// `return new name(…)`, reading each of `fields` from the object `obj`.
@@ -484,11 +483,12 @@ impl Codec<'_> {
             return writeln!(w, "return new {name}();");
         }
         writeln!(w, "return new {name}(")?;
-        w.indent();
-        for field in fields {
-            writeln!(w, "{},", self.read_field(obj, field))?;
-        }
-        w.unindent();
+        indent::indent(w, |w| {
+            for field in fields {
+                writeln!(w, "{},", self.read_field(obj, field))?;
+            }
+            Ok(())
+        })?;
         writeln!(w, ");")
     }
 
@@ -526,12 +526,12 @@ impl Codec<'_> {
             w,
             "export function {to_json}(value: {name}): {JSON}.JsonValue "
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             if variants.is_empty() {
                 return writeln!(w, "throw {JSON}.unknownVariant({what}, value);");
             }
             write!(w, "switch ({}) ", naming::member("value", tag_field))?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for variant in variants {
                     write!(w, "case {}: ", literal(&variant.name))?;
                     self.write_variant_to_json(w, variant, tagging)?;
@@ -542,7 +542,7 @@ impl Codec<'_> {
 
         writeln!(w)?;
         write!(w, "export function {from_json}(json: unknown): {name} ")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             let units: Vec<String> = variants
                 .iter()
                 .filter(|v| matches!(v.value, VariantFormat::Unit))
@@ -579,7 +579,7 @@ impl Codec<'_> {
                 return writeln!(w, "throw {JSON}.unknownVariant({what}, variant);");
             }
             write!(w, "switch (variant) ")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for variant in variants {
                     write!(w, "case {}: ", literal(&variant.name))?;
                     self.write_variant_from_json(w, name, variant, tagging, tag_field, content)?;
@@ -593,7 +593,7 @@ impl Codec<'_> {
             w,
             "export function {json_serialize}(value: {name}): string "
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "return {JSON}.stringify({to_json}(value));")
         })?;
 
@@ -602,7 +602,7 @@ impl Codec<'_> {
             w,
             "export function {json_deserialize}(text: string): {name} "
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             writeln!(w, "return {from_json}({JSON}.parse(text));")
         })
     }
@@ -746,7 +746,7 @@ impl Codec<'_> {
                         naming::property_key(key)
                     );
                 }
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     writeln!(w, "const items = {items};")?;
                     let fields: Vec<String> = Shape::Tuple(formats)
                         .member_refs()
@@ -759,32 +759,34 @@ impl Codec<'_> {
             }
             VariantFormat::Struct(fields) => {
                 let write_return = |w: &mut dyn IndentWrite, obj: &str| -> io::Result<()> {
-                    writeln!(w, "return {{")?;
-                    w.indent();
-                    writeln!(w, "{tag_entry},")?;
-                    if let Some(key) = adjacent {
-                        writeln!(w, "{}: {{", naming::property_key(key))?;
-                        w.indent();
-                    }
-                    for field in fields {
-                        writeln!(
-                            w,
-                            "{}: {},",
-                            naming::property_key(&field.name),
-                            self.read_field(obj, field)
-                        )?;
-                    }
-                    if adjacent.is_some() {
-                        w.unindent();
-                        writeln!(w, "}},")?;
-                    }
-                    w.unindent();
-                    writeln!(w, "}};")
+                    let write_fields = |w: &mut dyn IndentWrite| -> io::Result<()> {
+                        for field in fields {
+                            writeln!(
+                                w,
+                                "{}: {},",
+                                naming::property_key(&field.name),
+                                self.read_field(obj, field)
+                            )?;
+                        }
+                        Ok(())
+                    };
+                    write!(w, "return ")?;
+                    indent::expr_block(w, |w| {
+                        writeln!(w, "{tag_entry},")?;
+                        if let Some(key) = adjacent {
+                            write!(w, "{}: ", naming::property_key(key))?;
+                            indent::expr_block(w, |w| write_fields(w))?;
+                            writeln!(w, ",")
+                        } else {
+                            write_fields(w)
+                        }
+                    })?;
+                    writeln!(w, ";")
                 };
                 if internal.is_some() {
                     return write_return(w, content);
                 }
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     let what = literal(&format!("{enum_name}::{vname}"));
                     write_read_object(w, fields, content, &what)?;
                     write_return(w, "obj")
@@ -819,13 +821,14 @@ fn write_return_object(w: &mut dyn IndentWrite, entries: &[(&str, String)]) -> i
     if entries.iter().all(|entry| !entry.contains('\n')) {
         return writeln!(w, "return {{ {} }};", entries.join(", "));
     }
-    writeln!(w, "return {{")?;
-    w.indent();
-    for entry in entries {
-        writeln!(w, "{entry},")?;
-    }
-    w.unindent();
-    writeln!(w, "}};")
+    write!(w, "return ")?;
+    indent::expr_block(w, |w| {
+        for entry in entries {
+            writeln!(w, "{entry},")?;
+        }
+        Ok(())
+    })?;
+    writeln!(w, ";")
 }
 
 #[cfg(test)]

@@ -49,7 +49,7 @@ use crate::generation::{
         CSharp, is_value_type, naming, needs_deep_equality, render_comparer, render_type_hiding,
         serde_runtime_files,
     },
-    indent::{IndentWrite, Newlines, with_block},
+    indent::{self, IndentWrite},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
@@ -247,12 +247,10 @@ fn write_json_helpers(
     json_serde: &str,
 ) -> io::Result<()> {
     writeln!(w, "public string JsonSerialize()")?;
-    with_block(w, Newlines::BOTH, |w| {
-        writeln!(w, "return {json_serde}.Serialize(this);")
-    })?;
+    indent::block(w, |w| writeln!(w, "return {json_serde}.Serialize(this);"))?;
     writeln!(w)?;
     writeln!(w, "public static {type_name} JsonDeserialize(string input)")?;
-    with_block(w, Newlines::BOTH, |w| {
+    indent::block(w, |w| {
         writeln!(w, "return {json_serde}.Deserialize<{type_name}>(input);")
     })?;
     Ok(())
@@ -494,7 +492,7 @@ impl<'a> Converter<'a> {
             converter_name(self.name),
             self.type_name
         )?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             for (index, (ty, expr)) in self.converters.iter().enumerate() {
                 writeln!(
                     w,
@@ -533,7 +531,7 @@ impl<'a> Converter<'a> {
         body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
     ) -> io::Result<()> {
         writeln!(w, "{signature}")?;
-        with_block(w, Newlines::BOTH, body)
+        indent::block(w, |w| body(w))
     }
 
     /// Rust writes a unit struct as `null`. The reader also accepts `{}`.
@@ -622,7 +620,7 @@ impl<'a> Converter<'a> {
                 return writeln!(w, "return new {}();", self.type_name);
             }
             writeln!(w, "return new {}", self.type_name)?;
-            with_block(w, Newlines::OPEN, |w| {
+            indent::expr_block(w, |w| {
                 for assignment in &assignments {
                     writeln!(w, "{assignment}")?;
                 }
@@ -682,31 +680,29 @@ impl<'a> Converter<'a> {
             }
         }
         writeln!(w, "while ({json}.NextField(ref reader, out var key))")?;
-        with_block(w, Newlines::BOTH, |w| {
+        indent::block(w, |w| {
             if fields.is_empty() {
                 return writeln!(w, "reader.Skip();");
             }
             writeln!(w, "switch (key)")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for (i, field) in fields.iter().enumerate() {
-                    writeln!(w, "case {}:", literal(&field.name))?;
-                    w.indent();
-                    writeln!(
-                        w,
-                        "f{i} = {json}.Read(_{}, ref reader, options);",
-                        first + i
-                    )?;
-                    if !is_optional(&field.value) {
-                        writeln!(w, "has{i} = true;")?;
-                    }
-                    writeln!(w, "break;")?;
-                    w.unindent();
+                    indent::case(w, literal(&field.name), |w| {
+                        writeln!(
+                            w,
+                            "f{i} = {json}.Read(_{}, ref reader, options);",
+                            first + i
+                        )?;
+                        if !is_optional(&field.value) {
+                            writeln!(w, "has{i} = true;")?;
+                        }
+                        writeln!(w, "break;")
+                    })?;
                 }
-                writeln!(w, "default:")?;
-                w.indent();
-                writeln!(w, "reader.Skip();")?;
-                writeln!(w, "break;")?;
-                w.unindent();
+                indent::default_case(w, |w| {
+                    writeln!(w, "reader.Skip();")?;
+                    writeln!(w, "break;")
+                })?;
                 Ok(())
             })
         })?;
@@ -775,17 +771,16 @@ impl<'a> Converter<'a> {
         writeln!(w)?;
         Self::method(w, &self.write_signature("Write"), |w| {
             writeln!(w, "switch (value)")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for (variant, first) in variants.values().zip(&firsts) {
                     self.write_variant(w, variant, tagging, *first, unit_enum)?;
                 }
-                writeln!(w, "default:")?;
-                w.indent();
-                writeln!(
-                    w,
-                    "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
-                )?;
-                w.unindent();
+                indent::default_case(w, |w| {
+                    writeln!(
+                        w,
+                        "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
+                    )
+                })?;
                 Ok(())
             })
         })?;
@@ -796,38 +791,40 @@ impl<'a> Converter<'a> {
             Self::method(w, &self.read_signature("ReadAsPropertyName"), |w| {
                 writeln!(w, "var variant = reader.GetString()!;")?;
                 writeln!(w, "switch (variant)")?;
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     for variant in variants.values() {
-                        writeln!(w, "case {}:", literal(&variant.name))?;
-                        w.indent();
-                        writeln!(w, "return {ty}.{};", variant.name.to_upper_camel_case())?;
-                        w.unindent();
+                        indent::case(w, literal(&variant.name), |w| {
+                            writeln!(w, "return {ty}.{};", variant.name.to_upper_camel_case())
+                        })?;
                     }
-                    writeln!(w, "default:")?;
-                    w.indent();
-                    writeln!(w, "throw _enum.Unknown(variant);")?;
-                    w.unindent();
+                    indent::default_case(w, |w| writeln!(w, "throw _enum.Unknown(variant);"))?;
                     Ok(())
                 })
             })?;
             writeln!(w)?;
             Self::method(w, &self.write_signature("WriteAsPropertyName"), |w| {
                 writeln!(w, "switch (value)")?;
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     for variant in variants.values() {
-                        writeln!(w, "case {ty}.{}:", variant.name.to_upper_camel_case())?;
-                        w.indent();
-                        writeln!(w, "writer.WritePropertyName({});", literal(&variant.name))?;
-                        writeln!(w, "break;")?;
-                        w.unindent();
+                        indent::case(
+                            w,
+                            format_args!("{ty}.{}", variant.name.to_upper_camel_case()),
+                            |w| {
+                                writeln!(
+                                    w,
+                                    "writer.WritePropertyName({});",
+                                    literal(&variant.name)
+                                )?;
+                                writeln!(w, "break;")
+                            },
+                        )?;
                     }
-                    writeln!(w, "default:")?;
-                    w.indent();
-                    writeln!(
-                        w,
-                        "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
-                    )?;
-                    w.unindent();
+                    indent::default_case(w, |w| {
+                        writeln!(
+                            w,
+                            "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
+                        )
+                    })?;
                     Ok(())
                 })
             })?;
@@ -841,14 +838,11 @@ impl<'a> Converter<'a> {
         );
         Self::method(w, &signature, |w| {
             writeln!(w, "switch (variant)")?;
-            with_block(w, Newlines::BOTH, |w| {
+            indent::block(w, |w| {
                 for (variant, first) in variants.values().zip(&firsts) {
                     self.read_variant(w, variant, *first, unit_enum)?;
                 }
-                writeln!(w, "default:")?;
-                w.indent();
-                writeln!(w, "throw _enum.Unknown(variant);")?;
-                w.unindent();
+                indent::default_case(w, |w| writeln!(w, "throw _enum.Unknown(variant);"))?;
                 Ok(())
             })
         })
@@ -881,57 +875,55 @@ impl<'a> Converter<'a> {
             .into_iter()
             .map(|(name, _)| name)
             .collect::<Vec<_>>();
-        match &variant.value {
-            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
-            VariantFormat::Unit => {
-                writeln!(w, "case {ty}.{csharp}:")?;
-                w.indent();
-                writeln!(w, "_enum.WriteVariant(writer, {wire});")?;
+        // A variant with a payload binds the record to `v`.
+        let binding = if matches!(variant.value, VariantFormat::Unit) {
+            ""
+        } else {
+            " v"
+        };
+        indent::case(w, format_args!("{ty}.{csharp}{binding}"), |w| {
+            match &variant.value {
+                VariantFormat::Variable(_) => {
+                    unreachable!("placeholders should not get this far")
+                }
+                VariantFormat::Unit => {
+                    writeln!(w, "_enum.WriteVariant(writer, {wire});")?;
+                }
+                VariantFormat::NewType(format) => {
+                    // An externally tagged enum writes a unit variant as an
+                    // object in the object of an internal tag. A newtype struct
+                    // that wraps such an enum does the same.
+                    let method = match (tagging, format.as_ref()) {
+                        (EnumTagging::Internal { .. }, Format::TypeName(name))
+                            if self.config.external_unit_variants(name).is_some() =>
+                        {
+                            "WriteExternalVariant"
+                        }
+                        _ => "WriteVariant",
+                    };
+                    writeln!(
+                        w,
+                        "_enum.{method}(writer, {wire}, w => _{first}.Write(w, v.{}, options));",
+                        properties[0]
+                    )?;
+                }
+                VariantFormat::Tuple(_) => {
+                    write!(w, "_enum.WriteVariant(writer, {wire}, w =>")?;
+                    writeln!(w)?;
+                    indent::expr_block(w, |w| write_elements(w, "w", first, &properties, "v"))?;
+                    writeln!(w, ");")?;
+                }
+                VariantFormat::Struct(fields) => {
+                    writeln!(w, "_enum.WriteStructVariant(writer, {wire}, w =>")?;
+                    indent::expr_block(w, |w| {
+                        self.write_fields(w, "w", first, fields, &properties, "v")
+                    })?;
+                    writeln!(w, ");")?;
+                }
             }
-            VariantFormat::NewType(format) => {
-                // An externally tagged enum writes a unit variant as an
-                // object in the object of an internal tag. A newtype struct
-                // that wraps such an enum does the same.
-                let method = match (tagging, format.as_ref()) {
-                    (EnumTagging::Internal { .. }, Format::TypeName(name))
-                        if self.config.external_unit_variants(name).is_some() =>
-                    {
-                        "WriteExternalVariant"
-                    }
-                    _ => "WriteVariant",
-                };
-                writeln!(w, "case {ty}.{csharp} v:")?;
-                w.indent();
-                writeln!(
-                    w,
-                    "_enum.{method}(writer, {wire}, w => _{first}.Write(w, v.{}, options));",
-                    properties[0]
-                )?;
-            }
-            VariantFormat::Tuple(_) => {
-                writeln!(w, "case {ty}.{csharp} v:")?;
-                w.indent();
-                write!(w, "_enum.WriteVariant(writer, {wire}, w =>")?;
-                writeln!(w)?;
-                with_block(w, Newlines::OPEN, |w| {
-                    write_elements(w, "w", first, &properties, "v")
-                })?;
-                writeln!(w, ");")?;
-            }
-            VariantFormat::Struct(fields) => {
-                writeln!(w, "case {ty}.{csharp} v:")?;
-                w.indent();
-                writeln!(w, "_enum.WriteStructVariant(writer, {wire}, w =>")?;
-                with_block(w, Newlines::OPEN, |w| {
-                    self.write_fields(w, "w", first, fields, &properties, "v")
-                })?;
-                writeln!(w, ");")?;
-            }
-        }
-        debug_assert!(!unit_enum || matches!(variant.value, VariantFormat::Unit));
-        writeln!(w, "break;")?;
-        w.unindent();
-        Ok(())
+            debug_assert!(!unit_enum || matches!(variant.value, VariantFormat::Unit));
+            writeln!(w, "break;")
+        })
     }
 
     /// The `case` of `_readVariant` that reads `variant`.
@@ -951,26 +943,26 @@ impl<'a> Converter<'a> {
         match &variant.value {
             VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
             VariantFormat::Unit => {
-                w.indent();
-                writeln!(w, "_enum.Unit(hasPayload, ref reader, {wire});")?;
-                if unit_enum {
-                    writeln!(w, "return {ty}.{csharp};")?;
-                } else {
-                    writeln!(w, "return new {ty}.{csharp}();")?;
-                }
-                w.unindent();
+                indent::indent(w, |w| {
+                    writeln!(w, "_enum.Unit(hasPayload, ref reader, {wire});")?;
+                    if unit_enum {
+                        writeln!(w, "return {ty}.{csharp};")
+                    } else {
+                        writeln!(w, "return new {ty}.{csharp}();")
+                    }
+                })?;
             }
             VariantFormat::NewType(_) => {
-                w.indent();
-                writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
-                writeln!(
-                    w,
-                    "return new {ty}.{csharp}({json}.Read(_{first}, ref reader, options));"
-                )?;
-                w.unindent();
+                indent::indent(w, |w| {
+                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
+                    writeln!(
+                        w,
+                        "return new {ty}.{csharp}({json}.Read(_{first}, ref reader, options));"
+                    )
+                })?;
             }
             VariantFormat::Tuple(formats) => {
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
                     self.read_elements(w, first, formats.len(), &label)?;
                     let elements = (0..formats.len())
@@ -980,21 +972,21 @@ impl<'a> Converter<'a> {
                 })?;
             }
             VariantFormat::Struct(fields) => {
-                with_block(w, Newlines::BOTH, |w| {
+                indent::block(w, |w| {
                     writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
                     let values = self.read_fields(w, first, fields, &label)?;
                     if values.is_empty() {
                         return writeln!(w, "return new {ty}.{csharp}();");
                     }
                     writeln!(w, "return new {ty}.{csharp}(")?;
-                    w.indent();
-                    let last = values.len() - 1;
-                    for (i, value) in values.iter().enumerate() {
-                        let separator = if i == last { ");" } else { "," };
-                        writeln!(w, "{value}{separator}")?;
-                    }
-                    w.unindent();
-                    Ok(())
+                    indent::indent(w, |w| {
+                        let last = values.len() - 1;
+                        for (i, value) in values.iter().enumerate() {
+                            let separator = if i == last { ");" } else { "," };
+                            writeln!(w, "{value}{separator}")?;
+                        }
+                        Ok(())
+                    })
                 })?;
             }
         }

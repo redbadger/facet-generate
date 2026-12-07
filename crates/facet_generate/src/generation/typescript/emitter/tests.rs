@@ -1470,6 +1470,39 @@ fn doc_comments_on_adjacently_tagged_enum_variants() {
 }
 
 #[test]
+fn doc_comment_on_adjacently_tagged_tuple_variant() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "c")]
+    #[allow(unused)]
+    enum Adjacent {
+        /// A tuple variant.
+        Tuple(i32, String),
+    }
+
+    let actual = emit!(Adjacent as TypeScript).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Adjacent =
+        | {
+            /** A tuple variant. */
+            t: "Tuple";
+            c: [int32, str];
+        };
+
+    /** A tuple variant. */
+    export const adjacentTuple = (field0: int32, field1: str): Adjacent => ({ t: "Tuple", c: [field0, field1] });
+
+    export function matchAdjacent<R>(value: Adjacent, cases: {
+        Tuple: (v: Extract<Adjacent, { t: "Tuple" }>) => R;
+    }): R {
+        return cases[value.t as Adjacent["t"]](value as never);
+    }
+    "#);
+}
+
+#[test]
 fn doc_comments_with_links() {
     /// Holds a [`Value::None`](crate::Value::None) or a [`DataResult`].
     ///

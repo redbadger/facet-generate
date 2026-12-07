@@ -15,7 +15,7 @@ use indoc::writedoc;
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
-    indent::{IndentWrite, IndentedWriter, Newlines},
+    indent::{self, IndentWrite, IndentedWriter},
     kotlin::{
         Kotlin, enum_constant_name, field_name, naming, serde_runtime_files, variant_class_name,
     },
@@ -417,13 +417,13 @@ fn tuple_names(len: usize) -> (String, Vec<(String, String)>) {
 
 fn write_serialize_lambda<W: IndentWrite>(w: &mut W, format: &Format, level: usize) -> Result<()> {
     if format.is_leaf() {
-        let mut w = w.block(Newlines::BOTH)?;
-        write_serialize(&mut w, "it", format, level + 1)
+        indent::block(w, |w| write_serialize(w, "it", format, level + 1))
     } else {
         let param_name = format!("level{}", level + 1);
-        let mut w = w.block(Newlines::CLOSE)?;
-        writeln!(w, " {param_name} ->")?;
-        write_serialize(&mut w, &param_name, format, level + 1)
+        indent::lambda(w, &format!("{param_name} ->"), |w| {
+            write_serialize(w, &param_name, format, level + 1)
+        })?;
+        writeln!(w)
     }
 }
 
@@ -433,11 +433,11 @@ fn write_map_serialize_lambda<W: IndentWrite>(
     value_format: &Format,
     level: usize,
 ) -> Result<()> {
-    let mut w = w.block(Newlines::CLOSE)?;
-    writeln!(w, " key, value ->")?;
-
-    write_serialize(&mut w, "key", key_format, level + 1)?;
-    write_serialize(&mut w, "value", value_format, level + 1)
+    indent::lambda(w, "key, value ->", |w| {
+        write_serialize(w, "key", key_format, level + 1)?;
+        write_serialize(w, "value", value_format, level + 1)
+    })?;
+    writeln!(w)
 }
 
 fn write_deserialize<W: IndentWrite>(
@@ -501,14 +501,15 @@ fn write_deserialize<W: IndentWrite>(
                     _ => {
                         let (type_name, elements) = tuple_names(len);
                         write!(w, "run ")?;
-                        let mut w = w.block(Newlines::BOTH)?;
-                        for ((_, local), format) in elements.iter().zip(formats) {
-                            write!(w, "val {local} = ")?;
-                            write_deserialize(&mut w, None, format, true)?;
-                        }
-                        let locals: Vec<&str> =
-                            elements.iter().map(|(_, local)| local.as_str()).collect();
-                        writeln!(w, "{type_name}({})", locals.join(", "))?;
+                        indent::block(w, |w| {
+                            for ((_, local), format) in elements.iter().zip(formats) {
+                                write!(w, "val {local} = ")?;
+                                write_deserialize(w, None, format, true)?;
+                            }
+                            let locals: Vec<&str> =
+                                elements.iter().map(|(_, local)| local.as_str()).collect();
+                            writeln!(w, "{type_name}({})", locals.join(", "))
+                        })?;
                     }
                 }
                 Ok(())
@@ -544,8 +545,7 @@ fn write_deserialize<W: IndentWrite>(
 }
 
 fn write_deserialize_lambda<W: IndentWrite>(w: &mut W, format: &Format) -> Result<()> {
-    let mut w = w.block(Newlines::BOTH)?;
-    write_deserialize(&mut w, None, format, true)
+    indent::block(w, |w| write_deserialize(w, None, format, true))
 }
 
 fn write_map_deserialize_lambda<W: IndentWrite>(
@@ -553,28 +553,25 @@ fn write_map_deserialize_lambda<W: IndentWrite>(
     key_format: &Format,
     value_format: &Format,
 ) -> Result<()> {
-    let mut w = w.block(Newlines::BOTH)?;
-    write!(w, "val key =")?;
-    if key_format.is_leaf() {
-        write!(w, " ")?;
-        write_deserialize(&mut w, None, key_format, true)?;
-    } else {
-        writeln!(w)?;
-        w.indent();
-        write_deserialize(&mut w, None, key_format, true)?;
-        w.unindent();
-    }
-    write!(w, "val value =")?;
-    if value_format.is_leaf() {
-        write!(w, " ")?;
-        write_deserialize(&mut w, None, value_format, true)?;
-    } else {
-        writeln!(w)?;
-        w.indent();
-        write_deserialize(&mut w, None, value_format, true)?;
-        w.unindent();
-    }
-    writeln!(w, "Pair(key, value)")
+    indent::block(w, |w| {
+        write!(w, "val key =")?;
+        if key_format.is_leaf() {
+            write!(w, " ")?;
+            write_deserialize(w, None, key_format, true)?;
+        } else {
+            writeln!(w)?;
+            indent::indent(w, |w| write_deserialize(w, None, key_format, true))?;
+        }
+        write!(w, "val value =")?;
+        if value_format.is_leaf() {
+            write!(w, " ")?;
+            write_deserialize(w, None, value_format, true)?;
+        } else {
+            writeln!(w)?;
+            indent::indent(w, |w| write_deserialize(w, None, value_format, true))?;
+        }
+        writeln!(w, "Pair(key, value)")
+    })
 }
 
 fn push_serializer<W: Write>(w: &mut W) -> Result<()> {
@@ -607,17 +604,18 @@ fn write_serialize_method<W: IndentWrite>(
     }
     write!(w, "fun serialize(serializer: Serializer) ")?;
     if fields.is_empty() && variant_index.is_none() {
-        let _ = w.block(Newlines::CLOSE)?;
+        writeln!(w, "{{}}")?;
     } else {
-        let mut w = w.block(Newlines::BOTH)?;
-        push_serializer(&mut w)?;
-        if let Some(variant_index) = variant_index {
-            writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
-        }
-        for field in fields {
-            write_serialize(&mut w, &field_name(&field.name), &field.value, 0)?;
-        }
-        pop_serializer(&mut w)?;
+        indent::block(w, |w| {
+            push_serializer(w)?;
+            if let Some(variant_index) = variant_index {
+                writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
+            }
+            for field in fields {
+                write_serialize(w, &field_name(&field.name), &field.value, 0)?;
+            }
+            pop_serializer(w)
+        })?;
     }
     writeln!(w)
 }
@@ -631,18 +629,19 @@ fn write_deserialize_method<W: IndentWrite>(
     fields: &[Named<Format>],
 ) -> Result<()> {
     write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-    let mut w = w.block(Newlines::BOTH)?;
-    if fields.is_empty() {
-        writeln!(w, "return {name}")
-    } else {
-        push_deserializer(&mut w)?;
-        for field in fields {
-            write_deserialize(&mut w, Some(&field_name(&field.name)), &field.value, true)?;
+    indent::block(w, |w| {
+        if fields.is_empty() {
+            writeln!(w, "return {name}")
+        } else {
+            push_deserializer(w)?;
+            for field in fields {
+                write_deserialize(w, Some(&field_name(&field.name)), &field.value, true)?;
+            }
+            pop_deserializer(w)?;
+            let names: Vec<String> = fields.iter().map(|f| field_name(&f.name)).collect();
+            writeln!(w, "return {name}({})", names.join(", "))
         }
-        pop_deserializer(&mut w)?;
-        let names: Vec<String> = fields.iter().map(|f| field_name(&f.name)).collect();
-        writeln!(w, "return {name}({})", names.join(", "))
-    }
+    })
 }
 
 /// Write the bincode type body for a top-level `data class`, or for a
@@ -665,10 +664,11 @@ fn write_top_level_body<W: IndentWrite>(
         write_bincode_deserialize(w, name, cfg)
     } else {
         write!(w, "companion object ")?;
-        let mut w = w.block(Newlines::BOTH)?;
-        write_deserialize_method(&mut w, name, fields)?;
-        writeln!(w)?;
-        write_bincode_deserialize(&mut w, name, cfg)
+        indent::block(w, |w| {
+            write_deserialize_method(w, name, fields)?;
+            writeln!(w)?;
+            write_bincode_deserialize(w, name, cfg)
+        })
     }
 }
 
@@ -687,8 +687,7 @@ fn write_variant_body<W: IndentWrite>(
         write_deserialize_method(w, name, fields)
     } else {
         write!(w, "companion object ")?;
-        let mut w = w.block(Newlines::BOTH)?;
-        write_deserialize_method(&mut w, name, fields)
+        indent::block(w, |w| write_deserialize_method(w, name, fields))
     }
 }
 
@@ -701,32 +700,27 @@ fn write_enum_class_body<W: IndentWrite>(
 ) -> Result<()> {
     writeln!(w)?;
     write!(w, "fun serialize(serializer: Serializer) ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-        push_serializer(&mut w)?;
+    indent::block(w, |w| {
+        push_serializer(w)?;
         writeln!(w, "serializer.serialize_variant_index(ordinal)")?;
-        pop_serializer(&mut w)?;
-    }
+        pop_serializer(w)
+    })?;
     writeln!(w)?;
 
     write_bincode_serialize(w, cfg)?;
     writeln!(w)?;
 
     write!(w, "companion object ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
-
+    indent::block(w, |w| {
         let throws = naming::builtin("Throws", cfg);
         writeln!(w, "@{throws}(DeserializationError::class)")?;
         write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        {
-            let mut w = w.block(Newlines::BOTH)?;
-            push_deserializer(&mut w)?;
+        indent::block(w, |w| {
+            push_deserializer(w)?;
             writeln!(w, "val index = deserializer.deserialize_variant_index()")?;
-            pop_deserializer(&mut w)?;
+            pop_deserializer(w)?;
             write!(w, "return when (index) ")?;
-            {
-                let mut w = w.block(Newlines::BOTH)?;
+            indent::block(w, |w| {
                 for (_, read, variant) in wire_indexes(variants) {
                     let upper = enum_constant_name(&variant.name);
                     writeln!(w, "{read} -> {upper}")?;
@@ -734,12 +728,12 @@ fn write_enum_class_body<W: IndentWrite>(
                 writeln!(
                     w,
                     r#"else -> throw DeserializationError("Unknown variant index for {name}: $index")"#
-                )?;
-            }
-        }
+                )
+            })
+        })?;
         writeln!(w)?;
-        write_bincode_deserialize(&mut w, name, cfg)?;
-    }
+        write_bincode_deserialize(w, name, cfg)
+    })?;
     Ok(())
 }
 
@@ -753,17 +747,14 @@ fn write_sealed_interface_body<W: IndentWrite>(
 ) -> Result<()> {
     writeln!(w)?;
     write!(w, "companion object ")?;
-    {
-        let mut w = w.block(Newlines::BOTH)?;
+    indent::block(w, |w| {
         let throws = naming::builtin("Throws", cfg);
         writeln!(w, "@{throws}(DeserializationError::class)")?;
         write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        {
-            let mut w = w.block(Newlines::BOTH)?;
+        indent::block(w, |w| {
             writeln!(w, "val index = deserializer.deserialize_variant_index()")?;
             write!(w, "return when (index) ")?;
-            {
-                let mut w = w.block(Newlines::BOTH)?;
+            indent::block(w, |w| {
                 for (_, read, variant) in wire_indexes(variants) {
                     let vname = variant_class_name(&variant.name);
                     writeln!(w, "{read} -> {vname}.deserialize(deserializer)")?;
@@ -771,13 +762,13 @@ fn write_sealed_interface_body<W: IndentWrite>(
                 writeln!(
                     w,
                     r#"else -> throw DeserializationError("Unknown variant index for {name}: $index")"#
-                )?;
-            }
-        }
+                )
+            })
+        })?;
 
         writeln!(w)?;
-        write_bincode_deserialize(&mut w, name, cfg)?;
-    }
+        write_bincode_deserialize(w, name, cfg)
+    })?;
     Ok(())
 }
 
