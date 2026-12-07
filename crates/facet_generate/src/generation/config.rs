@@ -887,7 +887,7 @@ fn is_unit_only(format: &ContainerFormat) -> bool {
 /// built on this crate that configures several languages from one set of
 /// settings, as Crux's type generation does: build one with
 /// [`Config::builder`], then pass its fields to each installer.
-#[derive(Default, Builder)]
+#[derive(Clone, Debug, Default, Builder)]
 #[builder(
     custom_constructor,
     create_empty = "empty",
@@ -1422,5 +1422,17 @@ mod tests {
     fn config_builder_defaults_platforms_to_empty() {
         let config = Config::builder("MyPackage", "/tmp/out").build();
         assert_eq!(config.platforms, Vec::<String>::new());
+    }
+
+    #[test]
+    fn config_clones_and_prints_with_debug() {
+        let config = Config::builder("MyPackage", "/tmp/out")
+            .platform(".iOS(.v16)")
+            .build();
+        let copy = config.clone();
+
+        assert_eq!(copy.package_name, "MyPackage");
+        assert_eq!(copy.platforms, config.platforms);
+        assert!(format!("{copy:?}").starts_with("Config { package_name: \"MyPackage\""));
     }
 }
