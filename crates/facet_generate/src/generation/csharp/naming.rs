@@ -4,19 +4,27 @@
 //! are intentionally omitted: the generated identifiers that need escaping are
 //! method locals and parameters, where those words are valid unescaped.
 
-use std::{borrow::Cow, sync::LazyLock};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    io,
+    sync::{Arc, LazyLock},
+};
 
 use heck::ToUpperCamelCase;
 use regex::Regex;
 
 use crate::{
+    Registry,
     generation::{
         collision::{TypeName, VariantName},
-        config::CodeGeneratorConfig,
+        config::{CodeGeneratorConfig, invalid},
+        csharp::emitter::CSharp,
         naming::{
             EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
             distinct_variants, qualify,
         },
+        plugin::EmitterPlugin,
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -228,7 +236,6 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
         "BincodeSerializer",
         "the runtime type `Facet.Runtime.Bincode.BincodeSerializer`",
     ),
-    ("CharSerde", "the generated `CharSerde` helper class"),
     (
         "DeserializationError",
         "the runtime type `Facet.Runtime.Serde.DeserializationError`",
@@ -250,10 +257,6 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     (
         "ISerializer",
         "the runtime interface `Facet.Runtime.Serde.ISerializer`",
-    ),
-    (
-        "JsonCharConverter",
-        "the generated `JsonCharConverter` converter",
     ),
     (
         "JsonConverter",
@@ -295,22 +298,7 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ("String", "the .NET type `System.String`"),
     ("System", "the `System` root namespace"),
     ("Task", "the .NET type `System.Threading.Tasks.Task`"),
-    (
-        "UuidSerde",
-        "the `UuidSerde` helper class, which the Bincode plugin writes into each module with a `Uuid`",
-    ),
 ];
-
-/// The entries of [`FORBIDDEN_TYPES`] that the generated code declares only
-/// for a field of a particular format: the helper classes of a `char`. A
-/// module with no such field doesn't declare them, so a type of that name
-/// only collides where one exists. Sorted by name.
-pub(crate) const FORMAT_BOUND_TYPES: FormatBoundNames =
-    &[("CharSerde", is_char), ("JsonCharConverter", is_char)];
-
-const fn is_char(format: &Format) -> bool {
-    matches!(format, Format::Char)
-}
 
 /// Property names the generated code cannot accommodate, with the clause
 /// explaining why. Sorted by name.
@@ -365,7 +353,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
     escape_style: EscapeStyle::AtPrefix,
     forbidden_types: FORBIDDEN_TYPES,
     forbidden_members: FORBIDDEN_MEMBERS,
-    format_bound_types: FORMAT_BOUND_TYPES,
+    format_bound_types: &[],
     type_case,
     member_case,
     member_identifier,
@@ -374,6 +362,108 @@ pub(crate) const RULES: NamingRules = NamingRules {
     numbered_components_forbidden: false,
     leading_digit_forbidden: true,
 };
+
+/// The suffix of the static class `{Enum}Bincode` that the Bincode plugin
+/// writes beside each enum with unit variants only.
+pub(crate) const BINCODE_SUFFIX: &str = "Bincode";
+/// The suffix of the converter class `{Type}JsonConverter` that the JSON
+/// plugin writes beside each type.
+pub(crate) const JSON_CONVERTER_SUFFIX: &str = "JsonConverter";
+/// The suffixes of the classes that the plugins of this crate write beside a
+/// type.
+const TYPE_CLASS_SUFFIXES: &[&str] = &[BINCODE_SUFFIX, JSON_CONVERTER_SUFFIX];
+
+/// Fails if a class at namespace scope has the name of a class that a plugin
+/// declares there (#358). Examples are a struct `ColorBincode` beside an enum
+/// `Color` that has unit variants only, with the Bincode plugin, and a struct
+/// `FooJsonConverter` beside a type `Foo`, with the JSON plugin.
+///
+/// The classes of the module are the types of `registry` that the module of
+/// `config` generates. The names of a plugin are those that its
+/// [`module_declarations`](EmitterPlugin::module_declarations) give for the
+/// module. A variant record is nested in the record of its enum, so it is not
+/// at namespace scope, and the check does not compare it.
+///
+/// Run before anything is written, so a failing registry produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`] naming the first two classes with
+/// one name. The checks run in this order, and each reads the plugins, then
+/// their names, in their order:
+///
+/// 1. Each name of each plugin is compared with the classes of the module.
+/// 2. Each name of each plugin is compared with the earlier names of the
+///    plugins.
+pub(crate) fn check_plugin_declarations(
+    registry: &Registry,
+    config: &CodeGeneratorConfig,
+    plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
+) -> io::Result<()> {
+    let classes: BTreeMap<String, &QualifiedTypeName> = registry
+        .keys()
+        .filter(|name| config.generates(name))
+        .map(|name| (type_case(&name.name), name))
+        .collect();
+
+    let mut plugin_names = Vec::new();
+    for plugin in plugins {
+        for name in plugin.module_declarations(config) {
+            let what = describe_plugin_name(&classes, &**plugin, &name);
+            plugin_names.push((name, what));
+        }
+    }
+
+    // 1. The names of the plugins with the classes of the module.
+    for (name, what) in &plugin_names {
+        if let Some(class) = classes.get(name) {
+            return Err(rename_one(&format!(
+                "{} and {what} would both be `{name}`",
+                TypeName(class)
+            )));
+        }
+    }
+
+    // 2. The names of the plugins with each other.
+    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
+    for (name, what) in &plugin_names {
+        if let Some(first) = seen.insert(name, what) {
+            return Err(rename_one(&format!(
+                "{first} and {what} would both be `{name}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The error for two classes with one name that `message` describes.
+fn rename_one(message: &str) -> io::Error {
+    invalid(format!(
+        "C#: {message}; rename one of them with #[facet(rename = \"...\")]"
+    ))
+}
+
+/// The phrase that names `name`, which `plugin` gives in its
+/// [`module_declarations`](EmitterPlugin::module_declarations): the class
+/// that it writes for a type of `classes`, if the type and a suffix of
+/// [`TYPE_CLASS_SUFFIXES`] make `name`, and otherwise only the name.
+fn describe_plugin_name(
+    classes: &BTreeMap<String, &QualifiedTypeName>,
+    plugin: &dyn EmitterPlugin<CSharp>,
+    name: &str,
+) -> String {
+    let owner = TYPE_CLASS_SUFFIXES.iter().find_map(|suffix| {
+        name.strip_suffix(suffix)
+            .and_then(|owner| classes.get(owner))
+    });
+    match owner {
+        Some(owner) => format!(
+            "the class `{name}` that `{plugin:?}` writes for the {}",
+            TypeName(owner).to_string().trim_end()
+        ),
+        None => format!("the class `{name}` that `{plugin:?}` declares"),
+    }
+}
 
 /// Returns `true` if a type whose `UpperCamelCase` name is `name` is in scope
 /// in the module: one it declares, or a ROOT type, which a namespaced module
@@ -580,22 +670,6 @@ mod tests {
             FORBIDDEN_MEMBERS.windows(2).all(|w| w[0].0 < w[1].0),
             "FORBIDDEN_MEMBERS must be sorted by name"
         );
-        assert!(
-            FORMAT_BOUND_TYPES.windows(2).all(|w| w[0].0 < w[1].0),
-            "FORMAT_BOUND_TYPES must be sorted by name"
-        );
-    }
-
-    #[test]
-    fn every_format_bound_type_is_also_forbidden() {
-        for (name, _) in FORMAT_BOUND_TYPES {
-            assert!(
-                FORBIDDEN_TYPES
-                    .binary_search_by_key(name, |(n, _)| *n)
-                    .is_ok(),
-                "`{name}` is format-bound but not in FORBIDDEN_TYPES"
-            );
-        }
     }
 
     #[test]

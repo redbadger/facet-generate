@@ -255,7 +255,11 @@ fn write_json_helpers(
 
 /// The name of the converter generated for the type `name`.
 fn converter_name(name: &str) -> String {
-    format!("{}JsonConverter", name.to_upper_camel_case())
+    format!(
+        "{}{}",
+        name.to_upper_camel_case(),
+        naming::JSON_CONVERTER_SUFFIX
+    )
 }
 
 /// The full CLR name of the runtime class that holds the JSON converters, such as

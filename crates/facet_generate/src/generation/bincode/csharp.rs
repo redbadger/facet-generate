@@ -228,7 +228,13 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                 config.is_unit_enum(name)
                     || config.is_unit_enum(&crate::generation::csharp::requalify(config, name))
             })
-            .map(|name| format!("{}Bincode", name.name.to_upper_camel_case()))
+            .map(|name| {
+                format!(
+                    "{}{}",
+                    name.name.to_upper_camel_case(),
+                    naming::BINCODE_SUFFIX
+                )
+            })
             .collect();
         for (feature, name) in [(Feature::Uuid, "UuidSerde"), (Feature::Char, "CharSerde")] {
             if config.has_feature(feature) {

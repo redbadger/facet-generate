@@ -216,7 +216,16 @@ overwrite each other. Each error names both sides and says what to change:
   ```
 
 A type named like one the generated code declares or uses (`Enum`, `Facet`,
-`BincodeSerializer`, `ISerializer`, …) is rejected too.
+`BincodeSerializer`, `ISerializer`, …) is rejected too. So is a type with the
+name of a class that a plugin writes in the same namespace. Examples are a
+struct `ColorBincode` beside an enum `Color` with unit variants only, with the
+Bincode plugin, and a struct `FooJsonConverter` beside a type `Foo`, with the
+JSON plugin:
+
+**Error message**
+```text
+C#: type `ColorBincode` in the root namespace and the class `ColorBincode` that `BincodePlugin` writes for the type `Color` in the root namespace would both be `ColorBincode`; rename one of them with #[facet(rename = "...")]
+```
 
 ## External packages
 

@@ -460,6 +460,142 @@ fn test_that_csharp_code_with_properties_named_like_types_compiles() {
     dotnet_build(&dir);
 }
 
+/// Types named like a class that a plugin declares, which do not collide with
+/// it (#358). The generator accepts each one, and the code builds.
+#[allow(dead_code)]
+mod near_plugin_classes {
+    use facet::Facet;
+
+    use facet_generate as fg;
+
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Color {
+        Red,
+        Green,
+    }
+
+    #[derive(Facet)]
+    pub struct Foo {
+        pub value: u8,
+    }
+
+    /// A variant record is nested in the record of its enum, so it is not at
+    /// namespace scope with the classes of the plugins.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Shape {
+        ColorBincode(u8),
+        FooJsonConverter(u8),
+        UuidSerde(u8),
+        CharSerde(u8),
+        JsonCharConverter(u8),
+        Paint(Color),
+        Thing(Foo),
+        Id(uuid::Uuid),
+        Letter(char),
+    }
+
+    /// The Bincode plugin writes `ToneBincode` only for an enum with unit
+    /// variants only.
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Tone {
+        Plain,
+        Rich(u8),
+    }
+
+    #[derive(Facet)]
+    pub struct ToneBincode {
+        pub value: u8,
+    }
+
+    /// The class `ColorBincode` is in the root namespace, not in "kit".
+    pub mod kit {
+        use facet::Facet;
+
+        use super::fg;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "kit")]
+        pub struct ColorBincode {
+            pub value: u8,
+        }
+    }
+
+    #[derive(Facet)]
+    pub struct Near {
+        pub shape: Shape,
+        pub tone: Tone,
+        pub tone_bincode: ToneBincode,
+        pub color_bincode: kit::ColorBincode,
+    }
+
+    /// Named like a class of a plugin, beside the type or the format that the
+    /// plugin writes the class for.
+    #[derive(Facet)]
+    pub struct ColorBincode {
+        pub color: Color,
+    }
+
+    #[derive(Facet)]
+    pub struct FooJsonConverter {
+        pub foo: Foo,
+    }
+
+    #[derive(Facet)]
+    pub struct CharSerde {
+        pub letter: char,
+    }
+
+    #[derive(Facet)]
+    pub struct JsonCharConverter {
+        pub letter: char,
+    }
+
+    #[derive(Facet)]
+    pub struct UuidSerde {
+        pub id: uuid::Uuid,
+    }
+}
+
+/// Each registry of near misses builds with the plugins that do not declare
+/// the class of the same name (#358).
+#[test]
+fn test_that_csharp_code_with_types_named_near_plugin_classes_compiles() {
+    use near_plugin_classes::{
+        CharSerde, ColorBincode, FooJsonConverter, JsonCharConverter, Near, UuidSerde,
+    };
+
+    let all = reflect!(
+        ColorBincode,
+        FooJsonConverter,
+        CharSerde,
+        JsonCharConverter,
+        UuidSerde
+    )
+    .unwrap();
+    let not_bincode = reflect!(ColorBincode, CharSerde, UuidSerde).unwrap();
+    let not_json = reflect!(FooJsonConverter, JsonCharConverter).unwrap();
+    for (registry, bincode, json) in [
+        (reflect!(Near).unwrap(), true, true),
+        (all, false, false),
+        (not_bincode, false, true),
+        (not_json, true, false),
+    ] {
+        let dir = tempdir().unwrap();
+        let mut installer = csharp::Installer::new("Example", &dir);
+        if bincode {
+            installer = installer.plugin(BincodePlugin);
+        }
+        if json {
+            installer = installer.plugin(JsonPlugin);
+        }
+        installer.generate(&registry).unwrap();
+        dotnet_build(&dir);
+    }
+}
+
 /// A property named `JsonHelpers` or `BincodeHelpers`, or a variant record
 /// named `JsonHelpers`, hides the runtime class of that name inside its type.
 /// The generated code reaches each class through its qualified name (#351).
