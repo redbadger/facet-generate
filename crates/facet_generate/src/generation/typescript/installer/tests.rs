@@ -607,7 +607,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
+    let crate::generation::GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -654,7 +654,7 @@ fn every_module_is_planned_before_its_imports_are_checked() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
+    let crate::generation::GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -769,7 +769,7 @@ fn typescript_version_sets_the_dev_dependency() {
 /// anything is written, also when `package.json` is not written.
 #[test]
 fn empty_typescript_version_is_rejected_before_writing() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     struct MyStruct {
@@ -780,7 +780,7 @@ fn empty_typescript_version_is_rejected_before_writing() {
 
     for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("example", dir.path())
+        let GenerationError::Io(error) = Installer::new("example", dir.path())
             .plugin(BincodePlugin)
             .package_manifest(package_manifest)
             .typescript_version(version)
@@ -829,7 +829,7 @@ fn manifest_with_typescript_version() {
 /// generated, so its names are not checked.
 #[test]
 fn reserved_name_is_rejected_before_writing() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     #[facet(rename = "Serializer")]
@@ -847,7 +847,7 @@ fn reserved_name_is_rejected_before_writing() {
 
     for registry in [reflect!(Root).unwrap(), reflect!(Kit).unwrap()] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("example", dir.path())
+        let GenerationError::Io(error) = Installer::new("example", dir.path())
             .plugin(BincodePlugin)
             .generate(&registry)
             .unwrap_err()
@@ -884,7 +884,7 @@ fn reserved_name_is_rejected_before_writing() {
 /// checked, although an external package provides namespace `kit` (#284).
 #[test]
 fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     #[facet(rename = "Serializer")]
@@ -894,7 +894,7 @@ fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("app.kit", dir.path())
+    let GenerationError::Io(error) = Installer::new("app.kit", dir.path())
         .external_packages(&[ExternalPackage {
             for_namespace: "kit".to_string(),
             location: PackageLocation::Path("../kit".to_string()),

@@ -165,7 +165,7 @@ fn mapped_clr_collisions_fail_before_writing(
     let error = external_geometry(dir.path(), mapped)
         .generate(&registry)
         .unwrap_err();
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an invalid-input error")
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);

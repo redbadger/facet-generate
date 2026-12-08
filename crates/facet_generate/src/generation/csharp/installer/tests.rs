@@ -873,7 +873,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
+    let crate::generation::GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -892,7 +892,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
 /// option is in a one-element tuple, which C# declares as its element (#236).
 #[test]
 fn rejects_an_option_of_an_option() {
-    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+    use crate::generation::{GenerationError, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
     #[allow(dead_code, clippy::option_option)]
@@ -925,7 +925,7 @@ fn rejects_an_option_of_an_option() {
         let installer = Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
             .plugin(JsonPlugin);
-        let Error::Io(error) = installer.generate(&registry).unwrap_err() else {
+        let GenerationError::Io(error) = installer.generate(&registry).unwrap_err() else {
             panic!("expected an I/O error");
         };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -1023,7 +1023,7 @@ fn package_manifest_can_be_left_out() {
 #[test]
 fn rename_starting_with_a_digit_is_rejected_before_writing() {
     use crate as fg;
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     #[allow(dead_code)]
@@ -1043,7 +1043,7 @@ fn rename_starting_with_a_digit_is_rejected_before_writing() {
     for registry in [reflect!(Probe).unwrap(), reflect!(Kit).unwrap()] {
         let owner = registry.keys().next().unwrap().name.clone();
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("Example", dir.path())
+        let GenerationError::Io(error) = Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
             .generate(&registry)
             .unwrap_err()
@@ -1086,7 +1086,7 @@ fn rename_starting_with_a_digit_is_rejected_before_writing() {
 #[test]
 fn rejects_two_fields_with_the_same_property() {
     use crate as fg;
-    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+    use crate::generation::{GenerationError, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
     #[allow(dead_code)]
@@ -1145,7 +1145,7 @@ fn rejects_two_fields_with_the_same_property() {
         );
 
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("Example", dir.path())
+        let GenerationError::Io(error) = Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
             .plugin(JsonPlugin)
             .generate(&registry)
@@ -1190,7 +1190,7 @@ fn rejects_two_fields_with_the_same_property() {
 #[test]
 fn rejects_two_variants_with_the_same_record() {
     use crate as fg;
-    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+    use crate::generation::{GenerationError, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
     #[repr(C)]
@@ -1246,7 +1246,7 @@ fn rejects_two_variants_with_the_same_record() {
         );
 
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("Example", dir.path())
+        let GenerationError::Io(error) = Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
             .plugin(JsonPlugin)
             .generate(&registry)
@@ -1278,7 +1278,7 @@ fn rejects_two_variants_with_the_same_record() {
 /// become one property.
 #[test]
 fn reports_two_variants_with_the_same_record_before_two_fields_of_a_variant() {
-    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+    use crate::generation::{GenerationError, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
     #[repr(C)]
@@ -1300,7 +1300,7 @@ fn reports_two_variants_with_the_same_record_before_two_fields_of_a_variant() {
                    #[facet(rename = \"...\")]";
 
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("Example", dir.path())
+    let GenerationError::Io(error) = Installer::new("Example", dir.path())
         .plugin(BincodePlugin)
         .generate(&registry)
         .unwrap_err()
@@ -1329,7 +1329,7 @@ fn reports_two_variants_with_the_same_record_before_two_fields_of_a_variant() {
 #[test]
 fn rejects_two_unit_variants_with_the_same_member() {
     use crate as fg;
-    use crate::generation::{Error, csharp::CSharpCodeGenerator};
+    use crate::generation::{GenerationError, csharp::CSharpCodeGenerator};
 
     #[derive(Facet)]
     #[repr(C)]
@@ -1386,7 +1386,7 @@ fn rejects_two_unit_variants_with_the_same_member() {
         );
 
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("Example", dir.path())
+        let GenerationError::Io(error) = Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
             .plugin(JsonPlugin)
             .generate(&registry)
@@ -1420,7 +1420,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
     use std::sync::Arc;
 
     use crate::{
-        generation::{Error, csharp::CSharpCodeGenerator},
+        generation::{GenerationError, csharp::CSharpCodeGenerator},
         reflection::format::{ContainerFormat, Doc, Format, Named},
     };
 
@@ -1466,7 +1466,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
         let dir = tempfile::tempdir().unwrap();
         let mut installer = Installer::new("Example", dir.path());
         installer.plugins.clone_from(&plugins);
-        let Error::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
+        let GenerationError::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
             panic!("expected an I/O error");
         };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -1520,7 +1520,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
 /// runtime or an empty source file (#320).
 #[test]
 fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     struct App {
@@ -1529,7 +1529,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
 
     let registry = reflect!(App).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("Example.Types", dir.path())
+    let GenerationError::Io(error) = Installer::new("Example.Types", dir.path())
         .plugin(BincodePlugin)
         .plugin(ReferencesPlugin {
             module: "Example.Types",
@@ -1561,7 +1561,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
 #[test]
 fn an_option_of_an_option_in_an_external_namespace_is_not_checked() {
     use crate as fg;
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     #[facet(fg::namespace = "shared")]
@@ -1595,7 +1595,7 @@ fn an_option_of_an_option_in_an_external_namespace_is_not_checked() {
     );
 
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("Example", dir.path())
+    let GenerationError::Io(error) = Installer::new("Example", dir.path())
         .plugin(BincodePlugin)
         .generate(&registry)
         .unwrap_err()

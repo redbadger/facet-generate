@@ -9,8 +9,8 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        Error, ExternalPackage, PackageLocation, bincode::BincodePlugin, json::JsonPlugin,
-        typescript::installer::Installer,
+        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
+        json::JsonPlugin, typescript::installer::Installer,
     },
     reflect,
 };
@@ -37,7 +37,7 @@ fn rejection_with(
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -722,7 +722,7 @@ fn identifier_rejection(registry: &Registry, plugins: Plugins) -> String {
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -1241,7 +1241,7 @@ fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plug
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);

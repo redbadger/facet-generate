@@ -8,7 +8,7 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        Error, ExternalPackage, PackageLocation, bincode::BincodePlugin,
+        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
         csharp::installer::Installer,
     },
     reflect,
@@ -36,7 +36,7 @@ fn rejection_with(
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);

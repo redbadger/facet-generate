@@ -9,8 +9,8 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        Error, ExternalPackage, PackageLocation, bincode::BincodePlugin, json::JsonPlugin,
-        swift::installer::Installer,
+        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
+        json::JsonPlugin, swift::installer::Installer,
     },
     reflect,
 };
@@ -27,7 +27,7 @@ fn plain_rejection(package: &str, registry: &Registry) -> String {
     let error = Installer::new(package, dir.path())
         .generate(registry)
         .unwrap_err();
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     error.to_string()
@@ -40,7 +40,7 @@ fn json_rejection(package: &str, registry: &Registry) -> String {
         .plugin(JsonPlugin)
         .generate(registry)
         .unwrap_err();
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     error.to_string()
@@ -62,7 +62,7 @@ fn rejection_with(
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
+    let GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);

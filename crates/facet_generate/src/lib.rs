@@ -175,10 +175,9 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use crate::{
-    error::Error,
-    reflection::format::{ContainerFormat, QualifiedTypeName},
-};
+use crate::reflection::format::{ContainerFormat, QualifiedTypeName};
+
+pub use crate::error::Error;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 

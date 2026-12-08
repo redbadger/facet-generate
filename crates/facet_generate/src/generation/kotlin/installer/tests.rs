@@ -565,7 +565,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements() {
 
     use crate::{
         Registry,
-        generation::{Error, kotlin::KotlinCodeGenerator},
+        generation::{GenerationError, kotlin::KotlinCodeGenerator},
         reflection::format::{ContainerFormat, Doc, Format, Named, QualifiedTypeName},
     };
 
@@ -601,7 +601,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements() {
         let dir = tempfile::tempdir().unwrap();
         let mut installer = Installer::new("com.example", dir.path());
         installer.plugins.push(plugin.clone());
-        let Error::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
+        let GenerationError::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
             panic!("expected an I/O error");
         };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -633,7 +633,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements() {
 /// they are rejected before anything is written (#233).
 #[test]
 fn rejects_two_names_with_the_same_identifier() {
-    use crate::generation::{Error, kotlin::KotlinCodeGenerator};
+    use crate::generation::{GenerationError, kotlin::KotlinCodeGenerator};
 
     #[derive(Facet)]
     #[repr(C)]
@@ -698,7 +698,7 @@ fn rejects_two_names_with_the_same_identifier() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let installer = Installer::new("com.example", dir.path()).plugin(BincodePlugin);
-        let Error::Io(error) = installer.generate(&registry).unwrap_err() else {
+        let GenerationError::Io(error) = installer.generate(&registry).unwrap_err() else {
             panic!("expected an I/O error");
         };
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -756,7 +756,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
+    let crate::generation::GenerationError::Io(error) = error else {
         panic!("expected an I/O error, got {error:?}");
     };
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
@@ -874,7 +874,7 @@ fn version_sets_the_package_version() {
 /// written, also when `build.gradle.kts` is not written.
 #[test]
 fn empty_version_is_rejected_before_writing() {
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     struct MyStruct {
@@ -885,7 +885,7 @@ fn empty_version_is_rejected_before_writing() {
 
     for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("com.example", dir.path())
+        let GenerationError::Io(error) = Installer::new("com.example", dir.path())
             .plugin(BincodePlugin)
             .package_manifest(package_manifest)
             .version(version)
@@ -915,7 +915,7 @@ fn empty_version_is_rejected_before_writing() {
 #[test]
 fn reserved_name_is_rejected_before_writing() {
     use crate as fg;
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     #[facet(rename = "Serializer")]
@@ -933,7 +933,7 @@ fn reserved_name_is_rejected_before_writing() {
 
     for registry in [reflect!(Root).unwrap(), reflect!(Kit).unwrap()] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("com.example", dir.path())
+        let GenerationError::Io(error) = Installer::new("com.example", dir.path())
             .plugin(BincodePlugin)
             .generate(&registry)
             .unwrap_err()
@@ -971,7 +971,7 @@ fn reserved_name_is_rejected_before_writing() {
 /// empty source file (#320).
 #[test]
 fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
-    use crate::generation::Error;
+    use crate::generation::GenerationError;
 
     #[derive(Facet)]
     struct App {
@@ -980,7 +980,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
 
     let registry = reflect!(App).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("com.example", dir.path())
+    let GenerationError::Io(error) = Installer::new("com.example", dir.path())
         .plugin(BincodePlugin)
         .plugin(ReferencesPlugin {
             module: "com.example",
@@ -1012,7 +1012,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
 #[test]
 fn a_long_tuple_in_an_external_namespace_is_not_checked() {
     use crate::{
-        generation::Error,
+        generation::GenerationError,
         reflection::format::{ContainerFormat, Doc, Format, Named},
     };
 
@@ -1057,7 +1057,7 @@ fn a_long_tuple_in_an_external_namespace_is_not_checked() {
     assert!(!dir.path().join("com/example/shared").exists());
 
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("com.example", dir.path())
+    let GenerationError::Io(error) = Installer::new("com.example", dir.path())
         .plugin(BincodePlugin)
         .generate(&registry)
         .unwrap_err()

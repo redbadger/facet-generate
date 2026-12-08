@@ -242,14 +242,11 @@ pub type DocComments = BTreeMap</* qualified name */ Vec<String>, /* comment */ 
 
 /// Errors that can occur during code generation and installation.
 #[derive(Debug, Error)]
-pub enum Error {
+#[non_exhaustive]
+pub enum GenerationError {
     /// An I/O error occurred while reading or writing files.
     #[error(transparent)]
     Io(#[from] std::io::Error),
-
-    /// A runtime file contained invalid UTF-8.
-    #[error("invalid UTF-8 in runtime file: {0}")]
-    Utf8(#[from] std::str::Utf8Error),
 
     /// JSON serialization failed (e.g. when writing a TypeScript `package.json`).
     #[error("JSON serialization error: {0}")]
@@ -277,10 +274,10 @@ pub trait SourceInstaller {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::result::Result<(), Error>;
+    ) -> std::result::Result<(), GenerationError>;
 
     /// Install a package manifest.
-    fn install_manifest(&self, _module_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, _module_name: &str) -> std::result::Result<(), GenerationError> {
         Ok(())
     }
 }

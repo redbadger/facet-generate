@@ -40,7 +40,7 @@ use indoc::formatdoc;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
@@ -281,7 +281,7 @@ impl Installer {
     /// Two packages generated with `BincodePlugin` or `JsonPlugin` cannot both
     /// be in one app, because each declares a `Serde` target. See [sharing
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
-    pub fn generate(mut self, registry: &Registry) -> Result<(), Error> {
+    pub fn generate(mut self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(registry, &modules)?;
         self.write(&planned)
@@ -298,7 +298,7 @@ impl Installer {
         &mut self,
         registry: &Registry,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, Error> {
+    ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_targets(modules)?;
 
         // Decide conformance over the whole registry, because a module's types
@@ -347,7 +347,7 @@ impl Installer {
     /// Writes the runtime files, each module of `planned` and the package
     /// manifest. This function runs no check. The caller must call
     /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&mut self, planned: &[Planned]) -> Result<(), Error> {
+    fn write(&mut self, planned: &[Planned]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             let written = install::write_runtime_files(
                 &self.install_dir,
@@ -375,7 +375,7 @@ impl Installer {
     /// Writes `Package.swift`, as [`make_manifest`](Self::make_manifest)
     /// renders it for `package_name`, to the output directory root. This
     /// function runs no check.
-    fn write_manifest(&self, package_name: &str) -> Result<(), Error> {
+    fn write_manifest(&self, package_name: &str) -> Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
 
         let manifest_path = self.install_dir.join("Package.swift");
@@ -402,7 +402,7 @@ impl Installer {
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_targets(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_targets(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
@@ -453,7 +453,7 @@ impl Installer {
         &self,
         modules: &BTreeMap<Module, Registry>,
         planned: &[Planned],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         self.check_module_names(planned)?;
 
         let types: BTreeMap<&str, Vec<&QualifiedTypeName>> = modules
@@ -530,7 +530,7 @@ impl Installer {
     /// Fails when a module is named like one the package imports (see
     /// [`check_namespaces`](Self::check_namespaces)). `planned` holds the
     /// plan of each module that the installer generates.
-    fn check_module_names(&self, planned: &[Planned]) -> Result<(), Error> {
+    fn check_module_names(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         let imports_serde = planned.iter().any(|p| {
             self.plugins
                 .iter()
@@ -642,7 +642,7 @@ impl Installer {
         module_name: &str,
         config: &CodeGeneratorConfig,
         plan: &ModulePlan,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         let generator = self.generator(config);
 
         let dir_path = self.install_dir.join("Sources").join(module_name);
@@ -714,7 +714,7 @@ impl Installer {
     /// [`version`](ExternalPackage::version). `SwiftPM` needs a requirement
     /// for a package it fetches, and the manifest gives it as
     /// `from: "<version>"`.
-    fn check_external_packages(&self) -> Result<(), Error> {
+    fn check_external_packages(&self) -> Result<(), GenerationError> {
         for package in self.external_packages.values() {
             if let PackageLocation::Url(url) = &package.location
                 && package.version.is_none()
@@ -747,7 +747,7 @@ impl Installer {
     /// Returns an error if any file I/O fails.
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
-    pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
+    pub fn install_serde_runtime(&mut self) -> Result<(), GenerationError> {
         let written = install::write_runtime_files(
             &self.install_dir,
             EmitterPlugin::<Swift>::runtime_files(&BincodePlugin),
@@ -870,7 +870,7 @@ impl Installer {
     /// Fails when the targets' dependencies form a cycle, which `SwiftPM`
     /// rejects: typically a namespaced module referencing a ROOT type while
     /// the root module references that namespace.
-    fn check_acyclic(&self) -> Result<(), Error> {
+    fn check_acyclic(&self) -> Result<(), GenerationError> {
         let Some(cycle) = self.find_cycle() else {
             return Ok(());
         };
@@ -1111,7 +1111,7 @@ impl SourceInstaller for Installer {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::result::Result<(), Error> {
+    ) -> std::result::Result<(), GenerationError> {
         if self.is_external(config) {
             return Ok(());
         }
@@ -1143,7 +1143,7 @@ impl SourceInstaller for Installer {
     /// Fails, without writing the manifest, when the targets' dependencies
     /// form a cycle, or when an external package at a URL has no version.
     /// [`generate`](Installer::generate) checks both before writing anything.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         self.check_external_packages()?;
         self.check_acyclic()?;
         self.write_manifest(package_name)
