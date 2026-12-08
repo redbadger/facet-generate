@@ -68,7 +68,7 @@ use crate::{
         plugin::{EmitContext, EmitterPlugin, VariantInfo},
         shape::{Shape, container_doc},
     },
-    reflection::format::{ContainerFormat, Doc, Format, Named, QualifiedTypeName, VariantFormat},
+    reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
 };
 
 const FEATURE_TUPLE_ARRAY: &str = r"/**
@@ -343,8 +343,8 @@ impl Emitter<Kotlin> for Container<'_> {
 
         // Plugin after-type hook — fires once per top-level type, after its
         // closing brace. `data_class` / `data_object` deliberately do not call
-        // it: they are reused for sealed-interface variants (with a temporary
-        // container), and `after_type` is a top-level-only hook.
+        // it: they are reused for sealed-interface variants, and `after_type`
+        // is a top-level-only hook.
         let ctx = EmitContext::top_level(self, &lang.config);
         for plugin in lang.plugins() {
             plugin.after_type(w, &ctx)?;
@@ -396,9 +396,13 @@ impl Emitter<Kotlin> for Doc {
 /// `sealed interface` or an `enum class`, since the Kotlin syntax differs.
 #[derive(Clone)]
 pub enum VariantContext<'a> {
-    /// Variant inside a `sealed interface` — carries the interface name and
-    /// the variant's zero-based index (used as the bincode discriminant).
-    SealedInterface(String, usize),
+    /// Variant inside a `sealed interface` (at least one variant has data) —
+    /// carries the enum's container and the variant's zero-based position
+    /// (used as the bincode discriminant).
+    SealedInterface {
+        container: &'a Container<'a>,
+        index: usize,
+    },
     /// Variant inside an `enum class` (all-unit variants only) — carries the
     /// enum's container and the variant's position among the variants that
     /// are not skipped.
@@ -434,6 +438,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
                     &lang.config,
                     VariantInfo {
                         name,
+                        identifier: &name_upper,
                         index: *position,
                         format,
                         fields: &[],
@@ -461,17 +466,23 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
             (VariantFormat::Struct(_fields), VariantContext::EnumClass { .. }) => {
                 unreachable!("Struct variants are not supported in enum classes")
             }
-            (_, VariantContext::SealedInterface(interface_name, index)) => {
+            (_, VariantContext::SealedInterface { container, index }) => {
                 // A variant with no members, such as a tuple variant whose
                 // fields are all skipped, is a `data object`, as a unit
                 // variant is: a `data class` needs a parameter.
-                let name = &naming::RULES.variant_identifier(interface_name, name, false);
-                let site = Site::variant(interface_name, *index, format);
+                let identifier =
+                    &naming::RULES.variant_identifier(&container.name.name, name, false);
+                let site = Site::Variant {
+                    container,
+                    name,
+                    index: *index,
+                    format,
+                };
                 let shape = Shape::of_variant(format);
                 if shape.is_empty() {
-                    data_object(w, name, site, doc, lang)?;
+                    data_object(w, identifier, site, doc, lang)?;
                 } else {
-                    data_class(w, name, site, &shape.members(), doc, lang)?;
+                    data_class(w, identifier, site, &shape.members(), doc, lang)?;
                 }
             }
         }
@@ -795,40 +806,36 @@ impl Emitter<Kotlin> for Format {
 }
 
 /// Where a `data object` or `data class` is declared: at the top level, for
-/// the container it renders, or nested in a `sealed interface` as a variant
-/// with its index and its format.
+/// the container it renders, or nested in the `sealed interface` of the enum
+/// `container` as the variant `name` (in registry spelling), with its
+/// position and its format.
 #[derive(Clone, Copy)]
 enum Site<'a> {
     TopLevel(&'a Container<'a>),
     Variant {
-        interface: &'a str,
+        container: &'a Container<'a>,
+        name: &'a str,
         index: usize,
         format: &'a VariantFormat,
     },
 }
 
 impl<'a> Site<'a> {
-    const fn variant(interface: &'a str, index: usize, format: &'a VariantFormat) -> Self {
-        Self::Variant {
-            interface,
-            index,
-            format,
-        }
-    }
-
-    const fn interface(self) -> Option<&'a str> {
+    /// The name of the `sealed interface` that the variant implements, or
+    /// `None` at the top level.
+    fn interface(self) -> Option<&'a str> {
         match self {
             Self::TopLevel(_) => None,
-            Self::Variant { interface, .. } => Some(interface),
+            Self::Variant { container, .. } => Some(&container.name.name),
         }
     }
 
-    /// Calls `f` with the plugin context for a type named `name` declared
-    /// here: the container itself at the top level, and the variant with
-    /// `fields` inside a `sealed interface`.
+    /// Calls `f` with the plugin context for the type declared here as
+    /// `identifier`: the container itself at the top level, and the variant
+    /// with `fields` inside a `sealed interface`, whose container is the enum.
     fn with_context<T>(
         self,
-        name: &str,
+        identifier: &str,
         fields: &[Named<Format>],
         lang: &Kotlin,
         f: impl FnOnce(&EmitContext) -> T,
@@ -836,31 +843,22 @@ impl<'a> Site<'a> {
         match self {
             Self::TopLevel(container) => f(&EmitContext::top_level(container, &lang.config)),
             Self::Variant {
-                interface,
+                container,
+                name,
                 index,
                 format,
-            } => {
-                let temp_name = QualifiedTypeName::root(name.to_string());
-                let temp_format = match format {
-                    VariantFormat::Unit => ContainerFormat::UnitStruct(Doc::default()),
-                    _ => ContainerFormat::Struct(fields.to_vec(), Doc::default()),
-                };
-                let temp_container = Container {
-                    name: &temp_name,
-                    format: &temp_format,
-                };
-                f(&EmitContext::for_variant(
-                    &temp_container,
-                    &lang.config,
-                    VariantInfo {
-                        name,
-                        index,
-                        format,
-                        fields,
-                        parent_name: interface,
-                    },
-                ))
-            }
+            } => f(&EmitContext::for_variant(
+                container,
+                &lang.config,
+                VariantInfo {
+                    name,
+                    identifier,
+                    index,
+                    format,
+                    fields,
+                    parent_name: &container.name.name,
+                },
+            )),
         }
     }
 }
@@ -1013,7 +1011,7 @@ fn sealed_interface<W: IndentWrite>(
             if index > 0 {
                 writeln!(w)?;
             }
-            let ctx = VariantContext::SealedInterface(name.to_string(), index);
+            let ctx = VariantContext::SealedInterface { container, index };
             (variant, &ctx).write(w, lang)?;
         }
 

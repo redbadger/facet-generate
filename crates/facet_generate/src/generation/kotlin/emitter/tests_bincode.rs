@@ -3790,3 +3790,140 @@ fn enum_with_a_skipped_first_variant() {
     }
     "#);
 }
+
+/// The class of a `sealed interface` variant has the escaped identifier of the
+/// variant: a character that an identifier cannot hold is replaced, and a hard
+/// keyword is in backticks. Its `deserialize` constructs that class, and the
+/// `deserialize` of the interface calls it (#396).
+#[test]
+fn sealed_interface_with_variant_names_that_need_escapes() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        #[facet(rename = "on-hold")]
+        OnHold(u32),
+        #[facet(rename = "in review")]
+        InReview { reviewer: String },
+        #[facet(rename = "in")]
+        In(u8, bool),
+        #[facet(rename = "2fa")]
+        TwoFactor,
+    }
+
+    let actual = emit!(Event as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    sealed interface Event {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data class on_hold(
+            val value: UInt,
+        ) : Event {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.serialize_u32(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): on_hold {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u32()
+                    deserializer.decrease_container_depth()
+                    return on_hold(value)
+                }
+            }
+        }
+
+        data class in_review(
+            val reviewer: String,
+        ) : Event {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                serializer.serialize_str(reviewer)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): in_review {
+                    deserializer.increase_container_depth()
+                    val reviewer = deserializer.deserialize_str()
+                    deserializer.decrease_container_depth()
+                    return in_review(reviewer)
+                }
+            }
+        }
+
+        data class `in`(
+            val field0: UByte,
+            val field1: Boolean,
+        ) : Event {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(2)
+                serializer.serialize_u8(field0)
+                serializer.serialize_bool(field1)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): `in` {
+                    deserializer.increase_container_depth()
+                    val field0 = deserializer.deserialize_u8()
+                    val field1 = deserializer.deserialize_bool()
+                    deserializer.decrease_container_depth()
+                    return `in`(field0, field1)
+                }
+            }
+        }
+
+        data object _2fa: Event {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(3)
+                serializer.decrease_container_depth()
+            }
+
+            fun deserialize(deserializer: Deserializer): _2fa {
+                return _2fa
+            }
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Event {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> on_hold.deserialize(deserializer)
+                    1 -> in_review.deserialize(deserializer)
+                    2 -> `in`.deserialize(deserializer)
+                    3 -> _2fa.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for Event: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Event {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}

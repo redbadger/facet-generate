@@ -928,11 +928,16 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
 
         // ---- Variant inside a sealed interface ----
         //
-        // Check variant first, because callers (data_class / data_object)
-        // may construct a temporary Container with a non-Enum format while
-        // still setting `ctx.variant`.
+        // Check variant first, because the container of a variant context is
+        // the enum. The class of the variant has the Kotlin identifier, not
+        // the registry name.
         if let Some(variant_info) = &ctx.variant {
-            return write_variant_body(&mut indented(w), name, &fields, variant_info.index);
+            return write_variant_body(
+                &mut indented(w),
+                variant_info.identifier,
+                &fields,
+                variant_info.index,
+            );
         }
 
         // ---- Top-level enum (enum class / sealed interface) ----

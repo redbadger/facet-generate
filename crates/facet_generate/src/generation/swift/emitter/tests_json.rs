@@ -3007,3 +3007,816 @@ fn enum_with_only_skipped_variants() {
     }
     "#);
 }
+
+// ---------------------------------------------------------------------------
+// Value-type cycles and `@Indirect` (#309)
+// ---------------------------------------------------------------------------
+//
+// `Indirect` is not `Codable`. So each struct with an `@Indirect` member gets
+// hand-written `init(from:)` and `encode(to:)`.
+
+/// Two structs that hold each other by value, with an `Option` on one edge.
+#[test]
+fn cycle_through_a_second_struct() {
+    #[derive(Facet)]
+    struct A {
+        name: String,
+        b: Option<Box<B>>,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        id: u32,
+        a: A,
+    }
+
+    let actual = emit!(A as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct A: Hashable, Equatable, Codable {
+        public var name: String
+        @Indirect public var b: B?
+
+        public init(name: String, b: B?) {
+            self.name = name
+            self.b = b
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case name
+            case b
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.name = try container.decode(String.self, forKey: .name)
+            self.b = try container.decodeIfPresent(B.self, forKey: .b)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.name, forKey: .name)
+            try container.encode(self.b, forKey: .b)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> A {
+            return try Serde.jsonDeserialize(A.self, from: input)
+        }
+    }
+
+    public struct B: Hashable, Equatable, Codable {
+        public var id: UInt32
+        @Indirect public var a: A
+
+        public init(id: UInt32, a: A) {
+            self.id = id
+            self.a = a
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case a
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.id = try container.decode(UInt32.self, forKey: .id)
+            self.a = try container.decode(A.self, forKey: .a)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.id, forKey: .id)
+            try container.encode(self.a, forKey: .a)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> B {
+            return try Serde.jsonDeserialize(B.self, from: input)
+        }
+    }
+    ");
+}
+
+/// A cycle through three structs, with an `Option` on one edge only.
+#[test]
+fn cycle_through_three_structs() {
+    #[derive(Facet)]
+    struct A {
+        b: B,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        c: C,
+    }
+
+    #[derive(Facet)]
+    struct C {
+        a: Option<Box<A>>,
+    }
+
+    let actual = emit!(A as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct A: Hashable, Equatable, Codable {
+        @Indirect public var b: B
+
+        public init(b: B) {
+            self.b = b
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case b
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.b = try container.decode(B.self, forKey: .b)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.b, forKey: .b)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> A {
+            return try Serde.jsonDeserialize(A.self, from: input)
+        }
+    }
+
+    public struct B: Hashable, Equatable, Codable {
+        @Indirect public var c: C
+
+        public init(c: C) {
+            self.c = c
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case c
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.c = try container.decode(C.self, forKey: .c)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.c, forKey: .c)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> B {
+            return try Serde.jsonDeserialize(B.self, from: input)
+        }
+    }
+
+    public struct C: Hashable, Equatable, Codable {
+        @Indirect public var a: A?
+
+        public init(a: A?) {
+            self.a = a
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case a
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.a = try container.decodeIfPresent(A.self, forKey: .a)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.a, forKey: .a)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> C {
+            return try Serde.jsonDeserialize(C.self, from: input)
+        }
+    }
+    ");
+}
+
+/// A struct that holds itself through a tuple field.
+#[test]
+fn cycle_through_a_tuple_field() {
+    #[derive(Facet)]
+    struct P {
+        pair: (u8, Option<Box<P>>),
+    }
+
+    let actual = emit!(P as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct P: Equatable, Codable {
+        @Indirect public var pair: (UInt8, P?)
+
+        public init(pair: (UInt8, P?)) {
+            self.pair = pair
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case pair
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.pair = try { () throws -> (UInt8, P?) in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .pair)
+                let result0: (UInt8, P?) = (
+                    try nested0.decode(UInt8.self),
+                    try nested0.decode(P?.self)
+                )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, P?)")
+                }
+                return result0
+            }()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .pair)
+                try nested0.encode(self.pair.0)
+                try nested0.encode(self.pair.1)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> P {
+            return try Serde.jsonDeserialize(P.self, from: input)
+        }
+
+        public static func == (lhs: P, rhs: P) -> Bool {
+            return lhs.pair == rhs.pair
+        }
+    }
+    "#);
+}
+
+/// Two structs that hold each other, one of them through a tuple field.
+#[test]
+fn cycle_through_a_tuple_field_and_a_second_struct() {
+    #[derive(Facet)]
+    struct Q {
+        pair: (u8, Option<Box<R>>),
+    }
+
+    #[derive(Facet)]
+    struct R {
+        q: Q,
+    }
+
+    let actual = emit!(Q as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Q: Equatable, Codable {
+        @Indirect public var pair: (UInt8, R?)
+
+        public init(pair: (UInt8, R?)) {
+            self.pair = pair
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case pair
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.pair = try { () throws -> (UInt8, R?) in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .pair)
+                let result0: (UInt8, R?) = (
+                    try nested0.decode(UInt8.self),
+                    try nested0.decode(R?.self)
+                )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, R?)")
+                }
+                return result0
+            }()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .pair)
+                try nested0.encode(self.pair.0)
+                try nested0.encode(self.pair.1)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Q {
+            return try Serde.jsonDeserialize(Q.self, from: input)
+        }
+
+        public static func == (lhs: Q, rhs: Q) -> Bool {
+            return lhs.pair == rhs.pair
+        }
+    }
+
+    public struct R: Equatable, Codable {
+        @Indirect public var q: Q
+
+        public init(q: Q) {
+            self.q = q
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case q
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.q = try container.decode(Q.self, forKey: .q)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.q, forKey: .q)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> R {
+            return try Serde.jsonDeserialize(R.self, from: input)
+        }
+    }
+    "#);
+}
+
+/// An enum is always `indirect`, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_an_enum() {
+    #[derive(Facet)]
+    struct A {
+        e: E,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum E {
+        V(Box<A>),
+    }
+
+    let actual = emit!(A as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct A: Hashable, Equatable, Codable {
+        public var e: E
+
+        public init(e: E) {
+            self.e = e
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case e
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> A {
+            return try Serde.jsonDeserialize(A.self, from: input)
+        }
+    }
+
+    indirect public enum E: Hashable, Equatable, Codable {
+        case v(A)
+
+        enum CodingKeys: String, CodingKey {
+            case v = "V"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.allKeys.count == 1, let key = container.allKeys.first else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Expected exactly one variant of E"))
+            }
+            switch key {
+            case .v:
+                self = .v(
+                    try container.decode(A.self, forKey: .v)
+                )
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .v(let payload0):
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(payload0, forKey: .v)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> E {
+            return try Serde.jsonDeserialize(E.self, from: input)
+        }
+    }
+    "#);
+}
+
+/// An array is on the heap, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_a_vec() {
+    #[derive(Facet)]
+    struct T {
+        children: Vec<T>,
+    }
+
+    let actual = emit!(T as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct T: Hashable, Equatable, Codable {
+        public var children: [T]
+
+        public init(children: [T]) {
+            self.children = children
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case children
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> T {
+            return try Serde.jsonDeserialize(T.self, from: input)
+        }
+    }
+    ");
+}
+
+/// A dictionary is on the heap, so it breaks the cycle.
+#[test]
+fn cycle_broken_by_a_map() {
+    #[derive(Facet)]
+    struct M {
+        children: BTreeMap<String, M>,
+    }
+
+    let actual = emit!(M as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct M: Hashable, Equatable, Codable {
+        public var children: [String: M]
+
+        public init(children: [String: M]) {
+            self.children = children
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case children
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> M {
+            return try Serde.jsonDeserialize(M.self, from: input)
+        }
+    }
+    ");
+}
+
+/// A field whose type has the same name as its struct, in another namespace,
+/// is not a cycle. So the struct has no `@Indirect` member, and its coding is
+/// synthesized.
+#[test]
+fn same_name_in_another_namespace() {
+    mod other {
+        use crate as fg;
+        use facet::Facet;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "other")]
+        pub struct Foo {
+            pub x: u8,
+        }
+    }
+
+    #[derive(Facet)]
+    struct Foo {
+        other: other::Foo,
+    }
+
+    let actual = emit!(Foo as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Foo: Hashable, Equatable, Codable {
+        public var other: Other.Foo
+
+        public init(other: Other.Foo) {
+            self.other = other
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case other
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Foo {
+            return try Serde.jsonDeserialize(Foo.self, from: input)
+        }
+    }
+
+    public struct Foo: Hashable, Equatable, Codable {
+        public var x: UInt8
+
+        public init(x: UInt8) {
+            self.x = x
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case x
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Foo {
+            return try Serde.jsonDeserialize(Foo.self, from: input)
+        }
+    }
+    ");
+}
+
+/// A newtype struct and a tuple struct, each on a cycle through a second
+/// struct.
+#[test]
+fn cycle_through_a_newtype_and_a_tuple_struct() {
+    #[derive(Facet)]
+    struct N(Option<Box<M>>);
+
+    #[derive(Facet)]
+    struct M {
+        n: N,
+    }
+
+    #[derive(Facet)]
+    struct S(u8, Option<Box<U>>);
+
+    #[derive(Facet)]
+    struct U {
+        s: S,
+    }
+
+    let actual = emit!(N, S as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct M: Hashable, Equatable, Codable {
+        @Indirect public var n: N
+
+        public init(n: N) {
+            self.n = n
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case n
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.n = try container.decode(N.self, forKey: .n)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.n, forKey: .n)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> M {
+            return try Serde.jsonDeserialize(M.self, from: input)
+        }
+    }
+
+    public struct N: Hashable, Equatable, Codable {
+        @Indirect public var value: M?
+
+        public init(value: M?) {
+            self.value = value
+        }
+
+        public init(from decoder: Decoder) throws {
+            self.value = try decoder.singleValueContainer().decode(M?.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var single0 = encoder.singleValueContainer()
+            try single0.encode(self.value)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> N {
+            return try Serde.jsonDeserialize(N.self, from: input)
+        }
+    }
+
+    public struct S: Hashable, Equatable, Codable {
+        public var field0: UInt8
+        @Indirect public var field1: U?
+
+        public init(field0: UInt8, field1: U?) {
+            self.field0 = field0
+            self.field1 = field1
+        }
+
+        public init(from decoder: Decoder) throws {
+            var container = try decoder.unkeyedContainer()
+            self.field0 = try container.decode(UInt8.self)
+            self.field1 = try container.decode(U?.self)
+            guard container.isAtEnd else {
+                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for S")
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.unkeyedContainer()
+            try container.encode(self.field0)
+            try container.encode(self.field1)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> S {
+            return try Serde.jsonDeserialize(S.self, from: input)
+        }
+    }
+
+    public struct U: Hashable, Equatable, Codable {
+        @Indirect public var s: S
+
+        public init(s: S) {
+            self.s = s
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case s
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.s = try container.decode(S.self, forKey: .s)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(self.s, forKey: .s)
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> U {
+            return try Serde.jsonDeserialize(U.self, from: input)
+        }
+    }
+    "#);
+}
+
+/// A struct that holds itself and a second struct in one tuple field. The
+/// wrapper on that field breaks both cycles, so the second struct gets no
+/// `@Indirect`, and its coding is synthesized.
+#[test]
+fn cycle_broken_by_a_field_that_holds_its_own_struct() {
+    #[derive(Facet)]
+    struct Node {
+        link: (u8, Option<Box<Node>>, Option<Box<Edge>>),
+    }
+
+    #[derive(Facet)]
+    struct Edge {
+        weight: u32,
+        to: Node,
+    }
+
+    let actual = emit!(Node as Swift with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    public struct Edge: Equatable, Codable {
+        public var weight: UInt32
+        public var to: Node
+
+        public init(weight: UInt32, to: Node) {
+            self.weight = weight
+            self.to = to
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case weight
+            case to
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Edge {
+            return try Serde.jsonDeserialize(Edge.self, from: input)
+        }
+    }
+
+    public struct Node: Equatable, Codable {
+        @Indirect public var link: (UInt8, Node?, Edge?)
+
+        public init(link: (UInt8, Node?, Edge?)) {
+            self.link = link
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case link
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.link = try { () throws -> (UInt8, Node?, Edge?) in
+                var nested0 = try container.nestedUnkeyedContainer(forKey: .link)
+                let result0: (UInt8, Node?, Edge?) = (
+                    try nested0.decode(UInt8.self),
+                    try nested0.decode(Node?.self),
+                    try nested0.decode(Edge?.self)
+                )
+                guard nested0.isAtEnd else {
+                    throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, Node?, Edge?)")
+                }
+                return result0
+            }()
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            do {
+                var nested0 = container.nestedUnkeyedContainer(forKey: .link)
+                try nested0.encode(self.link.0)
+                try nested0.encode(self.link.1)
+                try nested0.encode(self.link.2)
+            }
+        }
+
+        public func jsonSerialize() throws -> [UInt8] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [UInt8]) throws -> Node {
+            return try Serde.jsonDeserialize(Node.self, from: input)
+        }
+
+        public static func == (lhs: Node, rhs: Node) -> Bool {
+            return lhs.link == rhs.link
+        }
+    }
+    "#);
+}

@@ -7,7 +7,9 @@
 //! heap, which breaks the cycle.
 //!
 //! [`Indirection::of`] finds these members one time for a registry. The
-//! emitter then asks it for each member that it writes (#309).
+//! emitter then asks it for each member that it writes (#309). The plugin
+//! context carries the result. A plugin reads it with
+//! [`EmitContext::is_indirect`](crate::generation::plugin::EmitContext::is_indirect).
 //!
 //! # Two steps
 //!
@@ -19,11 +21,8 @@
 //! For input that built with 0.22.6, step 1 already breaks each cycle. So
 //! step 2 adds no member, and the output is the output of 0.22.6. The one
 //! difference is a field whose type has the name of its struct but is in
-//! another namespace, which no longer gets the wrapper. The Swift JSON plugin
-//! keeps the rule of 0.22.6 (it compares simple names), so it agrees with
-//! step 1 for all such input. Step 2 adds members only to input that did not
-//! build with 0.22.6. The JSON plugin does not see these members until the
-//! plugin context carries this result (0.23).
+//! another namespace, which no longer gets the wrapper. Step 2 adds members
+//! only to input that did not build with 0.22.6.
 
 use std::collections::BTreeSet;
 

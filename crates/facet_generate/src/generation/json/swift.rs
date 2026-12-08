@@ -138,7 +138,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
             ContainerFormat::TupleStruct(formats, _) => {
                 write_tuple_struct(w, name, formats, &names)?;
             }
-            ContainerFormat::Struct(fields, _) => write_struct(w, name, fields, &names)?,
+            ContainerFormat::Struct(fields, _) => write_struct(w, ctx, fields, &names)?,
             ContainerFormat::Enum(variants, tagging, _) => {
                 write_enum(w, name, variants, tagging, &names)?;
             }
@@ -937,34 +937,15 @@ fn write_coding_key_case(w: &mut dyn IndentWrite, case: &str, wire: &str) -> io:
     }
 }
 
-/// Whether the emitter writes the field `format` of the struct `struct_name`
-/// with `@Indirect`, as this plugin sees it. `Indirect` is not `Codable`, so
-/// a struct with such a field gets hand-written coding.
-///
-/// This rule is the 0.22.x approximation of the emitter's own rule
-/// (`swift::indirect`). It finds a type with the simple name `struct_name`,
-/// directly or through an `Option` or a tuple. So it says "needs" for each
-/// field that the first step of the emitter's rule marks, and for a field of
-/// a type with the same name in another namespace. Hand-written coding is
-/// correct in both cases. The rule does not know the fields of the second
-/// step, on a cycle that no field holding its own struct breaks, because
-/// [`EmitContext`] does not give the emitter's result to a plugin. Thus with
-/// this plugin such a cycle can still fail to build, until the plugin context
-/// carries that result (0.23, #309).
-fn needs_indirect(format: &Format, struct_name: &str) -> bool {
-    match format {
-        Format::TypeName(qtn) => qtn.name == struct_name,
-        Format::Option(inner) => needs_indirect(inner, struct_name),
-        Format::Tuple(formats) => formats.iter().any(|f| needs_indirect(f, struct_name)),
-        _ => false,
-    }
-}
-
 /// A struct with named fields is a JSON object keyed by the fields' wire
 /// names.
+///
+/// `Indirect` is not `Codable`. So if the emitter writes a field with
+/// `@Indirect` (see [`EmitContext::is_indirect`]), the struct gets
+/// hand-written coding.
 fn write_struct(
     w: &mut dyn IndentWrite,
-    name: &str,
+    ctx: &EmitContext,
     fields: &[Named<Format>],
     names: &Names,
 ) -> io::Result<()> {
@@ -977,7 +958,7 @@ fn write_struct(
     let synthesized = fields.iter().all(|field| {
         decodes_natively(&field.value)
             && !matches!(field.value, Format::Option(_))
-            && !needs_indirect(&field.value, name)
+            && !ctx.is_indirect(&field.name)
     });
     if synthesized {
         return Ok(());

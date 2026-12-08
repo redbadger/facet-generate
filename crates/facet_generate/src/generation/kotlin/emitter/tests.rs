@@ -992,8 +992,9 @@ impl EmitterPlugin<Kotlin> for EnumVariantProbe {
     fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
         let variant = ctx.variant.as_ref().expect("a variant context");
         vec![format!(
-            "@Probe({}, {}, {}, {}, {})",
+            "@Probe({}, {}, {}, {}, {}, {})",
             variant.name,
+            variant.identifier,
             variant.index,
             variant.parent_name,
             ctx.container.name.name,
@@ -1014,14 +1015,154 @@ fn enum_variant_annotations_receives_the_variant_context() {
         HighValue,
     }
 
-    // The index of `HighValue` is its position (1), not its key (2), and the
+    // The name is the registry name and the identifier is the constant. The
+    // index of `HighValue` is its position (1), not its key (2), and the
     // container is the enum, with its two variants.
     let actual = emit!(Level as Kotlin with EnumVariantProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     enum class Level {
-        @Probe(Low, 0, Level, Level, 2) LOW,
-        @Probe(HighValue, 1, Level, Level, 2) HIGHVALUE;
+        @Probe(Low, LOW, 0, Level, Level, 2) LOW,
+        @Probe(HighValue, HIGHVALUE, 1, Level, Level, 2) HIGHVALUE;
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
+// The context of a `sealed interface` variant (#396)
+// ---------------------------------------------------------------------------
+
+/// A plugin that writes, in the type body of each variant of a
+/// `sealed interface`, the context that the hook receives.
+#[derive(Debug)]
+struct SealedVariantProbe;
+
+impl EmitterPlugin<Kotlin> for SealedVariantProbe {
+    fn has_type_body(&self, ctx: &EmitContext) -> bool {
+        ctx.is_variant()
+    }
+
+    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
+        let Some(variant) = &ctx.variant else {
+            return Ok(());
+        };
+        writeln!(
+            w,
+            "// name: {}, identifier: {}, ctx.name(): {}, parent: {}, container: {}, variants: {:?}",
+            variant.name,
+            variant.identifier,
+            ctx.name(),
+            variant.parent_name,
+            ctx.container.name.name,
+            ctx.variants().map(BTreeMap::len),
+        )
+    }
+}
+
+/// In a `sealed interface` variant context, the name is the registry name,
+/// and the identifier is the name of the class: a character that an
+/// identifier cannot hold is replaced, and a hard keyword is in backticks.
+/// The container is the enum, so `variants()` gives all its variants.
+#[test]
+fn sealed_interface_variant_context_has_the_enum_and_both_names() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Event {
+        Plain(u8),
+        #[facet(rename = "on-hold")]
+        OnHold {
+            reason: String,
+        },
+        #[facet(rename = "in")]
+        In,
+    }
+
+    let actual = emit!(Event as Kotlin with SealedVariantProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    sealed interface Event {
+        data class Plain(
+            val value: UByte,
+        ) : Event {
+            // name: Plain, identifier: Plain, ctx.name(): Plain, parent: Event, container: Event, variants: Some(3)
+        }
+
+        data class on_hold(
+            val reason: String,
+        ) : Event {
+            // name: on-hold, identifier: on_hold, ctx.name(): on-hold, parent: Event, container: Event, variants: Some(3)
+        }
+
+        data object `in`: Event {
+            // name: in, identifier: `in`, ctx.name(): in, parent: Event, container: Event, variants: Some(3)
+        }
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
+// `EmitContext::is_indirect` (#309)
+// ---------------------------------------------------------------------------
+
+/// A plugin that writes, in `type_annotations`, the members of the type or
+/// variant for which `ctx.is_indirect` is `true`.
+#[derive(Debug)]
+struct IndirectProbe;
+
+impl EmitterPlugin<Kotlin> for IndirectProbe {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+        let members: Vec<String> = ctx
+            .fields()
+            .into_iter()
+            .filter(|field| ctx.is_indirect(&field.name))
+            .map(|field| field.name)
+            .collect();
+        vec![format!("// {}: [{}]", ctx.name(), members.join(", "))]
+    }
+}
+
+/// Only the Swift emitter writes `@Indirect`. So in Kotlin, `is_indirect` is
+/// `false` for each member, also on a cycle that Swift breaks, and in a
+/// variant context.
+#[test]
+fn is_indirect_is_false_in_kotlin() {
+    #[derive(Facet)]
+    struct A {
+        b: Option<Box<B>>,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        a: A,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum E {
+        V { a: A },
+    }
+
+    let actual = emit!(A, E as Kotlin with IndirectProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    // A: []
+    data class A(
+        val b: B? = null,
+    )
+
+    // B: []
+    data class B(
+        val a: A,
+    )
+
+    // E: []
+    sealed interface E {
+        // V: []
+        data class V(
+            val a: A,
+        ) : E
     }
     ");
 }
