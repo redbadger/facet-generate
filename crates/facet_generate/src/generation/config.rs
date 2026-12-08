@@ -79,17 +79,6 @@ pub struct CodeGeneratorConfig {
     pub namespace: Namespace,
     pub external_definitions: ExternalDefinitions,
     pub external_packages: ExternalPackages,
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing reads this field. The generators take each doc comment from the `Doc` of its format"
-    )]
-    #[allow(deprecated)]
-    pub comments: DocComments,
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing reads this field. Use the `package_manifest` builder of the `Installer` of each language"
-    )]
-    pub package_manifest: bool,
     /// The [`Feature`] flags of the module's registry.
     ///
     /// Populated by `update_from`. This field becomes private in 0.23. Read
@@ -233,13 +222,6 @@ pub type ExternalDefinitions =
 pub type ExternalPackages =
     BTreeMap</* module */ String, /* import from */ ExternalPackage>;
 
-/// Track documentation to be attached to particular definitions.
-#[deprecated(
-    since = "0.22.7",
-    note = "nothing reads this type. The generators take each doc comment from the `Doc` of its format"
-)]
-pub type DocComments = BTreeMap</* qualified name */ Vec<String>, /* comment */ String>;
-
 /// Errors that can occur during code generation and installation.
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -338,10 +320,6 @@ impl CodeGeneratorConfig {
             namespace: Namespace::Root,
             external_definitions: BTreeMap::new(),
             external_packages: BTreeMap::new(),
-            #[allow(deprecated)]
-            comments: BTreeMap::new(),
-            #[allow(deprecated)]
-            package_manifest: true,
             features: BTreeSet::new(),
             used_format_types: BTreeSet::new(),
             referenced_namespaces: BTreeSet::new(),
@@ -459,36 +437,6 @@ impl CodeGeneratorConfig {
     #[must_use]
     pub fn with_external_definitions(mut self, external_definitions: ExternalDefinitions) -> Self {
         self.external_definitions = external_definitions;
-        self
-    }
-
-    /// Comments attached to particular entity.
-    #[must_use]
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing reads the comments. The generators take each doc comment from the `Doc` of its format"
-    )]
-    #[allow(deprecated)]
-    pub fn with_comments(mut self, mut comments: DocComments) -> Self {
-        // Make sure comments end with a (single) newline.
-        for comment in comments.values_mut() {
-            *comment = format!("{}\n", comment.trim());
-        }
-        self.comments = comments;
-        self
-    }
-
-    /// Generate a package manifest file for the target language.
-    #[must_use]
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing reads the flag. Use the `package_manifest` builder of the `Installer` of each language"
-    )]
-    pub const fn with_package_manifest(mut self, package_manifest: bool) -> Self {
-        #[allow(deprecated)]
-        {
-            self.package_manifest = package_manifest;
-        }
         self
     }
 
