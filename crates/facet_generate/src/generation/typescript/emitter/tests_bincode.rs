@@ -2762,3 +2762,68 @@ fn enum_with_a_skipped_first_variant() {
     }
     "#);
 }
+
+#[test]
+#[ignore = "#278"]
+fn variant_name_with_quote_or_backslash_is_escaped() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Escaped {
+        Unit,
+        Struct { field: String },
+    }
+
+    let actual = super::tests::emit_renamed::<Escaped>(
+        &[r#"Un"it"#, r"Str\uct"],
+        None,
+        &[Arc::new(BincodePlugin)],
+    );
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Escaped =
+        | { kind: "Un\"it" }
+        | { kind: "Str\\uct"; field: str };
+
+    export const escapedUnIt = (): Escaped => ({ kind: "Un\"it" });
+
+    export const escapedStrUct = (field: str): Escaped => ({ kind: "Str\\uct", field });
+
+    export function matchEscaped<R>(value: Escaped, cases: {
+        "Un\"it": (v: Extract<Escaped, { kind: "Un\"it" }>) => R;
+        "Str\\uct": (v: Extract<Escaped, { kind: "Str\\uct" }>) => R;
+    }): R {
+        return cases[value.kind as Escaped["kind"]](value as never);
+    }
+
+    export function serializeEscaped(value: Escaped, serializer: Serializer): void {
+        switch (value.kind) {
+            case "Un\"it": {
+                serializer.serializeVariantIndex(0);
+                break;
+            }
+            case "Str\\uct": {
+                serializer.serializeVariantIndex(1);
+                serializer.serializeStr(value.field);
+                break;
+            }
+            default: throw new Error("Unknown variant: " + (value as any).kind);
+        }
+    }
+
+    export function deserializeEscaped(deserializer: Deserializer): Escaped {
+        const index = deserializer.deserializeVariantIndex();
+        switch (index) {
+            case 0: {
+                return { kind: "Un\"it" };
+            }
+            case 1: {
+                const field = deserializer.deserializeStr();
+                return { kind: "Str\\uct", field };
+            }
+            default: throw new Error("Unknown variant index for Escaped: " + index);
+        }
+    }
+    "#);
+}

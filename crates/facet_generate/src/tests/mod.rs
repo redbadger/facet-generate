@@ -12,6 +12,11 @@
 //! known fault, which a `// FAULT: <languages>: <reason>` line above the
 //! `test!` names. [`every_fixture_runs_for_every_language`] checks this.
 //!
+//! A language that has a known fault can also stay in the `test!` with an
+//! ignore reason, for example `typescript = "#278"`. Its test then has
+//! `#[ignore = "#278"]`, and its expect file holds the correct output. Run it
+//! with `--run-ignored only` to see the fault.
+//!
 //! Expect files are managed by the [`expect_test`](https://docs.rs/expect_test)
 //! crate — running tests with `UPDATE_EXPECT=1` regenerates them.
 //!
@@ -161,7 +166,13 @@ fn every_fixture_runs_for_every_language() -> Result<()> {
         let call = call.split_once('}').map_or(call, |(call, _)| call);
         let named: Vec<&str> = call
             .split_once(" for ")
-            .map(|(_, languages)| languages.split(',').map(str::trim).collect())
+            .map(|(_, languages)| {
+                languages
+                    .split(',')
+                    .map(|language| language.split_once('=').map_or(language, |(name, _)| name))
+                    .map(str::trim)
+                    .collect()
+            })
             .unwrap_or_default();
 
         for (language, extension) in LANGUAGES {
@@ -189,9 +200,17 @@ fn every_fixture_runs_for_every_language() -> Result<()> {
 ///    UnitStruct, AnotherType for kotlin, swift, typescript, csharp
 /// }
 /// ```
+///
+/// A language can carry an ignore reason, which puts `#[ignore = "<reason>"]`
+/// on the test of that language:
+/// ```rust
+/// test! {
+///    Colors for kotlin, swift, typescript = "#278", csharp
+/// }
+/// ```
 #[macro_export]
 macro_rules! test {
-    ($($ty:ident),* for $($language:ident),*) => {
+    ($($ty:ident),* for $($language:ident $(= $reason:literal)?),*) => {
         mod tests {
             use $crate::{tests::check, test};
             use super::*;
@@ -199,37 +218,33 @@ macro_rules! test {
             use $crate::tests::Result;
             use expect_test::expect_file;
             use $crate::{
+                Registry,
                 generation::{CodeGenerator, CodeGeneratorConfig},
                 reflection::RegistryBuilder,
             };
             use $crate::generation::{$($language),*};
 
-            test!(@generate_tests [$($ty),*] $($language),*);
+            fn registry() -> Registry {
+                RegistryBuilder::new()
+                    $(.add_type::<$ty>().unwrap())*
+                    .build()
+                    .unwrap()
+            }
+
+            $(
+                #[test]
+                $(#[ignore = $reason])?
+                fn $language() -> Result<()> {
+                    let package_name = test!(@package $language).to_string();
+                    let cfg = CodeGeneratorConfig::new(package_name);
+                    let generator = <test!(@gen $language) as CodeGenerator>::new(&cfg);
+                    let expect = expect_file!(test!(@out $language));
+
+                    check(&registry(), generator, &expect)
+                }
+            )*
         }
     };
-
-    (@generate_tests [$($ty:ident),*] $language:ident $(, $rest:ident)*) => {
-        #[test]
-        fn $language() -> Result<()> {
-            let registry = RegistryBuilder::new()
-                $(.add_type::<$ty>().unwrap())*
-                .build()
-                .unwrap();
-            let package_name = test!(@package $language).to_string();
-            let cfg = CodeGeneratorConfig::new(package_name);
-            let generator = <test!(@gen $language) as CodeGenerator>::new(&cfg);
-            let expect = expect_file!(test!(@out $language));
-
-            check(&registry, generator, &expect)?;
-            // panic!("This test should fail");
-
-            Ok(())
-        }
-
-        test!(@generate_tests [$($ty),*] $($rest),*);
-    };
-
-    (@generate_tests [$($ty:ident),*]) => {};
 
     (@package kotlin) => { "com.example" };
     (@package swift) => { "ExamplePackage" };
