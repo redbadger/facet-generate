@@ -9,6 +9,9 @@ keywords.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 # This is not `workspace = true`, because the workspace entry enables facet's
 # default `std` features, and cargo ignores `default-features = false` on an

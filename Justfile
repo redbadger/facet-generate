@@ -78,7 +78,7 @@ fix:
 check:
     @echo '{{ style("command") }}check:{{ NORMAL }}'
     cargo fmt --all -- --check
-    cargo clippy --all-targets -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy --all-targets -- --no-deps -Dwarnings
 
 # The `check` recipe builds with every feature, so it does not see an item
 # that only some languages use. This recipe runs clippy with each language
@@ -89,15 +89,15 @@ check:
 # lint and run the doc tests with each language feature alone, and with no features
 check-features:
     @echo '{{ style("command") }}check-features:{{ NORMAL }}'
-    cargo clippy -p facet_generate --all-targets --no-default-features -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features -- --no-deps -Dwarnings
     cargo test -p facet_generate --doc --no-default-features
-    cargo clippy -p facet_generate --all-targets --no-default-features --features kotlin -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features kotlin -- --no-deps -Dwarnings
     cargo test -p facet_generate --doc --no-default-features --features kotlin
-    cargo clippy -p facet_generate --all-targets --no-default-features --features swift -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features swift -- --no-deps -Dwarnings
     cargo test -p facet_generate --doc --no-default-features --features swift
-    cargo clippy -p facet_generate --all-targets --no-default-features --features typescript -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features typescript -- --no-deps -Dwarnings
     cargo test -p facet_generate --doc --no-default-features --features typescript
-    cargo clippy -p facet_generate --all-targets --no-default-features --features csharp -- --no-deps '-Dclippy::pedantic' -Dwarnings
+    cargo clippy -p facet_generate --all-targets --no-default-features --features csharp -- --no-deps -Dwarnings
     cargo test -p facet_generate --doc --no-default-features --features csharp
 
 check-nursery:
