@@ -444,6 +444,49 @@ fn output_bincode_encoding_adds_runtime_imports() {
     assert!(output.contains("using Facet.Runtime.Bincode;"));
 }
 
+/// Each module helper class has one blank line before it and one after it,
+/// alone, beside another helper, and before the types (#385).
+#[test]
+fn module_helpers_have_one_blank_line_on_each_side() {
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let bincode: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(BincodePlugin)];
+    let both: Vec<Arc<dyn EmitterPlugin<CSharp>>> =
+        vec![Arc::new(BincodePlugin), Arc::new(JsonPlugin)];
+    let cases = [
+        (Format::Uuid, bincode.clone(), vec!["UuidSerde"]),
+        (Format::Char, bincode.clone(), vec!["CharSerde"]),
+        (
+            Format::Tuple(vec![Format::Uuid, Format::Char]),
+            bincode,
+            vec!["UuidSerde", "CharSerde"],
+        ),
+        (Format::Char, both, vec!["CharSerde", "JsonCharConverter"]),
+    ];
+
+    for (field_type, plugins, helpers) in cases {
+        let registry = registry_with_struct_field(field_type);
+        let output = render_output(&config, plugins, &registry);
+
+        assert!(!output.contains("\n\n\n"), "two blank lines:\n{output}");
+        let mut previous = "namespace Example;".to_string();
+        for helper in helpers {
+            let line = format!("class {helper}");
+            let start = output.find(&line).unwrap();
+            let line_start = output[..start].rfind('\n').unwrap() + 1;
+            assert!(
+                output[..line_start].ends_with(&format!("{previous}\n\n")),
+                "no single blank line before {helper}:\n{output}"
+            );
+            previous = "}".to_string();
+        }
+        assert!(
+            output.contains("}\n\n[JsonConverter(")
+                || output.contains("}\n\npublic partial class Holder"),
+            "no single blank line after the helpers:\n{output}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Reserved-name pre-pass
 // ---------------------------------------------------------------------------

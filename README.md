@@ -486,8 +486,8 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             serializer.SerializeF64(Radius);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     private static Shape DeserializeRectangle(IDeserializer deserializer)
     {
         var position = Point.Deserialize(deserializer);
@@ -507,8 +507,8 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             serializer.SerializeF64(Height);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     public static Shape Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
@@ -518,8 +518,7 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             0 => DeserializeCircle(deserializer),
             1 => DeserializeRectangle(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Shape: " + index),
-        }
-        ;
+        };
         deserializer.DecreaseContainerDepth();
         return value;
     }

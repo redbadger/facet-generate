@@ -81,8 +81,7 @@ public static class PresenceBincode {
             0 => Presence.Online,
             1 => Presence.Offline,
             _ => throw new DeserializationError("Unknown variant index for Presence: " + index),
-        }
-        ;
+        };
     }
 
     public static byte[] BincodeSerialize(Presence value)
@@ -130,8 +129,8 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             serializer.SerializeF64(Value);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     private static Shape DeserializeEmpty(IDeserializer deserializer)
     {
         return new Empty();
@@ -145,8 +144,8 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             serializer.SerializeVariantIndex(1);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     public static Shape Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
@@ -156,8 +155,7 @@ public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
             0 => DeserializeCircle(deserializer),
             1 => DeserializeEmpty(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Shape: " + index),
-        }
-        ;
+        };
         deserializer.DecreaseContainerDepth();
         return value;
     }

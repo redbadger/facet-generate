@@ -85,7 +85,6 @@ fn empty_tuple_struct_and_variant() {
         public sealed record Gone() : MyEnum;
 
         public sealed record Kept(byte Value) : MyEnum;
-
     }
 
     public partial class Skipped : ObservableObject {}
@@ -131,7 +130,6 @@ fn empty_struct_and_variants() {
         public sealed record T() : MyEnum;
 
         public sealed record S() : MyEnum;
-
     }
 
     public sealed record NoFields;
@@ -367,7 +365,6 @@ fn enum_with_unit_struct_variants() {
 
     public abstract record MyEnum {
         public sealed record Variant1() : MyEnum;
-
     }
     ");
 }
@@ -386,7 +383,6 @@ fn enum_with_1_tuple_variants() {
 
     public abstract record MyEnum {
         public sealed record Variant1(string Value) : MyEnum;
-
     }
     ");
 }
@@ -408,7 +404,6 @@ fn enum_with_newtype_variants() {
         public sealed record Variant1(string Value) : MyEnum;
 
         public sealed record Variant2(int Value) : MyEnum;
-
     }
     ");
 }
@@ -430,7 +425,6 @@ fn enum_with_tuple_variants() {
         public sealed record Variant1(string Field0, int Field1) : MyEnum;
 
         public sealed record Variant2(bool Field0, double Field1, byte Field2) : MyEnum;
-
     }
     ");
 }
@@ -449,7 +443,6 @@ fn enum_with_struct_variants() {
 
     public abstract record MyEnum {
         public sealed record Variant1(string Field1, int Field2) : MyEnum;
-
     }
     ");
 }
@@ -477,7 +470,6 @@ fn enum_with_mixed_variants() {
         public sealed record Tuple(string Field0, int Field1) : MyEnum;
 
         public sealed record Struct(bool Field) : MyEnum;
-
     }
     ");
 }
@@ -927,7 +919,6 @@ fn after_type_fires_once_for_a_record_hierarchy_not_per_variant() {
         public sealed record Empty() : Shape;
 
         public sealed record Round(uint Value) : Shape;
-
     }
     // after_type: Shape (variant: false)
     ");
@@ -1132,7 +1123,6 @@ fn doc_comments_on_enum_variants() {
         /// with `Option&lt;T&gt;` &amp; more.
         /// </param>
         public sealed record Undocumented(bool Field) : DocumentedEnum;
-
     }
     "#);
 }
@@ -1170,7 +1160,6 @@ fn doc_comments_on_renamed_and_hiding_variant_fields() {
             /// </summary>
             public new bool Unit { get; init; } = Unit;
         }
-
     }
     "#);
 }
@@ -1242,7 +1231,6 @@ fn doc_comments_with_links() {
         /// <param name="Field"></param>
         /// <param name="Other_">The unit variant.</param>
         public sealed record Other(bool Field, int Other_) : Linked;
-
     }
     "#);
 }
@@ -1292,7 +1280,6 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
         public sealed record Event_(uint Value) : Event;
 
         public sealed record Other() : Event;
-
     }
     ");
     let actual = emit!(Holder as CSharp).unwrap();
@@ -1300,7 +1287,6 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
 
     public abstract record Holder {
         public sealed record Holder_(uint Holder) : Holder;
-
     }
     ");
     let actual = emit!(Signal as CSharp).unwrap();
@@ -1310,7 +1296,6 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
         public sealed record Signal_() : Signal;
 
         public sealed record Level(byte Value) : Signal;
-
     }
     ");
     let actual = emit!(Color as CSharp).unwrap();
@@ -1448,7 +1433,6 @@ fn variant_records_with_deep_fields_compare_by_content() {
         }
 
         public sealed record Plain(uint Field0, string Field1) : Message;
-
     }
     ");
 }
@@ -1489,7 +1473,6 @@ fn variant_record_with_a_deep_field_named_like_a_variant() {
                 return hash.ToHashCode();
             }
         }
-
     }
     ");
 }
@@ -1575,7 +1558,6 @@ fn variant_record_with_a_field_named_like_its_comparer() {
                 return hash.ToHashCode();
             }
         }
-
     }
     ");
 }

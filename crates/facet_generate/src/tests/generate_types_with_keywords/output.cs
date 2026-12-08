@@ -15,7 +15,6 @@ public abstract record KeywordEnum {
     public sealed record Where(int In, string Default) : KeywordEnum {
         public new string Default { get; init; } = Default;
     }
-
 }
 
 /// <summary>

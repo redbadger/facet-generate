@@ -186,14 +186,16 @@ pub(crate) fn write_module_header<W: IndentWrite>(
 impl Emitter<CSharp> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
         write_module_header(w, self.config(), lang, &[])?;
+        writeln!(w)?;
         // Plugin module helpers (e.g. UuidSerde from BincodePlugin).
         // These are emitted per-module file rather than into a shared runtime
         // file because they reference types (e.g. Guid) that may not be in
-        // scope in the shared runtime namespace.
+        // scope in the shared runtime namespace. Each helper ends with a
+        // blank line.
         for plugin in lang.plugins() {
             plugin.module_helpers(w, self.config())?;
         }
-        writeln!(w)
+        Ok(())
     }
 }
 
@@ -455,8 +457,11 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
         write_variant_records(w, name, variants, partial, lang)?;
 
         // Plugin type bodies (JSON helpers or Bincode abstract method +
-        // partial record overrides).
+        // partial record overrides), after a blank line.
         for plugin in lang.plugins() {
+            if plugin.has_type_body(&ctx) && !variants.is_empty() {
+                writeln!(w)?;
+            }
             plugin.type_body(w, &ctx)?;
         }
         Ok(())
@@ -491,7 +496,10 @@ fn write_variant_records<W: IndentWrite>(
         .collect();
     let render = |format: &Format| csharp_type_in(format, &lang.config, &nested);
 
-    for (variant, variant_name) in variants.iter().zip(&nested) {
+    for (index, (variant, variant_name)) in variants.iter().zip(&nested).enumerate() {
+        if index > 0 {
+            writeln!(w)?;
+        }
         let formats = variant_properties(name, variant);
         let properties: Vec<(String, String)> = formats
             .iter()
@@ -558,7 +566,6 @@ fn write_variant_records<W: IndentWrite>(
                 Ok(())
             })?;
         }
-        writeln!(w)?;
     }
 
     Ok(())

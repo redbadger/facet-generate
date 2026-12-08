@@ -12,5 +12,4 @@ public partial class OtherChild : ObservableObject {
 
 public abstract record OtherParent {
     public sealed record Child(OtherChild Value) : OtherParent;
-
 }

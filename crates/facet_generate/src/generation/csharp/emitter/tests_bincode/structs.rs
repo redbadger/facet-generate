@@ -183,8 +183,8 @@ fn empty_tuple_struct_and_variant() {
                 serializer.SerializeVariantIndex(0);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeKept(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeU8();
@@ -200,8 +200,8 @@ fn empty_tuple_struct_and_variant() {
                 serializer.SerializeU8(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -211,8 +211,7 @@ fn empty_tuple_struct_and_variant() {
                 0 => DeserializeGone(deserializer),
                 1 => DeserializeKept(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -336,8 +335,8 @@ fn empty_struct_and_variants() {
                 serializer.SerializeU8(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeV(IDeserializer deserializer)
         {
             return new V();
@@ -351,8 +350,8 @@ fn empty_struct_and_variants() {
                 serializer.SerializeVariantIndex(1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeT(IDeserializer deserializer)
         {
             return new T();
@@ -366,8 +365,8 @@ fn empty_struct_and_variants() {
                 serializer.SerializeVariantIndex(2);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeS(IDeserializer deserializer)
         {
             return new S();
@@ -381,8 +380,8 @@ fn empty_struct_and_variants() {
                 serializer.SerializeVariantIndex(3);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -394,8 +393,7 @@ fn empty_struct_and_variants() {
                 2 => DeserializeT(deserializer),
                 3 => DeserializeS(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1625,8 +1623,7 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
                 0 => Mood.Happy,
                 1 => Mood.Sad,
                 _ => throw new DeserializationError("Unknown variant index for Mood: " + index),
-            }
-            ;
+            };
         }
 
         public static byte[] BincodeSerialize(Mood value)

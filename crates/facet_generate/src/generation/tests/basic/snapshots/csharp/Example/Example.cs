@@ -12,5 +12,4 @@ public partial class Child : ObservableObject {
 
 public abstract record Parent {
     public sealed record Child(global::Example.Child Value) : Parent;
-
 }

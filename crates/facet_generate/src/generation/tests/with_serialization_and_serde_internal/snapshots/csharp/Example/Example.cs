@@ -70,8 +70,8 @@ public abstract record Parent : IFacetSerializable, IFacetDeserializable<Parent>
             Value.Serialize(serializer);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     public static Parent Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
@@ -80,8 +80,7 @@ public abstract record Parent : IFacetSerializable, IFacetDeserializable<Parent>
         {
             0 => DeserializeChild(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Parent: " + index),
-        }
-        ;
+        };
         deserializer.DecreaseContainerDepth();
         return value;
     }
