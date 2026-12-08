@@ -259,7 +259,7 @@ it reads. Field and variant names come from the `facet` attributes, with `rename
 | tuples, tuple structs | Arrays, including a one-element tuple (but see [known gaps](#what-is-tested-and-known-gaps)) |
 | newtype struct | The inner value |
 | unit struct, `()` | `null` |
-| maps | Objects; keys that aren't strings — integers, `bool`, `char`, unit variants, UUIDs — are written as strings, as `serde_json` does |
+| maps | Objects; keys that aren't strings — integers, `bool`, `char`, unit variants, UUIDs — are written as strings, as `serde_json` does. A newtype key is written as the key that it holds, and a `None` key is an error. |
 | UUID | A string |
 
 A struct, with its JSON from `serde_json`:
