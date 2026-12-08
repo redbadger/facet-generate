@@ -10,7 +10,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-anyhow.workspace = true
 derive_builder = "0.20"
 facet.workspace = true
 facet-generate-attrs.workspace = true

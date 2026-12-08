@@ -736,8 +736,8 @@ fn invalid_namespace_identifier() {
     let err = reflect!(MyStruct).unwrap_err();
 
     insta::assert_snapshot!(
-        err.root_cause(),
-        @r#"failed to add type MyStruct: the namespace "x.y" of `MyStruct` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
+        err,
+        @r#"the namespace "x.y" of `MyStruct` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
     );
 }
 
@@ -1474,8 +1474,8 @@ fn no_namespace_pollution() {
     let err = reflect!(RootContainer).unwrap_err();
 
     insta::assert_snapshot!(
-        err.root_cause(),
-        @r#"failed to add type RootContainer: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "alpha" and "beta". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        err,
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "alpha" and "beta". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -1913,7 +1913,7 @@ fn explicit_none_namespace() {
 
     let err = reflect!(WrapperType).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type WrapperType: `facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "wrapper". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
+    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "wrapper". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
 }
 
 // Tests the difference between `namespace = None` (clears context) and `namespace = "None"` (creates "None" namespace)
@@ -1973,7 +1973,7 @@ fn field_level_explicit_none_namespace() {
 
     let err = reflect!(Container).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Container: `facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "container". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
+    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "container". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
 }
 
 #[test]
@@ -2137,8 +2137,8 @@ fn ambiguous_namespace_inheritance_should_error() {
     let err = reflect!(Root).unwrap_err();
 
     insta::assert_snapshot!(
-        err.root_cause(),
-        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        err,
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -2245,8 +2245,8 @@ fn ambiguous_namespace_inheritance_through_transparent_wrapper_should_error() {
     let err = reflect!(Root).unwrap_err();
 
     insta::assert_snapshot!(
-        err.root_cause(),
-        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        err,
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -2281,7 +2281,7 @@ fn duplicate_names_in_same_explicit_namespace_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Delete" in namespace "ns": `facet_generate::reflection::namespace_tests::one::Delete` and `facet_generate::reflection::namespace_tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Delete" in namespace "ns": `facet_generate::reflection::namespace_tests::one::Delete` and `facet_generate::reflection::namespace_tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -2317,7 +2317,7 @@ fn field_namespace_override_with_different_type_of_same_name_error() {
 
     let err = reflect!(ContainerA, ContainerB).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type ContainerB: two types generate as "Delete" in namespace "ns": `facet_generate::reflection::namespace_tests::one::Delete` and `facet_generate::reflection::namespace_tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Delete" in namespace "ns": `facet_generate::reflection::namespace_tests::one::Delete` and `facet_generate::reflection::namespace_tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -2601,8 +2601,8 @@ fn same_type_with_different_field_level_overrides() {
     let err = reflect!(Root).unwrap_err();
 
     insta::assert_snapshot!(
-        err.root_cause(),
-        @r#"failed to add type Root: `facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        err,
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
     );
 }
 
@@ -3056,11 +3056,12 @@ fn field_namespace_is_parsed_in_every_position() {
         (reflect!(Wrapped).unwrap_err(), "Wrapped.wrapped"),
         (reflect!(NamedField).unwrap_err(), "NamedField.child"),
     ] {
-        assert!(
-            error.to_string().ends_with(&format!(
-                r#": the namespace "not an identifier" of `{field}` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
-            )),
-            "{error}"
+        assert_eq!(
+            error,
+            crate::Error::InvalidNamespaceIdentifier {
+                type_name: field.to_string(),
+                value: "not an identifier".to_string(),
+            }
         );
     }
 }
@@ -3906,7 +3907,7 @@ mod field_namespace {
             Value(Child),
         }
 
-        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"failed to add type Parent: variant `Value` of `Parent` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to");
+        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"variant `Value` of `Parent` has `#[facet(fg::namespace)]`, which a variant can't have. Put the attribute on a field of the variant, or on the type that the field refers to");
     }
 
     #[test]
@@ -3920,7 +3921,7 @@ mod field_namespace {
             wrapped: Annotated,
         }
 
-        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"failed to add type Parent: the field of the transparent wrapper `Annotated` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper");
+        insta::assert_snapshot!(reflect!(Parent).unwrap_err(), @"the field of the transparent wrapper `Annotated` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper");
     }
 
     /// Reflection does not read the `fg::namespace` of a skipped field or a skipped variant, so a

@@ -198,8 +198,8 @@ mod tests {
         let err = reflect!(MyEnum).unwrap_err();
 
         insta::assert_snapshot!(
-            err.root_cause(),
-            @"failed to add type MyEnum: unsupported generic type: MyResult<i32>, the type may have already been used with different parameters"
+            err,
+            @"unsupported generic type: MyResult<i32>, the type may have already been used with different parameters"
         );
     }
 }

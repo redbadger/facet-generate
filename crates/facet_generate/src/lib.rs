@@ -166,10 +166,6 @@ pub mod generation;
 pub mod guide;
 pub mod reflection;
 
-/// Re-exported for the `reflect!` macro, so that its callers don't need `anyhow` themselves.
-#[doc(hidden)]
-pub use anyhow as __anyhow;
-
 #[cfg(all(test, feature = "generate"))]
 mod tests;
 
@@ -199,7 +195,7 @@ pub type Registry = BTreeMap<QualifiedTypeName, ContainerFormat>;
 /// Test/convenience macro: reflects the given types and emits code for each
 /// container using the specified language tag, optionally with plugins.
 ///
-/// Returns `anyhow::Result<String>` containing the generated source.
+/// Returns a `Result<String, Box<dyn std::error::Error>>` that holds the generated source.
 ///
 /// ```ignore
 /// // Plain type declarations (no serialization)
@@ -229,7 +225,7 @@ macro_rules! emit {
         $crate::emit!($($ty),* as $language with)
     };
     ($($ty:ident),* as $language:ident with $($plugin:expr),* $(,)?) => {
-        || -> $crate::__anyhow::Result<String> {
+        || -> ::std::result::Result<String, Box<dyn ::std::error::Error>> {
             use $crate::generation::{Container, Emitter as _, CodeGeneratorConfig, indent::IndentedWriter};
             use std::io::Write as _;
             let mut out = Vec::new();
@@ -267,6 +263,15 @@ pub(crate) use emit;
 /// Each argument is a type. It can be a path or a generic type, and a comma can follow the
 /// last type.
 ///
+/// The macro returns a [`Result<Registry>`](Result). The caller needs no other crate for the
+/// error type.
+///
+/// # Errors
+///
+/// The macro returns the first [`Error`] from [`add_type`](reflection::RegistryBuilder::add_type)
+/// or from [`build`](reflection::RegistryBuilder::build). It adds the types in the order that
+/// you give them.
+///
 /// ```rust
 /// use facet::Facet;
 ///
@@ -285,17 +290,15 @@ pub(crate) use emit;
 ///
 /// let registry = facet_generate::reflect!(shapes::Circle, Labelled<u32>,)?;
 /// assert_eq!(registry.len(), 2);
-/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// # Ok::<(), facet_generate::Error>(())
 /// ```
 #[macro_export]
 macro_rules! reflect {
     ($($ty:ty),* $(,)?) => {
-        || -> $crate::__anyhow::Result<::std::collections::BTreeMap<$crate::reflection::format::QualifiedTypeName, $crate::reflection::format::ContainerFormat>> {
-            let registry = $crate::reflection::RegistryBuilder::new()
-                $(.add_type::<$ty>().map_err(|e| $crate::__anyhow::anyhow!("failed to add type {}: {}", stringify!($ty), e))?)*
+        || -> $crate::Result<$crate::Registry> {
+            $crate::reflection::RegistryBuilder::new()
+                $(.add_type::<$ty>()?)*
                 .build()
-                .map_err(|e| $crate::__anyhow::anyhow!("failed to build registry: {e}"))?;
-            ::core::result::Result::Ok(registry)
         }()
     };
 }

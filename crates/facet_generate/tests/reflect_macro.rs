@@ -1,14 +1,11 @@
-//! `reflect!` works in a crate that doesn't depend on `anyhow` (#230).
+//! `reflect!` works in a crate that depends only on `facet` and `facet_generate` (#230).
 //!
-//! This crate's tests can see `anyhow`, so the caller below shadows the name with an empty module
-//! instead: a bare `anyhow::` path in the macro's expansion would fail to compile here.
+//! The macro returns `facet_generate::Result<Registry>`, so a caller needs no other crate for
+//! the error type, and `?` works in a function that returns `facet_generate::Result`.
 
 mod caller {
-    #[allow(dead_code)]
-    mod anyhow {}
-
     use facet::Facet;
-    use facet_generate::reflect;
+    use facet_generate::{Error, Registry, reflect};
 
     #[derive(Facet)]
     pub struct Point {
@@ -16,10 +13,34 @@ mod caller {
         pub y: i32,
     }
 
+    #[derive(Facet)]
+    pub struct Mixed {
+        pub a: Generic<u8>,
+        pub b: Generic<u16>,
+    }
+
+    #[derive(Facet)]
+    pub struct Generic<T> {
+        pub value: T,
+    }
+
+    fn registry() -> facet_generate::Result<Registry> {
+        let registry = reflect!(Point)?;
+        Ok(registry)
+    }
+
     #[test]
-    fn reflect_does_not_need_anyhow_in_scope() {
-        let registry = reflect!(Point).unwrap();
-        assert_eq!(registry.len(), 1);
+    fn reflect_needs_no_other_crate_for_its_error() {
+        assert_eq!(registry().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn reflect_returns_the_typed_error() {
+        let err: Error = reflect!(Mixed).unwrap_err();
+        assert!(
+            matches!(&err, Error::UnsupportedGenericType(name) if name.contains("Generic")),
+            "{err:?}"
+        );
     }
 }
 

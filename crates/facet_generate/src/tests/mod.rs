@@ -21,10 +21,12 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
 use expect_test::ExpectFile;
 
 use crate::{Registry, generation::CodeGenerator};
+
+/// The result of a test in this module: any error fails the test.
+pub(crate) type Result<T = (), E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
 mod adjacently_tagged_enum_decorator;
 mod anonymous_struct_with_rename;
@@ -156,7 +158,7 @@ macro_rules! test {
             use $crate::{tests::check, test};
             use super::*;
 
-            use anyhow::Result;
+            use $crate::tests::Result;
             use expect_test::expect_file;
             use $crate::{
                 generation::{CodeGenerator, CodeGeneratorConfig},
