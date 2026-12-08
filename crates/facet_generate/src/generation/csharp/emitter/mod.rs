@@ -86,6 +86,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter,
         collision::TypeName,
         indent::{self, IndentWrite},
+        invalid,
         module::Module,
         plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
@@ -983,14 +984,11 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
             Ok(())
         });
         if nested {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!(
-                    "C#: {type_name} holds an `Option<Option<T>>`, which C# cannot declare \
-                     (`T??`); wrap the inner option in a struct or an enum",
-                    type_name = TypeName(name),
-                ),
-            ));
+            return Err(invalid(format!(
+                "C#: {type_name} holds an `Option<Option<T>>`, which C# cannot declare \
+                 (`T??`); wrap the inner option in a struct or an enum",
+                type_name = TypeName(name),
+            )));
         }
     }
     Ok(())

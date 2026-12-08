@@ -165,11 +165,10 @@ fn mapped_clr_collisions_fail_before_writing(
     let error = external_geometry(dir.path(), mapped)
         .generate(&registry)
         .unwrap_err();
-    let GenerationError::Io(error) = error else {
+    let GenerationError::Invalid(error) = error else {
         panic!("expected an invalid-input error")
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert!(error.to_string().contains(diagnostic), "{mapped}: {error}");
+    assert!(error.contains(diagnostic), "{mapped}: {error}");
     assert!(
         dir.path().read_dir().unwrap().next().is_none(),
         "{mapped}: output was written"

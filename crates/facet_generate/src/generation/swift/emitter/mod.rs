@@ -58,7 +58,7 @@ use super::naming::builtin;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    io::{self, Result},
+    io::Result,
     sync::Arc,
 };
 
@@ -72,6 +72,7 @@ use crate::{
     generation::{
         Container, Emitter, doc_comment,
         indent::{self, IndentWrite},
+        invalid,
         module::Module,
         plugin::{EmitContext, EmitterPlugin},
         shape::{Shape, container_doc},
@@ -546,10 +547,9 @@ impl Emitter<Swift> for Format {
             }
             Self::Set(format) => {
                 if !is_hashable(format, lang) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("Set element type is not Hashable in Swift; {NOT_HASHABLE}"),
-                    ));
+                    return Err(invalid(format!(
+                        "Set element type is not Hashable in Swift; {NOT_HASHABLE}"
+                    )));
                 }
                 write!(w, "{}<", builtin("Set", &lang.config))?;
                 format.write(w, lang)?;
@@ -557,10 +557,9 @@ impl Emitter<Swift> for Format {
             }
             Self::Map { key, value } => {
                 if !is_hashable(key, lang) {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidInput,
-                        format!("Map key type is not Hashable in Swift; {NOT_HASHABLE}"),
-                    ));
+                    return Err(invalid(format!(
+                        "Map key type is not Hashable in Swift; {NOT_HASHABLE}"
+                    )));
                 }
                 // Swift requires K: Hashable for [K: V] to compile, but V need not be Hashable.
                 // If the containing type requires Hashable, that is gated by the all_hashable check.

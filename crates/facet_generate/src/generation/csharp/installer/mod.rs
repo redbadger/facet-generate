@@ -42,7 +42,7 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Fix, Origin, TypeName},
         csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
-        install,
+        install, invalid,
         module::{self, Module},
         naming::mentions,
         plugin::{EmitterPlugin, RuntimeFile},
@@ -189,6 +189,9 @@ impl Installer {
     /// would get the same property name. With the JSON plugin, it also fails
     /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the JSON runtime has no converter.
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
@@ -417,19 +420,14 @@ impl Installer {
                          Rename the generated type or choose a different external CLR namespace",
                         TypeName(external),
                     );
-                    return Err(
-                        std::io::Error::new(std::io::ErrorKind::InvalidInput, message).into(),
-                    );
+                    return Err(invalid(message).into());
                 }
                 if namespaces.contains(&path) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "C#: external {} maps to `{path}`, which is a generated namespace. \
+                    return Err(invalid(format!(
+                        "C#: external {} maps to `{path}`, which is a generated namespace. \
                          Choose a different external CLR namespace",
-                            TypeName(external),
-                        ),
-                    )
+                        TypeName(external),
+                    ))
                     .into());
                 }
             }
@@ -455,10 +453,9 @@ impl Installer {
                 .flat_map(|plugin| plugin.runtime_declarations())
             {
                 if !naming::plain_clr_type_name(&name) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!("C#: runtime declaration {name:?} requires a plain CLR type name"),
-                    )
+                    return Err(invalid(format!(
+                        "C#: runtime declaration {name:?} requires a plain CLR type name"
+                    ))
                     .into());
                 }
                 declarations.insert(clr_identity(&name), format!("runtime declaration `{name}`"));
@@ -478,12 +475,9 @@ impl Installer {
                 .flat_map(|plugin| plugin.module_declarations(p.plan.config()))
             {
                 if !naming::plain_type_identifier(&name) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "C#: module declaration {name:?} requires a plain CLR type identifier"
-                        ),
-                    )
+                    return Err(invalid(format!(
+                        "C#: module declaration {name:?} requires a plain CLR type identifier"
+                    ))
                     .into());
                 }
                 declarations
@@ -562,12 +556,10 @@ impl Installer {
     fn check_external_namespaces(&self) -> Result<(), GenerationError> {
         for namespace in self.csharp_config.external_namespaces.keys() {
             if !self.external_packages.contains_key(namespace) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "C#: external namespace mapping for \"{namespace}\" requires an external package entry"
-                    ),
-                )
+                return Err(invalid(format!(
+                    "C#: external namespace mapping for \"{namespace}\" requires an external \
+                     package entry"
+                ))
                 .into());
             }
         }

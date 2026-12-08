@@ -10,7 +10,7 @@
 use std::{collections::BTreeMap, fmt, io};
 
 use crate::{
-    generation::ExternalPackages,
+    generation::{ExternalPackages, invalid},
     reflection::format::{Namespace, QualifiedTypeName},
 };
 
@@ -139,10 +139,9 @@ pub(crate) fn error(
     collider: impl fmt::Display,
     fix: Fix,
 ) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!("{language}: {subject}, the same as {collider}. {fix}"),
-    )
+    invalid(format!(
+        "{language}: {subject}, the same as {collider}. {fix}"
+    ))
 }
 
 /// Fails when the root package is named exactly like a namespace that an

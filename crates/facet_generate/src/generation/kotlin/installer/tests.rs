@@ -601,11 +601,10 @@ fn rejects_a_tuple_of_more_than_twelve_elements() {
         let dir = tempfile::tempdir().unwrap();
         let mut installer = Installer::new("com.example", dir.path());
         installer.plugins.push(plugin.clone());
-        let GenerationError::Io(error) = installer.generate(&registry(13)).unwrap_err() else {
-            panic!("expected an I/O error");
+        let GenerationError::Invalid(error) = installer.generate(&registry(13)).unwrap_err() else {
+            panic!("expected an invalid-input error");
         };
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        assert_eq!(error.to_string(), message);
+        assert_eq!(error, message);
         assert!(
             std::fs::read_dir(dir.path()).unwrap().next().is_none(),
             "nothing is written"
@@ -616,7 +615,6 @@ fn rejects_a_tuple_of_more_than_twelve_elements() {
         let generator = KotlinCodeGenerator::new(&config).with_plugins(vec![plugin.clone()]);
         let mut out = Vec::new();
         let error = generator.output(&mut out, &registry(13)).unwrap_err();
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(error.to_string(), message);
         assert!(out.is_empty(), "nothing is written");
 
@@ -698,11 +696,10 @@ fn rejects_two_names_with_the_same_identifier() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let installer = Installer::new("com.example", dir.path()).plugin(BincodePlugin);
-        let GenerationError::Io(error) = installer.generate(&registry).unwrap_err() else {
-            panic!("expected an I/O error");
+        let GenerationError::Invalid(error) = installer.generate(&registry).unwrap_err() else {
+            panic!("expected an invalid-input error");
         };
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        assert_eq!(error.to_string(), message);
+        assert_eq!(error, message);
         assert!(
             std::fs::read_dir(dir.path()).unwrap().next().is_none(),
             "nothing is written"
@@ -756,11 +753,9 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::GenerationError::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    let error = error.to_string();
     assert!(
         error.ends_with(
             "declares that module `com.example` references `kit::Presence`, which is not a \
@@ -885,19 +880,18 @@ fn empty_version_is_rejected_before_writing() {
 
     for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
         let dir = tempfile::tempdir().unwrap();
-        let GenerationError::Io(error) = Installer::new("com.example", dir.path())
+        let GenerationError::Invalid(error) = Installer::new("com.example", dir.path())
             .plugin(BincodePlugin)
             .package_manifest(package_manifest)
             .version(version)
             .generate(&registry)
             .unwrap_err()
         else {
-            panic!("expected an I/O error");
+            panic!("expected an invalid-input error");
         };
 
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
-            error.to_string(),
+            error,
             "Kotlin: the version of the package is empty or has only whitespace. Give \
              `version` a version, for example \"1.0.0\""
         );
@@ -933,17 +927,16 @@ fn reserved_name_is_rejected_before_writing() {
 
     for registry in [reflect!(Root).unwrap(), reflect!(Kit).unwrap()] {
         let dir = tempfile::tempdir().unwrap();
-        let GenerationError::Io(error) = Installer::new("com.example", dir.path())
+        let GenerationError::Invalid(error) = Installer::new("com.example", dir.path())
             .plugin(BincodePlugin)
             .generate(&registry)
             .unwrap_err()
         else {
-            panic!("expected an I/O error");
+            panic!("expected an invalid-input error");
         };
 
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
-            error.to_string(),
+            error,
             "Kotlin: type `Serializer` collides with the `Serializer` import used by the \
              generated code; rename it with #[facet(rename = \"...\")]"
         );
@@ -980,7 +973,7 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
 
     let registry = reflect!(App).unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let GenerationError::Io(error) = Installer::new("com.example", dir.path())
+    let GenerationError::Invalid(error) = Installer::new("com.example", dir.path())
         .plugin(BincodePlugin)
         .plugin(ReferencesPlugin {
             module: "com.example",
@@ -992,14 +985,11 @@ fn a_plugin_s_reference_to_an_unregistered_type_writes_nothing() {
         .generate(&registry)
         .unwrap_err()
     else {
-        panic!("expected an I/O error");
+        panic!("expected an invalid-input error");
     };
 
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert!(
-        error
-            .to_string()
-            .ends_with("references `kit::Presence`, which is not a type in the registry"),
+        error.ends_with("references `kit::Presence`, which is not a type in the registry"),
         "{error}"
     );
     assert_eq!(written_files(dir.path()), Vec::<String>::new());
@@ -1057,16 +1047,15 @@ fn a_long_tuple_in_an_external_namespace_is_not_checked() {
     assert!(!dir.path().join("com/example/shared").exists());
 
     let dir = tempfile::tempdir().unwrap();
-    let GenerationError::Io(error) = Installer::new("com.example", dir.path())
+    let GenerationError::Invalid(error) = Installer::new("com.example", dir.path())
         .plugin(BincodePlugin)
         .generate(&registry)
         .unwrap_err()
     else {
-        panic!("expected an I/O error");
+        panic!("expected an invalid-input error");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert!(
-        error.to_string().starts_with(
+        error.starts_with(
             "Kotlin: type `Wide` in namespace \"shared\" holds a tuple of 13 elements"
         ),
         "{error}"

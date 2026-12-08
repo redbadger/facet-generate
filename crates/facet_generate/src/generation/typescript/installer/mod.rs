@@ -43,7 +43,7 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
-        install,
+        install, invalid,
         json::JsonPlugin,
         module::{self, Module},
         plugin::EmitterPlugin,
@@ -193,6 +193,9 @@ impl Installer {
     /// of the generated code. It also fails before writing anything when the
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
@@ -269,10 +272,10 @@ impl Installer {
     /// empty or has only whitespace.
     fn check_typescript_version(&self) -> Result<(), GenerationError> {
         if self.typescript_version.trim().is_empty() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(invalid(
                 "TypeScript: the version of the `typescript` dev dependency is empty or has \
-                 only whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\"",
+                 only whitespace. Give `typescript_version` an npm version range, for example \
+                 \"^5.8.3\"",
             )
             .into());
         }

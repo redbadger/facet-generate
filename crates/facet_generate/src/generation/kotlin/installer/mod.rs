@@ -39,7 +39,7 @@ use crate::{
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
-        install,
+        install, invalid,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan, string_literal},
         module::{self, Module},
         plugin::EmitterPlugin,
@@ -190,6 +190,9 @@ impl Installer {
     /// of an enum or two fields of a struct would get the same identifier. It
     /// also fails before writing anything when the [`version`](Self::version)
     /// is empty or has only whitespace.
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
@@ -254,8 +257,7 @@ impl Installer {
     /// whitespace.
     fn check_version(&self) -> Result<(), GenerationError> {
         if self.version.trim().is_empty() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(invalid(
                 "Kotlin: the version of the package is empty or has only whitespace. Give \
                  `version` a version, for example \"1.0.0\"",
             )

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Registry,
-    generation::{CodeGeneratorConfig, plugin},
+    generation::{CodeGeneratorConfig, invalid, plugin},
     reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
 };
 
@@ -146,8 +146,7 @@ impl CSharpConfig {
 
 /// The error for the mapping of `namespace`, which has `problem`.
 fn mapping_error(namespace: &str, problem: &str) -> std::io::Error {
-    std::io::Error::new(
-        std::io::ErrorKind::InvalidInput,
-        format!("C#: external namespace mapping for \"{namespace}\" {problem}"),
-    )
+    invalid(format!(
+        "C#: external namespace mapping for \"{namespace}\" {problem}"
+    ))
 }

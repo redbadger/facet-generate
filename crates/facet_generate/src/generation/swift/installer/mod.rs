@@ -44,7 +44,7 @@ use crate::{
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
-        install,
+        install, invalid,
         module::{self, Module},
         plugin::EmitterPlugin,
         swift::{
@@ -259,6 +259,8 @@ impl Installer {
     /// # Errors
     ///
     /// Returns an error if any file operation or code generation step fails.
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
     ///
     /// Fails before writing anything when two modules would become the same
     /// target, or when a module would refer to another by a name that one of
@@ -719,16 +721,13 @@ impl Installer {
             if let PackageLocation::Url(url) = &package.location
                 && package.version.is_none()
             {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "Swift: the external package for namespace `{}` at `{url}` has no \
-                         version, and SwiftPM needs one to fetch it. Set its `version`, which \
-                         the manifest writes as `from: \"<version>\"`, or give its location \
-                         as a `PackageLocation::Path`",
-                        package.for_namespace
-                    ),
-                )
+                return Err(invalid(format!(
+                    "Swift: the external package for namespace `{}` at `{url}` has no \
+                     version, and SwiftPM needs one to fetch it. Set its `version`, which \
+                     the manifest writes as `from: \"<version>\"`, or give its location \
+                     as a `PackageLocation::Path`",
+                    package.for_namespace
+                ))
                 .into());
             }
         }
@@ -895,15 +894,12 @@ impl Installer {
             .collect::<Vec<_>>()
             .join("; ");
 
-        Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "Swift targets cannot depend on each other in a cycle, and these would: \
-                 {edges}. Move the types that one of these targets references into a \
-                 namespace of their own (`#[facet(fg::namespace = \"…\")]`), which the \
-                 targets can both depend on"
-            ),
-        )
+        Err(invalid(format!(
+            "Swift targets cannot depend on each other in a cycle, and these would: \
+             {edges}. Move the types that one of these targets references into a \
+             namespace of their own (`#[facet(fg::namespace = \"…\")]`), which the \
+             targets can both depend on"
+        ))
         .into())
     }
 

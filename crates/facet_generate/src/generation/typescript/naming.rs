@@ -22,6 +22,7 @@ use crate::{
     Registry,
     generation::{
         config::CodeGeneratorConfig,
+        invalid,
         naming::{
             EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, distinct_variants,
             mentions, qualify,
@@ -439,13 +440,10 @@ pub(crate) fn check_module_values(
     let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
     for (name, what) in &plugin_names {
         if let Some(first) = seen.insert(name, what) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "TypeScript: {first} and {what} would both be `{name}`; rename a type with \
-                     #[facet(rename = \"...\")]"
-                ),
-            ));
+            return Err(invalid(format!(
+                "TypeScript: {first} and {what} would both be `{name}`; rename a type with \
+                 #[facet(rename = \"...\")]"
+            )));
         }
     }
     Ok(())
@@ -453,10 +451,9 @@ pub(crate) fn check_module_values(
 
 /// The error for two values with one name that `message` describes.
 fn rename_one(message: &str) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidInput,
-        format!("TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"),
-    )
+    invalid(format!(
+        "TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"
+    ))
 }
 
 /// The phrase that names `name`, which `plugin` gives in its

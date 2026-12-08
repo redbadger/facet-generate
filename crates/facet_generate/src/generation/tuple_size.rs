@@ -1,10 +1,10 @@
 //! The check for a tuple that is too long for a language's runtime.
 
-use std::io::{Error, ErrorKind, Result};
+use std::io::Result;
 
 use crate::{
     Registry,
-    generation::collision::TypeName,
+    generation::{collision::TypeName, invalid},
     reflection::format::{Format, FormatHolder},
 };
 
@@ -35,14 +35,11 @@ pub(crate) fn check_tuple_sizes(
             Ok(())
         });
         if longest > max {
-            return Err(Error::new(
-                ErrorKind::InvalidInput,
-                format!(
-                    "{language}: {type_name} holds a tuple of {longest} elements, but {limit}; \
-                     group some of its elements into a struct or a nested tuple",
-                    type_name = TypeName(name),
-                ),
-            ));
+            return Err(invalid(format!(
+                "{language}: {type_name} holds a tuple of {longest} elements, but {limit}; \
+                 group some of its elements into a struct or a nested tuple",
+                type_name = TypeName(name),
+            )));
         }
     }
     Ok(())
