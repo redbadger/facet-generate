@@ -202,18 +202,72 @@ fn has_serializer_false_only_for_a_struct_kotlinx_writes_like_serde() {
         key: Box::new(Format::U32),
         value: Box::new(Format::Option(Box::new(Format::Str))),
     };
-    assert!(!has_serializer(&struct_of(map)));
-    assert!(has_serializer(&struct_of(Format::Unit)));
-    assert!(has_serializer(&struct_of(Format::I128)));
-    assert!(has_serializer(&struct_of(Format::Tuple(vec![
-        Format::U8,
-        Format::U8
-    ]))));
+    let cfg = make_config(&[]);
+    assert!(!has_serializer(&struct_of(map), &cfg));
+    assert!(has_serializer(&struct_of(Format::Unit), &cfg));
+    assert!(has_serializer(&struct_of(Format::I128), &cfg));
+    assert!(has_serializer(
+        &struct_of(Format::Tuple(vec![Format::U8, Format::U8])),
+        &cfg
+    ));
     // A struct with no fields is a `data object`, which needs one to
     // write `{}` (#316).
-    assert!(has_serializer(&ContainerFormat::Struct(
-        vec![],
-        Doc::default()
-    )));
-    assert!(has_serializer(&ContainerFormat::UnitStruct(Doc::default())));
+    assert!(has_serializer(
+        &ContainerFormat::Struct(vec![], Doc::default()),
+        &cfg
+    ));
+    assert!(has_serializer(
+        &ContainerFormat::UnitStruct(Doc::default()),
+        &cfg
+    ));
+}
+
+#[test]
+fn a_map_key_that_can_be_null_has_a_key_serializer() {
+    use crate::Registry;
+    use crate::reflection::format::{Doc, QualifiedTypeName};
+
+    let name = |name: &str| QualifiedTypeName::root(name.to_string());
+    let newtype = |format: Format| ContainerFormat::NewTypeStruct(Box::new(format), Doc::default());
+    let optional = Format::Option(Box::new(Format::Str));
+    let mut cfg = make_config(&[]);
+    cfg.index_types(&Registry::from([
+        (name("Name"), newtype(optional.clone())),
+        (name("Alias"), newtype(Format::TypeName(name("Name")))),
+        (name("Id"), newtype(Format::U32)),
+    ]));
+    let map_of = |key: Format| Format::Map {
+        key: Box::new(key),
+        value: Box::new(Format::U8),
+    };
+    let struct_of = |format: Format| {
+        ContainerFormat::Struct(vec![Named::new(&format, "f".to_string())], Doc::default())
+    };
+    let names = Names::new(&cfg);
+
+    for key in [
+        optional,
+        Format::TypeName(name("Name")),
+        Format::TypeName(name("Alias")),
+    ] {
+        assert!(has_serializer(&struct_of(map_of(key.clone())), &cfg));
+        assert!(
+            names
+                .serializer(&map_of(key))
+                .starts_with("MapSerializer(JsonKeySerializer(")
+        );
+    }
+    let imports =
+        (&JsonPlugin as &dyn EmitterPlugin<Kotlin>).imports(&make_config(&[Feature::MapOfT]));
+    assert!(
+        imports
+            .iter()
+            .any(|i| i == "import com.novi.serde.JsonKeySerializer")
+    );
+    let id = map_of(Format::TypeName(name("Id")));
+    assert!(!has_serializer(&struct_of(id.clone()), &cfg));
+    assert_eq!(
+        names.serializer(&id),
+        "MapSerializer(Id.serializer(), UByte.serializer())"
+    );
 }
