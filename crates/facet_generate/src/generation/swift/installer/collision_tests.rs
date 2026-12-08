@@ -1110,17 +1110,17 @@ fn rejects_two_fields_with_the_same_property_name() {
     }
 }
 
-/// Swift tells two cases apart by their argument labels, so two variants
-/// that become one case name build when their labels are different:
+/// Two variants that become one case name with different argument labels:
 /// `case onHold(a: UInt8)` and `case onHold(b: UInt8)`, or `case
-/// onHold(UInt8)` and `case onHold(UInt8, UInt8)`.
-///
-/// This test pins the result with no plugin. With the JSON plugin, the code
+/// onHold(UInt8)` and `case onHold(UInt8, UInt8)`. Swift tells such cases
+/// apart, so the code builds without plugins. But the serializers that the
+/// plugins write do not tell them apart (#328). With the JSON plugin, the code
 /// for each of these enums does not build. With the Bincode plugin, the
-/// newtype and 2-tuple pair does not build. The other two pairs build, but
-/// the serializer writes the wrong variant index or stops with a fatal error.
+/// newtype and 2-tuple pair does not build, and the serializer for the other
+/// two pairs writes the wrong variant index or stops with a fatal error.
 #[test]
-fn allows_two_variants_with_the_same_case_name_and_different_labels() {
+#[ignore = "#328"]
+fn rejects_two_variants_with_the_same_case_name_and_different_labels() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -1154,21 +1154,16 @@ fn allows_two_variants_with_the_same_case_name_and_different_labels() {
         },
     }
 
-    use crate::generation::{CodeGeneratorConfig, swift::SwiftCodeGenerator};
-
-    for registry in [
-        reflect!(Status).unwrap(),
-        reflect!(Signal).unwrap(),
-        reflect!(Level).unwrap(),
+    for (registry, owner) in [
+        (reflect!(Status).unwrap(), "Status"),
+        (reflect!(Signal).unwrap(), "Signal"),
+        (reflect!(Level).unwrap(), "Level"),
     ] {
-        let dir = tempfile::tempdir().unwrap();
-        Installer::new("Example", dir.path())
-            .generate(&registry)
-            .unwrap();
-
-        let config = CodeGeneratorConfig::new("Example".to_string());
-        SwiftCodeGenerator::new(&config)
-            .output(&mut Vec::new(), &registry)
-            .unwrap();
+        let message = format!(
+            "Swift: variants `OnHold` and `on_hold` of `{owner}` would both become `onHold`; \
+             rename one of them with #[facet(rename = \"...\")]"
+        );
+        assert_eq!(rejection("Example", &registry), message);
+        assert_eq!(generator_rejection(&registry), message);
     }
 }
