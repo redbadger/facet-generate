@@ -24,8 +24,7 @@ use crate::{
         config::CodeGeneratorConfig,
         invalid,
         naming::{
-            EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, distinct_variants,
-            mentions, qualify,
+            EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, mentions, qualify,
         },
         plugin::EmitterPlugin,
         shape::Shape,
@@ -307,7 +306,6 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
     field: "",
     unit_variant: "",
     variant: "",
-    variants: distinct_variants,
 };
 
 /// Reject a module in which two values that it declares at module scope get

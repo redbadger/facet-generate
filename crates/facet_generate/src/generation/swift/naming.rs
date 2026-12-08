@@ -8,12 +8,7 @@
 //! contextual keywords (`get`, `set`, `Type`, `Protocol`, …) are legal
 //! identifiers, so neither group is listed.
 
-use std::{
-    borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
-    io,
-    sync::LazyLock,
-};
+use std::{borrow::Cow, collections::BTreeSet, sync::LazyLock};
 
 use heck::ToLowerCamelCase;
 use regex::Regex;
@@ -21,13 +16,10 @@ use regex::Regex;
 use crate::{
     generation::{
         config::CodeGeneratorConfig,
-        naming::{
-            EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, collision, qualify,
-        },
+        naming::{EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, qualify},
         plugin::RuntimeFile,
-        shape::Shape,
     },
-    reflection::format::{Named, Namespace, QualifiedTypeName, VariantFormat},
+    reflection::format::{Namespace, QualifiedTypeName},
 };
 
 /// Swift keywords, sorted.
@@ -665,74 +657,12 @@ fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
     )
 }
 
-/// Rejects two variants of the enum `name` whose cases Swift cannot tell
-/// apart.
-///
-/// Swift tells two cases with one name apart by their argument labels. So two
-/// variants that become one case name collide only if one of them has no
-/// associated values, or if both have the same labels. A variant with no
-/// associated values is a unit variant, or a tuple or struct variant with no
-/// members, which the emitter writes as `case name`. A newtype or tuple member
-/// has the label `_`, and a struct field has its property name as its label.
-///
-/// Two cases with one name and different labels compile, so this check
-/// accepts them. The serializers that the plugins write do not tell them
-/// apart (#328).
-///
-/// # Errors
-///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two variants that collide.
-fn distinct_cases(
-    rules: &NamingRules,
-    check: &IdentifierCheck,
-    name: &QualifiedTypeName,
-    variants: &BTreeMap<u32, Named<VariantFormat>>,
-    all_unit: bool,
-) -> io::Result<()> {
-    // Each case so far: the variant, the case name, and the labels, or `None`
-    // for a case with no associated values.
-    let mut seen: Vec<(&str, String, Option<Vec<String>>)> = Vec::new();
-    for variant in variants.values() {
-        let shape = Shape::of_variant(&variant.value);
-        let case = rules.variant_identifier(&name.name, &variant.name, all_unit);
-        let labels = (!shape.is_empty()).then(|| {
-            let owner = Owner::Variant(&name.name, &variant.name);
-            shape
-                .member_refs()
-                .into_iter()
-                .map(|(member, _)| match shape {
-                    Shape::Struct(_) => rules.member_identifier(owner, &member),
-                    _ => "_".to_string(),
-                })
-                .collect::<Vec<_>>()
-        });
-        let earlier = seen.iter().find(|(_, other, other_labels)| {
-            *other == case
-                && (labels.is_none() || other_labels.is_none() || *other_labels == labels)
-        });
-        if let Some((first, ..)) = earlier {
-            return Err(collision(
-                rules,
-                "variant",
-                &(check.owner)(name, None),
-                check.variant,
-                [first, &variant.name],
-                &case,
-            ));
-        }
-        seen.push((&variant.name, case, labels));
-    }
-    Ok(())
-}
-
 /// The parts of the identifier check that are Swift's.
 pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
     owner: identifier_owner,
     field: "",
     unit_variant: "",
     variant: "",
-    variants: distinct_cases,
 };
 
 /// The naming rules for this language.

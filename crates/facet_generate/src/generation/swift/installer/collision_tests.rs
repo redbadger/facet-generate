@@ -1,7 +1,8 @@
 //! Tests for the Swift installer's namespace collision check (#153) and for
-//! two names that become one identifier (#308): every rejected registry fails
-//! to build with `swift build` when generated without the check, and every
-//! allowed one builds.
+//! two names that become one identifier (#308, #328): every rejected registry
+//! fails to build with `swift build` when generated without the check, or
+//! builds but the plugins' serializers cannot tell the two names apart, and
+//! every allowed one builds.
 
 use facet::Facet;
 
@@ -946,9 +947,10 @@ fn rejects_a_root_package_named_like_an_external_namespace() {
     );
 }
 
-// Two names that become one Swift identifier (#308). Each rejected registry
-// fails to build with `swift build` today, with and without plugins. Each
-// allowed registry builds without plugins.
+// Two names that become one Swift identifier (#308, #328). Each rejected
+// registry fails to build with `swift build` without the check, or builds
+// without plugins but the serializers that the plugins write cannot tell the
+// two names apart: their code does not build, or it writes the wrong variant.
 
 /// The error that the generator, with no plugin, fails with for `registry`,
 /// after checking that it wrote nothing.
@@ -1038,7 +1040,7 @@ fn rejects_two_variants_with_the_same_case_name() {
 /// "invalid redeclaration of 'onHold'" for two newtype variants, and
 /// "invalid redeclaration of 'onHold(a:)'" for two struct variants.
 #[test]
-fn rejects_two_variants_with_the_same_case_name_and_labels() {
+fn rejects_two_variants_with_the_same_case_name_and_the_same_labels() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -1119,7 +1121,6 @@ fn rejects_two_fields_with_the_same_property_name() {
 /// newtype and 2-tuple pair does not build, and the serializer for the other
 /// two pairs writes the wrong variant index or stops with a fatal error.
 #[test]
-#[ignore = "#328"]
 fn rejects_two_variants_with_the_same_case_name_and_different_labels() {
     #[derive(Facet)]
     #[repr(C)]

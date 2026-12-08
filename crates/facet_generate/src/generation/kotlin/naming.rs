@@ -16,7 +16,7 @@ use crate::{
         config::CodeGeneratorConfig,
         naming::{
             EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
-            distinct_variants, qualify, sanitize_identifier,
+            qualify, sanitize_identifier,
         },
     },
     reflection::format::{Format, QualifiedTypeName},
@@ -368,7 +368,6 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
     field: "",
     unit_variant: "",
     variant: "",
-    variants: distinct_variants,
 };
 
 /// The naming rules for this language.

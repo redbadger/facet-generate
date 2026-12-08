@@ -427,6 +427,10 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - Kotlin, two variants of one enum, or two fields of one struct or struct variant, that would get
   the same identifier once renamed:
   ``Kotlin: variants `on-hold` and `on_hold` of `Status` would both become `ON_HOLD`; rename one of them with #[facet(rename = "...")]``.
+- Swift, two variants of one enum that would get the same case name, also if their associated
+  values have different labels, or two fields of one struct or struct variant that would get the
+  same property name:
+  ``Swift: variants `OnHold` and `on_hold` of `Status` would both become `onHold`; rename one of them with #[facet(rename = "...")]``.
 - Swift and C#, a variant or field renamed to a name that starts with a digit:
   ``Swift: field `2nd` of `Probe` would become `2nd`, which is not a valid identifier because it starts with a digit; rename it with #[facet(rename = "...")] to a name that starts with a letter``.
   Kotlin writes such a name with a `_` in front instead, and TypeScript quotes it.
