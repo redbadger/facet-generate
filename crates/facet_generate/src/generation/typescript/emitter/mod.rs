@@ -332,7 +332,6 @@ impl Emitter<TypeScript> for Format {
                 content.write(w, lang)?;
                 write!(w, "]>")
             }
-            Self::Variable(_) => unreachable!("placeholders should not get this far"),
         }
     }
 }
@@ -669,7 +668,6 @@ fn write_variant_type_expr<W: std::io::Write>(
                 write!(w, " }}")?;
             }
         }
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     }
     Ok(())
 }
@@ -748,7 +746,6 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
                     write_fields(w)?;
                 }
             }
-            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         }
         Ok(())
     })?;
@@ -840,7 +837,6 @@ fn write_variant_constructor<W: std::io::Write>(
             };
             (params.join(", "), obj)
         }
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     };
 
     writeln!(

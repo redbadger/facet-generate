@@ -1264,7 +1264,6 @@ impl EmitterPlugin<Kotlin> for VariantInfoProbe {
             return vec![];
         };
         let format = match variant.format {
-            VariantFormat::Variable(_) => "Variable".to_string(),
             VariantFormat::Unit => "Unit".to_string(),
             VariantFormat::NewType(_) => "NewType".to_string(),
             VariantFormat::Tuple(formats) => format!("Tuple({})", formats.len()),

@@ -415,9 +415,6 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
         ) = self;
 
         match (&format, context) {
-            (VariantFormat::Variable(_), _) => {
-                unreachable!("placeholders should not get this far")
-            }
             (VariantFormat::Unit, VariantContext::EnumClass) => {
                 doc.write(w, lang)?;
                 let name_upper = enum_constant_name(name);
@@ -448,7 +445,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                 // variant is: a `data class` needs a parameter.
                 let name = &naming::RULES.variant_identifier(interface_name, name, false);
                 let site = Site::variant(interface_name, *index, format);
-                let shape = Shape::of_variant(format).expect("placeholders are handled above");
+                let shape = Shape::of_variant(format);
                 if shape.is_empty() {
                     data_object(w, name, site, doc, lang)?;
                 } else {
@@ -477,12 +474,11 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
 ///
 /// `config` is accepted for symmetry with the other languages and to keep the
 /// helper stable if Kotlin's type rendering becomes configuration-dependent.
-///
-/// # Panics
-///
-/// Panics if `format` is a placeholder ([`Format::Variable`]), which never
-/// survives registry construction.
 #[must_use]
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
+)]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
     let lang = Kotlin {
         config: config.clone(),
@@ -684,7 +680,6 @@ pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
 impl Emitter<Kotlin> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
         match &self {
-            Self::Variable(_variable) => unreachable!("placeholders should not get this far"),
             Self::TypeName(qualified_type_name) => {
                 write!(
                     w,

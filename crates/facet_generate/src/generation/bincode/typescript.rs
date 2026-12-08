@@ -519,9 +519,7 @@ fn write_serialize_variant_fields(
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    let Some(shape) = Shape::of_variant(variant) else {
-        unreachable!("placeholders should not get this far")
-    };
+    let shape = Shape::of_variant(variant);
     // The expression for each member of the variant, and its format.
     let members: Vec<(String, &Format)> = match tagging {
         // The content property holds the value of a newtype, the array of a
@@ -585,7 +583,7 @@ fn write_deserialize_variant_return(
             .iter()
             .map(|f| param_name(&f.name).into_owned())
             .collect(),
-        VariantFormat::Unit | VariantFormat::Variable(_) => vec![],
+        VariantFormat::Unit => vec![],
     });
 
     let adjacent = match tagging {
@@ -614,7 +612,6 @@ fn write_deserialize_variant_return(
                 .collect(),
             fields.iter().map(object_entry).collect(),
         ),
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
     };
     for (local, format) in &bindings {
         write_deserialize(w, Some(local), format, &mut locals, config)?;
@@ -623,7 +620,7 @@ fn write_deserialize_variant_return(
     // a newtype, the array of a tuple, or the object of a struct. A unit
     // variant has no content property.
     let payload = match variant {
-        VariantFormat::Unit | VariantFormat::Variable(_) => None,
+        VariantFormat::Unit => None,
         VariantFormat::NewType(_) => Some(entries.join(", ")),
         VariantFormat::Tuple(_) => Some(format!("[{}]", entries.join(", "))),
         VariantFormat::Struct(_) => Some(format!("{{ {} }}", entries.join(", "))),
@@ -746,7 +743,6 @@ fn write_serialize(
             indent::expr_block(w, |w| write_serialize(w, "item[0]", content, config))?;
             writeln!(w, ");")
         }
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf formats are handled above"),
     }
 }
@@ -901,7 +897,6 @@ fn write_deserialize(
             writeln!(w, ");")
         }
 
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf and named formats are handled above"),
     }
 }

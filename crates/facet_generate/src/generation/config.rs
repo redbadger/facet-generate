@@ -569,7 +569,7 @@ impl CodeGeneratorConfig {
                         Format::Map { .. } => "map",
                         Format::Tuple(_) => "tuple",
                         Format::TupleArray { .. } => "list_tuple",
-                        Format::TypeName(_) | Format::Variable(_) => "",
+                        Format::TypeName(_) => "",
                     };
                     if !format_key.is_empty() {
                         self.used_format_types.insert(format_key.to_string());

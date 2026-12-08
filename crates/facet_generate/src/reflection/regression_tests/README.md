@@ -1,10 +1,10 @@
-# Fixed Variable Resolution Issues - Regression Tests
+# Fixed Reflection Issues - Regression Tests
 
-This module contains tests that verify the Variable placeholder resolution issues have been fixed in the `RegistryBuilder`. These tests serve as regression tests to ensure the problems don't reoccur.
+This module contains tests for type shapes that the `RegistryBuilder` once failed to reflect. These tests serve as regression tests to ensure the problems don't reoccur.
 
 ## Background
 
-Previously, the `RegistryBuilder` had several issues where `Variable` placeholders (created by `Format::unknown()` and `VariantFormat::unknown()`) were not properly resolved during the reflection process, leading to panics in `RegistryBuilder::build()` with:
+Previously, the `RegistryBuilder` had several issues where `Variable` placeholders (created by `Format::unknown()` and `VariantFormat::unknown()`) were not properly resolved during the reflection process, leading to panics in `RegistryBuilder::build()` with the message below. Version 0.23 removed the placeholders and these functions.
 
 ```
 should not have any remaining placeholders: Incomplete reflection detected
@@ -37,7 +37,6 @@ should not have any remaining placeholders: Incomplete reflection detected
 Most tests in this module now serve as **regression tests** rather than panic demonstrations:
 
 - ✅ **Working tests**: Verify that complex scenarios with sets, nested types, etc. work correctly
-- 🔧 **Diagnostic tests**: Still demonstrate the underlying Variable visit mechanics
 - 📚 **Documentation tests**: Show how the system behaves correctly now
 
 ## Example of Fixed Code
@@ -80,9 +79,9 @@ The panics typically happened when processing:
 
 These tests ensure that:
 1. **Set types work correctly** - No more panics on `BTreeSet<String>` etc.
-2. **Complex nested structures resolve properly** - All Variables get updated
+2. **Complex nested structures resolve properly** - Every field and variant gets a format
 3. **Edge cases are handled** - Empty pointers, primitive mismatches, etc.
-4. **Build process completes successfully** - No remaining unresolved Variables
+4. **Build process completes successfully** - The registry is complete
 
 ## Real-World Impact
 

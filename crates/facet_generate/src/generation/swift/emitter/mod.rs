@@ -459,7 +459,7 @@ pub fn case_name(variant_name: &str) -> String {
 /// variant is, because Swift rejects a case with an empty list of associated
 /// values.
 pub(crate) fn case_format(format: &VariantFormat) -> &VariantFormat {
-    if Shape::of_variant(format).is_some_and(|shape| shape.is_empty()) {
+    if Shape::of_variant(format).is_empty() {
         &VariantFormat::Unit
     } else {
         format
@@ -509,7 +509,6 @@ fn render_type_name(qtn: &QualifiedTypeName, config: &CodeGeneratorConfig) -> St
 impl Emitter<Swift> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
         match &self {
-            Self::Variable(_variable) => unreachable!("placeholders should not get this far"),
             Self::TypeName(qualified_type_name) => {
                 write!(w, "{}", render_type_name(qualified_type_name, &lang.config))
             }
@@ -655,9 +654,6 @@ impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
                 unreachable!("@Indirect is only used for struct fields, not enum variants")
             }
             Usage::Field => match case_format(format) {
-                VariantFormat::Variable(_variable) => {
-                    unreachable!("placeholders should not get this far")
-                }
                 VariantFormat::Unit => writeln!(w, "case {name}"),
                 VariantFormat::NewType(format) => {
                     write!(w, "case {name}(")?;
@@ -957,9 +953,6 @@ fn write_enum_eq<W: IndentWrite>(
                             write!(w, "l{i} == r{i}")?;
                         }
                         writeln!(w)?;
-                    }
-                    VariantFormat::Variable(_) => {
-                        unreachable!("placeholders should not get this far")
                     }
                 }
             }

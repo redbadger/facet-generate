@@ -367,10 +367,7 @@ fn check_variant(
         enum_name
     };
 
-    match Shape::of_variant(&variant.value) {
-        None => Ok(()),
-        Some(shape) => check_members(owner, &shape, rules),
-    }
+    check_members(owner, &Shape::of_variant(&variant.value), rules)
 }
 
 /// Checks the name of each member of `shape`, whose type is `owner`.

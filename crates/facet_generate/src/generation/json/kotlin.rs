@@ -418,7 +418,6 @@ fn serde_package(config: &CodeGeneratorConfig) -> String {
 /// the element alone, where Rust writes an array of one.
 fn is_native(format: &Format) -> bool {
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::Unit
         | Format::I128
         | Format::U128
@@ -492,7 +491,6 @@ impl<'a> Names<'a> {
     fn serializer(&self, format: &Format) -> String {
         let builtin = |name| format!("{}.serializer()", self.builtin(name));
         match format {
-            Format::Variable(_) => unreachable!("placeholders should not get this far"),
             Format::TypeName(_) => format!("{}.serializer()", self.render(format)),
             Format::Unit => "JsonUnitSerializer".to_string(),
             Format::Bool => builtin("Boolean"),
@@ -844,9 +842,6 @@ fn write_enum(
                         format!("is {kotlin}")
                     };
                     match &variant.value {
-                        VariantFormat::Variable(_) => {
-                            unreachable!("placeholders should not get this far")
-                        }
                         VariantFormat::Unit => writeln!(w, "{case} -> variant({wire})")?,
                         VariantFormat::NewType(format) => {
                             let payload = encode(format, "value.value", names);
@@ -891,9 +886,6 @@ fn write_enum(
                     let wire = string_literal(&variant.name);
                     let kotlin = kotlin_name(&variant.name);
                     match &variant.value {
-                        VariantFormat::Variable(_) => {
-                            unreachable!("placeholders should not get this far")
-                        }
                         VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
                         VariantFormat::NewType(format) => {
                             let payload = match external_unit_payload(tagging, format, names) {

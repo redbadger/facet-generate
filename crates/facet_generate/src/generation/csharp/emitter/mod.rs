@@ -1069,7 +1069,6 @@ pub(crate) fn is_value_type(format: &Format, config: &CodeGeneratorConfig) -> bo
 fn csharp_type_in(format: &Format, config: &CodeGeneratorConfig, nested: &[String]) -> String {
     let render = |format: &Format| csharp_type_in(format, config, nested);
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qualified_type_name) => {
             let name = format_qualified_type_name(qualified_type_name);
             let first = name.split('.').next().unwrap_or(&name);

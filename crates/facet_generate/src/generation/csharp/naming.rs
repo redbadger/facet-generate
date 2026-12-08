@@ -560,9 +560,7 @@ pub(crate) fn variant_properties<'a>(
     variant: &'a Named<VariantFormat>,
 ) -> Vec<(String, &'a Format)> {
     let owner = Owner::Variant(enum_name, &variant.name);
-    let Some(shape) = Shape::of_variant(&variant.value) else {
-        unreachable!("placeholders should not get this far")
-    };
+    let shape = Shape::of_variant(&variant.value);
     shape
         .member_refs()
         .into_iter()

@@ -384,7 +384,6 @@ fn write_serialize<W: IndentWrite>(
                 }
             }
         }
-        Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
         _ => unreachable!("leaf formats are handled above"),
     }
 }
@@ -519,7 +518,6 @@ fn write_deserialize<W: IndentWrite>(
                 write_deserialize(w, None, content, false)?;
                 write!(w, ") }} }}")
             }
-            Format::Variable(_variable) => unreachable!("placeholders should not get this far"),
             _ => unreachable!("leaf formats are handled above"),
         }?;
     }

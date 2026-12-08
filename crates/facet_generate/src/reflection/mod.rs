@@ -236,22 +236,10 @@ impl RegistryBuilder {
     /// Builds the registry from the current state.
     ///
     /// # Errors
-    /// Will return an error if:
-    /// * a format in the registry is unknown ([`Error::ReflectionError`]). Reflection itself
-    ///   leaves no unknown format, so this check is for a registry that a caller changed through
-    ///   the [`registry`](Self::registry) field, or
-    /// * a type reference names no registered container
-    ///   ([`Error::DanglingTypeReference`]), which is a reflection bug.
+    /// Will return [`Error::DanglingTypeReference`] if a type reference names no registered
+    /// container. Reflection itself makes no such reference, so this check is for a registry
+    /// that a caller changed through the [`registry`](Self::registry) field.
     pub fn build(self) -> Result<Registry, Error> {
-        for (type_name, format) in &self.registry {
-            if let Err(err) = format.visit(&mut |_| Ok(())) {
-                return Err(Error::ReflectionError {
-                    type_name: type_name.clone().to_string(),
-                    message: err.to_string(),
-                });
-            }
-        }
-
         check_references(&self.registry)?;
 
         Ok(self.registry)
@@ -967,7 +955,7 @@ fn check_references(registry: &Registry) -> Result<(), Error> {
                 for variant in variants.values() {
                     let variant_name = &variant.name;
                     match &variant.value {
-                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                        VariantFormat::Unit => {}
                         VariantFormat::NewType(format) => check(variant_name.clone(), format)?,
                         VariantFormat::Tuple(formats) => {
                             for (index, format) in formats.iter().enumerate() {

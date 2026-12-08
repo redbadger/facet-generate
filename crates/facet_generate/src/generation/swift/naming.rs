@@ -694,9 +694,7 @@ fn distinct_cases(
     // for a case with no associated values.
     let mut seen: Vec<(&str, String, Option<Vec<String>>)> = Vec::new();
     for variant in variants.values() {
-        let Some(shape) = Shape::of_variant(&variant.value) else {
-            continue;
-        };
+        let shape = Shape::of_variant(&variant.value);
         let case = rules.variant_identifier(&name.name, &variant.name, all_unit);
         let labels = (!shape.is_empty()).then(|| {
             let owner = Owner::Variant(&name.name, &variant.name);

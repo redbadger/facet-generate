@@ -1,25 +1,17 @@
-//! Regression tests for Variable placeholder resolution issues.
-//!
-//! These tests verify that the Variable resolution problems in `RegistryBuilder` have been fixed
-//! and serve as regression tests to prevent these issues from reoccurring.
+//! Regression tests for type shapes that `RegistryBuilder` once failed to reflect.
 //!
 //! Previously, these scenarios would cause panics with "There was a problem reflecting type".
 //! Now they should all work correctly, demonstrating that the underlying issues have been resolved.
 
-use crate::reflection::RegistryBuilder;
-use crate::reflection::format::{ContainerFormat, EnumTagging, Format, VariantFormat};
-
 #[cfg(test)]
 mod tests {
-    use std::collections::{BTreeMap, BTreeSet, HashSet};
+    use std::collections::{BTreeSet, HashSet};
 
     use crate::{
-        error::Error,
         reflect,
-        reflection::format::{Doc, Namespace, QualifiedTypeName},
+        reflection::format::{Namespace, QualifiedTypeName},
     };
 
-    use super::*;
     use facet::Facet;
 
     /// Regression test: Verify that Set types now work correctly
@@ -55,21 +47,18 @@ mod tests {
             optional_set: Option<HashSet<u64>>,
         }
 
-        // All Variable placeholders should be resolved correctly
         let registry = reflect!(NestedSets).unwrap();
         assert!(!registry.is_empty());
     }
 
-    /// Test that demonstrates what happens when Variables are properly resolved
-    /// This shows the system working correctly now
+    /// A simple struct reflects correctly.
     #[test]
-    fn test_normal_variable_resolution() {
+    fn test_simple_struct() {
         #[derive(Facet)]
         struct SimpleStruct {
             field: u32,
         }
 
-        // This should work fine - all Variables should be resolved
         let registry = reflect!(SimpleStruct).unwrap();
         assert!(!registry.is_empty());
 
@@ -81,25 +70,8 @@ mod tests {
         assert!(registry.contains_key(&type_name));
     }
 
-    /// Diagnostic test: Verify `Variable::visit` still returns `UnknownFormat` for unresolved variables
-    /// This demonstrates the underlying mechanism but should only occur in synthetic scenarios now
-    #[test]
-    #[should_panic(expected = "UnknownFormat")]
-    fn test_variable_visit_mechanism() {
-        use crate::reflection::format::{FormatHolder, Variable};
-
-        // Create an unresolved Variable (this should only happen in test scenarios now)
-        let variable: Variable<Format> = Variable::new(None);
-
-        // Calling visit on an unresolved Variable should still return UnknownFormat error
-        let result = variable.visit(&mut |_| Ok(()));
-
-        // This demonstrates the underlying error mechanism
-        result.unwrap();
-    }
-
     /// Regression test: Verify that temporary containers now work correctly
-    /// Previously, temp containers could be left with unresolved Variables
+    /// Previously, temp containers could be left with unresolved placeholders
     #[test]
     fn test_temp_container_resolution() {
         #[derive(Facet)]
@@ -110,7 +82,7 @@ mod tests {
         }
 
         // The temp container workflow in process_newtype_variant_with_temp_container
-        // should now properly resolve all Variables
+        // should now reflect the variant completely
         let registry = reflect!(WithNewtypeVariant).unwrap();
         assert!(!registry.is_empty());
     }
@@ -157,96 +129,6 @@ mod tests {
             }
         }
         assert!(found_types >= 2, "Should have processed both Complex types");
-    }
-
-    /// Diagnostic test: Manually create unresolved Variables to verify `build()` catches them
-    /// This simulates what used to happen in the problematic code paths
-    #[test]
-    fn test_build_catches_unresolved_variables() {
-        let mut builder = RegistryBuilder::new();
-
-        // Manually insert an unresolved Variable (simulating the old bug)
-        let type_name = QualifiedTypeName {
-            namespace: Namespace::Named("test".to_string()),
-            name: "UnresolvedType".to_string(),
-        };
-
-        let unresolved_container = ContainerFormat::NewTypeStruct(Box::default(), Doc::new());
-        builder
-            .registry
-            .insert(type_name.clone(), unresolved_container);
-
-        assert_eq!(
-            builder.build(),
-            Err(Error::ReflectionError {
-                type_name: type_name.to_string(),
-                message: "incomplete reflection detected".to_string()
-            })
-        );
-    }
-
-    /// Test with enum variants that have unresolved Variables
-    #[test]
-    #[allow(deprecated)]
-    fn test_enum_with_unresolved_variant_caught() {
-        let mut builder = RegistryBuilder::new();
-
-        // Create an enum with an unresolved variant Variable
-        let mut variants = BTreeMap::new();
-        variants.insert(
-            0,
-            crate::reflection::format::Named {
-                name: "UnresolvedVariant".to_string(),
-                doc: Doc::new(),
-                value: VariantFormat::unknown(), // Unresolved Variable
-            },
-        );
-
-        let enum_container = ContainerFormat::Enum(variants, EnumTagging::External, Doc::new());
-        let type_name = QualifiedTypeName {
-            namespace: Namespace::Named("test".to_string()),
-            name: "EnumWithUnresolvedVariant".to_string(),
-        };
-
-        builder.registry.insert(type_name.clone(), enum_container);
-
-        assert_eq!(
-            builder.build(),
-            Err(Error::ReflectionError {
-                type_name: type_name.to_string(),
-                message: "incomplete reflection detected".to_string()
-            })
-        );
-    }
-
-    /// Test with struct fields that have unresolved Variables
-    #[test]
-    #[allow(deprecated)]
-    fn test_struct_with_unresolved_field_caught() {
-        let mut builder = RegistryBuilder::new();
-
-        // Create a struct with an unresolved field Variable
-        let fields = vec![crate::reflection::format::Named {
-            name: "unresolved_field".to_string(),
-            doc: Doc::new(),
-            value: Format::unknown(), // Unresolved Variable
-        }];
-
-        let struct_container = ContainerFormat::Struct(fields, Doc::new());
-        let type_name = QualifiedTypeName {
-            namespace: Namespace::Named("test".to_string()),
-            name: "StructWithUnresolvedField".to_string(),
-        };
-
-        builder.registry.insert(type_name.clone(), struct_container);
-
-        assert_eq!(
-            builder.build(),
-            Err(Error::ReflectionError {
-                type_name: type_name.to_string(),
-                message: "incomplete reflection detected".to_string()
-            })
-        );
     }
 
     /// Regression test: Verify the original failing case now works

@@ -458,7 +458,6 @@ fn write_variant_serialize_case(
 ) -> io::Result<()> {
     let name = case_name(&variant.name);
     match case_format(&variant.value) {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => {
             indent::case(w, format_args!(".{name}"), |w| {
                 writeln!(w, "try serializer.serialize_variant_index(value: {index})")
@@ -506,7 +505,6 @@ fn write_variant_deserialize_case(
     let name = case_name(&variant.name);
     indent::case(w, index, |w| {
         match case_format(&variant.value) {
-            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
             VariantFormat::Unit => {
                 pop_deserializer(w)?;
                 writeln!(w, "return .{name}")?;
@@ -651,7 +649,6 @@ fn write_format_serialize(
         };
     }
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(_) => writeln!(w, "try {value_expr}.serialize(serializer: serializer)"),
         Format::Option(inner) => {
             write!(
@@ -752,7 +749,6 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
         };
     }
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qtn) => {
             let type_name = qtn.format(|ns| heck::AsUpperCamelCase(ns).to_string(), ".");
             write!(w, "try {type_name}.deserialize(deserializer: deserializer)")

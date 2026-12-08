@@ -41,8 +41,7 @@ impl<'a> Shape<'a> {
         }
     }
 
-    /// The shape of the variant `format`, or `None` for a placeholder
-    /// ([`VariantFormat::Variable`]).
+    /// The shape of the variant `format`.
     #[cfg_attr(
         not(any(
             feature = "swift",
@@ -52,13 +51,12 @@ impl<'a> Shape<'a> {
         )),
         allow(dead_code)
     )]
-    pub(crate) fn of_variant(format: &'a VariantFormat) -> Option<Self> {
+    pub(crate) fn of_variant(format: &'a VariantFormat) -> Self {
         match format {
-            VariantFormat::Variable(_) => None,
-            VariantFormat::Unit => Some(Self::Unit),
-            VariantFormat::NewType(format) => Some(Self::NewType(format)),
-            VariantFormat::Tuple(formats) => Some(Self::Tuple(formats)),
-            VariantFormat::Struct(fields) => Some(Self::Struct(fields)),
+            VariantFormat::Unit => Self::Unit,
+            VariantFormat::NewType(format) => Self::NewType(format),
+            VariantFormat::Tuple(formats) => Self::Tuple(formats),
+            VariantFormat::Struct(fields) => Self::Struct(fields),
         }
     }
 
@@ -178,7 +176,7 @@ mod tests {
     #[test]
     fn a_tuple_has_a_member_for_each_element() {
         let format = VariantFormat::Tuple(vec![Format::U8, Format::Str, Format::Bool]);
-        let shape = Shape::of_variant(&format).unwrap();
+        let shape = Shape::of_variant(&format);
         assert!(matches!(shape, Shape::Tuple(_)));
         assert_eq!(names(&shape), ["field0", "field1", "field2"]);
         assert_eq!(shape.members()[1].value, Format::Str);
@@ -187,7 +185,7 @@ mod tests {
     #[test]
     fn a_one_element_tuple_is_not_a_newtype() {
         let format = VariantFormat::Tuple(vec![Format::U8]);
-        let shape = Shape::of_variant(&format).unwrap();
+        let shape = Shape::of_variant(&format);
         assert!(matches!(shape, Shape::Tuple(_)));
         assert_eq!(names(&shape), ["field0"]);
     }
@@ -213,8 +211,8 @@ mod tests {
         let tuple = VariantFormat::Tuple(vec![]);
         let empty_struct = VariantFormat::Struct(vec![]);
         assert!(Shape::of_container(&unit).is_empty());
-        assert!(Shape::of_variant(&tuple).unwrap().is_empty());
-        assert!(Shape::of_variant(&empty_struct).unwrap().is_empty());
+        assert!(Shape::of_variant(&tuple).is_empty());
+        assert!(Shape::of_variant(&empty_struct).is_empty());
 
         let newtype = VariantFormat::NewType(Box::new(Format::Unit));
         let pair = VariantFormat::Tuple(vec![Format::U8, Format::U8]);
@@ -223,8 +221,8 @@ mod tests {
             crate::reflection::format::EnumTagging::External,
             Doc::new(),
         );
-        assert!(!Shape::of_variant(&newtype).unwrap().is_empty());
-        assert!(!Shape::of_variant(&pair).unwrap().is_empty());
+        assert!(!Shape::of_variant(&newtype).is_empty());
+        assert!(!Shape::of_variant(&pair).is_empty());
         assert!(!Shape::of_container(&no_variants).is_empty());
     }
 
@@ -233,16 +231,9 @@ mod tests {
         let mut field = Named::new(&Format::I32, "count".to_string());
         field.doc = Doc::from(&["How many."][..]);
         let format = VariantFormat::Struct(vec![field.clone()]);
-        let shape = Shape::of_variant(&format).unwrap();
+        let shape = Shape::of_variant(&format);
         assert_eq!(names(&shape), ["count"]);
         assert_eq!(shape.members(), [field]);
-    }
-
-    #[test]
-    #[allow(deprecated)]
-    fn a_placeholder_variant_has_no_shape() {
-        let format = VariantFormat::unknown();
-        assert!(Shape::of_variant(&format).is_none());
     }
 
     #[test]

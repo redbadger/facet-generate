@@ -8,7 +8,6 @@ use crate::reflection::format::{
 };
 
 #[test]
-#[allow(deprecated)]
 fn test_format_visiting() {
     use Format::*;
 
@@ -40,9 +39,6 @@ fn test_format_visiting() {
         })
         .unwrap();
     assert_eq!(names.len(), 2);
-
-    assert!(VariantFormat::unknown().visit(&mut |_| Ok(())).is_err());
-    assert!(Format::unknown().visit(&mut |_| Ok(())).is_err());
 }
 
 /// A struct with a doc comment on a field, for the serde round-trip tests.

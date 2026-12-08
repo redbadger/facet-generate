@@ -38,7 +38,7 @@ fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, St
             ContainerFormat::Enum(variants, _, _) => {
                 for variant in variants.values() {
                     match &variant.value {
-                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                        VariantFormat::Unit => {}
                         VariantFormat::NewType(format) => {
                             f(container_name, variant.name.clone(), format);
                         }

@@ -2568,7 +2568,7 @@ fn test_fixed_issues() {
         optional_set: Option<HashSet<u64>>,
     }
 
-    // This should not panic - all Variable placeholders should be resolved
+    // This should not panic
     let registry = reflect!(WithSet, EnumWithSet, ComplexNested).unwrap();
 
     // Verify all types were processed
