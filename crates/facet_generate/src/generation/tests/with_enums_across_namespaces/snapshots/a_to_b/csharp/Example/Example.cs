@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class App : ObservableObject, IFacetSerializable, IFacetDeserializable<App> {
+public partial class App : ObservableObject, IBincodeSerializable, IBincodeDeserializable<App> {
     [ObservableProperty]
     public required partial Example.A.Row Row { get; set; }
 

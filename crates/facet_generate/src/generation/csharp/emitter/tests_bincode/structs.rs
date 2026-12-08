@@ -52,7 +52,7 @@ fn unit_struct() {
     /// line 1
     /// line 2
     /// </summary>
-    public sealed record UnitStruct : IFacetSerializable, IFacetDeserializable<UnitStruct> {
+    public sealed record UnitStruct : IBincodeSerializable, IBincodeDeserializable<UnitStruct> {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
@@ -99,7 +99,7 @@ fn newtype_struct() {
     let actual = emit!(NewType as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class NewType : ObservableObject, IFacetSerializable, IFacetDeserializable<NewType> {
+    public partial class NewType : ObservableObject, IBincodeSerializable, IBincodeDeserializable<NewType> {
         [ObservableProperty]
         public required partial string Value { get; set; }
 
@@ -163,7 +163,7 @@ fn empty_tuple_struct_and_variant() {
     let actual = emit!(Skipped, MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Gone() : MyEnum;
 
         public sealed partial record Kept(byte Value) : MyEnum;
@@ -239,7 +239,7 @@ fn empty_tuple_struct_and_variant() {
         }
     }
 
-    public partial class Skipped : ObservableObject, IFacetSerializable, IFacetDeserializable<Skipped> {
+    public partial class Skipped : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Skipped> {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
@@ -309,7 +309,7 @@ fn empty_struct_and_variants() {
     let actual = emit!(Skipped, NoFields, MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Kept(byte Value) : MyEnum;
 
         public sealed partial record V() : MyEnum;
@@ -421,7 +421,7 @@ fn empty_struct_and_variants() {
         }
     }
 
-    public sealed record NoFields : IFacetSerializable, IFacetDeserializable<NoFields> {
+    public sealed record NoFields : IBincodeSerializable, IBincodeDeserializable<NoFields> {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
@@ -458,7 +458,7 @@ fn empty_struct_and_variants() {
         }
     }
 
-    public sealed record Skipped : IFacetSerializable, IFacetDeserializable<Skipped> {
+    public sealed record Skipped : IBincodeSerializable, IBincodeDeserializable<Skipped> {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
@@ -505,7 +505,7 @@ fn tuple_struct() {
     let actual = emit!(TupleStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class TupleStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<TupleStruct> {
+    public partial class TupleStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<TupleStruct> {
         [ObservableProperty]
         public required partial string Field0 { get; set; }
         [ObservableProperty]
@@ -583,7 +583,7 @@ fn struct_with_fields_of_primitive_types() {
     let actual = emit!(StructWithFields as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class StructWithFields : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithFields> {
+    public partial class StructWithFields : ObservableObject, IBincodeSerializable, IBincodeDeserializable<StructWithFields> {
         [ObservableProperty]
         public required partial Unit Unit { get; set; }
         [ObservableProperty]
@@ -732,7 +732,7 @@ fn struct_with_fields_of_user_types() {
     let actual = emit!(Outer as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class Inner1 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner1> {
+    public partial class Inner1 : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Inner1> {
         [ObservableProperty]
         public required partial string Field1 { get; set; }
 
@@ -776,7 +776,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public partial class Inner2 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner2> {
+    public partial class Inner2 : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Inner2> {
         [ObservableProperty]
         public required partial string Value { get; set; }
 
@@ -820,7 +820,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public partial class Inner3 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner3> {
+    public partial class Inner3 : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Inner3> {
         [ObservableProperty]
         public required partial string Field0 { get; set; }
         [ObservableProperty]
@@ -869,7 +869,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public partial class Outer : ObservableObject, IFacetSerializable, IFacetDeserializable<Outer> {
+    public partial class Outer : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Outer> {
         [ObservableProperty]
         public required partial Inner1 One { get; set; }
         [ObservableProperty]
@@ -935,7 +935,7 @@ fn struct_with_field_that_is_a_2_tuple() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial (string, int) One { get; set; }
 
@@ -994,7 +994,7 @@ fn struct_with_field_that_is_a_3_tuple() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial (string, int, ushort) One { get; set; }
 
@@ -1055,7 +1055,7 @@ fn struct_with_field_that_is_a_4_tuple() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial (string, int, ushort, float) One { get; set; }
 
@@ -1122,7 +1122,7 @@ fn struct_with_bytes_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial byte[] Data { get; set; }
         [ObservableProperty]
@@ -1193,7 +1193,7 @@ fn struct_with_bytes_field_and_slice() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial byte[] Data { get; set; }
         [ObservableProperty]
@@ -1209,7 +1209,7 @@ fn struct_with_bytes_field_and_slice() {
             serializer.SerializeBytes(Data);
             serializer.SerializeStr(Name);
             serializer.SerializeBytes(Header);
-            FacetHelpers.SerializeOptionRef(OptionalBytes, serializer, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeU8(item)));
+            BincodeHelpers.SerializeOptionRef(OptionalBytes, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeU8(item)));
             serializer.DecreaseContainerDepth();
         }
 
@@ -1219,7 +1219,7 @@ fn struct_with_bytes_field_and_slice() {
             var data = deserializer.DeserializeBytes();
             var name = deserializer.DeserializeStr();
             var header = deserializer.DeserializeBytes();
-            var optionalBytes = FacetHelpers.DeserializeOptionRef(deserializer, d => FacetHelpers.DeserializeList(d, d => d.DeserializeU8()));
+            var optionalBytes = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeU8()));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 Data = data,
@@ -1278,7 +1278,7 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
     let actual = emit!(Card, Badge as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class Badge : ObservableObject, IFacetSerializable, IFacetDeserializable<Badge> {
+    public partial class Badge : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Badge> {
         [ObservableProperty]
         public required partial uint Presence { get; set; }
         [ObservableProperty]
@@ -1327,21 +1327,21 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
         }
     }
 
-    public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
+    public partial class Card : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Card> {
         [ObservableProperty]
         public required partial ObservableCollection<Presence> Presence { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(Presence, serializer, (item, s) => item.Serialize(s));
+            BincodeHelpers.SerializeCollection(Presence, serializer, (item, s) => item.Serialize(s));
             serializer.DecreaseContainerDepth();
         }
 
         public static Card Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var presence = FacetHelpers.DeserializeList(deserializer, d => global::Test.Presence.Deserialize(d));
+            var presence = BincodeHelpers.DeserializeList(deserializer, d => global::Test.Presence.Deserialize(d));
             deserializer.DecreaseContainerDepth();
             return new Card {
                 Presence = presence,
@@ -1371,7 +1371,7 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
         public required partial uint X { get; set; }
 
@@ -1439,7 +1439,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
     let actual = emit!(Card, Pass as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
+    public partial class Card : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Card> {
         [ObservableProperty]
         public required partial Presence Presence { get; set; }
 
@@ -1483,21 +1483,21 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
         }
     }
 
-    public partial class Pass : ObservableObject, IFacetSerializable, IFacetDeserializable<Pass> {
+    public partial class Pass : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Pass> {
         [ObservableProperty]
         public partial Presence? Presence { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeOptionRef(Presence, serializer, (item, s) => item.Serialize(s));
+            BincodeHelpers.SerializeOptionRef(Presence, serializer, (item, s) => item.Serialize(s));
             serializer.DecreaseContainerDepth();
         }
 
         public static Pass Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var presence = FacetHelpers.DeserializeOptionRef(deserializer, d => Presence.Deserialize(d));
+            var presence = BincodeHelpers.DeserializeOptionRef(deserializer, d => Presence.Deserialize(d));
             deserializer.DecreaseContainerDepth();
             return new Pass {
                 Presence = presence,
@@ -1527,7 +1527,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
         public required partial uint X { get; set; }
 
@@ -1573,7 +1573,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
     "#);
 }
 
-/// A property named like a helper class (`{Enum}Bincode`, `FacetHelpers`,
+/// A property named like a helper class (`{Enum}Bincode`, `BincodeHelpers`,
 /// `UuidSerde`) hides it, in `Serialize` as well as `Deserialize`.
 #[test]
 fn property_named_like_a_helper_class_qualifies_calls_on_it() {
@@ -1589,7 +1589,7 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
     struct Tally {
         mood_bincode: u32,
         mood: Mood,
-        facet_helpers: Vec<u32>,
+        bincode_helpers: Vec<u32>,
         uuid_serde: u32,
         id: uuid::Uuid,
     }
@@ -1649,13 +1649,13 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
         }
     }
 
-    public partial class Tally : ObservableObject, IFacetSerializable, IFacetDeserializable<Tally> {
+    public partial class Tally : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Tally> {
         [ObservableProperty]
         public required partial uint MoodBincode { get; set; }
         [ObservableProperty]
         public required partial Mood Mood { get; set; }
         [ObservableProperty]
-        public required partial ObservableCollection<uint> FacetHelpers { get; set; }
+        public required partial ObservableCollection<uint> BincodeHelpers { get; set; }
         [ObservableProperty]
         public required partial uint UuidSerde { get; set; }
         [ObservableProperty]
@@ -1666,7 +1666,7 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
             serializer.IncreaseContainerDepth();
             serializer.SerializeU32(MoodBincode);
             global::Test.MoodBincode.Serialize(Mood, serializer);
-            global::Facet.Runtime.Bincode.FacetHelpers.SerializeCollection(FacetHelpers, serializer, (item, s) => s.SerializeU32(item));
+            global::Facet.Runtime.Bincode.BincodeHelpers.SerializeCollection(BincodeHelpers, serializer, (item, s) => s.SerializeU32(item));
             serializer.SerializeU32(UuidSerde);
             global::Test.UuidSerde.Serialize(Id, serializer);
             serializer.DecreaseContainerDepth();
@@ -1677,14 +1677,14 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
             deserializer.IncreaseContainerDepth();
             var moodBincode = deserializer.DeserializeU32();
             var mood = global::Test.MoodBincode.Deserialize(deserializer);
-            var facetHelpers = global::Facet.Runtime.Bincode.FacetHelpers.DeserializeList(deserializer, d => d.DeserializeU32());
+            var bincodeHelpers = global::Facet.Runtime.Bincode.BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeU32());
             var uuidSerde = deserializer.DeserializeU32();
             var id = global::Test.UuidSerde.Deserialize(deserializer);
             deserializer.DecreaseContainerDepth();
             return new Tally {
                 MoodBincode = moodBincode,
                 Mood = mood,
-                FacetHelpers = facetHelpers,
+                BincodeHelpers = bincodeHelpers,
                 UuidSerde = uuidSerde,
                 Id = id,
             };
@@ -1732,7 +1732,7 @@ fn one_element_tuples_are_their_element() {
     let actual = emit!(Singles as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class Singles : ObservableObject, IFacetSerializable, IFacetDeserializable<Singles> {
+    public partial class Singles : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Singles> {
         [ObservableProperty]
         public required partial byte Number { get; set; }
         [ObservableProperty]
@@ -1749,8 +1749,8 @@ fn one_element_tuples_are_their_element() {
             serializer.IncreaseContainerDepth();
             serializer.SerializeU8(Number);
             serializer.SerializeStr(Text);
-            FacetHelpers.SerializeCollection(List, serializer, (item, s) => s.SerializeU8(item));
-            FacetHelpers.SerializeOptionRef(MaybeText, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeCollection(List, serializer, (item, s) => s.SerializeU8(item));
+            BincodeHelpers.SerializeOptionRef(MaybeText, serializer, (item, s) => s.SerializeStr(item));
             serializer.SerializeU8(Nested.Item1);
             serializer.SerializeU16(Nested.Item2);
             serializer.DecreaseContainerDepth();
@@ -1761,8 +1761,8 @@ fn one_element_tuples_are_their_element() {
             deserializer.IncreaseContainerDepth();
             var number = deserializer.DeserializeU8();
             var text = deserializer.DeserializeStr();
-            var list = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeU8());
-            var maybeText = FacetHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var list = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeU8());
+            var maybeText = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
             var nested_item1 = deserializer.DeserializeU8();
             var nested_item2 = deserializer.DeserializeU16();
             var nested = (nested_item1, nested_item2);
@@ -1823,7 +1823,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     let actual = emit!(Keys, Value, Field1 as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class Field1 : ObservableObject, IFacetSerializable, IFacetDeserializable<Field1> {
+    public partial class Field1 : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Field1> {
         [ObservableProperty]
         public required partial uint Field0 { get; set; }
         [ObservableProperty]
@@ -1872,7 +1872,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         }
     }
 
-    public partial class Keys : ObservableObject, IFacetSerializable, IFacetDeserializable<Keys> {
+    public partial class Keys : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Keys> {
         [ObservableProperty]
         public required partial ObservableCollection<string> Keys_ { get; set; }
         [ObservableProperty]
@@ -1881,7 +1881,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(Keys_, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeCollection(Keys_, serializer, (item, s) => s.SerializeStr(item));
             serializer.SerializeU64(NextCursor);
             serializer.DecreaseContainerDepth();
         }
@@ -1889,7 +1889,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         public static Keys Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var keys = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var keys = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
             var nextCursor = deserializer.DeserializeU64();
             deserializer.DecreaseContainerDepth();
             return new Keys {
@@ -1921,7 +1921,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         }
     }
 
-    public partial class Value : ObservableObject, IFacetSerializable, IFacetDeserializable<Value> {
+    public partial class Value : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Value> {
         [ObservableProperty]
         public required partial uint Value_ { get; set; }
 

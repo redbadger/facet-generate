@@ -16,7 +16,7 @@ using Facet.Runtime.Serde;
 
 namespace Facet.Runtime.Bincode;
 
-public static class FacetHelpers
+public static class BincodeHelpers
 {
     public static void SerializeCollection<T>(IReadOnlyCollection<T> collection, ISerializer serializer, Action<T, ISerializer> serializeElement)
     {

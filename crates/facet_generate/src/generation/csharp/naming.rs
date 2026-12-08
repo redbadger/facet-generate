@@ -221,6 +221,10 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
         "the runtime type `Facet.Runtime.Bincode.BincodeDeserializer`",
     ),
     (
+        "BincodeHelpers",
+        "the runtime type `Facet.Runtime.Bincode.BincodeHelpers`",
+    ),
+    (
         "BincodeSerializer",
         "the runtime type `Facet.Runtime.Bincode.BincodeSerializer`",
     ),
@@ -232,20 +236,16 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ("Enum", "the .NET base type `System.Enum`"),
     ("Facet", "the `Facet` root namespace"),
     (
-        "FacetHelpers",
-        "the runtime type `Facet.Runtime.Bincode.FacetHelpers`",
+        "IBincodeDeserializable",
+        "the runtime interface `Facet.Runtime.Bincode.IBincodeDeserializable`",
+    ),
+    (
+        "IBincodeSerializable",
+        "the runtime interface `Facet.Runtime.Bincode.IBincodeSerializable`",
     ),
     (
         "IDeserializer",
         "the runtime interface `Facet.Runtime.Serde.IDeserializer`",
-    ),
-    (
-        "IFacetDeserializable",
-        "the runtime interface `Facet.Runtime.Bincode.IFacetDeserializable`",
-    ),
-    (
-        "IFacetSerializable",
-        "the runtime interface `Facet.Runtime.Bincode.IFacetSerializable`",
     ),
     (
         "ISerializer",
@@ -297,7 +297,7 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ("Task", "the .NET type `System.Threading.Tasks.Task`"),
     (
         "UuidSerde",
-        "the runtime type `Facet.Runtime.Serde.UuidSerde`",
+        "the `UuidSerde` helper class, which the Bincode plugin writes into each module with a `Uuid`",
     ),
 ];
 

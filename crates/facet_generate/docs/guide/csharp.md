@@ -94,9 +94,9 @@ Drawing/
     ├── Bincode/
     │   ├── BincodeDeserializer.cs
     │   ├── BincodeSerializer.cs
-    │   ├── FacetHelpers.cs
-    │   ├── IFacetDeserializable.cs
-    │   └── IFacetSerializable.cs
+    │   ├── BincodeHelpers.cs
+    │   ├── IBincodeDeserializable.cs
+    │   └── IBincodeSerializable.cs
     └── Serde/
         ├── DeserializationError.cs
         ├── IDeserializer.cs
@@ -144,8 +144,8 @@ The runtime is written under `Facet/Runtime/`, in the namespaces
 | Plugins | Runtime files |
 |---|---|
 | none | `Serde/Unit.cs`, `Serde/StructuralEquality.cs` |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `StructuralEquality`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IFacetSerializable`, `IFacetDeserializable`, `FacetHelpers`) |
-| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `Serde/` and `Json/` (`JsonSerde`, `FacetJson`) |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `StructuralEquality`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IBincodeSerializable`, `IBincodeDeserializable`, `BincodeHelpers`) |
+| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `Serde/` and `Json/` (`JsonSerde`, `JsonHelpers`) |
 | both | the union of the two |
 
 `Unit.cs` is written even without a plugin, because Rust's `()` becomes the
@@ -177,7 +177,7 @@ qualified, so no `using` directives are needed between modules:
 ```csharp
 namespace Example.Drawing;
 
-public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
+public abstract record Shape : IBincodeSerializable, IBincodeDeserializable<Shape> {
     public sealed partial record Circle(Example.Drawing.Geometry.Point Centre, double Radius) : Shape;
     public sealed partial record Label(string Value) : Shape;
     public sealed partial record Empty() : Shape;
@@ -467,17 +467,17 @@ builtin through its `global::` name, such as
   `public enum`. Any other enum becomes a `public abstract record` with a
   `public sealed partial record` nested inside it for each variant. A unit
   struct becomes a sealed record too.
-- **Bincode.** `BincodePlugin` implements `IFacetSerializable` and
-  `IFacetDeserializable<T>`, with `Serialize` / `Deserialize` and the
+- **Bincode.** `BincodePlugin` implements `IBincodeSerializable` and
+  `IBincodeDeserializable<T>`, with `Serialize` / `Deserialize` and the
   `BincodeSerialize` / `BincodeDeserialize` wrappers. The helpers for
-  collections, maps and options live once, in `FacetHelpers.cs`, rather than in
+  collections, maps and options live once, in `BincodeHelpers.cs`, rather than in
   each module.
 - **JSON.** `JsonPlugin` writes a `JsonConverter` for each type, attaches it
   with `[JsonConverter]`, and adds `JsonSerialize` / `JsonDeserialize`.
 - **Tuples.** A tuple becomes a `ValueTuple`, `(A, B)`, and a one-element
   tuple is declared as its element. With `JsonPlugin` a one-element tuple is
   still written as a one-element array, `[x]`, as `serde_json` writes it. The
-  JSON converters of the runtime (`FacetJson.Tuple`) stop at twelve elements.
+  JSON converters of the runtime (`JsonHelpers.Tuple`) stop at twelve elements.
   With `JsonPlugin`, a type that holds a longer tuple is rejected before
   anything is written. Only a hand-built registry can hold such a tuple.
 - **Nested options.** C# cannot declare an `Option<Option<T>>`: `T??` is not a

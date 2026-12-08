@@ -3,7 +3,7 @@
 // Every generated type names a generated `JsonConverter`, which writes it in
 // the shape `serde_json` gives the same Rust type. Those converters are built
 // from the ones below: a converter for each Rust format, composed as the
-// format is (`FacetJson.List(FacetJson.Option(FacetJson.U32))`), and helpers
+// format is (`JsonHelpers.List(JsonHelpers.Option(JsonHelpers.U32))`), and helpers
 // for reading and writing objects, arrays and enum variants.
 
 using System;
@@ -22,7 +22,7 @@ namespace Facet.Runtime.Json;
 /// Converters for the Rust formats, and the helpers the generated converters
 /// read and write with.
 /// </summary>
-public static partial class FacetJson
+public static partial class JsonHelpers
 {
     public static readonly JsonConverter<Facet.Runtime.Serde.Unit> Unit = new UnitConverter();
     public static readonly JsonConverter<bool> Bool = new BoolConverter();
@@ -548,17 +548,17 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
             }
             if (reader.TokenType != JsonTokenType.StartObject)
             {
-                throw FacetJson.Expected("a variant name, or an object with a single key", name, ref reader);
+                throw JsonHelpers.Expected("a variant name, or an object with a single key", name, ref reader);
             }
-            FacetJson.Next(ref reader);
+            JsonHelpers.Next(ref reader);
             if (reader.TokenType != JsonTokenType.PropertyName)
             {
                 throw new JsonException($"Expected an object with a single key for {name}");
             }
             var variant = reader.GetString()!;
-            FacetJson.Next(ref reader);
+            JsonHelpers.Next(ref reader);
             var value = read(variant, true, ref reader, options);
-            FacetJson.Next(ref reader);
+            JsonHelpers.Next(ref reader);
             if (reader.TokenType != JsonTokenType.EndObject)
             {
                 throw new JsonException($"Expected an object with a single key for {name}");
@@ -566,7 +566,7 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
             return value;
         }
 
-        FacetJson.StartObject(ref reader, name);
+        JsonHelpers.StartObject(ref reader, name);
         if (content is null)
         {
             // Internally tagged: the payload is the object without its tag.
@@ -599,13 +599,13 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
         byte[]? buffered = null;
         var done = false;
         T result = default!;
-        while (FacetJson.NextField(ref reader, out var key))
+        while (JsonHelpers.NextField(ref reader, out var key))
         {
             if (key == tag)
             {
                 if (reader.TokenType != JsonTokenType.String)
                 {
-                    throw FacetJson.Expected("a variant name", name, ref reader);
+                    throw JsonHelpers.Expected("a variant name", name, ref reader);
                 }
                 found = reader.GetString()!;
             }
@@ -653,7 +653,7 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
         }
         if (reader.TokenType != JsonTokenType.StartObject)
         {
-            throw FacetJson.Expected("null", $"{name}.{variant}", ref reader);
+            throw JsonHelpers.Expected("null", $"{name}.{variant}", ref reader);
         }
         reader.Skip();
     }
@@ -675,7 +675,7 @@ public sealed class JsonEnum(string name, string? tag = null, string? content = 
 // Converters
 // ---------------------------------------------------------------------------
 
-public static partial class FacetJson
+public static partial class JsonHelpers
 {
     private sealed class TypeConverter<T> : JsonConverter<T>
     {
@@ -705,7 +705,7 @@ public static partial class FacetJson
         public override Facet.Runtime.Serde.Unit Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             reader.TokenType == JsonTokenType.Null
                 ? default
-                : throw FacetJson.Expected("null", "()", ref reader);
+                : throw JsonHelpers.Expected("null", "()", ref reader);
 
         public override void Write(Utf8JsonWriter writer, Facet.Runtime.Serde.Unit value, JsonSerializerOptions options) =>
             writer.WriteNullValue();
@@ -738,7 +738,7 @@ public static partial class FacetJson
         public override string Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
             reader.TokenType == JsonTokenType.String
                 ? reader.GetString()!
-                : throw FacetJson.Expected("a string", "String", ref reader);
+                : throw JsonHelpers.Expected("a string", "String", ref reader);
 
         public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
             writer.WriteStringValue(value);
@@ -815,7 +815,7 @@ public static partial class FacetJson
         {
             if (reader.TokenType != JsonTokenType.Number)
             {
-                throw FacetJson.Expected("a number", type, ref reader);
+                throw JsonHelpers.Expected("a number", type, ref reader);
             }
             return reader.HasValueSequence
                 ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
@@ -860,9 +860,9 @@ public static partial class FacetJson
 
         public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "bytes");
+            JsonHelpers.StartArray(ref reader, "bytes");
             var bytes = new List<byte>();
-            for (FacetJson.Next(ref reader); reader.TokenType != JsonTokenType.EndArray; FacetJson.Next(ref reader))
+            for (JsonHelpers.Next(ref reader); reader.TokenType != JsonTokenType.EndArray; JsonHelpers.Next(ref reader))
             {
                 bytes.Add(reader.GetByte());
             }
@@ -900,10 +900,10 @@ public static partial class FacetJson
         }
 
         public override T? ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            FacetJson.ReadOptionKey(inner, ref reader, options);
+            JsonHelpers.ReadOptionKey(inner, ref reader, options);
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, T? value, JsonSerializerOptions options) =>
-            inner.WriteAsPropertyName(writer, value ?? throw FacetJson.KeyMustBeAString(), options);
+            inner.WriteAsPropertyName(writer, value ?? throw JsonHelpers.KeyMustBeAString(), options);
     }
 
     private sealed class OptionRefConverter<T>(JsonConverter<T> inner) : JsonConverter<T?> where T : class
@@ -926,10 +926,10 @@ public static partial class FacetJson
         }
 
         public override T? ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            FacetJson.ReadOptionKey(inner, ref reader, options);
+            JsonHelpers.ReadOptionKey(inner, ref reader, options);
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, T? value, JsonSerializerOptions options) =>
-            inner.WriteAsPropertyName(writer, value ?? throw FacetJson.KeyMustBeAString(), options);
+            inner.WriteAsPropertyName(writer, value ?? throw JsonHelpers.KeyMustBeAString(), options);
     }
 
     private abstract class SequenceConverter<C, T>(JsonConverter<T> element) : JsonConverter<C>
@@ -941,9 +941,9 @@ public static partial class FacetJson
 
         public override C Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "a sequence");
+            JsonHelpers.StartArray(ref reader, "a sequence");
             var items = new List<T>();
-            for (FacetJson.Next(ref reader); reader.TokenType != JsonTokenType.EndArray; FacetJson.Next(ref reader))
+            for (JsonHelpers.Next(ref reader); reader.TokenType != JsonTokenType.EndArray; JsonHelpers.Next(ref reader))
             {
                 items.Add(element.Read(ref reader, typeof(T), options)!);
             }
@@ -989,12 +989,12 @@ public static partial class FacetJson
 
         public override Dictionary<K, V> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "a map");
+            JsonHelpers.StartObject(ref reader, "a map");
             var map = new Dictionary<K, V>(comparer);
-            for (FacetJson.Next(ref reader); reader.TokenType != JsonTokenType.EndObject; FacetJson.Next(ref reader))
+            for (JsonHelpers.Next(ref reader); reader.TokenType != JsonTokenType.EndObject; JsonHelpers.Next(ref reader))
             {
                 var k = key.ReadAsPropertyName(ref reader, typeof(K), options);
-                FacetJson.Next(ref reader);
+                JsonHelpers.Next(ref reader);
                 map[k] = value.Read(ref reader, typeof(V), options)!;
             }
             return map;
@@ -1021,9 +1021,9 @@ public static partial class FacetJson
         public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
             var type = size is 8 or 11 ? $"an {size}-tuple" : $"a {size}-tuple";
-            FacetJson.StartArray(ref reader, type);
+            JsonHelpers.StartArray(ref reader, type);
             var value = read(ref reader, options);
-            FacetJson.EndArray(ref reader, type);
+            JsonHelpers.EndArray(ref reader, type);
             return value;
         }
 

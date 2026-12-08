@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example.Kit;
 
-public partial class Badge : ObservableObject, IFacetSerializable, IFacetDeserializable<Badge> {
+public partial class Badge : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Badge> {
     [ObservableProperty]
     public required partial Presence Presence { get; set; }
     [ObservableProperty]
@@ -107,7 +107,7 @@ public static class PresenceBincode {
     }
 }
 
-public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
+public abstract record Shape : IBincodeSerializable, IBincodeDeserializable<Shape> {
     public sealed partial record Circle(double Value) : Shape;
 
     public sealed partial record Empty() : Shape;

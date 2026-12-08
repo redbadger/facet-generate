@@ -275,12 +275,12 @@ fn test_that_csharp_code_shadowing_json_converter_names_compiles_with_json() {
     #[derive(Facet)]
     #[allow(dead_code)]
     struct JsonEnum {
-        facet_json: FacetJson,
+        json_helpers: JsonHelpers,
     }
 
     #[derive(Facet)]
     #[allow(dead_code)]
-    struct FacetJson(u8, Type);
+    struct JsonHelpers(u8, Type);
 
     let dir = tempdir().unwrap();
     csharp::Installer::new("Example", &dir)
@@ -398,13 +398,13 @@ mod named_like_types {
         pub other: Presence,
     }
 
-    /// The helper classes: `MoodBincode`, `FacetHelpers`, `UuidSerde` and
+    /// The helper classes: `MoodBincode`, `BincodeHelpers`, `UuidSerde` and
     /// `CharSerde`.
     #[derive(Facet)]
     pub struct Tally {
         pub mood_bincode: u32,
         pub mood: Mood,
-        pub facet_helpers: Vec<u32>,
+        pub bincode_helpers: Vec<u32>,
         pub uuid_serde: u32,
         pub id: uuid::Uuid,
         pub char_serde: u32,
@@ -458,6 +458,73 @@ fn test_that_csharp_code_with_properties_named_like_types_compiles() {
         .generate(&registry)
         .unwrap();
     dotnet_build(&dir);
+}
+
+/// A property named `JsonHelpers` or `BincodeHelpers`, or a variant record
+/// named `JsonHelpers`, hides the runtime class of that name inside its type.
+/// The generated code reaches each class through its qualified name (#351).
+///
+/// A variant record is a type, so a variant named `BincodeHelpers` collides
+/// with the runtime type, as a struct of that name does, and the generator
+/// rejects it. `JsonHelpers` is not a forbidden type name, because the JSON
+/// converters always qualify the class.
+#[test]
+fn test_that_csharp_code_with_members_named_like_the_runtime_helpers_compiles() {
+    #[derive(Facet)]
+    #[allow(dead_code)]
+    struct Holder {
+        json_helpers: u32,
+        bincode_helpers: Vec<u32>,
+        maybe: Option<String>,
+        pair: (u8, Vec<u8>),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum HelperEvent {
+        JsonHelpers {
+            list: Vec<Option<u32>>,
+        },
+        Other(Vec<Option<String>>),
+        Both {
+            json_helpers: Vec<u32>,
+            bincode_helpers: Option<Vec<u8>>,
+        },
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Clash {
+        BincodeHelpers(u32),
+    }
+
+    let registry = reflect!(Holder, HelperEvent).unwrap();
+    for (bincode, json) in [(true, false), (false, true), (true, true)] {
+        let dir = tempdir().unwrap();
+        let mut installer = csharp::Installer::new("Example", &dir);
+        if bincode {
+            installer = installer.plugin(BincodePlugin);
+        }
+        if json {
+            installer = installer.plugin(JsonPlugin);
+        }
+        installer.generate(&registry).unwrap();
+        dotnet_build(&dir);
+    }
+
+    let dir = tempdir().unwrap();
+    let error = csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Clash).unwrap())
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("collides with the runtime type `Facet.Runtime.Bincode.BincodeHelpers`"),
+        "{error}"
+    );
 }
 
 /// Enums whose variants share a name with a type a variant holds, or with a
@@ -767,7 +834,7 @@ fn test_that_csharp_code_with_nested_tuples_compiles() {
 
 /// Tuples of eight to twelve elements, bare and nested in tuples, lists,
 /// options, maps and enum variants, compile with each plugin and with both
-/// (#212). The JSON converters named a `FacetJson.Tuple` overload the runtime
+/// (#212). The JSON converters named a `JsonHelpers.Tuple` overload the runtime
 /// stopped at seven elements for:
 /// `error CS1501: No overload for method 'Tuple' takes 12 arguments`.
 #[test]

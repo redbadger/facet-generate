@@ -335,13 +335,13 @@ fn test_generate_bincode_installs_runtime_files() {
     assert!(
         install_dir
             .path()
-            .join("Facet/Runtime/Bincode/IFacetSerializable.cs")
+            .join("Facet/Runtime/Bincode/IBincodeSerializable.cs")
             .exists()
     );
     assert!(
         install_dir
             .path()
-            .join("Facet/Runtime/Bincode/IFacetDeserializable.cs")
+            .join("Facet/Runtime/Bincode/IBincodeDeserializable.cs")
             .exists()
     );
 
@@ -359,7 +359,7 @@ fn test_generate_bincode_installs_runtime_files() {
     )
     .unwrap();
     assert!(serializer.contains("new BincodeSerializer()"));
-    assert!(serializer.contains("IFacetSerializable"));
+    assert!(serializer.contains("IBincodeSerializable"));
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn test_generate_json_encoding_installs_serde_but_not_bincode() {
     assert!(
         install_dir
             .path()
-            .join("Facet/Runtime/Json/FacetJson.cs")
+            .join("Facet/Runtime/Json/JsonHelpers.cs")
             .exists()
     );
     assert!(!install_dir.path().join("Facet/Runtime/Bincode").exists());
@@ -1401,7 +1401,7 @@ fn rejects_two_unit_variants_with_the_same_member() {
     }
 }
 
-/// The JSON runtime's `FacetJson.Tuple` converters stop at twelve elements, so with the JSON
+/// The JSON runtime's `JsonHelpers.Tuple` converters stop at twelve elements, so with the JSON
 /// plugin a longer tuple is rejected before anything is written (#223). Bincode and the type
 /// declarations have no limit, so without the JSON plugin such a tuple generates.
 #[test]
@@ -1445,7 +1445,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
     }
 
     let message = "C#: type `Wide` in the root namespace holds a tuple of 13 elements, but the \
-                   JSON runtime's `FacetJson.Tuple` converters stop at 12 elements; group some \
+                   JSON runtime's `JsonHelpers.Tuple` converters stop at 12 elements; group some \
                    of its elements into a struct or a nested tuple";
 
     for plugins in [
@@ -1474,7 +1474,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
         assert_eq!(error.to_string(), message);
         assert!(out.is_empty(), "nothing is written");
 
-        // Twelve is the most there is a `FacetJson.Tuple` for.
+        // Twelve is the most there is a `JsonHelpers.Tuple` for.
         let dir = tempfile::tempdir().unwrap();
         let mut installer = Installer::new("Example", dir.path());
         installer.plugins = plugins;
@@ -1637,10 +1637,10 @@ fn installer_writes_every_file() {
             "Example/Types/child/Child.cs",
             "Example/Types/child/FfiBridge.cs",
             "Facet/Runtime/Bincode/BincodeDeserializer.cs",
+            "Facet/Runtime/Bincode/BincodeHelpers.cs",
             "Facet/Runtime/Bincode/BincodeSerializer.cs",
-            "Facet/Runtime/Bincode/FacetHelpers.cs",
-            "Facet/Runtime/Bincode/IFacetDeserializable.cs",
-            "Facet/Runtime/Bincode/IFacetSerializable.cs",
+            "Facet/Runtime/Bincode/IBincodeDeserializable.cs",
+            "Facet/Runtime/Bincode/IBincodeSerializable.cs",
             "Facet/Runtime/Serde/DeserializationError.cs",
             "Facet/Runtime/Serde/IDeserializer.cs",
             "Facet/Runtime/Serde/ISerializer.cs",

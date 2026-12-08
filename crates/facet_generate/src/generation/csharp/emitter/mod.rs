@@ -49,26 +49,26 @@
 //! - `JsonPlugin` supplies `System.Text.Json` annotations (`[JsonConverter]`,
 //!   `[JsonPropertyName]`), a `JsonConverter` for each type, and `JsonSerde`
 //!   static helper methods.
-//! - `BincodePlugin` supplies `IFacetSerializable`/`IFacetDeserializable<T>`
+//! - `BincodePlugin` supplies `IBincodeSerializable`/`IBincodeDeserializable<T>`
 //!   interface implementations with `Serialize`/`Deserialize` methods and
 //!   `BincodeSerialize`/`BincodeDeserialize` wrappers.
 //! - With no plugins, only plain MVVM type declarations are emitted.
 //!
-//! # Feature helpers via `FacetHelpers.cs`
+//! # Feature helpers via `BincodeHelpers.cs`
 //!
 //! Like Kotlin, Swift, and TypeScript, C# uses reusable helper functions for
 //! serializing/deserializing generic container types (collections, maps,
 //! options, arrays). Instead of per-module snippet files (as the other
 //! languages use), C# places these helpers in a single shared runtime file
-//! (`Facet/Runtime/Bincode/FacetHelpers.cs`). This works because C#
+//! (`Facet/Runtime/Bincode/BincodeHelpers.cs`). This works because C#
 //! file-scoped namespaces and `using` directives make a helper class in
 //! `Facet.Runtime.Bincode` accessible from any generated namespace without
 //! duplication. The generated code calls helpers with lambdas rather than
 //! emitting inline loops, e.g.:
 //!
 //! ```csharp
-//! FacetHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
-//! var items = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+//! BincodeHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
+//! var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
 //! ```
 
 use super::naming::{
@@ -455,7 +455,7 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
     doc.write(w, lang)?;
     write_type_annotations(w, &ctx, lang)?;
 
-    // Type conformances from plugins (e.g. IFacetSerializable, IFacetDeserializable<T>).
+    // Type conformances from plugins (e.g. IBincodeSerializable, IBincodeDeserializable<T>).
     let conformances = collect_from_plugins(lang.plugins(), |p| p.type_conformances(&ctx));
     let conforms = if conformances.is_empty() {
         String::new()
@@ -939,11 +939,11 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// Reject a registry that holds a tuple too long for the JSON converters, if one of `plugins` is
 /// the JSON plugin.
 ///
-/// The JSON converter of a tuple uses `FacetJson.Tuple`, which stops at
+/// The JSON converter of a tuple uses `JsonHelpers.Tuple`, which stops at
 /// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
 /// declarations and the Bincode methods have no limit, so without the JSON plugin a tuple can
 /// have any number of elements. A plugin is the JSON plugin if its
-/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `FacetJson` class.
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonHelpers` class.
 ///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
@@ -955,13 +955,13 @@ pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
 ) -> Result<()> {
-    use crate::generation::json::csharp::{FACET_JSON, MAX_TUPLE_LEN};
+    use crate::generation::json::csharp::{JSON_HELPERS, MAX_TUPLE_LEN};
 
     let json = plugins.iter().any(|plugin| {
         plugin
             .runtime_declarations()
             .iter()
-            .any(|declaration| declaration == FACET_JSON)
+            .any(|declaration| declaration == JSON_HELPERS)
     });
     if !json {
         return Ok(());
@@ -971,7 +971,7 @@ pub(crate) fn check_json_tuple_sizes(
         "C#",
         MAX_TUPLE_LEN,
         &format!(
-            "the JSON runtime's `FacetJson.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
+            "the JSON runtime's `JsonHelpers.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
         ),
     )
 }

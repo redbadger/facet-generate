@@ -157,11 +157,11 @@ public sealed class BincodeSerializer : ISerializer
         var serializer = new BincodeSerializer();
         switch (value)
         {
-            case IFacetSerializable serializable:
+            case IBincodeSerializable serializable:
                 serializable.Serialize(serializer);
                 break;
             default:
-                throw new SerializationError($"Type {typeof(T).Name} does not implement IFacetSerializable");
+                throw new SerializationError($"Type {typeof(T).Name} does not implement IBincodeSerializable");
         }
 
         return serializer.GetBytes();

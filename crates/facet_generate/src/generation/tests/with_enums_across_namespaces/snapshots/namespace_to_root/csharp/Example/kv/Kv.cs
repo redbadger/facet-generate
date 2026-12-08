@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example.Kv;
 
-public partial class Entry : ObservableObject, IFacetSerializable, IFacetDeserializable<Entry> {
+public partial class Entry : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Entry> {
     [ObservableProperty]
     public required partial Example.Level Level { get; set; }
     [ObservableProperty]

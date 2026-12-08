@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class App : ObservableObject, IFacetSerializable, IFacetDeserializable<App> {
+public partial class App : ObservableObject, IBincodeSerializable, IBincodeDeserializable<App> {
     [ObservableProperty]
     public required partial Example.Kv.Entry Entry { get; set; }
 
@@ -102,7 +102,7 @@ public static class LevelBincode {
     }
 }
 
-public abstract record Outcome : IFacetSerializable, IFacetDeserializable<Outcome> {
+public abstract record Outcome : IBincodeSerializable, IBincodeDeserializable<Outcome> {
     public sealed partial record Score(uint Value) : Outcome;
 
     public sealed partial record Missing() : Outcome;

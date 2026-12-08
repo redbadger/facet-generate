@@ -29,7 +29,7 @@ internal static class UuidSerde
     }
 }
 
-public partial class StructWithUuid : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithUuid> {
+public partial class StructWithUuid : ObservableObject, IBincodeSerializable, IBincodeDeserializable<StructWithUuid> {
     [ObservableProperty]
     public required partial Guid Id { get; set; }
     [ObservableProperty]
@@ -41,7 +41,7 @@ public partial class StructWithUuid : ObservableObject, IFacetSerializable, IFac
     {
         serializer.IncreaseContainerDepth();
         UuidSerde.Serialize(Id, serializer);
-        FacetHelpers.SerializeOption(ParentId, serializer, (item, s) => UuidSerde.Serialize(item, s));
+        BincodeHelpers.SerializeOption(ParentId, serializer, (item, s) => UuidSerde.Serialize(item, s));
         serializer.SerializeStr(Name);
         serializer.DecreaseContainerDepth();
     }
@@ -50,7 +50,7 @@ public partial class StructWithUuid : ObservableObject, IFacetSerializable, IFac
     {
         deserializer.IncreaseContainerDepth();
         var id = UuidSerde.Deserialize(deserializer);
-        var parentId = FacetHelpers.DeserializeOption(deserializer, d => UuidSerde.Deserialize(d));
+        var parentId = BincodeHelpers.DeserializeOption(deserializer, d => UuidSerde.Deserialize(d));
         var name = deserializer.DeserializeStr();
         deserializer.DecreaseContainerDepth();
         return new StructWithUuid {

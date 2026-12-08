@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeserializable<Shelf> {
+public partial class Shelf : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Shelf> {
     [ObservableProperty]
     public required partial Example.Kit.Set Set { get; set; }
     [ObservableProperty]
@@ -18,7 +18,7 @@ public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeseria
     {
         serializer.IncreaseContainerDepth();
         Set.Serialize(serializer);
-        FacetHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
+        BincodeHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
         Unit.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -27,7 +27,7 @@ public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeseria
     {
         deserializer.IncreaseContainerDepth();
         var set = Example.Kit.Set.Deserialize(deserializer);
-        var ids = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
+        var ids = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
         var unit = Unit.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new Shelf {
@@ -60,7 +60,7 @@ public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeseria
     }
 }
 
-public partial class Unit : ObservableObject, IFacetSerializable, IFacetDeserializable<Unit> {
+public partial class Unit : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Unit> {
     [ObservableProperty]
     public required partial uint Value { get; set; }
 

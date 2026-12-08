@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class StructWithBytes : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithBytes> {
+public partial class StructWithBytes : ObservableObject, IBincodeSerializable, IBincodeDeserializable<StructWithBytes> {
     [ObservableProperty]
     public required partial byte[] Data { get; set; }
     [ObservableProperty]

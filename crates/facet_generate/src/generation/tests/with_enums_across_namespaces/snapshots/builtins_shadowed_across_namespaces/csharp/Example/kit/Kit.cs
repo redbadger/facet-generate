@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example.Kit;
 
-public partial class Set : ObservableObject, IFacetSerializable, IFacetDeserializable<Set> {
+public partial class Set : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Set> {
     [ObservableProperty]
     public required partial uint Value { get; set; }
 
@@ -50,7 +50,7 @@ public partial class Set : ObservableObject, IFacetSerializable, IFacetDeseriali
     }
 }
 
-public partial class Tray : ObservableObject, IFacetSerializable, IFacetDeserializable<Tray> {
+public partial class Tray : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Tray> {
     [ObservableProperty]
     public required partial global::Facet.Runtime.Serde.Unit Nothing { get; set; }
     [ObservableProperty]
@@ -60,7 +60,7 @@ public partial class Tray : ObservableObject, IFacetSerializable, IFacetDeserial
     {
         serializer.IncreaseContainerDepth();
         serializer.SerializeUnit(Nothing);
-        FacetHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
+        BincodeHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
         serializer.DecreaseContainerDepth();
     }
 
@@ -68,7 +68,7 @@ public partial class Tray : ObservableObject, IFacetSerializable, IFacetDeserial
     {
         deserializer.IncreaseContainerDepth();
         var nothing = deserializer.DeserializeUnit();
-        var ids = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
+        var ids = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
         deserializer.DecreaseContainerDepth();
         return new Tray {
             Nothing = nothing,

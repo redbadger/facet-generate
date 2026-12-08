@@ -6,7 +6,7 @@ using Facet.Runtime.Bincode;
 
 namespace Example.B;
 
-public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal> {
+public abstract record Signal : IBincodeSerializable, IBincodeDeserializable<Signal> {
     public sealed partial record Level(byte Value) : Signal;
 
     public sealed partial record Silent() : Signal;

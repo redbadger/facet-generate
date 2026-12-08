@@ -22,7 +22,7 @@ fn struct_with_vec_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial ObservableCollection<string> Items { get; set; }
         [ObservableProperty]
@@ -33,18 +33,18 @@ fn struct_with_vec_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeCollection(Numbers, serializer, (item, s) => s.SerializeI32(item));
-            FacetHelpers.SerializeCollection(NestedItems, serializer, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeCollection(Numbers, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeCollection(NestedItems, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var items = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
-            var numbers = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeI32());
-            var nestedItems = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeList(d, d => d.DeserializeStr()));
+            var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var numbers = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeI32());
+            var nestedItems = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeStr()));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 Items = items,
@@ -91,7 +91,7 @@ fn struct_with_option_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public partial string? OptionalString { get; set; }
         [ObservableProperty]
@@ -102,18 +102,18 @@ fn struct_with_option_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeOptionRef(OptionalString, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeOption(OptionalNumber, serializer, (item, s) => s.SerializeI32(item));
-            FacetHelpers.SerializeOption(OptionalBool, serializer, (item, s) => s.SerializeBool(item));
+            BincodeHelpers.SerializeOptionRef(OptionalString, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeOption(OptionalNumber, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeOption(OptionalBool, serializer, (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var optionalString = FacetHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
-            var optionalNumber = FacetHelpers.DeserializeOption(deserializer, d => d.DeserializeI32());
-            var optionalBool = FacetHelpers.DeserializeOption(deserializer, d => d.DeserializeBool());
+            var optionalString = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var optionalNumber = BincodeHelpers.DeserializeOption(deserializer, d => d.DeserializeI32());
+            var optionalBool = BincodeHelpers.DeserializeOption(deserializer, d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 OptionalString = optionalString,
@@ -158,7 +158,7 @@ fn struct_with_hashmap_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial Dictionary<string, int> StringToInt { get; set; }
         [ObservableProperty]
@@ -167,16 +167,16 @@ fn struct_with_hashmap_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-            FacetHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
+            BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringToInt = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-            var intToBool = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
+            var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+            var intToBool = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringToInt = stringToInt,
@@ -223,7 +223,7 @@ fn struct_with_nested_generics() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public partial ObservableCollection<string>? OptionalList { get; set; }
         [ObservableProperty]
@@ -238,22 +238,22 @@ fn struct_with_nested_generics() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeOptionRef(OptionalList, serializer, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
-            FacetHelpers.SerializeCollection(ListOfOptionals, serializer, (item, s) => FacetHelpers.SerializeOption(item, s, (item, s) => s.SerializeI32(item)));
-            FacetHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)));
-            FacetHelpers.SerializeOptionRef(OptionalMap, serializer, (item, s) => FacetHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
-            FacetHelpers.SerializeCollection(Complex, serializer, (item, s) => FacetHelpers.SerializeOptionRef(item, s, (item, s) => FacetHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)))));
+            BincodeHelpers.SerializeOptionRef(OptionalList, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeHelpers.SerializeCollection(ListOfOptionals, serializer, (item, s) => BincodeHelpers.SerializeOption(item, s, (item, s) => s.SerializeI32(item)));
+            BincodeHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)));
+            BincodeHelpers.SerializeOptionRef(OptionalMap, serializer, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
+            BincodeHelpers.SerializeCollection(Complex, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)))));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var optionalList = FacetHelpers.DeserializeOptionRef(deserializer, d => FacetHelpers.DeserializeList(d, d => d.DeserializeStr()));
-            var listOfOptionals = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeOption(d, d => d.DeserializeI32()));
-            var mapToList = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => FacetHelpers.DeserializeList(d, d => d.DeserializeBool()));
-            var optionalMap = FacetHelpers.DeserializeOptionRef(deserializer, d => FacetHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
-            var complex = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeOptionRef(d, d => FacetHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => FacetHelpers.DeserializeList(d, d => d.DeserializeBool()))));
+            var optionalList = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeStr()));
+            var listOfOptionals = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOption(d, d => d.DeserializeI32()));
+            var mapToList = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeBool()));
+            var optionalMap = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
+            var complex = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeBool()))));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 OptionalList = optionalList,
@@ -302,7 +302,7 @@ fn struct_with_array_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial int[] FixedArray { get; set; }
         [ObservableProperty]
@@ -313,18 +313,18 @@ fn struct_with_array_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeArray(FixedArray, serializer, (item, s) => s.SerializeI32(item));
-            FacetHelpers.SerializeArray(ByteArray, serializer, (item, s) => s.SerializeU8(item));
-            FacetHelpers.SerializeArray(StringArray, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeArray(FixedArray, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeArray(ByteArray, serializer, (item, s) => s.SerializeU8(item));
+            BincodeHelpers.SerializeArray(StringArray, serializer, (item, s) => s.SerializeStr(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var fixedArray = FacetHelpers.DeserializeArray(deserializer, 5, d => d.DeserializeI32());
-            var byteArray = FacetHelpers.DeserializeArray(deserializer, 32, d => d.DeserializeU8());
-            var stringArray = FacetHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeStr());
+            var fixedArray = BincodeHelpers.DeserializeArray(deserializer, 5, d => d.DeserializeI32());
+            var byteArray = BincodeHelpers.DeserializeArray(deserializer, 32, d => d.DeserializeU8());
+            var stringArray = BincodeHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeStr());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 FixedArray = fixedArray,
@@ -369,7 +369,7 @@ fn struct_with_btreemap_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial Dictionary<string, int> StringToInt { get; set; }
         [ObservableProperty]
@@ -378,16 +378,16 @@ fn struct_with_btreemap_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-            FacetHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
+            BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringToInt = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-            var intToBool = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
+            var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+            var intToBool = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringToInt = stringToInt,
@@ -431,7 +431,7 @@ fn struct_with_hashset_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
@@ -440,16 +440,16 @@ fn struct_with_hashset_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringSet = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
-            var intSet = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
+            var stringSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
+            var intSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringSet = stringSet,
@@ -493,7 +493,7 @@ fn struct_with_btreeset_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
@@ -502,16 +502,16 @@ fn struct_with_btreeset_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringSet = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
-            var intSet = FacetHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
+            var stringSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
+            var intSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringSet = stringSet,
@@ -544,7 +544,7 @@ fn struct_with_btreeset_field() {
     "#);
 }
 
-/// Nullable value types (e.g. `float?` from `Option<f32>`) use `FacetHelpers.SerializeOption`
+/// Nullable value types (e.g. `float?` from `Option<f32>`) use `BincodeHelpers.SerializeOption`
 /// which handles `.Value` unwrapping internally.
 #[test]
 fn option_value_type_needs_dot_value_for_serialize() {
@@ -559,21 +559,21 @@ fn option_value_type_needs_dot_value_for_serialize() {
 
     let actual = emit!(HasOptionals as CSharp with BincodePlugin).unwrap();
     assert!(
-        actual.contains("FacetHelpers.SerializeOption(MaybeFloat, serializer,"),
-        "float? should use FacetHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeHelpers.SerializeOption(MaybeFloat, serializer,"),
+        "float? should use BincodeHelpers.SerializeOption\n{actual}"
     );
     assert!(
-        actual.contains("FacetHelpers.SerializeOption(MaybeDouble, serializer,"),
-        "double? should use FacetHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeHelpers.SerializeOption(MaybeDouble, serializer,"),
+        "double? should use BincodeHelpers.SerializeOption\n{actual}"
     );
     // A `char` is a `string`, a reference type.
     assert!(
-        actual.contains("FacetHelpers.SerializeOptionRef(MaybeChar, serializer,"),
-        "string? should use FacetHelpers.SerializeOptionRef\n{actual}"
+        actual.contains("BincodeHelpers.SerializeOptionRef(MaybeChar, serializer,"),
+        "string? should use BincodeHelpers.SerializeOptionRef\n{actual}"
     );
     assert!(
-        actual.contains("FacetHelpers.SerializeOption(MaybeInt, serializer,"),
-        "int? should use FacetHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeHelpers.SerializeOption(MaybeInt, serializer,"),
+        "int? should use BincodeHelpers.SerializeOption\n{actual}"
     );
 }
 
@@ -609,37 +609,37 @@ fn optional_c_style_enum_uses_nullable_value_helpers() {
 
     assert!(
         actual.contains(
-            "FacetHelpers.SerializeOption(Group, serializer, (item, s) => ContactGroupBincode.Serialize(item, s))"
+            "BincodeHelpers.SerializeOption(Group, serializer, (item, s) => ContactGroupBincode.Serialize(item, s))"
         ),
         "optional C-style enum should use SerializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "FacetHelpers.DeserializeOption(deserializer, d => ContactGroupBincode.Deserialize(d))"
+            "BincodeHelpers.DeserializeOption(deserializer, d => ContactGroupBincode.Deserialize(d))"
         ),
         "optional C-style enum should use DeserializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "FacetHelpers.SerializeCollection(Groups, serializer, (item, s) => FacetHelpers.SerializeOption(item, s, (item, s) => ContactGroupBincode.Serialize(item, s)))"
+            "BincodeHelpers.SerializeCollection(Groups, serializer, (item, s) => BincodeHelpers.SerializeOption(item, s, (item, s) => ContactGroupBincode.Serialize(item, s)))"
         ),
         "optional C-style enum in a collection should use SerializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeOption(d, d => ContactGroupBincode.Deserialize(d)))"
+            "BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOption(d, d => ContactGroupBincode.Deserialize(d)))"
         ),
         "optional C-style enum in a collection should use DeserializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "FacetHelpers.SerializeOptionRef(Choice, serializer, (item, s) => item.Serialize(s))"
+            "BincodeHelpers.SerializeOptionRef(Choice, serializer, (item, s) => item.Serialize(s))"
         ),
         "record-based enum should retain reference option helpers\n{actual}"
     );
     assert!(
         actual.contains(
-            "FacetHelpers.DeserializeOptionRef(deserializer, d => RecordChoice.Deserialize(d))"
+            "BincodeHelpers.DeserializeOptionRef(deserializer, d => RecordChoice.Deserialize(d))"
         ),
         "record-based enum should retain reference option helpers\n{actual}"
     );

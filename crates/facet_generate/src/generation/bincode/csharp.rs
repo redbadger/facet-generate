@@ -16,7 +16,7 @@
 //! | Method | What it provides |
 //! |---|---|
 //! | `imports` | `using Facet.Runtime.Bincode;` |
-//! | `type_conformances` | `IFacetSerializable`, `IFacetDeserializable<T>` (non-unit enums/structs) |
+//! | `type_conformances` | `IBincodeSerializable`, `IBincodeDeserializable<T>` (non-unit enums/structs) |
 //! | `has_type_body` | `false` for all-unit enums, `true` for everything else |
 //! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods |
 //! | `after_type` | `{EnumName}Bincode` static helper class for all-unit enums |
@@ -136,9 +136,9 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             .chain([
                 "Facet.Runtime.Bincode.BincodeDeserializer",
                 "Facet.Runtime.Bincode.BincodeSerializer",
-                "Facet.Runtime.Bincode.FacetHelpers",
-                "Facet.Runtime.Bincode.IFacetDeserializable`1",
-                "Facet.Runtime.Bincode.IFacetSerializable",
+                "Facet.Runtime.Bincode.BincodeHelpers",
+                "Facet.Runtime.Bincode.IBincodeDeserializable`1",
+                "Facet.Runtime.Bincode.IBincodeSerializable",
             ])
             .map(str::to_string)
             .collect()
@@ -160,18 +160,20 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Bincode/IFacetSerializable.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/bincode/IFacetSerializable.cs")
+                relative_path: "Facet/Runtime/Bincode/IBincodeSerializable.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/IBincodeSerializable.cs")
                     .to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Bincode/IFacetDeserializable.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/bincode/IFacetDeserializable.cs")
-                    .to_vec(),
+                relative_path: "Facet/Runtime/Bincode/IBincodeDeserializable.cs".to_string(),
+                contents: include_bytes!(
+                    "../../../runtime/csharp/bincode/IBincodeDeserializable.cs"
+                )
+                .to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Bincode/FacetHelpers.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/bincode/FacetHelpers.cs")
+                relative_path: "Facet/Runtime/Bincode/BincodeHelpers.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/BincodeHelpers.cs")
                     .to_vec(),
             },
         ]);
@@ -193,7 +195,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Emits the `UuidSerde` helper class when `Feature::Uuid` is active, and
     /// the `CharSerde` helper class when `Feature::Char` is.
     ///
-    /// C# puts collection-type helpers (`FacetHelpers`) into a shared runtime
+    /// C# puts collection-type helpers (`BincodeHelpers`) into a shared runtime
     /// file, so only UUID and `char` need a per-module snippet. The `char`
     /// helper is generated rather than in the runtime so that an external
     /// serde package needs nothing new.
@@ -236,7 +238,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         names
     }
 
-    /// Injects `IFacetSerializable` and `IFacetDeserializable<T>` conformances.
+    /// Injects `IBincodeSerializable` and `IBincodeDeserializable<T>` conformances.
     ///
     /// All-unit enums are plain C# `enum` types that cannot implement interfaces, so
     /// they return an empty list here; their bincode helpers are emitted in
@@ -247,8 +249,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         } else {
             let name = ctx.name().to_upper_camel_case();
             vec![
-                "IFacetSerializable".to_string(),
-                format!("IFacetDeserializable<{name}>"),
+                "IBincodeSerializable".to_string(),
+                format!("IBincodeDeserializable<{name}>"),
             ]
         }
     }
@@ -316,7 +318,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 /// it looks at the namespace, so a property or nested type of the same name
 /// hides a type: a class with a property `Presence` of any type but `Presence`
 /// turns `Presence.Deserialize(d)` in its static `Deserialize` into a call on
-/// the instance property (CS0120), and a property `FacetHelpers` does the same
+/// the instance property (CS0120), and a property `BincodeHelpers` does the same
 /// to a runtime helper. `members` holds the names of every property and nested
 /// type in scope, and a static call on a type whose first name segment is one
 /// of them is written through its `global::` qualified name instead.
@@ -422,8 +424,8 @@ impl<'a> Scope<'a> {
         }
     }
 
-    fn facet_helpers(&self) -> String {
-        self.helper_target("FacetHelpers", "Facet.Runtime.Bincode")
+    fn bincode_helpers(&self) -> String {
+        self.helper_target("BincodeHelpers", "Facet.Runtime.Bincode")
     }
 
     /// `UuidSerde` is emitted into every module's own namespace.
@@ -771,7 +773,7 @@ fn deserializer_variant_body(
 /// # Examples
 ///
 /// - `I32` with val=`"x"`, ser=`"serializer"` → `serializer.SerializeI32(x)`
-/// - `Seq(I32)` with val=`"items"` → `FacetHelpers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
+/// - `Seq(I32)` with val=`"items"` → `BincodeHelpers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
 /// - C-style enum field → `ColorBincode.Serialize(color, serializer)`
 ///
 /// `Tuple` is not handled here — callers must expand tuples before calling this function.
@@ -790,7 +792,7 @@ fn write_serialize_expr(
             Leaf::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
         };
     }
-    let helpers = scope.facet_helpers();
+    let helpers = scope.bincode_helpers();
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
             let helper = scope.type_target(qtn, "Bincode");
@@ -830,7 +832,7 @@ fn write_serialize_expr(
 /// # Examples
 ///
 /// - `I32` with de=`"deserializer"` → `deserializer.DeserializeI32()`
-/// - `Seq(I32)` → `FacetHelpers.DeserializeList(deserializer, d => d.DeserializeI32())`
+/// - `Seq(I32)` → `BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeI32())`
 /// - C-style enum field → `ColorBincode.Deserialize(deserializer)`
 ///
 /// `Tuple` is not handled here — callers must expand tuples before calling this function.
@@ -848,7 +850,7 @@ fn write_deserialize_expr(
             Leaf::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
         };
     }
-    let helpers = scope.facet_helpers();
+    let helpers = scope.bincode_helpers();
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
             let helper = scope.type_target(qtn, "Bincode");
@@ -1119,7 +1121,7 @@ fn write_serialize_tuple_stmts(
 // Option helpers
 // ---------------------------------------------------------------------------
 
-/// Returns the `FacetHelpers` method name for serializing an `Option<T>`.
+/// Returns the `BincodeHelpers` method name for serializing an `Option<T>`.
 ///
 /// Value types (including C-style enums) use `SerializeOption`; reference types
 /// use `SerializeOptionRef`.
@@ -1131,7 +1133,7 @@ fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> &'stati
     }
 }
 
-/// Returns the `FacetHelpers` method name for deserializing an `Option<T>`.
+/// Returns the `BincodeHelpers` method name for deserializing an `Option<T>`.
 ///
 /// Value types (including C-style enums) use `DeserializeOption`; reference
 /// types use `DeserializeOptionRef`.

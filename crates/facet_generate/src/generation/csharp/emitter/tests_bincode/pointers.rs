@@ -25,7 +25,7 @@ fn struct_with_box_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial string BoxedString { get; set; }
         [ObservableProperty]
@@ -87,7 +87,7 @@ fn struct_with_rc_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial string RcString { get; set; }
         [ObservableProperty]
@@ -149,7 +149,7 @@ fn struct_with_arc_field() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial string ArcString { get; set; }
         [ObservableProperty]
@@ -215,7 +215,7 @@ fn struct_with_mixed_collections_and_pointers() {
     let actual = emit!(MyStruct as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+    public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
         [ObservableProperty]
         public required partial ObservableCollection<HashSet<string>> VecOfSets { get; set; }
         [ObservableProperty]
@@ -230,22 +230,22 @@ fn struct_with_mixed_collections_and_pointers() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            FacetHelpers.SerializeCollection(VecOfSets, serializer, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
-            FacetHelpers.SerializeOptionRef(OptionalBtree, serializer, (item, s) => FacetHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
-            FacetHelpers.SerializeCollection(BoxedVec, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeOptionRef(ArcOption, serializer, (item, s) => s.SerializeStr(item));
-            FacetHelpers.SerializeArray(ArrayOfBoxes, serializer, (item, s) => s.SerializeI32(item));
+            BincodeHelpers.SerializeCollection(VecOfSets, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeHelpers.SerializeOptionRef(OptionalBtree, serializer, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
+            BincodeHelpers.SerializeCollection(BoxedVec, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeOptionRef(ArcOption, serializer, (item, s) => s.SerializeStr(item));
+            BincodeHelpers.SerializeArray(ArrayOfBoxes, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var vecOfSets = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeSet(d, d => d.DeserializeStr()));
-            var optionalBtree = FacetHelpers.DeserializeOptionRef(deserializer, d => FacetHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
-            var boxedVec = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
-            var arcOption = FacetHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
-            var arrayOfBoxes = FacetHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeI32());
+            var vecOfSets = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeSet(d, d => d.DeserializeStr()));
+            var optionalBtree = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
+            var boxedVec = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var arcOption = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var arrayOfBoxes = BincodeHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 VecOfSets = vecOfSets,
