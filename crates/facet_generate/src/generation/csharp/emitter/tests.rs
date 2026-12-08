@@ -58,7 +58,7 @@ fn newtype_struct() {
 
     public partial class NewType : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
     }
     ");
 }
@@ -154,9 +154,9 @@ fn tuple_struct() {
     /// </summary>
     public partial class TupleStruct : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
     }
     ");
 }
@@ -190,39 +190,39 @@ fn struct_with_fields_of_primitive_types() {
 
     public partial class StructWithFields : ObservableObject {
         [ObservableProperty]
-        private Unit _unit;
+        public required partial Unit Unit { get; set; }
         [ObservableProperty]
-        private Unit _phantom;
+        public required partial Unit Phantom { get; set; }
         [ObservableProperty]
-        private bool _bool;
+        public required partial bool Bool { get; set; }
         [ObservableProperty]
-        private sbyte _i8;
+        public required partial sbyte I8 { get; set; }
         [ObservableProperty]
-        private short _i16;
+        public required partial short I16 { get; set; }
         [ObservableProperty]
-        private int _i32;
+        public required partial int I32 { get; set; }
         [ObservableProperty]
-        private long _i64;
+        public required partial long I64 { get; set; }
         [ObservableProperty]
-        private Int128 _i128;
+        public required partial Int128 I128 { get; set; }
         [ObservableProperty]
-        private byte _u8;
+        public required partial byte U8 { get; set; }
         [ObservableProperty]
-        private ushort _u16;
+        public required partial ushort U16 { get; set; }
         [ObservableProperty]
-        private uint _u32;
+        public required partial uint U32 { get; set; }
         [ObservableProperty]
-        private ulong _u64;
+        public required partial ulong U64 { get; set; }
         [ObservableProperty]
-        private UInt128 _u128;
+        public required partial UInt128 U128 { get; set; }
         [ObservableProperty]
-        private float _f32;
+        public required partial float F32 { get; set; }
         [ObservableProperty]
-        private double _f64;
+        public required partial double F64 { get; set; }
         [ObservableProperty]
-        private string _char;
+        public required partial string Char { get; set; }
         [ObservableProperty]
-        private string _string;
+        public required partial string String { get; set; }
     }
     ");
 }
@@ -252,28 +252,28 @@ fn struct_with_fields_of_user_types() {
 
     public partial class Inner1 : ObservableObject {
         [ObservableProperty]
-        private string _field1;
+        public required partial string Field1 { get; set; }
     }
 
     public partial class Inner2 : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
     }
 
     public partial class Inner3 : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
     }
 
     public partial class Outer : ObservableObject {
         [ObservableProperty]
-        private Inner1 _one;
+        public required partial Inner1 One { get; set; }
         [ObservableProperty]
-        private Inner2 _two;
+        public required partial Inner2 Two { get; set; }
         [ObservableProperty]
-        private Inner3 _three;
+        public required partial Inner3 Three { get; set; }
     }
     ");
 }
@@ -290,7 +290,7 @@ fn struct_with_field_that_is_a_2_tuple() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private (string, int) _one;
+        public required partial (string, int) One { get; set; }
     }
     ");
 }
@@ -307,7 +307,7 @@ fn struct_with_field_that_is_a_3_tuple() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private (string, int, ushort) _one;
+        public required partial (string, int, ushort) One { get; set; }
     }
     ");
 }
@@ -324,7 +324,7 @@ fn struct_with_field_that_is_a_4_tuple() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private (string, int, ushort, float) _one;
+        public required partial (string, int, ushort, float) One { get; set; }
     }
     ");
 }
@@ -488,11 +488,11 @@ fn struct_with_vec_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private ObservableCollection<string> _items;
+        public required partial ObservableCollection<string> Items { get; set; }
         [ObservableProperty]
-        private ObservableCollection<int> _numbers;
+        public required partial ObservableCollection<int> Numbers { get; set; }
         [ObservableProperty]
-        private ObservableCollection<ObservableCollection<string>> _nestedItems;
+        public required partial ObservableCollection<ObservableCollection<string>> NestedItems { get; set; }
     }
     ");
 }
@@ -512,11 +512,11 @@ fn struct_with_option_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private string? _optionalString;
+        public partial string? OptionalString { get; set; }
         [ObservableProperty]
-        private int? _optionalNumber;
+        public partial int? OptionalNumber { get; set; }
         [ObservableProperty]
-        private bool? _optionalBool;
+        public partial bool? OptionalBool { get; set; }
     }
     ");
 }
@@ -534,9 +534,9 @@ fn struct_with_hashmap_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
+        public required partial Dictionary<string, int> StringToInt { get; set; }
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
     }
     ");
 }
@@ -559,19 +559,19 @@ fn struct_with_nested_types() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private ObservableCollection<string>? _optionalList;
+        public partial ObservableCollection<string>? OptionalList { get; set; }
         [ObservableProperty]
-        private ObservableCollection<int?> _listOfOptionals;
+        public required partial ObservableCollection<int?> ListOfOptionals { get; set; }
         [ObservableProperty]
-        private Dictionary<string, ObservableCollection<bool>> _mapToList;
+        public required partial Dictionary<string, ObservableCollection<bool>> MapToList { get; set; }
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalMap;
+        public partial Dictionary<string, int>? OptionalMap { get; set; }
         [ObservableProperty]
-        private HashSet<ushort> _setOfValues;
+        public required partial HashSet<ushort> SetOfValues { get; set; }
         [ObservableProperty]
-        private (string, int, bool) _tupleValue;
+        public required partial (string, int, bool) TupleValue { get; set; }
         [ObservableProperty]
-        private int[] _fixedArray;
+        public required partial int[] FixedArray { get; set; }
     }
     ");
 }
@@ -591,11 +591,11 @@ fn struct_with_array_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private int[] _fixedArray;
+        public required partial int[] FixedArray { get; set; }
         [ObservableProperty]
-        private byte[] _byteArray;
+        public required partial byte[] ByteArray { get; set; }
         [ObservableProperty]
-        private string[] _stringArray;
+        public required partial string[] StringArray { get; set; }
     }
     ");
 }
@@ -614,9 +614,9 @@ fn struct_with_bytes_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private byte[] _data;
+        public required partial byte[] Data { get; set; }
         [ObservableProperty]
-        private string _name;
+        public required partial string Name { get; set; }
     }
     ");
 }
@@ -638,13 +638,13 @@ fn struct_with_bytes_field_and_slice() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private byte[] _data;
+        public required partial byte[] Data { get; set; }
         [ObservableProperty]
-        private string _name;
+        public required partial string Name { get; set; }
         [ObservableProperty]
-        private byte[] _header;
+        public required partial byte[] Header { get; set; }
         [ObservableProperty]
-        private ObservableCollection<byte>? _optionalBytes;
+        public partial ObservableCollection<byte>? OptionalBytes { get; set; }
     }
     ");
 }
@@ -661,7 +661,7 @@ fn struct_with_btreemap_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private Dictionary<string, int> _map;
+        public required partial Dictionary<string, int> Map { get; set; }
     }
     ");
 }
@@ -679,9 +679,9 @@ fn struct_with_hashset_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private HashSet<string> _stringSet;
+        public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
     }
     ");
 }
@@ -699,9 +699,9 @@ fn struct_with_btreeset_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private HashSet<string> _stringSet;
+        public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
     }
     ");
 }
@@ -720,9 +720,9 @@ fn struct_with_box_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private string _boxedString;
+        public required partial string BoxedString { get; set; }
         [ObservableProperty]
-        private int _boxedInt;
+        public required partial int BoxedInt { get; set; }
     }
     ");
 }
@@ -740,9 +740,9 @@ fn struct_with_rc_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private string _rcString;
+        public required partial string RcString { get; set; }
         [ObservableProperty]
-        private int _rcInt;
+        public required partial int RcInt { get; set; }
     }
     ");
 }
@@ -760,9 +760,9 @@ fn struct_with_arc_field() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private string _arcString;
+        public required partial string ArcString { get; set; }
         [ObservableProperty]
-        private int _arcInt;
+        public required partial int ArcInt { get; set; }
     }
     ");
 }
@@ -784,15 +784,15 @@ fn struct_with_mixed_collections_and_pointers() {
 
     public partial class MyStruct : ObservableObject {
         [ObservableProperty]
-        private ObservableCollection<HashSet<string>> _vecOfSets;
+        public required partial ObservableCollection<HashSet<string>> VecOfSets { get; set; }
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalBtree;
+        public partial Dictionary<string, int>? OptionalBtree { get; set; }
         [ObservableProperty]
-        private ObservableCollection<string> _boxedVec;
+        public required partial ObservableCollection<string> BoxedVec { get; set; }
         [ObservableProperty]
-        private string? _arcOption;
+        public partial string? ArcOption { get; set; }
         [ObservableProperty]
-        private int[] _arrayOfBoxes;
+        public required partial int[] ArrayOfBoxes { get; set; }
     }
     ");
 }
@@ -817,16 +817,16 @@ fn struct_with_external_namespace_type() {
 
     public partial class Parent : ObservableObject {
         [ObservableProperty]
-        private ExternalModels.Child _child;
+        public required partial ExternalModels.Child Child { get; set; }
         [ObservableProperty]
-        private ExternalModels.Child? _maybeChild;
+        public partial ExternalModels.Child? MaybeChild { get; set; }
         [ObservableProperty]
-        private ObservableCollection<ExternalModels.Child> _manyChildren;
+        public required partial ObservableCollection<ExternalModels.Child> ManyChildren { get; set; }
     }
 
     public partial class Child : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
     }
     ");
 }
@@ -863,7 +863,7 @@ fn after_type_fires_once_for_a_class() {
 
     public partial class Point : ObservableObject {
         [ObservableProperty]
-        private int _x;
+        public required partial int X { get; set; }
     }
     // after_type: Point (variant: false)
     ");
@@ -983,14 +983,14 @@ fn declared_dictionary_qualifies_the_bcl_type() {
 
     public partial class Dictionary : ObservableObject {
         [ObservableProperty]
-        private string _text;
+        public required partial string Text { get; set; }
     }
 
     public partial class Holder : ObservableObject {
         [ObservableProperty]
-        private global::System.Collections.Generic.Dictionary<string, string> _entries;
+        public required partial global::System.Collections.Generic.Dictionary<string, string> Entries { get; set; }
         [ObservableProperty]
-        private Dictionary _inner;
+        public required partial Dictionary Inner { get; set; }
     }
     ");
 }
@@ -1015,15 +1015,15 @@ fn one_element_tuples_are_their_element() {
 
     public partial class Singles : ObservableObject {
         [ObservableProperty]
-        private byte _number;
+        public required partial byte Number { get; set; }
         [ObservableProperty]
-        private string _text;
+        public required partial string Text { get; set; }
         [ObservableProperty]
-        private ObservableCollection<byte> _list;
+        public required partial ObservableCollection<byte> List { get; set; }
         [ObservableProperty]
-        private string? _maybeText;
+        public partial string? MaybeText { get; set; }
         [ObservableProperty]
-        private (byte, ushort) _nested;
+        public required partial (byte, ushort) Nested { get; set; }
     }
     ");
 }
@@ -1055,13 +1055,13 @@ fn doc_comments() {
         /// Single line, with */ in it.
         /// </summary>
         [ObservableProperty]
-        private string _one;
+        public required partial string One { get; set; }
         /// <summary>
         /// Two lines,
         /// with a &gt; b.
         /// </summary>
         [ObservableProperty]
-        private int _two;
+        public required partial int Two { get; set; }
     }
     ");
 }

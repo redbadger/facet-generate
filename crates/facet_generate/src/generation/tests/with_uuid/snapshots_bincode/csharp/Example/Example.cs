@@ -31,11 +31,11 @@ internal static class UuidSerde
 
 public partial class StructWithUuid : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithUuid> {
     [ObservableProperty]
-    private Guid _id;
+    public required partial Guid Id { get; set; }
     [ObservableProperty]
-    private Guid? _parentId;
+    public partial Guid? ParentId { get; set; }
     [ObservableProperty]
-    private string _name;
+    public required partial string Name { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

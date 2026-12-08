@@ -6,7 +6,7 @@
 
 use std::{borrow::Cow, sync::LazyLock};
 
-use heck::{ToLowerCamelCase, ToUpperCamelCase};
+use heck::ToUpperCamelCase;
 use regex::Regex;
 
 use crate::{
@@ -508,19 +508,6 @@ pub(crate) fn enum_member_name(variant: &str) -> String {
     member_case(variant)
 }
 
-/// The field that backs the `[ObservableProperty]` for the member `member` of
-/// the class `owner`: `_` and `member` in `lowerCamelCase`. The MVVM toolkit
-/// names the property from it, so where [`property_name`] adds a trailing
-/// underscore, the field has one too: `_keys_` makes `Keys_`.
-pub(crate) fn backing_field(owner: &str, member: &str) -> String {
-    let field = member.to_lower_camel_case();
-    if property_name(owner, member) == member_case(member) {
-        format!("_{field}")
-    } else {
-        format!("_{field}_")
-    }
-}
-
 /// The C# properties of the class for a struct `owner` with `fields`, by
 /// [`property_name`].
 pub(crate) fn struct_properties(owner: &str, fields: &[Named<Format>]) -> Vec<String> {
@@ -703,14 +690,5 @@ mod tests {
         assert_eq!(property_name("next_cursor", "next_cursor"), "NextCursor_");
         assert_eq!(property_name("Value", "value"), "Value_");
         assert_eq!(property_name("Field1", "field1"), "Field1_");
-    }
-
-    #[test]
-    fn a_backing_field_follows_its_property() {
-        assert_eq!(backing_field("Keys", "keys"), "_keys_");
-        assert_eq!(backing_field("Keys", "next_cursor"), "_nextCursor");
-        assert_eq!(backing_field("NextCursor", "next_cursor"), "_nextCursor_");
-        assert_eq!(backing_field("Value", "value"), "_value_");
-        assert_eq!(backing_field("Wrap", "value"), "_value");
     }
 }

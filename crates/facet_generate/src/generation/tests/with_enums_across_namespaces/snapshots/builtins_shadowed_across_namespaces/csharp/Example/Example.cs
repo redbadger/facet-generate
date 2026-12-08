@@ -8,11 +8,11 @@ namespace Example;
 
 public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeserializable<Shelf> {
     [ObservableProperty]
-    private Example.Kit.Set _set;
+    public required partial Example.Kit.Set Set { get; set; }
     [ObservableProperty]
-    private HashSet<uint> _ids;
+    public required partial HashSet<uint> Ids { get; set; }
     [ObservableProperty]
-    private Unit _unit;
+    public required partial Unit Unit { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -62,7 +62,7 @@ public partial class Shelf : ObservableObject, IFacetSerializable, IFacetDeseria
 
 public partial class Unit : ObservableObject, IFacetSerializable, IFacetDeserializable<Unit> {
     [ObservableProperty]
-    private uint _value;
+    public required partial uint Value { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

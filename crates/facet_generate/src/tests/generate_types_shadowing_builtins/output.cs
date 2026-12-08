@@ -13,24 +13,24 @@ public abstract record BoolResult {
 
 public partial class Delete : ObservableObject {
     [ObservableProperty]
-    private string _key;
+    public required partial string Key { get; set; }
 }
 
 public partial class Exists : ObservableObject {
     [ObservableProperty]
-    private string _key;
+    public required partial string Key { get; set; }
 }
 
 public partial class Get : ObservableObject {
     [ObservableProperty]
-    private string _key;
+    public required partial string Key { get; set; }
 }
 
 public partial class Keys : ObservableObject {
     [ObservableProperty]
-    private ObservableCollection<string> _items;
+    public required partial ObservableCollection<string> Items { get; set; }
     [ObservableProperty]
-    private ulong _nextCursor;
+    public required partial ulong NextCursor { get; set; }
 }
 
 public abstract record KeysResult {
@@ -41,27 +41,27 @@ public abstract record KeysResult {
 
 public partial class ListKeys : ObservableObject {
     [ObservableProperty]
-    private string _prefix;
+    public required partial string Prefix { get; set; }
     [ObservableProperty]
-    private ulong _cursor;
+    public required partial ulong Cursor { get; set; }
 }
 
 public partial class Set : ObservableObject {
     [ObservableProperty]
-    private string _key;
+    public required partial string Key { get; set; }
     [ObservableProperty]
-    private byte[] _value;
+    public required partial byte[] Value { get; set; }
 }
 
 public partial class Store : ObservableObject {
     [ObservableProperty]
-    private HashSet<string> _tags;
+    public required partial HashSet<string> Tags { get; set; }
     [ObservableProperty]
-    private Dictionary<string, string> _entries;
+    public required partial Dictionary<string, string> Entries { get; set; }
     [ObservableProperty]
-    private ObservableCollection<byte> _blob;
+    public required partial ObservableCollection<byte> Blob { get; set; }
     [ObservableProperty]
-    private (int, string) _pair;
+    public required partial (int, string) Pair { get; set; }
 }
 
 public abstract record ValueResult {

@@ -415,9 +415,9 @@ namespace Example;
 
 public partial class Point : ObservableObject, IFacetSerializable, IFacetDeserializable<Point> {
     [ObservableProperty]
-    private double _x;
+    public required partial double X { get; set; }
     [ObservableProperty]
-    private double _y;
+    public required partial double Y { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

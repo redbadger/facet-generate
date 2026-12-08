@@ -8,13 +8,13 @@ namespace Example;
 
 public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
     [ObservableProperty]
-    private Example.Kit.Presence _presence;
+    public required partial Example.Kit.Presence Presence { get; set; }
     [ObservableProperty]
-    private Example.Kit.Shape _shape;
+    public required partial Example.Kit.Shape Shape { get; set; }
     [ObservableProperty]
-    private ObservableCollection<Example.Kit.Shape?> _shapes;
+    public required partial ObservableCollection<Example.Kit.Shape?> Shapes { get; set; }
     [ObservableProperty]
-    private Example.Kit.Badge _badge;
+    public required partial Example.Kit.Badge Badge { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -67,7 +67,7 @@ public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserial
 
 public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
     [ObservableProperty]
-    private ulong _since;
+    public required partial ulong Since { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -111,7 +111,7 @@ public partial class Presence : ObservableObject, IFacetSerializable, IFacetDese
 
 public partial class Sighting : ObservableObject, IFacetSerializable, IFacetDeserializable<Sighting> {
     [ObservableProperty]
-    private Presence _lastSeen;
+    public required partial Presence LastSeen { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

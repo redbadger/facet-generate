@@ -960,7 +960,7 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1084,7 +1084,7 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1252,7 +1252,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1401,7 +1401,7 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {

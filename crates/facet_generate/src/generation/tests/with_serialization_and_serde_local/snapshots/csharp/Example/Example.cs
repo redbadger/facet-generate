@@ -8,7 +8,7 @@ namespace Example;
 
 public partial class Child : ObservableObject, IFacetSerializable, IFacetDeserializable<Child> {
     [ObservableProperty]
-    private string _name;
+    public required partial string Name { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

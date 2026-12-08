@@ -75,7 +75,7 @@ fn newtype_struct() {
     [JsonConverter(typeof(NewTypeJsonConverter))]
     public partial class NewType : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public string JsonSerialize()
         {
@@ -244,9 +244,9 @@ fn tuple_struct() {
     [JsonConverter(typeof(TupleStructJsonConverter))]
     public partial class TupleStruct : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -314,57 +314,57 @@ fn struct_with_fields_of_primitive_types() {
 
     [JsonConverter(typeof(StructWithFieldsJsonConverter))]
     public partial class StructWithFields : ObservableObject {
-        [property: JsonPropertyName("unit")]
+        [JsonPropertyName("unit")]
         [ObservableProperty]
-        private Unit _unit;
-        [property: JsonPropertyName("phantom")]
+        public required partial Unit Unit { get; set; }
+        [JsonPropertyName("phantom")]
         [ObservableProperty]
-        private Unit _phantom;
-        [property: JsonPropertyName("bool")]
+        public required partial Unit Phantom { get; set; }
+        [JsonPropertyName("bool")]
         [ObservableProperty]
-        private bool _bool;
-        [property: JsonPropertyName("i8")]
+        public required partial bool Bool { get; set; }
+        [JsonPropertyName("i8")]
         [ObservableProperty]
-        private sbyte _i8;
-        [property: JsonPropertyName("i16")]
+        public required partial sbyte I8 { get; set; }
+        [JsonPropertyName("i16")]
         [ObservableProperty]
-        private short _i16;
-        [property: JsonPropertyName("i32")]
+        public required partial short I16 { get; set; }
+        [JsonPropertyName("i32")]
         [ObservableProperty]
-        private int _i32;
-        [property: JsonPropertyName("i64")]
+        public required partial int I32 { get; set; }
+        [JsonPropertyName("i64")]
         [ObservableProperty]
-        private long _i64;
-        [property: JsonPropertyName("i128")]
+        public required partial long I64 { get; set; }
+        [JsonPropertyName("i128")]
         [ObservableProperty]
-        private Int128 _i128;
-        [property: JsonPropertyName("u8")]
+        public required partial Int128 I128 { get; set; }
+        [JsonPropertyName("u8")]
         [ObservableProperty]
-        private byte _u8;
-        [property: JsonPropertyName("u16")]
+        public required partial byte U8 { get; set; }
+        [JsonPropertyName("u16")]
         [ObservableProperty]
-        private ushort _u16;
-        [property: JsonPropertyName("u32")]
+        public required partial ushort U16 { get; set; }
+        [JsonPropertyName("u32")]
         [ObservableProperty]
-        private uint _u32;
-        [property: JsonPropertyName("u64")]
+        public required partial uint U32 { get; set; }
+        [JsonPropertyName("u64")]
         [ObservableProperty]
-        private ulong _u64;
-        [property: JsonPropertyName("u128")]
+        public required partial ulong U64 { get; set; }
+        [JsonPropertyName("u128")]
         [ObservableProperty]
-        private UInt128 _u128;
-        [property: JsonPropertyName("f32")]
+        public required partial UInt128 U128 { get; set; }
+        [JsonPropertyName("f32")]
         [ObservableProperty]
-        private float _f32;
-        [property: JsonPropertyName("f64")]
+        public required partial float F32 { get; set; }
+        [JsonPropertyName("f64")]
         [ObservableProperty]
-        private double _f64;
-        [property: JsonPropertyName("char")]
+        public required partial double F64 { get; set; }
+        [JsonPropertyName("char")]
         [ObservableProperty]
-        private string _char;
-        [property: JsonPropertyName("string")]
+        public required partial string Char { get; set; }
+        [JsonPropertyName("string")]
         [ObservableProperty]
-        private string _string;
+        public required partial string String { get; set; }
 
         public string JsonSerialize()
         {
@@ -585,9 +585,9 @@ fn struct_with_fields_of_user_types() {
 
     [JsonConverter(typeof(Inner1JsonConverter))]
     public partial class Inner1 : ObservableObject {
-        [property: JsonPropertyName("field1")]
+        [JsonPropertyName("field1")]
         [ObservableProperty]
-        private string _field1;
+        public required partial string Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -640,7 +640,7 @@ fn struct_with_fields_of_user_types() {
     [JsonConverter(typeof(Inner2JsonConverter))]
     public partial class Inner2 : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public string JsonSerialize()
         {
@@ -682,9 +682,9 @@ fn struct_with_fields_of_user_types() {
     [JsonConverter(typeof(Inner3JsonConverter))]
     public partial class Inner3 : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -723,15 +723,15 @@ fn struct_with_fields_of_user_types() {
 
     [JsonConverter(typeof(OuterJsonConverter))]
     public partial class Outer : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private Inner1 _one;
-        [property: JsonPropertyName("two")]
+        public required partial Inner1 One { get; set; }
+        [JsonPropertyName("two")]
         [ObservableProperty]
-        private Inner2 _two;
-        [property: JsonPropertyName("three")]
+        public required partial Inner2 Two { get; set; }
+        [JsonPropertyName("three")]
         [ObservableProperty]
-        private Inner3 _three;
+        public required partial Inner3 Three { get; set; }
 
         public string JsonSerialize()
         {
@@ -813,9 +813,9 @@ fn struct_with_field_that_is_a_2_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int) _one;
+        public required partial (string, int) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -879,9 +879,9 @@ fn struct_with_field_that_is_a_3_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int, ushort) _one;
+        public required partial (string, int, ushort) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -945,9 +945,9 @@ fn struct_with_field_that_is_a_4_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int, ushort, float) _one;
+        public required partial (string, int, ushort, float) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -1659,15 +1659,15 @@ fn struct_with_vec_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("items")]
+        [JsonPropertyName("items")]
         [ObservableProperty]
-        private ObservableCollection<string> _items;
-        [property: JsonPropertyName("numbers")]
+        public required partial ObservableCollection<string> Items { get; set; }
+        [JsonPropertyName("numbers")]
         [ObservableProperty]
-        private ObservableCollection<int> _numbers;
-        [property: JsonPropertyName("nested_items")]
+        public required partial ObservableCollection<int> Numbers { get; set; }
+        [JsonPropertyName("nested_items")]
         [ObservableProperty]
-        private ObservableCollection<ObservableCollection<string>> _nestedItems;
+        public required partial ObservableCollection<ObservableCollection<string>> NestedItems { get; set; }
 
         public string JsonSerialize()
         {
@@ -1752,15 +1752,15 @@ fn struct_with_option_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("optional_string")]
+        [JsonPropertyName("optional_string")]
         [ObservableProperty]
-        private string? _optionalString;
-        [property: JsonPropertyName("optional_number")]
+        public partial string? OptionalString { get; set; }
+        [JsonPropertyName("optional_number")]
         [ObservableProperty]
-        private int? _optionalNumber;
-        [property: JsonPropertyName("optional_bool")]
+        public partial int? OptionalNumber { get; set; }
+        [JsonPropertyName("optional_bool")]
         [ObservableProperty]
-        private bool? _optionalBool;
+        public partial bool? OptionalBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -1837,12 +1837,12 @@ fn struct_with_hashmap_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_to_int")]
+        [JsonPropertyName("string_to_int")]
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
-        [property: JsonPropertyName("int_to_bool")]
+        public required partial Dictionary<string, int> StringToInt { get; set; }
+        [JsonPropertyName("int_to_bool")]
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -1919,21 +1919,21 @@ fn struct_with_nested_generics() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("optional_list")]
+        [JsonPropertyName("optional_list")]
         [ObservableProperty]
-        private ObservableCollection<string>? _optionalList;
-        [property: JsonPropertyName("list_of_optionals")]
+        public partial ObservableCollection<string>? OptionalList { get; set; }
+        [JsonPropertyName("list_of_optionals")]
         [ObservableProperty]
-        private ObservableCollection<int?> _listOfOptionals;
-        [property: JsonPropertyName("map_to_list")]
+        public required partial ObservableCollection<int?> ListOfOptionals { get; set; }
+        [JsonPropertyName("map_to_list")]
         [ObservableProperty]
-        private Dictionary<string, ObservableCollection<bool>> _mapToList;
-        [property: JsonPropertyName("optional_map")]
+        public required partial Dictionary<string, ObservableCollection<bool>> MapToList { get; set; }
+        [JsonPropertyName("optional_map")]
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalMap;
-        [property: JsonPropertyName("complex")]
+        public partial Dictionary<string, int>? OptionalMap { get; set; }
+        [JsonPropertyName("complex")]
         [ObservableProperty]
-        private ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> _complex;
+        public required partial ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> Complex { get; set; }
 
         public string JsonSerialize()
         {
@@ -2032,15 +2032,15 @@ fn struct_with_array_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("fixed_array")]
+        [JsonPropertyName("fixed_array")]
         [ObservableProperty]
-        private int[] _fixedArray;
-        [property: JsonPropertyName("byte_array")]
+        public required partial int[] FixedArray { get; set; }
+        [JsonPropertyName("byte_array")]
         [ObservableProperty]
-        private byte[] _byteArray;
-        [property: JsonPropertyName("string_array")]
+        public required partial byte[] ByteArray { get; set; }
+        [JsonPropertyName("string_array")]
         [ObservableProperty]
-        private string[] _stringArray;
+        public required partial string[] StringArray { get; set; }
 
         public string JsonSerialize()
         {
@@ -2123,12 +2123,12 @@ fn struct_with_btreemap_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_to_int")]
+        [JsonPropertyName("string_to_int")]
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
-        [property: JsonPropertyName("int_to_bool")]
+        public required partial Dictionary<string, int> StringToInt { get; set; }
+        [JsonPropertyName("int_to_bool")]
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -2202,12 +2202,12 @@ fn struct_with_hashset_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_set")]
+        [JsonPropertyName("string_set")]
         [ObservableProperty]
-        private HashSet<string> _stringSet;
-        [property: JsonPropertyName("int_set")]
+        public required partial HashSet<string> StringSet { get; set; }
+        [JsonPropertyName("int_set")]
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public string JsonSerialize()
         {
@@ -2281,12 +2281,12 @@ fn struct_with_btreeset_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_set")]
+        [JsonPropertyName("string_set")]
         [ObservableProperty]
-        private HashSet<string> _stringSet;
-        [property: JsonPropertyName("int_set")]
+        public required partial HashSet<string> StringSet { get; set; }
+        [JsonPropertyName("int_set")]
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public string JsonSerialize()
         {
@@ -2361,12 +2361,12 @@ fn struct_with_box_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("boxed_string")]
+        [JsonPropertyName("boxed_string")]
         [ObservableProperty]
-        private string _boxedString;
-        [property: JsonPropertyName("boxed_int")]
+        public required partial string BoxedString { get; set; }
+        [JsonPropertyName("boxed_int")]
         [ObservableProperty]
-        private int _boxedInt;
+        public required partial int BoxedInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2440,12 +2440,12 @@ fn struct_with_rc_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("rc_string")]
+        [JsonPropertyName("rc_string")]
         [ObservableProperty]
-        private string _rcString;
-        [property: JsonPropertyName("rc_int")]
+        public required partial string RcString { get; set; }
+        [JsonPropertyName("rc_int")]
         [ObservableProperty]
-        private int _rcInt;
+        public required partial int RcInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2519,12 +2519,12 @@ fn struct_with_arc_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("arc_string")]
+        [JsonPropertyName("arc_string")]
         [ObservableProperty]
-        private string _arcString;
-        [property: JsonPropertyName("arc_int")]
+        public required partial string ArcString { get; set; }
+        [JsonPropertyName("arc_int")]
         [ObservableProperty]
-        private int _arcInt;
+        public required partial int ArcInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2602,21 +2602,21 @@ fn struct_with_mixed_collections_and_pointers() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("vec_of_sets")]
+        [JsonPropertyName("vec_of_sets")]
         [ObservableProperty]
-        private ObservableCollection<HashSet<string>> _vecOfSets;
-        [property: JsonPropertyName("optional_btree")]
+        public required partial ObservableCollection<HashSet<string>> VecOfSets { get; set; }
+        [JsonPropertyName("optional_btree")]
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalBtree;
-        [property: JsonPropertyName("boxed_vec")]
+        public partial Dictionary<string, int>? OptionalBtree { get; set; }
+        [JsonPropertyName("boxed_vec")]
         [ObservableProperty]
-        private ObservableCollection<string> _boxedVec;
-        [property: JsonPropertyName("arc_option")]
+        public required partial ObservableCollection<string> BoxedVec { get; set; }
+        [JsonPropertyName("arc_option")]
         [ObservableProperty]
-        private string? _arcOption;
-        [property: JsonPropertyName("array_of_boxes")]
+        public partial string? ArcOption { get; set; }
+        [JsonPropertyName("array_of_boxes")]
         [ObservableProperty]
-        private int[] _arrayOfBoxes;
+        public required partial int[] ArrayOfBoxes { get; set; }
 
         public string JsonSerialize()
         {
@@ -2716,15 +2716,15 @@ fn struct_with_bytes_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("data")]
+        [JsonPropertyName("data")]
         [ObservableProperty]
-        private byte[] _data;
-        [property: JsonPropertyName("name")]
+        public required partial byte[] Data { get; set; }
+        [JsonPropertyName("name")]
         [ObservableProperty]
-        private string _name;
-        [property: JsonPropertyName("header")]
+        public required partial string Name { get; set; }
+        [JsonPropertyName("header")]
         [ObservableProperty]
-        private byte[] _header;
+        public required partial byte[] Header { get; set; }
 
         public string JsonSerialize()
         {
@@ -2811,18 +2811,18 @@ fn struct_with_bytes_field_and_slice() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("data")]
+        [JsonPropertyName("data")]
         [ObservableProperty]
-        private byte[] _data;
-        [property: JsonPropertyName("name")]
+        public required partial byte[] Data { get; set; }
+        [JsonPropertyName("name")]
         [ObservableProperty]
-        private string _name;
-        [property: JsonPropertyName("header")]
+        public required partial string Name { get; set; }
+        [JsonPropertyName("header")]
         [ObservableProperty]
-        private byte[] _header;
-        [property: JsonPropertyName("optional_bytes")]
+        public required partial byte[] Header { get; set; }
+        [JsonPropertyName("optional_bytes")]
         [ObservableProperty]
-        private ObservableCollection<byte>? _optionalBytes;
+        public partial ObservableCollection<byte>? OptionalBytes { get; set; }
 
         public string JsonSerialize()
         {
@@ -2915,18 +2915,18 @@ fn keyword_fields_struct() {
 
     [JsonConverter(typeof(KeywordFieldsJsonConverter))]
     public partial class KeywordFields : ObservableObject {
-        [property: JsonPropertyName("default")]
+        [JsonPropertyName("default")]
         [ObservableProperty]
-        private string _default;
-        [property: JsonPropertyName("in")]
+        public required partial string Default { get; set; }
+        [JsonPropertyName("in")]
         [ObservableProperty]
-        private int _in;
-        [property: JsonPropertyName("object")]
+        public required partial int In { get; set; }
+        [JsonPropertyName("object")]
         [ObservableProperty]
-        private bool _object;
-        [property: JsonPropertyName("import")]
+        public required partial bool Object { get; set; }
+        [JsonPropertyName("import")]
         [ObservableProperty]
-        private bool _import;
+        public required partial bool Import { get; set; }
 
         public string JsonSerialize()
         {
@@ -3136,9 +3136,9 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
 
     [JsonConverter(typeof(WireJsonConverter))]
     public partial class Wire : ObservableObject {
-        [property: JsonPropertyName("json_serde")]
+        [JsonPropertyName("json_serde")]
         [ObservableProperty]
-        private uint _jsonSerde;
+        public required partial uint JsonSerde { get; set; }
 
         public string JsonSerialize()
         {
@@ -3329,9 +3329,9 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
 
     [JsonConverter(typeof(PresenceJsonConverter))]
     public partial class Presence : ObservableObject {
-        [property: JsonPropertyName("x")]
+        [JsonPropertyName("x")]
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public string JsonSerialize()
         {
@@ -3417,12 +3417,12 @@ fn renamed_fields_and_variants() {
 
     [JsonConverter(typeof(HolderJsonConverter))]
     public partial class Holder : ObservableObject {
-        [property: JsonPropertyName("renamed")]
+        [JsonPropertyName("renamed")]
         [ObservableProperty]
-        private Renamed _renamed;
-        [property: JsonPropertyName("by_level")]
+        public required partial Renamed Renamed { get; set; }
+        [JsonPropertyName("by_level")]
         [ObservableProperty]
-        private Dictionary<Level, byte> _byLevel;
+        public required partial Dictionary<Level, byte> ByLevel { get; set; }
 
         public string JsonSerialize()
         {
@@ -3559,15 +3559,15 @@ fn renamed_fields_and_variants() {
 
     [JsonConverter(typeof(RenamedJsonConverter))]
     public partial class Renamed : ObservableObject {
-        [property: JsonPropertyName("snakeCaseField")]
+        [JsonPropertyName("snakeCaseField")]
         [ObservableProperty]
-        private byte _snakeCaseField;
-        [property: JsonPropertyName("$ref")]
+        public required partial byte SnakeCaseField { get; set; }
+        [JsonPropertyName("$ref")]
         [ObservableProperty]
-        private string _ref;
-        [property: JsonPropertyName("with-dash")]
+        public required partial string Ref { get; set; }
+        [JsonPropertyName("with-dash")]
         [ObservableProperty]
-        private byte? _withDash;
+        public partial byte? WithDash { get; set; }
 
         public string JsonSerialize()
         {
@@ -3749,9 +3749,9 @@ fn internally_tagged_enum() {
 
     [JsonConverter(typeof(PointJsonConverter))]
     public partial class Point : ObservableObject {
-        [property: JsonPropertyName("x")]
+        [JsonPropertyName("x")]
         [ObservableProperty]
-        private int _x;
+        public required partial int X { get; set; }
 
         public string JsonSerialize()
         {
@@ -4019,24 +4019,24 @@ fn struct_with_tuples_bytes_and_big_integers() {
 
     [JsonConverter(typeof(MixedJsonConverter))]
     public partial class Mixed : ObservableObject {
-        [property: JsonPropertyName("pair")]
+        [JsonPropertyName("pair")]
         [ObservableProperty]
-        private (byte, string) _pair;
-        [property: JsonPropertyName("units")]
+        public required partial (byte, string) Pair { get; set; }
+        [JsonPropertyName("units")]
         [ObservableProperty]
-        private ObservableCollection<Unit> _units;
-        [property: JsonPropertyName("bytes")]
+        public required partial ObservableCollection<Unit> Units { get; set; }
+        [JsonPropertyName("bytes")]
         [ObservableProperty]
-        private byte[] _bytes;
-        [property: JsonPropertyName("big")]
+        public required partial byte[] Bytes { get; set; }
+        [JsonPropertyName("big")]
         [ObservableProperty]
-        private UInt128 _big;
-        [property: JsonPropertyName("by_big")]
+        public required partial UInt128 Big { get; set; }
+        [JsonPropertyName("by_big")]
         [ObservableProperty]
-        private Dictionary<Int128, string?> _byBig;
-        [property: JsonPropertyName("array")]
+        public required partial Dictionary<Int128, string?> ByBig { get; set; }
+        [JsonPropertyName("array")]
         [ObservableProperty]
-        private ushort[] _array;
+        public required partial ushort[] Array { get; set; }
 
         public string JsonSerialize()
         {
@@ -4317,21 +4317,21 @@ fn one_element_tuples_are_one_element_arrays() {
 
     [JsonConverter(typeof(SinglesJsonConverter))]
     public partial class Singles : ObservableObject {
-        [property: JsonPropertyName("number")]
+        [JsonPropertyName("number")]
         [ObservableProperty]
-        private byte _number;
-        [property: JsonPropertyName("text")]
+        public required partial byte Number { get; set; }
+        [JsonPropertyName("text")]
         [ObservableProperty]
-        private string _text;
-        [property: JsonPropertyName("list")]
+        public required partial string Text { get; set; }
+        [JsonPropertyName("list")]
         [ObservableProperty]
-        private ObservableCollection<byte> _list;
-        [property: JsonPropertyName("maybe_text")]
+        public required partial ObservableCollection<byte> List { get; set; }
+        [JsonPropertyName("maybe_text")]
         [ObservableProperty]
-        private string? _maybeText;
-        [property: JsonPropertyName("nested")]
+        public partial string? MaybeText { get; set; }
+        [JsonPropertyName("nested")]
         [ObservableProperty]
-        private (byte, ushort) _nested;
+        public required partial (byte, ushort) Nested { get; set; }
 
         public string JsonSerialize()
         {
@@ -4439,9 +4439,9 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     [JsonConverter(typeof(Field1JsonConverter))]
     public partial class Field1 : ObservableObject {
         [ObservableProperty]
-        private uint _field0;
+        public required partial uint Field0 { get; set; }
         [ObservableProperty]
-        private uint _field1_;
+        public required partial uint Field1_ { get; set; }
 
         public string JsonSerialize()
         {
@@ -4480,12 +4480,12 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
     [JsonConverter(typeof(KeysJsonConverter))]
     public partial class Keys : ObservableObject {
-        [property: JsonPropertyName("keys")]
+        [JsonPropertyName("keys")]
         [ObservableProperty]
-        private ObservableCollection<string> _keys_;
-        [property: JsonPropertyName("next_cursor")]
+        public required partial ObservableCollection<string> Keys_ { get; set; }
+        [JsonPropertyName("next_cursor")]
         [ObservableProperty]
-        private ulong _nextCursor;
+        public required partial ulong NextCursor { get; set; }
 
         public string JsonSerialize()
         {
@@ -4547,7 +4547,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     [JsonConverter(typeof(ValueJsonConverter))]
     public partial class Value : ObservableObject {
         [ObservableProperty]
-        private uint _value_;
+        public required partial uint Value_ { get; set; }
 
         public string JsonSerialize()
         {
@@ -5024,12 +5024,12 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
 
     [JsonConverter(typeof(TextJsonConverter))]
     public partial class Text : ObservableObject {
-        [property: JsonPropertyName("a\u2028b")]
+        [JsonPropertyName("a\u2028b")]
         [ObservableProperty]
-        private byte _aB;
-        [property: JsonPropertyName("mark")]
+        public required partial byte AB { get; set; }
+        [JsonPropertyName("mark")]
         [ObservableProperty]
-        private Mark _mark;
+        public required partial Mark Mark { get; set; }
 
         public string JsonSerialize()
         {

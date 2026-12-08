@@ -119,17 +119,22 @@ and this project file:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 </Project>
 ```
 
 The project targets `net10.0` with implicit usings and nullable reference
 types enabled, and sets `RootNamespace` to the package name. Its one package
-reference, `CommunityToolkit.Mvvm` 8.4.0, provides the `ObservableObject` base
+reference, `CommunityToolkit.Mvvm` 8.4.2, provides the `ObservableObject` base
 class and the `[ObservableProperty]` source generator that the generated
 classes use. System.Text.Json, which `JsonPlugin`'s code uses, comes with .NET.
 External packages and plugins add references of their own.
+
+If you build the generated code with your own `.csproj`, it must reference
+`CommunityToolkit.Mvvm` 8.4.1 or later and use C# 14 or later. C# 14 is the
+default for `net10.0`. The generated classes declare partial properties, and
+toolkit 8.4.0 does not write their implementation at C# 14 (CS9248).
 
 ## Runtimes
 
@@ -362,6 +367,10 @@ string json = drawing.JsonSerialize();
 Drawing parsed = Drawing.JsonDeserialize(json);
 ```
 
+Each property of a class is `required`, unless its field is an `Option`. Set
+each required property in the object initializer, as for `Drawing` and `Point`
+above. If you do not set one, the code does not compile (CS9035).
+
 `BincodeDeserialize` throws `DeserializationError` when bytes are left over
 after the value. Each type also has a `[JsonConverter]`, so
 `JsonSerializer.Serialize` and `JsonSerializer.Deserialize<T>` write and read
@@ -374,9 +383,9 @@ like on the wire.
 ## Naming
 
 Type names are kept as they are in the registry, after any
-`#[facet(rename = "...")]`. A field becomes a private `_lowerCamelCase` field
-marked `[ObservableProperty]`, from which the MVVM toolkit generates the
-`UpperCamelCase` property: `hex_code` becomes `_hexCode` and `HexCode`. The
+`#[facet(rename = "...")]`. A field becomes a public `UpperCamelCase` partial
+property marked `[ObservableProperty]`, and the MVVM toolkit writes its
+implementation: `hex_code` becomes `HexCode`. The
 positional parameters of a variant's record are `UpperCamelCase` (`Centre`,
 `Value`), and the members of an enum whose variants are all unit variants keep
 the variant names (`DarkRed`). With `JsonPlugin`, `[JsonPropertyName]` and the
@@ -384,7 +393,7 @@ converters keep the Rust names on the wire.
 
 C# does not allow a member named like the type that contains it (CS0542), so a
 property named like its class or variant record gets a trailing underscore. The
-field `keys` of `struct Keys` becomes `_keys_` and the property `Keys_`. The
+field `keys` of `struct Keys` becomes the property `Keys_`. The
 newtype `struct Value(u32)` has the property `Value_`, and the field `presence`
 of the variant `Presence` becomes `Presence_`. No other property changes, and
 the JSON keys keep the Rust names.
@@ -447,10 +456,13 @@ builtin through its `global::` name, such as
 ## Language-specific behaviour
 
 - **Classes.** A struct becomes a `public partial class` deriving from
-  `ObservableObject`, with an `[ObservableProperty]` field per Rust field, so
-  it raises `PropertyChanged` for MVVM data binding. A `Vec<T>` becomes an
-  `ObservableCollection<T>`. The classes are `partial` for the toolkit's source
-  generator.
+  `ObservableObject`, with an `[ObservableProperty]` partial property per Rust
+  field, so it raises `PropertyChanged` for MVVM data binding. A property is
+  `public required partial T Name { get; set; }`, or
+  `public partial T? Name { get; set; }` for an `Option` field. Thus the
+  compiler knows that a property that is not optional is not `null`. A
+  `Vec<T>` becomes an `ObservableCollection<T>`. The classes are `partial`
+  for the toolkit's source generator.
 - **Enums.** An enum whose variants are all unit variants becomes a
   `public enum`. Any other enum becomes a `public abstract record` with a
   `public sealed partial record` nested inside it for each variant. A unit
@@ -527,7 +539,9 @@ Rust type becomes.
 ## Toolchain requirements
 
 - The .NET 10 SDK, for `net10.0`.
-- `CommunityToolkit.Mvvm` 8.4.0, restored from NuGet on the first build.
+- `CommunityToolkit.Mvvm` 8.4.2, restored from NuGet on the first build. A
+  project of your own needs 8.4.1 or later (see
+  [What gets written](#what-gets-written)).
 - The examples on this page were built with the .NET SDK 10.0.401.
 - This crate's tests build installer output with `dotnet build`
   (`tests/csharp_generation.rs`), and run generated code against Rust's bytes

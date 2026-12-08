@@ -101,7 +101,7 @@ fn newtype_struct() {
 
     public partial class NewType : ObservableObject, IFacetSerializable, IFacetDeserializable<NewType> {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -507,9 +507,9 @@ fn tuple_struct() {
 
     public partial class TupleStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<TupleStruct> {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -585,39 +585,39 @@ fn struct_with_fields_of_primitive_types() {
 
     public partial class StructWithFields : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithFields> {
         [ObservableProperty]
-        private Unit _unit;
+        public required partial Unit Unit { get; set; }
         [ObservableProperty]
-        private Unit _phantom;
+        public required partial Unit Phantom { get; set; }
         [ObservableProperty]
-        private bool _bool;
+        public required partial bool Bool { get; set; }
         [ObservableProperty]
-        private sbyte _i8;
+        public required partial sbyte I8 { get; set; }
         [ObservableProperty]
-        private short _i16;
+        public required partial short I16 { get; set; }
         [ObservableProperty]
-        private int _i32;
+        public required partial int I32 { get; set; }
         [ObservableProperty]
-        private long _i64;
+        public required partial long I64 { get; set; }
         [ObservableProperty]
-        private Int128 _i128;
+        public required partial Int128 I128 { get; set; }
         [ObservableProperty]
-        private byte _u8;
+        public required partial byte U8 { get; set; }
         [ObservableProperty]
-        private ushort _u16;
+        public required partial ushort U16 { get; set; }
         [ObservableProperty]
-        private uint _u32;
+        public required partial uint U32 { get; set; }
         [ObservableProperty]
-        private ulong _u64;
+        public required partial ulong U64 { get; set; }
         [ObservableProperty]
-        private UInt128 _u128;
+        public required partial UInt128 U128 { get; set; }
         [ObservableProperty]
-        private float _f32;
+        public required partial float F32 { get; set; }
         [ObservableProperty]
-        private double _f64;
+        public required partial double F64 { get; set; }
         [ObservableProperty]
-        private string _char;
+        public required partial string Char { get; set; }
         [ObservableProperty]
-        private string _string;
+        public required partial string String { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -734,7 +734,7 @@ fn struct_with_fields_of_user_types() {
 
     public partial class Inner1 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner1> {
         [ObservableProperty]
-        private string _field1;
+        public required partial string Field1 { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -778,7 +778,7 @@ fn struct_with_fields_of_user_types() {
 
     public partial class Inner2 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner2> {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -822,9 +822,9 @@ fn struct_with_fields_of_user_types() {
 
     public partial class Inner3 : ObservableObject, IFacetSerializable, IFacetDeserializable<Inner3> {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -871,11 +871,11 @@ fn struct_with_fields_of_user_types() {
 
     public partial class Outer : ObservableObject, IFacetSerializable, IFacetDeserializable<Outer> {
         [ObservableProperty]
-        private Inner1 _one;
+        public required partial Inner1 One { get; set; }
         [ObservableProperty]
-        private Inner2 _two;
+        public required partial Inner2 Two { get; set; }
         [ObservableProperty]
-        private Inner3 _three;
+        public required partial Inner3 Three { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -937,7 +937,7 @@ fn struct_with_field_that_is_a_2_tuple() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private (string, int) _one;
+        public required partial (string, int) One { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -996,7 +996,7 @@ fn struct_with_field_that_is_a_3_tuple() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private (string, int, ushort) _one;
+        public required partial (string, int, ushort) One { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1057,7 +1057,7 @@ fn struct_with_field_that_is_a_4_tuple() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private (string, int, ushort, float) _one;
+        public required partial (string, int, ushort, float) One { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1124,11 +1124,11 @@ fn struct_with_bytes_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private byte[] _data;
+        public required partial byte[] Data { get; set; }
         [ObservableProperty]
-        private string _name;
+        public required partial string Name { get; set; }
         [ObservableProperty]
-        private byte[] _header;
+        public required partial byte[] Header { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1195,13 +1195,13 @@ fn struct_with_bytes_field_and_slice() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private byte[] _data;
+        public required partial byte[] Data { get; set; }
         [ObservableProperty]
-        private string _name;
+        public required partial string Name { get; set; }
         [ObservableProperty]
-        private byte[] _header;
+        public required partial byte[] Header { get; set; }
         [ObservableProperty]
-        private ObservableCollection<byte>? _optionalBytes;
+        public partial ObservableCollection<byte>? OptionalBytes { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1280,9 +1280,9 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
 
     public partial class Badge : ObservableObject, IFacetSerializable, IFacetDeserializable<Badge> {
         [ObservableProperty]
-        private uint _presence;
+        public required partial uint Presence { get; set; }
         [ObservableProperty]
-        private Presence _other;
+        public required partial Presence Other { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1329,7 +1329,7 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
 
     public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
         [ObservableProperty]
-        private ObservableCollection<Presence> _presence;
+        public required partial ObservableCollection<Presence> Presence { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1373,7 +1373,7 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1441,7 +1441,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
 
     public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
         [ObservableProperty]
-        private Presence _presence;
+        public required partial Presence Presence { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1485,7 +1485,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
 
     public partial class Pass : ObservableObject, IFacetSerializable, IFacetDeserializable<Pass> {
         [ObservableProperty]
-        private Presence? _presence;
+        public partial Presence? Presence { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1529,7 +1529,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
 
     public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1651,15 +1651,15 @@ fn property_named_like_a_helper_class_qualifies_calls_on_it() {
 
     public partial class Tally : ObservableObject, IFacetSerializable, IFacetDeserializable<Tally> {
         [ObservableProperty]
-        private uint _moodBincode;
+        public required partial uint MoodBincode { get; set; }
         [ObservableProperty]
-        private Mood _mood;
+        public required partial Mood Mood { get; set; }
         [ObservableProperty]
-        private ObservableCollection<uint> _facetHelpers;
+        public required partial ObservableCollection<uint> FacetHelpers { get; set; }
         [ObservableProperty]
-        private uint _uuidSerde;
+        public required partial uint UuidSerde { get; set; }
         [ObservableProperty]
-        private Guid _id;
+        public required partial Guid Id { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1734,15 +1734,15 @@ fn one_element_tuples_are_their_element() {
 
     public partial class Singles : ObservableObject, IFacetSerializable, IFacetDeserializable<Singles> {
         [ObservableProperty]
-        private byte _number;
+        public required partial byte Number { get; set; }
         [ObservableProperty]
-        private string _text;
+        public required partial string Text { get; set; }
         [ObservableProperty]
-        private ObservableCollection<byte> _list;
+        public required partial ObservableCollection<byte> List { get; set; }
         [ObservableProperty]
-        private string? _maybeText;
+        public partial string? MaybeText { get; set; }
         [ObservableProperty]
-        private (byte, ushort) _nested;
+        public required partial (byte, ushort) Nested { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1825,9 +1825,9 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
     public partial class Field1 : ObservableObject, IFacetSerializable, IFacetDeserializable<Field1> {
         [ObservableProperty]
-        private uint _field0;
+        public required partial uint Field0 { get; set; }
         [ObservableProperty]
-        private uint _field1_;
+        public required partial uint Field1_ { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1874,9 +1874,9 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
     public partial class Keys : ObservableObject, IFacetSerializable, IFacetDeserializable<Keys> {
         [ObservableProperty]
-        private ObservableCollection<string> _keys_;
+        public required partial ObservableCollection<string> Keys_ { get; set; }
         [ObservableProperty]
-        private ulong _nextCursor;
+        public required partial ulong NextCursor { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1923,7 +1923,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
     public partial class Value : ObservableObject, IFacetSerializable, IFacetDeserializable<Value> {
         [ObservableProperty]
-        private uint _value_;
+        public required partial uint Value_ { get; set; }
 
         public void Serialize(ISerializer serializer)
         {

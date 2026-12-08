@@ -615,7 +615,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Called once per field in a struct or data class. The `ctx`
     /// parameter provides context about the enclosing type.
     ///
-    /// Only the Kotlin and C# emitters call this hook.
+    /// Only the Kotlin and C# emitters call this hook. In C#, the emitter
+    /// writes the annotations above a partial property, so an attribute that
+    /// is valid only on a field does not compile.
     ///
     /// # Examples
     ///

@@ -53,7 +53,7 @@ fn test_make_manifest_basic() {
       </PropertyGroup>
 
       <ItemGroup>
-        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
       </ItemGroup>
     </Project>
     "#);
@@ -106,7 +106,7 @@ fn plugin_multi_line_nuget_dependency_is_indented_in_csproj() {
       </PropertyGroup>
 
       <ItemGroup>
-        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
         <PackageReference Include="Example.Analyzers" Version="2.0.0">
           <PrivateAssets>all</PrivateAssets>
         </PackageReference>
@@ -163,7 +163,7 @@ fn test_make_manifest_with_external_packages() {
       </PropertyGroup>
 
       <ItemGroup>
-        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
         <PackageReference Include="Acme.Contracts" Version="2.4.1" />
       </ItemGroup>
 

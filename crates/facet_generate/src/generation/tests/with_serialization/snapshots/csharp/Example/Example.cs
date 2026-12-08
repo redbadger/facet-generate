@@ -8,7 +8,7 @@ namespace Example;
 
 public partial class Child : ObservableObject, IFacetSerializable, IFacetDeserializable<Child> {
     [ObservableProperty]
-    private string _name;
+    public required partial string Name { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -52,13 +52,13 @@ public partial class Child : ObservableObject, IFacetSerializable, IFacetDeseria
 
 public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
     [ObservableProperty]
-    private Dictionary<string, int> _stringToInt;
+    public required partial Dictionary<string, int> StringToInt { get; set; }
     [ObservableProperty]
-    private Dictionary<string, ObservableCollection<int>> _mapToList;
+    public required partial Dictionary<string, ObservableCollection<int>> MapToList { get; set; }
     [ObservableProperty]
-    private ObservableCollection<HashSet<string>>? _optionOfVecOfSet;
+    public partial ObservableCollection<HashSet<string>>? OptionOfVecOfSet { get; set; }
     [ObservableProperty]
-    private Parent _parent;
+    public required partial Parent Parent { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

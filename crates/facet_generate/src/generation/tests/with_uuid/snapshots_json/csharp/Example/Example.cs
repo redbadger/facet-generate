@@ -11,15 +11,15 @@ namespace Example;
 
 [JsonConverter(typeof(StructWithUuidJsonConverter))]
 public partial class StructWithUuid : ObservableObject {
-    [property: JsonPropertyName("id")]
+    [JsonPropertyName("id")]
     [ObservableProperty]
-    private Guid _id;
-    [property: JsonPropertyName("parent_id")]
+    public required partial Guid Id { get; set; }
+    [JsonPropertyName("parent_id")]
     [ObservableProperty]
-    private Guid? _parentId;
-    [property: JsonPropertyName("name")]
+    public partial Guid? ParentId { get; set; }
+    [JsonPropertyName("name")]
     [ObservableProperty]
-    private string _name;
+    public required partial string Name { get; set; }
 
     public string JsonSerialize()
     {

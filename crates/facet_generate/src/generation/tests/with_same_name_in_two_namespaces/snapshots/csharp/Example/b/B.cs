@@ -7,12 +7,12 @@ namespace Example.B;
 
 public partial class Child : ObservableObject {
     [ObservableProperty]
-    private byte _y;
+    public required partial byte Y { get; set; }
 }
 
 public partial class Parent : ObservableObject {
     [ObservableProperty]
-    private Example.A.Child _first;
+    public required partial Example.A.Child First { get; set; }
     [ObservableProperty]
-    private Child _second;
+    public required partial Child Second { get; set; }
 }

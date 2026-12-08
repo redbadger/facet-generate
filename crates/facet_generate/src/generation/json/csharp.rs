@@ -12,7 +12,7 @@
 //! | `imports` | `using Facet.Runtime.Json;`, `using System.Text.Json;` and `using System.Text.Json.Serialization;` |
 //! | `module_helpers` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
-//! | `field_annotations` | `[property: JsonPropertyName("…")]` with a struct field's wire name |
+//! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
 //! | `has_type_body` | `true` for non-unit-enum types |
 //! | `type_body` | `JsonSerialize` / `JsonDeserialize` static helper methods |
 //! | `after_type` | the type's `{Type}JsonConverter` |
@@ -147,17 +147,14 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         )]
     }
 
-    /// `[property: JsonPropertyName("…")]` with the wire name of a struct's
-    /// field, which the MVVM toolkit puts on the property it generates. A
-    /// newtype or tuple struct's JSON has no field names.
+    /// `[JsonPropertyName("…")]` with the wire name of a struct's field, for
+    /// the partial property of the field. A newtype or tuple struct's JSON has
+    /// no field names.
     fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<String> {
         if !matches!(ctx.container.format, ContainerFormat::Struct(..)) {
             return vec![];
         }
-        vec![format!(
-            "[property: JsonPropertyName({})]",
-            literal(&field.name)
-        )]
+        vec![format!("[JsonPropertyName({})]", literal(&field.name))]
     }
 
     /// Returns `true` for types that need `JsonSerialize` / `JsonDeserialize`

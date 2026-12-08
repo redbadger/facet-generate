@@ -27,9 +27,9 @@ fn struct_with_box_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private string _boxedString;
+        public required partial string BoxedString { get; set; }
         [ObservableProperty]
-        private int _boxedInt;
+        public required partial int BoxedInt { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -89,9 +89,9 @@ fn struct_with_rc_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private string _rcString;
+        public required partial string RcString { get; set; }
         [ObservableProperty]
-        private int _rcInt;
+        public required partial int RcInt { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -151,9 +151,9 @@ fn struct_with_arc_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private string _arcString;
+        public required partial string ArcString { get; set; }
         [ObservableProperty]
-        private int _arcInt;
+        public required partial int ArcInt { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -217,15 +217,15 @@ fn struct_with_mixed_collections_and_pointers() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private ObservableCollection<HashSet<string>> _vecOfSets;
+        public required partial ObservableCollection<HashSet<string>> VecOfSets { get; set; }
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalBtree;
+        public partial Dictionary<string, int>? OptionalBtree { get; set; }
         [ObservableProperty]
-        private ObservableCollection<string> _boxedVec;
+        public required partial ObservableCollection<string> BoxedVec { get; set; }
         [ObservableProperty]
-        private string? _arcOption;
+        public partial string? ArcOption { get; set; }
         [ObservableProperty]
-        private int[] _arrayOfBoxes;
+        public required partial int[] ArrayOfBoxes { get; set; }
 
         public void Serialize(ISerializer serializer)
         {

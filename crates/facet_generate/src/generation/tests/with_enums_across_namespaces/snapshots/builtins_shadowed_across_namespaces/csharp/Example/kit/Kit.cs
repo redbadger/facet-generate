@@ -8,7 +8,7 @@ namespace Example.Kit;
 
 public partial class Set : ObservableObject, IFacetSerializable, IFacetDeserializable<Set> {
     [ObservableProperty]
-    private uint _value;
+    public required partial uint Value { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -52,9 +52,9 @@ public partial class Set : ObservableObject, IFacetSerializable, IFacetDeseriali
 
 public partial class Tray : ObservableObject, IFacetSerializable, IFacetDeserializable<Tray> {
     [ObservableProperty]
-    private global::Facet.Runtime.Serde.Unit _nothing;
+    public required partial global::Facet.Runtime.Serde.Unit Nothing { get; set; }
     [ObservableProperty]
-    private HashSet<uint> _ids;
+    public required partial HashSet<uint> Ids { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

@@ -14,8 +14,8 @@
 //!    [`Emitter<CSharp>`](crate::generation::Emitter) for each AST node type
 //!    ([`Module`](crate::generation::module::Module), [`Container`](crate::generation::Container),
 //!    `Named<Format>`, `Format`, `Doc`). Structs become
-//!    `partial class : ObservableObject` with `[ObservableProperty]` private
-//!    fields; enums become either native `public enum` (all-unit) or
+//!    `partial class : ObservableObject` with `[ObservableProperty]` partial
+//!    properties, `required` unless the field is an `Option`; enums become either native `public enum` (all-unit) or
 //!    `abstract record` + `sealed record` variant hierarchies (mixed/data).
 //!    Serialization uses `System.Text.Json` annotations for JSON and
 //!    `IFacetSerializable`/`IFacetDeserializable<T>` interfaces for Bincode.

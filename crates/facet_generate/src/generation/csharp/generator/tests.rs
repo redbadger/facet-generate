@@ -381,11 +381,11 @@ fn output_from_a_namespaced_module_names_root_and_sibling_types_as_declared() {
         "{output}"
     );
     assert!(
-        output.contains("private Company.Models.Kit.Row _row;"),
+        output.contains("public required partial Company.Models.Kit.Row Row { get; set; }"),
         "{output}"
     );
     assert!(
-        output.contains("private Company.Models.Shared _shared;"),
+        output.contains("public required partial Company.Models.Shared Shared { get; set; }"),
         "{output}"
     );
 
@@ -395,9 +395,12 @@ fn output_from_a_namespaced_module_names_root_and_sibling_types_as_declared() {
         &registry,
     );
     assert!(output.contains("namespace Example.Feature;"), "{output}");
-    assert!(output.contains("private Example.Kit.Row _row;"), "{output}");
     assert!(
-        output.contains("private Example.Shared _shared;"),
+        output.contains("public required partial Example.Kit.Row Row { get; set; }"),
+        "{output}"
+    );
+    assert!(
+        output.contains("public required partial Example.Shared Shared { get; set; }"),
         "{output}"
     );
 }
@@ -423,7 +426,9 @@ fn output_uses_rooted_namespace_for_external_types() {
     )));
 
     let output = render_output(&config, vec![], &registry);
-    assert!(output.contains("private Company.Models.Shared.Child _value;"));
+    assert!(
+        output.contains("public required partial Company.Models.Shared.Child Value { get; set; }")
+    );
 }
 
 #[test]
@@ -597,10 +602,12 @@ fn field_named_after_its_enclosing_type_is_accepted() {
         .unwrap();
 
     let out = String::from_utf8(out).unwrap();
-    assert!(out.contains("private ObservableCollection<string> _keys_;"));
-    assert!(out.contains("private uint _value_;"));
-    assert!(out.contains("private uint _field0_;"));
-    assert!(out.contains("private uint _field1;"));
+    assert!(
+        out.contains("public required partial ObservableCollection<string> Keys_ { get; set; }")
+    );
+    assert!(out.contains("public required partial uint Value_ { get; set; }"));
+    assert!(out.contains("public required partial uint Field0_ { get; set; }"));
+    assert!(out.contains("public required partial uint Field1 { get; set; }"));
 }
 
 /// A variant's record renames a property named like it instead (#193).

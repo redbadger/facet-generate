@@ -8,7 +8,7 @@ namespace Example;
 
 public partial class App : ObservableObject, IFacetSerializable, IFacetDeserializable<App> {
     [ObservableProperty]
-    private Example.Kv.Entry _entry;
+    public required partial Example.Kv.Entry Entry { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

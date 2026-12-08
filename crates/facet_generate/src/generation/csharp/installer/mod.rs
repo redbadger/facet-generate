@@ -657,7 +657,7 @@ impl Installer {
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let mut package_references = vec![
-            "    <PackageReference Include=\"CommunityToolkit.Mvvm\" Version=\"8.4.0\" />"
+            "    <PackageReference Include=\"CommunityToolkit.Mvvm\" Version=\"8.4.2\" />"
                 .to_string(),
         ];
         let mut project_references = Vec::new();

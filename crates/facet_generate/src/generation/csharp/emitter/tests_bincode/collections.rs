@@ -24,11 +24,11 @@ fn struct_with_vec_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private ObservableCollection<string> _items;
+        public required partial ObservableCollection<string> Items { get; set; }
         [ObservableProperty]
-        private ObservableCollection<int> _numbers;
+        public required partial ObservableCollection<int> Numbers { get; set; }
         [ObservableProperty]
-        private ObservableCollection<ObservableCollection<string>> _nestedItems;
+        public required partial ObservableCollection<ObservableCollection<string>> NestedItems { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -93,11 +93,11 @@ fn struct_with_option_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private string? _optionalString;
+        public partial string? OptionalString { get; set; }
         [ObservableProperty]
-        private int? _optionalNumber;
+        public partial int? OptionalNumber { get; set; }
         [ObservableProperty]
-        private bool? _optionalBool;
+        public partial bool? OptionalBool { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -160,9 +160,9 @@ fn struct_with_hashmap_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
+        public required partial Dictionary<string, int> StringToInt { get; set; }
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -225,15 +225,15 @@ fn struct_with_nested_generics() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private ObservableCollection<string>? _optionalList;
+        public partial ObservableCollection<string>? OptionalList { get; set; }
         [ObservableProperty]
-        private ObservableCollection<int?> _listOfOptionals;
+        public required partial ObservableCollection<int?> ListOfOptionals { get; set; }
         [ObservableProperty]
-        private Dictionary<string, ObservableCollection<bool>> _mapToList;
+        public required partial Dictionary<string, ObservableCollection<bool>> MapToList { get; set; }
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalMap;
+        public partial Dictionary<string, int>? OptionalMap { get; set; }
         [ObservableProperty]
-        private ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> _complex;
+        public required partial ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> Complex { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -304,11 +304,11 @@ fn struct_with_array_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private int[] _fixedArray;
+        public required partial int[] FixedArray { get; set; }
         [ObservableProperty]
-        private byte[] _byteArray;
+        public required partial byte[] ByteArray { get; set; }
         [ObservableProperty]
-        private string[] _stringArray;
+        public required partial string[] StringArray { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -371,9 +371,9 @@ fn struct_with_btreemap_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
+        public required partial Dictionary<string, int> StringToInt { get; set; }
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -433,9 +433,9 @@ fn struct_with_hashset_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private HashSet<string> _stringSet;
+        public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -495,9 +495,9 @@ fn struct_with_btreeset_field() {
 
     public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
         [ObservableProperty]
-        private HashSet<string> _stringSet;
+        public required partial HashSet<string> StringSet { get; set; }
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public void Serialize(ISerializer serializer)
         {

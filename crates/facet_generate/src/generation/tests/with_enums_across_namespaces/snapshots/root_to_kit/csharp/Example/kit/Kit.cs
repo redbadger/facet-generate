@@ -8,9 +8,9 @@ namespace Example.Kit;
 
 public partial class Badge : ObservableObject, IFacetSerializable, IFacetDeserializable<Badge> {
     [ObservableProperty]
-    private Presence _presence;
+    public required partial Presence Presence { get; set; }
     [ObservableProperty]
-    private Shape _shape;
+    public required partial Shape Shape { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
