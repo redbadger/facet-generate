@@ -73,6 +73,12 @@
 //! runtime comes from an external package.
 
 use std::io;
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 use std::sync::Arc;
 
 use std::collections::BTreeMap;
@@ -110,6 +116,7 @@ use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat}
 /// the full rule, see the guide section
 /// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EmitContext<'a> {
     /// The top-level container (struct or enum) being emitted.
     pub container: &'a Container<'a>,
@@ -215,6 +222,7 @@ impl<'a> EmitContext<'a> {
 /// Kotlin plugin gets a `VariantInfo`. The Swift, TypeScript and C# emitters
 /// set [`EmitContext::variant`] to `None`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VariantInfo<'a> {
     /// The variant's own name (e.g. `"Ok"`, `"Err"`).
     pub name: &'a str,
@@ -559,12 +567,19 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// The returned strings are space-joined and written immediately before
     /// the variant name, with a trailing space separator.
     ///
+    /// The `ctx` parameter is the context of the variant. Its
+    /// [`variant`](EmitContext::variant) is always `Some`, and its
+    /// [`VariantInfo::name`] is the variant's name as the Rust enum declares
+    /// it, not the upper-case Kotlin constant. Its
+    /// [`container`](EmitContext::container) is the enum itself, so
+    /// [`EmitContext::variants`] gives all the variants of the enum.
+    ///
     /// # Examples
     ///
     /// ```text
     /// vec![r#"@SerialName("Variant1")"#.into()]
     /// ```
-    fn enum_variant_annotations(&self, _name: &str) -> Vec<String> {
+    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
         vec![]
     }
 
@@ -943,6 +958,7 @@ pub(crate) fn requalify_registry(
 ///
 /// Returned by [`EmitterPlugin::runtime_files`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RuntimeFile {
     /// Path relative to the installation root directory.
     ///
@@ -952,6 +968,17 @@ pub struct RuntimeFile {
 
     /// The raw file contents.
     pub contents: Vec<u8>,
+}
+
+impl RuntimeFile {
+    /// Create a runtime file at `relative_path` with `contents`.
+    #[must_use]
+    pub fn new(relative_path: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
+        Self {
+            relative_path: relative_path.into(),
+            contents: contents.into(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -965,6 +992,7 @@ pub struct RuntimeFile {
 /// generator, which prepends the module header (see
 /// [`companion_files`](EmitterPlugin::companion_files)).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CompanionFile {
     /// File name, including the extension — e.g. `"FfiBridge.swift"`.
     ///
@@ -998,6 +1026,23 @@ pub struct CompanionFile {
     pub contents: String,
 }
 
+impl CompanionFile {
+    /// Create a companion file called `file_name`, with the extra `imports`
+    /// and the body `contents`.
+    #[must_use]
+    pub fn new(
+        file_name: impl Into<String>,
+        imports: Vec<String>,
+        contents: impl Into<String>,
+    ) -> Self {
+        Self {
+            file_name: file_name.into(),
+            imports,
+            contents: contents.into(),
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Helpers for calling plugin lists
 // ---------------------------------------------------------------------------
@@ -1006,7 +1051,8 @@ pub struct CompanionFile {
 /// the results into a single `Vec`.
 ///
 /// Avoids repetitive `iter().flat_map().collect()` at every call site.
-pub fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
+#[cfg(any(feature = "typescript", feature = "csharp"))]
+pub(crate) fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
 where
     F: Fn(&dyn EmitterPlugin<L>) -> Vec<String>,
 {
@@ -1129,7 +1175,8 @@ pub(crate) fn join_header(header: &str, body: &str) -> String {
 }
 
 /// Check whether *any* plugin in the list returns `true` for a predicate.
-pub fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
+#[cfg(feature = "csharp")]
+pub(crate) fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
 where
     F: Fn(&dyn EmitterPlugin<L>) -> bool,
 {

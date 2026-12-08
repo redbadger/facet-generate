@@ -6,11 +6,9 @@
 //!
 //! # Submodules (in pipeline order)
 //!
-//! 1. **generator** — Top-level orchestrator. [`KotlinCodeGenerator`] implements
-//!    [`CodeGenerator`](crate::generation::CodeGenerator) to produce a complete Kotlin source file from a
-//!    registry. It resolves qualified type names against the configuration
-//!    (external packages, namespaces) and then delegates writing to the emitter
-//!    layer.
+//! 1. **generator** — Top-level orchestrator. [`KotlinCodeGenerator`] produces a complete Kotlin
+//!    source file from a registry. It resolves qualified type names against the configuration
+//!    (external packages, namespaces) and then delegates writing to the emitter layer.
 //!
 //! 2. **emitter** — AST-to-source rendering. Implements
 //!    [`Emitter<Kotlin>`](crate::generation::Emitter) for each AST node type
@@ -21,8 +19,7 @@
 //!    serialize/deserialize method generation. Feature helpers (`BigInt`, `ListOfT`,
 //!    etc.) are embedded as `include_bytes!` snippets and emitted as needed.
 //!
-//! 3. **installer** — Project scaffolding. [`Installer`] implements
-//!    [`SourceInstaller`](crate::generation::SourceInstaller) to write a
+//! 3. **installer** — Project scaffolding. [`Installer`] writes a
 //!    Kotlin project: it copies serde/bincode runtime sources, splits the
 //!    registry by namespace into per-module files, and generates a
 //!    `build.gradle.kts` manifest.

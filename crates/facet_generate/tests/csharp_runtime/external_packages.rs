@@ -251,13 +251,13 @@ impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
         ));
         self.0.requalify_format(config, &mut color);
         let rendered = csharp::render_type(&color, config);
-        vec![CompanionFile {
-            file_name: "ExternalEnumCompanion.cs".to_string(),
-            imports: vec![],
-            contents: format!(
+        vec![CompanionFile::new(
+            "ExternalEnumCompanion.cs",
+            vec![],
+            format!(
                 "public static class ExternalEnumCompanion {{ public static System.Type EnumType => typeof({rendered}); }}\n"
             ),
-        }]
+        )]
     }
 }
 

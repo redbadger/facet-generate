@@ -12,7 +12,7 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation, SourceInstaller,
+        CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
         json::JsonPlugin,
         plugin::EmitterPlugin,

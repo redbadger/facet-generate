@@ -1,8 +1,8 @@
 //! Top-level orchestrator for TypeScript code generation.
 //!
-//! [`TypeScriptCodeGenerator`] implements [`CodeGenerator`] and is the entry point for
-//! producing a single TypeScript source file from a [`Registry`]. It carries the
-//! configuration and the plugins, and delegates writing to the emitter layer.
+//! [`TypeScriptCodeGenerator`] is the entry point for producing a single
+//! TypeScript source file from a [`Registry`]. It carries the configuration and
+//! the plugins, and delegates writing to the emitter layer.
 
 use std::{
     io::{Result, Write},
@@ -12,7 +12,7 @@ use std::{
 use crate::{
     Registry,
     generation::{
-        CodeGenerator, CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter,
         indent::IndentedWriter,
         module::Module,
         naming::{check_identifiers, check_reserved_names},
@@ -25,8 +25,7 @@ use crate::{
 
 /// Main configuration object for TypeScript code generation.
 ///
-/// Wraps a [`CodeGeneratorConfig`] and implements [`CodeGenerator`] so it
-/// can be used by the installer pipeline.
+/// Wraps a [`CodeGeneratorConfig`]. The installer uses it for each module.
 pub struct TypeScriptCodeGenerator<'a> {
     /// Language-independent configuration.
     pub(crate) config: &'a CodeGeneratorConfig,
@@ -55,7 +54,11 @@ impl ModulePlan<'_> {
     }
 }
 
-impl<'a> CodeGenerator<'a> for TypeScriptCodeGenerator<'a> {
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
+impl<'a> crate::generation::CodeGenerator<'a> for TypeScriptCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
         TypeScriptCodeGenerator::new(config)
     }

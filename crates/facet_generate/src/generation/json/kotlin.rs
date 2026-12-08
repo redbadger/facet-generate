@@ -338,8 +338,11 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     ///
     /// This preserves the original Rust variant name as the serialized tag,
     /// while Kotlin's convention uppercases the entry identifier.
-    fn enum_variant_annotations(&self, name: &str) -> Vec<String> {
-        vec![format!("@SerialName({})", string_literal(name))]
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+        let Some(variant) = &ctx.variant else {
+            return vec![];
+        };
+        vec![format!("@SerialName({})", string_literal(variant.name))]
     }
 
     /// A `data class` or `data object` needs a body for its `JsonSerializer`.

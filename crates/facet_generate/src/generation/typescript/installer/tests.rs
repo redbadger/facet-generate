@@ -20,9 +20,8 @@ use facet::Facet;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation, SourceInstaller as _,
-        bincode::BincodePlugin, json::JsonPlugin, module::split, plugin::EmitterPlugin,
-        typescript::TypeScript,
+        CodeGeneratorConfig, ExternalPackage, PackageLocation, bincode::BincodePlugin,
+        json::JsonPlugin, module::split, plugin::EmitterPlugin, typescript::TypeScript,
     },
     reflect,
     reflection::format::QualifiedTypeName,

@@ -309,11 +309,11 @@ struct BytesHandlerPlugin;
 
 impl EmitterPlugin<Kotlin> for BytesHandlerPlugin {
     fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile {
-            file_name: "Handler.kt".to_string(),
-            imports: vec![],
-            contents: "import com.novi.serde.Bytes\n\nclass Handler(val data: Bytes)\n".to_string(),
-        }]
+        vec![CompanionFile::new(
+            "Handler.kt",
+            vec![],
+            "import com.novi.serde.Bytes\n\nclass Handler(val data: Bytes)\n",
+        )]
     }
 }
 

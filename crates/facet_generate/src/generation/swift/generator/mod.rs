@@ -1,7 +1,7 @@
 //! Top-level orchestrator for Swift code generation.
 //!
-//! [`SwiftCodeGenerator`] implements [`CodeGenerator`] and is the entry point for
-//! producing a single Swift source file from a [`Registry`].
+//! [`SwiftCodeGenerator`] is the entry point for producing a single Swift
+//! source file from a [`Registry`].
 
 use std::{
     collections::BTreeSet,
@@ -12,7 +12,7 @@ use std::{
 use crate::{
     Registry,
     generation::{
-        CodeGenerator, CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter,
         indent::IndentedWriter,
         module::Module,
         naming::{check_identifiers, check_reserved_names},
@@ -30,8 +30,7 @@ use crate::{
 
 /// Main configuration object for Swift code generation.
 ///
-/// Wraps a [`CodeGeneratorConfig`] and implements [`CodeGenerator`] so it can be
-/// used by the installer pipeline.
+/// Wraps a [`CodeGeneratorConfig`]. The installer uses it for each module.
 pub struct SwiftCodeGenerator<'a> {
     /// Language-independent configuration.
     pub(crate) config: &'a CodeGeneratorConfig,
@@ -70,7 +69,11 @@ impl ModulePlan<'_> {
     }
 }
 
-impl<'a> CodeGenerator<'a> for SwiftCodeGenerator<'a> {
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
+impl<'a> crate::generation::CodeGenerator<'a> for SwiftCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
         SwiftCodeGenerator::new(config)
     }

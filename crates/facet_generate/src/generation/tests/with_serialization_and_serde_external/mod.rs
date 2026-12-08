@@ -2,7 +2,7 @@ use facet::Facet;
 
 use crate::{
     generation::{
-        ExternalPackage, PackageLocation, SourceInstaller as _,
+        ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
         kotlin, module,
         swift::Installer,

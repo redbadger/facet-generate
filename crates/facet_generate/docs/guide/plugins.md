@@ -102,7 +102,7 @@ hooks for every language and leave the unused ones in place.
 
 ### The context a type hook receives
 
-The type and field hooks receive an [`EmitContext`](crate::generation::plugin::EmitContext):
+The type, field and variant hooks receive an [`EmitContext`](crate::generation::plugin::EmitContext):
 
 - `ctx.container` is the type being emitted: its registry name and its
   [`ContainerFormat`](crate::reflection::format::ContainerFormat).
@@ -113,9 +113,11 @@ The type and field hooks receive an [`EmitContext`](crate::generation::plugin::E
   normalised to a list (a newtype's single field is `value`, a tuple's are `field0`,
   `field1`, …), and `ctx.variants()` the variants when the type is an enum.
 - `ctx.variant` is `Some` inside an enum variant. Only the Kotlin emitter builds such a
-  context — for the `data class` or `data object` of each variant of a `sealed interface` —
-  and there `ctx.container` is a stand-in named after the variant, not the enum. In every
-  other language, and for every `after_type` call, `ctx.is_variant()` is `false`.
+  context. It builds one for the `data class` or `data object` of each variant of a
+  `sealed interface`, and there `ctx.container` is a stand-in named after the variant, not
+  the enum. It also builds one for each constant of an `enum class`, for
+  `enum_variant_annotations`, and there `ctx.container` is the enum. In every other language,
+  and for every `after_type` call, `ctx.is_variant()` is `false`.
 
 The writer the body hooks receive is a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite), already indented to the right level.
@@ -228,7 +230,9 @@ written above a field: in Kotlin, the properties of a `data class` (struct or va
 the properties of a `partial class`.
 [`enum_variant_annotations`](crate::generation::plugin::EmitterPlugin::enum_variant_annotations)
 is Kotlin only: annotations written on the same line as an `enum class` constant
-(`@SerialName("Variant1") VARIANT1`). It receives the variant's name, not a context.
+(`@SerialName("Variant1") VARIANT1`). It receives the context of the variant:
+`ctx.variant` is always `Some`, and its `name` is the variant's name in Rust, not the
+upper-case constant.
 
 ### Installation hooks
 
@@ -242,6 +246,7 @@ a path wins. The Swift, Kotlin and TypeScript installers skip them when the serd
 from an external package (an [`ExternalPackage`](crate::generation::ExternalPackage) for the
 `serde` namespace); the C# installer
 writes them whenever it has plugins ([#232](https://github.com/redbadger/facet-generate/issues/232)).
+Make one with [`RuntimeFile::new`](crate::generation::plugin::RuntimeFile::new).
 
 [`companion_files`](crate::generation::plugin::EmitterPlugin::companion_files) returns
 [`CompanionFile`](crate::generation::plugin::CompanionFile)s: whole source files that belong to
@@ -250,7 +255,8 @@ the module but sit beside its file. The generator puts the module's header in fr
 the module's directory. Swift, Kotlin and C# write them; a TypeScript module is a single file,
 so the TypeScript installer ignores the hook, and a TypeScript plugin writes extra declarations
 from `after_type` instead. Unlike runtime files, companion files are written even when the serde
-runtime is external.
+runtime is external. Make one with
+[`CompanionFile::new`](crate::generation::plugin::CompanionFile::new).
 
 In Kotlin, the `import` lines at the top of a companion file's contents also go into the header.
 The header writes each import without its trailing `;` and its `//` comment.

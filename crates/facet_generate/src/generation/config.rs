@@ -168,7 +168,7 @@ pub(crate) struct ExternalUnitVariants {
 /// installed alongside the generated code.
 ///
 /// Discovered automatically by [`CodeGeneratorConfig::update_from`] and
-/// consumed by [`SourceInstaller`] implementations.
+/// consumed by the installer of each language.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, Ord, PartialOrd, Serialize)]
 #[non_exhaustive]
 pub enum Feature {
@@ -255,35 +255,6 @@ impl std::error::Error for Invalid {}
 /// [`GenerationError::Invalid`].
 pub(crate) fn invalid(message: impl Into<String>) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidInput, Invalid(message.into()))
-}
-
-/// Writes generated source code and runtime support files to disk.
-///
-/// Each target language provides its own implementation. The installer is
-/// the first layer of the pipeline. It calls the
-/// [`CodeGenerator`](super::CodeGenerator), which produces the source text and
-/// calls the [`Emitter`](super::Emitter) to render each AST node. The installer
-/// places everything into the output directory and writes any runtime files
-/// declared by the active plugins.
-pub trait SourceInstaller {
-    /// Create a module exposing the container types contained in the registry.
-    ///
-    /// This method checks only the one module that it writes. It does not run the checks
-    /// that each installer's `generate` runs before it writes anything. Examples are the
-    /// checks that compare one module with another, the checks of the installer's settings
-    /// (such as the Kotlin `version`), and the check for a cycle between Swift targets. So
-    /// this method can write a module, and a later call can then fail. To check all of the
-    /// registry before anything is written, use the installer's `generate`.
-    fn install_module(
-        &mut self,
-        config: &CodeGeneratorConfig,
-        registry: &Registry,
-    ) -> std::result::Result<(), GenerationError>;
-
-    /// Install a package manifest.
-    fn install_manifest(&self, _module_name: &str) -> std::result::Result<(), GenerationError> {
-        Ok(())
-    }
 }
 
 impl CodeGeneratorConfig {
