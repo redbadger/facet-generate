@@ -5,7 +5,6 @@ use facet::Facet;
 #[derive(Facet)]
 struct UnitStruct;
 
-// TODO: enable swift
 crate::test! {
-    UnitStruct for kotlin, typescript
+    UnitStruct for kotlin, swift, typescript, csharp
 }

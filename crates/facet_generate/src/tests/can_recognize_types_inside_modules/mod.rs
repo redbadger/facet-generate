@@ -39,7 +39,6 @@ pub struct OutsideOfModules {
     field: u32,
 }
 
-// TODO: enable swift
 crate::test! {
-    A, AB, ABC, OutsideOfModules for kotlin, typescript
+    A, AB, ABC, OutsideOfModules for kotlin, swift, typescript, csharp
 }

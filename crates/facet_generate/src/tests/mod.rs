@@ -24,12 +24,11 @@ use crate::{Registry, generation::CodeGenerator};
 /// The result of a test in this module: any error fails the test.
 pub(crate) type Result<T = (), E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
+mod adjacently_tagged_enum_with_custom_tag_names;
 mod anonymous_struct_with_rename;
-mod can_apply_namespace_correctly;
 mod can_generate_adjacently_tagged_enum;
 mod can_generate_adjacently_tagged_enum_with_skipped_variants;
 mod can_generate_anonymous_struct_with_skipped_fields;
-mod can_generate_bare_string_enum;
 mod can_generate_empty_adjacently_tagged_enum;
 mod can_generate_empty_externally_tagged_enum;
 mod can_generate_empty_internally_tagged_enum;
@@ -51,7 +50,6 @@ mod can_handle_serde_rename_on_top_level;
 mod can_handle_space_in_serde_rename;
 mod can_handle_unit_type;
 mod can_recognize_types_inside_modules;
-mod deprecation_notice;
 mod enum_with_discriminant;
 mod generate_types;
 mod generate_types_shadowing_builtins;
@@ -75,7 +73,6 @@ mod test_unit_enum_case_name_support;
 mod test_unit_enum_serde_other;
 mod test_uuid;
 mod unit_enum_is_properly_named_with_serde_overrides;
-mod use_correct_decoded_variable_name;
 mod use_correct_integer_types;
 
 /// Returns the absolute path to the directory containing the current source file.

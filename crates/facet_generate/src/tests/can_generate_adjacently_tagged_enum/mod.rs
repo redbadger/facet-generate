@@ -42,5 +42,5 @@ pub enum AdvancedColors2 {
 }
 
 crate::test! {
-    ExplicitlyNamedStruct, AdvancedColors, AdvancedColors2 for typescript
+    ExplicitlyNamedStruct, AdvancedColors, AdvancedColors2 for kotlin, swift, typescript, csharp
 }

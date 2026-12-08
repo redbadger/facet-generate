@@ -21,8 +21,6 @@ pub enum AdvancedColors {
     DictionaryReallyCoolType(HashMap<String, ItemDetailsFieldValue>),
 }
 
-// TODO: wire up test! macro for swift, typescript (and kotlin)
-// Existing expect files assume JSON encoding but test! uses no encoding.
-// crate::test! {
-//     ItemDetailsFieldValue, AdvancedColors for kotlin, swift, typescript
-// }
+crate::test! {
+    ItemDetailsFieldValue, AdvancedColors for kotlin, swift, typescript, csharp
+}

@@ -14,7 +14,6 @@ pub struct Person {
     pub location: Location,
 }
 
-// TODO: enable swift
 crate::test! {
-    Person for kotlin, typescript
+    Person for kotlin, swift, typescript, csharp
 }
