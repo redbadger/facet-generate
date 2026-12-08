@@ -7,11 +7,7 @@
 //! and compares the output against checked-in expect files (`output.kt`,
 //! `output.swift`, …) sitting next to the `mod.rs`.
 //!
-//! Every test should support **all** languages. A few test cases exercise
-//! language-specific features — for example `#[facet(swift = "Equatable")]` or
-//! `#[facet(kotlin = "Parcelable")]` — and naturally only produce output for
-//! that language. The `facet` attribute accepts any identifier, so the same
-//! mechanism works for all targets (e.g. `#[facet(csharp = "…")]`).
+//! Every test should support **all** languages.
 //!
 //! Expect files are managed by the [`expect_test`](https://docs.rs/expect_test)
 //! crate — running tests with `UPDATE_EXPECT=1` regenerates them.
@@ -28,7 +24,6 @@ use crate::{Registry, generation::CodeGenerator};
 /// The result of a test in this module: any error fails the test.
 pub(crate) type Result<T = (), E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
 
-mod adjacently_tagged_enum_decorator;
 mod anonymous_struct_with_rename;
 mod can_apply_namespace_correctly;
 mod can_generate_adjacently_tagged_enum;
@@ -42,7 +37,6 @@ mod can_generate_externally_tagged_enum;
 // TODO: ignored for now — lifetime issue with generic enum + Facet 0.44.1
 // mod can_generate_generic_adjacently_tagged_enum;
 mod can_generate_generic_struct;
-mod can_generate_generic_type_alias;
 mod can_generate_internally_tagged_enum;
 mod can_generate_simple_struct_with_a_comment;
 mod can_generate_slice_of_user_type;
@@ -56,7 +50,6 @@ mod can_handle_serde_rename_all;
 mod can_handle_serde_rename_on_top_level;
 mod can_handle_space_in_serde_rename;
 mod can_handle_unit_type;
-mod can_override_types;
 mod can_recognize_types_inside_modules;
 mod deprecation_notice;
 mod enum_with_discriminant;
@@ -66,35 +59,21 @@ mod generate_types_with_keywords;
 mod generates_empty_structs_and_initializers;
 mod kebab_case_rename;
 mod orders_types;
-mod parcelize_decorator;
-mod property_wrapper;
 mod recursive_adjacently_tagged_enum_decorator;
 mod resolves_qualified_type;
 mod smart_pointers;
-mod struct_decorator;
 mod test_adjacently_tagged_enum_case_name_support;
-mod test_default_decorators;
 mod test_default_generic_constraints;
 mod test_generate_char;
 mod test_internally_tagged_enum_case_name_support;
-mod test_keypath_mutable_atomic_enum_field;
-mod test_keypath_mutable_enum;
-mod test_keypath_mutable_nested_optional;
-mod test_keypath_mutable_nested_type;
-mod test_keypath_mutable_optional;
-mod test_keypath_mutable_simple;
-mod test_only_attribute;
 mod test_optional_type_alias;
-mod test_preamble;
 mod test_serde_default_struct;
 mod test_serde_iso8601;
 mod test_serde_url;
-mod test_skip_by_language;
 mod test_type_alias;
 mod test_unit_enum_case_name_support;
 mod test_unit_enum_serde_other;
 mod test_uuid;
-mod unit_enum_decorator;
 mod unit_enum_is_properly_named_with_serde_overrides;
 mod use_correct_decoded_variable_name;
 mod use_correct_integer_types;
