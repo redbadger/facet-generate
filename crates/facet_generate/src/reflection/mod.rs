@@ -40,9 +40,9 @@ use std::{
 };
 
 use facet::{
-    ArrayDef, ConstTypeId, DeclId, Def, EnumType, Facet, Field, FieldFlags, NumericType,
-    PointerDef, PointerType, PrimitiveType, Shape, StructKind, StructType, TextualType, Type,
-    UserType, Variant,
+    ArrayDef, ConstTypeId, DeclId, Def, EnumType, Facet, Field, FieldFlags, KnownPointer,
+    NumericType, PointerDef, PointerType, PrimitiveType, Shape, StructKind, StructType,
+    TextualType, Type, UserType, Variant,
 };
 use regex::Regex;
 
@@ -1529,6 +1529,16 @@ fn reference_format(
             Format::Seq(Box::new(reference_format(slice_def.t(), wrapper, name_of)?))
         }
         Def::Pointer(pointer_def) => {
+            // serde writes a `Weak<T>` as `Option<T>`, not as `T` (#414).
+            if matches!(
+                pointer_def.known,
+                Some(KnownPointer::RcWeak | KnownPointer::ArcWeak)
+            ) {
+                return Err(ReferenceError::Unsupported {
+                    type_name: shape.to_string(),
+                    message: "Weak pointer is not supported".to_string(),
+                });
+            }
             // Handle Pointer (Box, Arc, etc.) by recursively processing the inner type
             if let Some(inner_shape) = pointer_def.pointee {
                 reference_format(inner_shape, wrapper, name_of)?

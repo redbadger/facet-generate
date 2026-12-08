@@ -368,7 +368,8 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   `Result`, `url::Url`, `chrono::NaiveDate`, `chrono::NaiveDateTime`,
   `chrono::DateTime<FixedOffset>`, `std::time::Duration`, `std::path::PathBuf` and
   `std::net::IpAddr`: the only opaque scalar types supported are `String`, `uuid::Uuid` and
-  `chrono::DateTime<Utc>`. Mark the field `#[facet(skip)]` to leave it out:
+  `chrono::DateTime<Utc>`. It also includes `std::rc::Weak<T>` and `std::sync::Weak<T>`, because
+  serde writes a `Weak<T>` as an `Option<T>`, not as a `T`. Mark the field `#[facet(skip)]` to leave it out:
   `` field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because `Duration` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change its type ``.
 - An opaque field that is not skipped, in a struct or in a variant
   ([`OpaqueFieldNotSkipped`](crate::error::Error::OpaqueFieldNotSkipped)). serde writes the field,

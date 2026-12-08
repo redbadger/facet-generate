@@ -1,11 +1,7 @@
 #![expect(clippy::box_collection)]
 #![expect(unused)]
 
-use std::{
-    borrow::Cow,
-    rc::{self, Rc},
-    sync::{self, Arc},
-};
+use std::{borrow::Cow, rc::Rc, sync::Arc};
 
 use facet::Facet;
 
@@ -23,8 +19,7 @@ pub enum BoxyColors {
 #[derive(Facet)]
 #[facet(tag = "type", content = "content")]
 pub struct ArcyColors {
-    pub red: rc::Weak<u8>,
-    pub blue: sync::Weak<String>,
+    pub blue: Arc<String>,
     pub green: Arc<Vec<String>>,
 }
 
@@ -40,7 +35,6 @@ pub struct ArcyColors {
 #[derive(Facet)]
 #[facet(tag = "type", content = "content")]
 pub struct RcyColors {
-    pub red: rc::Weak<String>,
     pub blue: Rc<Vec<String>>,
     pub green: Rc<String>,
 }
@@ -67,8 +61,6 @@ pub struct CowyColors<'a> {
     pub lifetime: Cow<'a, str>,
 }
 
-// FAULT: all languages: #414 `ArcyColors` and `RcyColors` are left out. `rc::Weak<T>` and
-// `sync::Weak<T>` generate `T`, but serde writes a `Weak<T>` as `Option<T>`.
 crate::test! {
-    BoxyColors, CowyColors for kotlin, swift, typescript, csharp
+    BoxyColors, ArcyColors, RcyColors, CowyColors for kotlin, swift, typescript, csharp
 }

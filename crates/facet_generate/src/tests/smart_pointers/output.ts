@@ -1,4 +1,11 @@
+type Seq<T> = T[];
 type str = string;
+
+/** This is a comment. */
+export class ArcyColors {
+    constructor (public blue: str, public green: Seq<str>) {
+    }
+}
 
 /** This is a comment. */
 export type BoxyColors =
@@ -23,5 +30,11 @@ export function matchBoxyColors<R>(value: BoxyColors, cases: {
 /** This is a comment. */
 export class CowyColors {
     constructor (public lifetime: str) {
+    }
+}
+
+/** This is a comment. */
+export class RcyColors {
+    constructor (public blue: Seq<str>, public green: str) {
     }
 }

@@ -932,7 +932,6 @@ fn an_unsupported_field_error_message() {
 /// `Box<T>`, an `Rc<T>` or an `Arc<T>` is. `format_of` has no field to name, so it gives
 /// `ReflectionError`.
 #[test]
-#[ignore = "#414"]
 fn a_weak_field_is_an_error() {
     #[derive(Facet)]
     pub struct Leaf {
@@ -1000,7 +999,6 @@ fn a_weak_field_is_an_error() {
 
 /// The error for a `Weak` field says what to do about it (#414).
 #[test]
-#[ignore = "#414"]
 fn a_weak_field_error_message() {
     #[derive(Facet)]
     pub struct Leaf {
