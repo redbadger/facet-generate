@@ -66,3 +66,9 @@ pub struct RcyColors {
 pub struct CowyColors<'a> {
     pub lifetime: Cow<'a, str>,
 }
+
+// FAULT: all languages: #414 `ArcyColors` and `RcyColors` are left out. `rc::Weak<T>` and
+// `sync::Weak<T>` generate `T`, but serde writes a `Weak<T>` as `Option<T>`.
+crate::test! {
+    BoxyColors, CowyColors for kotlin, swift, typescript, csharp
+}

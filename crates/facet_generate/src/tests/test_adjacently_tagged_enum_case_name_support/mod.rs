@@ -16,3 +16,7 @@ pub enum AdvancedColors {
     #[facet(rename = "reallyCoolType")]
     ReallyCoolType(ItemDetailsFieldValue),
 }
+
+crate::test! {
+    AdvancedColors for kotlin, swift, typescript, csharp
+}

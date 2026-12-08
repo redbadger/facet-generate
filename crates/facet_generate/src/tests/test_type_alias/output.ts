@@ -1,6 +1,11 @@
-export type Bar = string;
+type str = string;
 
-export interface Foo {
-    bar: Bar;
+export class Bar {
+    constructor (public value: str) {
+    }
 }
 
+export class Foo {
+    constructor (public bar: Bar) {
+    }
+}

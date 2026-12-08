@@ -32,3 +32,7 @@ pub enum AnonymousStructWithRename {
         something_else: bool,
     },
 }
+
+crate::test! {
+    AnonymousStructWithRename for kotlin, swift, typescript, csharp
+}

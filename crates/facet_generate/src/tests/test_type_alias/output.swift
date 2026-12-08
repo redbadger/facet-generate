@@ -1,11 +1,16 @@
-import Foundation
 
-typealias Bar = String
+public struct Bar {
+    public var value: String
 
-struct Foo: Codable {
-    var bar: Bar
+    public init(value: String) {
+        self.value = value
+    }
+}
 
-    init(bar: Bar) {
+public struct Foo {
+    public var bar: Bar
+
+    public init(bar: Bar) {
         self.bar = bar
     }
 }

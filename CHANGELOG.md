@@ -88,6 +88,7 @@ All notable changes to this project will be documented in this file.
 ### ⚙️ Miscellaneous Tasks
 
 - **`facet_generate` no longer depends on `indent`.** A short function in the crate now indents the lines of the Swift and C# manifests. The output does not change. `heck` is now an optional dependency, and each language feature turns it on. `typescript` no longer turns on `indoc`, because TypeScript does not use it. So a build with no language feature, or with only `kotlin` or `typescript`, has no unused dependency [#313](https://github.com/redbadger/facet-generate/issues/313)
+- **The fixtures in `src/tests` that came from typeshare now run for all four languages, or are gone.** A new test fails if a fixture does not run, or if it leaves out a language and no `FAULT` comment gives the reason [#227](https://github.com/redbadger/facet-generate/issues/227)
 
 ## [facet-generate-attrs 0.19.0] - unreleased
 

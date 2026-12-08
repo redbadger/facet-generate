@@ -33,3 +33,7 @@ pub enum AdjacentlyTaggedEnum {
         variant_field: bool,
     },
 }
+
+crate::test! {
+    ExternallyTaggedEnum, InternallyTaggedEnum, AdjacentlyTaggedEnum for kotlin, swift, typescript, csharp
+}

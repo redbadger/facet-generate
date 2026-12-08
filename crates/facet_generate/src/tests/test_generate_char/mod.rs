@@ -4,3 +4,7 @@ use facet::Facet;
 struct MyType {
     field: char,
 }
+
+crate::test! {
+    MyType for kotlin, swift, typescript, csharp
+}

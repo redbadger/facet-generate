@@ -1,7 +1,9 @@
 #![expect(unused)]
-#![expect(clippy::struct_field_names)]
 
 use facet::Facet;
+
+// A registry holds one instantiation of each generic type, so each generic
+// type here is used with one set of type parameters.
 
 #[derive(Facet)]
 pub struct GenericStruct<A, B> {
@@ -14,14 +16,15 @@ pub struct GenericStruct<A, B> {
 #[repr(C)]
 pub enum EnumUsingGenericStruct {
     VariantA(GenericStruct<String, f32>),
-    VariantB(GenericStruct<&'static str, i32>),
-    VariantC(GenericStruct<&'static str, bool>),
-    VariantD(GenericStructUsingGenericStruct<()>),
+    VariantB(GenericStructUsingGenericStruct<f32>),
 }
 
 #[derive(Facet)]
 pub struct GenericStructUsingGenericStruct<T> {
     struct_field: GenericStruct<String, T>,
-    second_struct_field: GenericStruct<T, String>,
-    third_struct_field: GenericStruct<T, Vec<T>>,
+    second_struct_field: Vec<T>,
+}
+
+crate::test! {
+    EnumUsingGenericStruct for kotlin, swift, typescript, csharp
 }
