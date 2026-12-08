@@ -271,6 +271,57 @@ public static partial class FacetJson
     public static T ReadKey<T>(JsonConverter<T> converter, ref Utf8JsonReader reader, JsonSerializerOptions options) =>
         converter.ReadAsPropertyName(ref reader, typeof(T), options);
 
+    /// <summary>
+    /// Writes <paramref name="value"/> as a map key with <paramref name="converter"/>.
+    /// Rust cannot write a <c>None</c> map key, so a <c>null</c> value throws.
+    /// </summary>
+    public static void WriteKey<T>(JsonConverter<T> converter, Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            throw KeyMustBeAString();
+        }
+        converter.WriteAsPropertyName(writer, value, options);
+    }
+
+    /// <summary>The error of <c>serde_json</c> for a map key that is <c>None</c>.</summary>
+    internal static JsonException KeyMustBeAString() => new("key must be a string");
+
+    /// <summary>
+    /// The number of options that the map key at the reader has open on this
+    /// thread. A key is never <c>None</c>, so an option key always reads its
+    /// inner key. If the inner key holds the same option again, such as
+    /// <c>struct List(Option&lt;Box&lt;List&gt;&gt;)</c>, the read does not stop.
+    /// </summary>
+    [ThreadStatic]
+    private static int keyDepth;
+
+    /// <summary>
+    /// The map key at the reader, read with <paramref name="inner"/> inside an
+    /// option. Past the maximum depth of <paramref name="options"/> (64 by
+    /// default), this throws a <see cref="JsonException"/>, because the key
+    /// type can only recurse. Without this limit, the read would overflow the
+    /// stack, which stops the process.
+    /// </summary>
+    internal static T ReadOptionKey<T>(JsonConverter<T> inner, ref Utf8JsonReader reader, JsonSerializerOptions options)
+    {
+        var limit = options.MaxDepth == 0 ? 64 : options.MaxDepth;
+        if (keyDepth >= limit)
+        {
+            throw new JsonException(
+                $"A map key of {typeof(T)} holds more than {limit} options: the key type can only recurse");
+        }
+        keyDepth++;
+        try
+        {
+            return inner.ReadAsPropertyName(ref reader, typeof(T), options);
+        }
+        finally
+        {
+            keyDepth--;
+        }
+    }
+
     /// <summary>Writes the field <paramref name="name"/> of an object.</summary>
     public static void WriteField<T>(
         Utf8JsonWriter writer, string name, JsonConverter<T> converter, T value, JsonSerializerOptions options)
@@ -847,6 +898,12 @@ public static partial class FacetJson
                 writer.WriteNullValue();
             }
         }
+
+        public override T? ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            FacetJson.ReadOptionKey(inner, ref reader, options);
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, T? value, JsonSerializerOptions options) =>
+            inner.WriteAsPropertyName(writer, value ?? throw FacetJson.KeyMustBeAString(), options);
     }
 
     private sealed class OptionRefConverter<T>(JsonConverter<T> inner) : JsonConverter<T?> where T : class
@@ -867,6 +924,12 @@ public static partial class FacetJson
                 inner.Write(writer, value, options);
             }
         }
+
+        public override T? ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            FacetJson.ReadOptionKey(inner, ref reader, options);
+
+        public override void WriteAsPropertyName(Utf8JsonWriter writer, T? value, JsonSerializerOptions options) =>
+            inner.WriteAsPropertyName(writer, value ?? throw FacetJson.KeyMustBeAString(), options);
     }
 
     private abstract class SequenceConverter<C, T>(JsonConverter<T> element) : JsonConverter<C>

@@ -110,7 +110,7 @@ fn newtype_struct() {
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, NewType value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value, options);
+            FacetJson.WriteKey(_0, writer, value.Value, options);
         }
     }
     ");
@@ -675,7 +675,7 @@ fn struct_with_fields_of_user_types() {
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Inner2 value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value, options);
+            FacetJson.WriteKey(_0, writer, value.Value, options);
         }
     }
 
@@ -4582,7 +4582,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Value value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value_, options);
+            FacetJson.WriteKey(_0, writer, value.Value_, options);
         }
     }
     "#);

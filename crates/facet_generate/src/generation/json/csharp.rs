@@ -546,7 +546,9 @@ impl<'a> Converter<'a> {
     }
 
     /// Rust writes a newtype struct as the value it wraps, and a newtype of a
-    /// map key as that key.
+    /// map key as that key. The key goes through `FacetJson.WriteKey`, which
+    /// throws for a `null` key, as Rust does for a `None` key. Thus a newtype
+    /// over an `Option` can be a map key (redbadger/facet-generate#399).
     fn write_newtype_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
         let json = self.facet_json();
         let ty = &self.type_name;
@@ -570,7 +572,7 @@ impl<'a> Converter<'a> {
         })?;
         writeln!(w)?;
         Self::method(w, &self.write_signature("WriteAsPropertyName"), |w| {
-            writeln!(w, "_0.WriteAsPropertyName(writer, value.{value}, options);")
+            writeln!(w, "{json}.WriteKey(_0, writer, value.{value}, options);")
         })
     }
 

@@ -39,6 +39,11 @@ fn make_executable(dir: &std::path::Path, package_name: &str) {
 }
 
 /// Runs the project in `dir`, and returns what it printed.
+///
+/// The build makes each nullable warning of the compiler an error, as
+/// `dotnet_build_with` in `csharp_generation.rs` does, for the generated code
+/// and for the test program. It does not make all warnings errors, because
+/// the `NuGet` audit gives warnings that change with the date.
 fn dotnet_run(dir: &std::path::Path) -> String {
     const TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -48,6 +53,7 @@ fn dotnet_run(dir: &std::path::Path) -> String {
     let mut child = Command::new("dotnet")
         .arg("run")
         .args(["-nodeReuse:false", "-p:UseSharedCompilation=false"])
+        .arg("-p:WarningsAsErrors=nullable")
         .current_dir(dir)
         .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
         .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
@@ -231,12 +237,12 @@ for (int i = 0; i < inputs.Length; i++)
             Assert(value.Group.HasValue && value.Group.Value == ContactGroup.Align, "Align group should roundtrip");
             Assert(value.Groups.Count == 2, "Align sample should have two groups");
             Assert(value.Groups[0] is null, "first nested group should remain null");
-            Assert(value.Groups[1].HasValue && value.Groups[1].Value == ContactGroup.Align, "nested Align should roundtrip");
+            Assert(value.Groups[1] == ContactGroup.Align, "nested Align should roundtrip");
             break;
         case 2:
             Assert(value.Group.HasValue && value.Group.Value == ContactGroup.Partner, "Partner group should roundtrip");
             Assert(value.Groups.Count == 2, "Partner sample should have two groups");
-            Assert(value.Groups[0].HasValue && value.Groups[0].Value == ContactGroup.Partner, "nested Partner should roundtrip");
+            Assert(value.Groups[0] == ContactGroup.Partner, "nested Partner should roundtrip");
             Assert(value.Groups[1] is null, "last nested group should remain null");
             break;
     }}
@@ -2798,6 +2804,127 @@ Console.WriteLine("JSON:" + expected.JsonSerialize());
         let value: Holder = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+}
+
+/// A newtype over an `Option` can be a map key (#399). `serde_json` writes a
+/// `Some` key as the key that it holds and rejects a `None` key. It reads each
+/// key as `Some`, also `""` and `"null"`. The generated C# does the same.
+///
+/// A key type that holds itself through an option, such as
+/// `SimpleList(Option<Box<SimpleList>>)`, can only recurse. `serde_json`
+/// cannot write such a key, and it overflows the stack when it reads one. C#
+/// throws a `JsonException` for the read, so that part of the test does not
+/// compare with Rust.
+#[test]
+#[allow(clippy::unsafe_derive_deserialize)]
+fn test_csharp_json_runtime_on_newtypes_over_options_as_map_keys() {
+    use std::collections::BTreeMap;
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Name(Option<String>);
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Id(Option<u32>);
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct SimpleList(Option<Box<SimpleList>>);
+
+    #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
+    #[allow(clippy::struct_field_names)]
+    struct Keys {
+        by_name: BTreeMap<Name, u8>,
+        by_id: BTreeMap<Id, u8>,
+        by_list: BTreeMap<SimpleList, u8>,
+    }
+
+    let sample = Keys {
+        by_name: BTreeMap::from([
+            (Name(Some(String::new())), 1),
+            (Name(Some("a".to_string())), 2),
+            (Name(Some("null".to_string())), 3),
+        ]),
+        by_id: BTreeMap::from([(Id(Some(7)), 4)]),
+        by_list: BTreeMap::new(),
+    };
+    assert!(serde_json::to_string(&BTreeMap::from([(Name(None), 1)])).is_err());
+    assert!(serde_json::to_string(&BTreeMap::from([(SimpleList(None), 1)])).is_err());
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    csharp::Installer::new("Example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&reflect!(Keys).unwrap())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample).unwrap();
+
+    let outputs = run_csharp_json_program(
+        &dir,
+        "Example",
+        r#"using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text.Json;
+using Example;
+
+static void Throws(string expected, Action action)
+{
+    try
+    {
+        action();
+    }
+    catch (JsonException e) when (e.Message.Contains(expected))
+    {
+        return;
+    }
+    throw new Exception($"Expected a JsonException with `{expected}`");
+}
+
+static Keys Empty() => new Keys { ByName = new(), ById = new(), ByList = new() };
+
+var input = File.ReadAllText("input.json");
+var value = Keys.JsonDeserialize(input);
+var expected = new Keys
+{
+    ByName = new Dictionary<Name, byte>
+    {
+        [new Name { Value = "" }] = 1,
+        [new Name { Value = "a" }] = 2,
+        [new Name { Value = "null" }] = 3,
+    },
+    ById = new Dictionary<Id, byte> { [new Id { Value = 7 }] = 4 },
+    ByList = new Dictionary<SimpleList, byte>(),
+};
+
+var noName = Empty();
+noName.ByName[new Name { Value = null }] = 1;
+Throws("key must be a string", () => noName.JsonSerialize());
+var noId = Empty();
+noId.ById[new Id { Value = null }] = 1;
+Throws("key must be a string", () => noId.JsonSerialize());
+var list = Empty();
+list.ByList[new SimpleList { Value = new SimpleList { Value = null } }] = 1;
+Throws("key must be a string", () => list.JsonSerialize());
+var listJson = "{\"by_name\":{},\"by_id\":{},\"by_list\":{\"a\":1}}";
+Throws("can only recurse", () => Keys.JsonDeserialize(listJson));
+Throws("can only recurse", () => Keys.JsonDeserialize(listJson));
+
+Console.WriteLine("JSON:" + value.JsonSerialize());
+Console.WriteLine("JSON:" + expected.JsonSerialize());
+Console.WriteLine("JSON:" + Keys.JsonDeserialize(input).JsonSerialize());
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 3, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Keys = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read C#'s JSON: {e}\n{output}"));
+        assert_eq!(value, sample, "{output}");
         let actual: serde_json::Value = serde_json::from_str(output).unwrap();
         assert_eq!(actual, expected, "{output}");
     }

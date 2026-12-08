@@ -22,11 +22,13 @@ fn dotnet_build(dir: &TempDir) {
 
 /// Builds the project in `dir`, passing `args` to `dotnet build`.
 ///
-/// The build makes CS8618 an error, so a class property that is not
-/// optional must be `required` (#386). The build does not make all warnings
+/// The build makes each nullable warning of the compiler an error. Thus a
+/// class property that is not optional must be `required` (CS8618, #386), and
+/// a converter must not give a value that can be `null` to a parameter that
+/// does not allow `null` (CS8604, #399). The build does not make all warnings
 /// errors, because the `NuGet` audit and the SDK analyzers give warnings that
-/// change with the date and with the SDK. `MSBuild` merges this switch with a
-/// `-warnaserror:` switch in `args`.
+/// change with the date and with the SDK. A `-warnaserror:` switch in `args`
+/// adds to this property.
 fn dotnet_build_with(dir: impl AsRef<Path>, args: &[&str]) {
     // Turn off MSBuild node reuse and the shared compiler server, so that
     // `dotnet` leaves no processes behind after the test. Leftover processes
@@ -34,7 +36,7 @@ fn dotnet_build_with(dir: impl AsRef<Path>, args: &[&str]) {
     let status = Command::new("dotnet")
         .arg("build")
         .args(["-nodeReuse:false", "-p:UseSharedCompilation=false"])
-        .arg("-warnaserror:CS8618")
+        .arg("-p:WarningsAsErrors=nullable")
         .args(args)
         .current_dir(dir)
         .env("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "1")
