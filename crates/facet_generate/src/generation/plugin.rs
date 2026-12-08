@@ -136,6 +136,9 @@ pub struct EmitContext<'a> {
     /// When the current emission site is a variant inside an enum /
     /// sealed interface, this carries the variant-specific details.
     /// `None` for top-level types.
+    ///
+    /// In a variant context, [`container`](Self::container) is the enum that
+    /// owns the variant.
     pub variant: Option<VariantInfo<'a>>,
 
     /// The members of the structs that the Swift emitter writes with
@@ -222,10 +225,12 @@ impl<'a> EmitContext<'a> {
         self.variant.is_some()
     }
 
-    /// Convenience: the simple name of the entity being emitted.
+    /// Convenience: the simple name of the entity being emitted, in registry
+    /// spelling.
     ///
-    /// For top-level types this is the container name; for variants it is the
-    /// variant name.
+    /// For a top-level type, this is the name of the container. For a
+    /// variant, it is [`VariantInfo::name`]. For the name that the Kotlin
+    /// declaration of a variant has, read [`VariantInfo::identifier`].
     #[must_use]
     pub fn name(&self) -> &str {
         match &self.variant {
@@ -238,9 +243,9 @@ impl<'a> EmitContext<'a> {
     /// index, or `None` when the container is not an enum. The keys can have
     /// gaps where a variant is skipped.
     ///
-    /// This is the container's variants even inside a variant context — a
-    /// plugin that needs the *current* variant should read
-    /// [`variant`](Self::variant) instead.
+    /// In a variant context, the container is the enum, so this gives all
+    /// the variants of the enum. For the current variant, read
+    /// [`variant`](Self::variant).
     #[must_use]
     pub const fn variants(&self) -> Option<&BTreeMap<u32, Named<VariantFormat>>> {
         match self.container.format {
@@ -277,8 +282,21 @@ impl<'a> EmitContext<'a> {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct VariantInfo<'a> {
-    /// The variant's own name (e.g. `"Ok"`, `"Err"`).
+    /// The variant's name in registry spelling (e.g. `"Ok"`, `"Err"`): the
+    /// name that the Rust enum declares, or its `rename`. This is also the
+    /// name that serde writes for the variant.
     pub name: &'a str,
+
+    /// The name that the Kotlin declaration of the variant has.
+    ///
+    /// For a constant of an `enum class`, it is the upper-case constant, for
+    /// example `VARIANT1` (see
+    /// [`enum_constant_name`](super::kotlin::enum_constant_name)). For a
+    /// class of a `sealed interface`, it is the class name, with each
+    /// character that an identifier cannot hold replaced and a hard keyword
+    /// in backticks, for example `` `in` `` (see
+    /// [`variant_class_name`](super::kotlin::variant_class_name)).
+    pub identifier: &'a str,
 
     /// The variant index that the generated code writes: the position of the
     /// variant among the variants that are not skipped. This is the index that
@@ -302,6 +320,7 @@ pub struct VariantInfo<'a> {
     pub fields: &'a [Named<Format>],
 
     /// The name of the parent sealed interface / enum that owns this variant.
+    /// It is the name of [`EmitContext::container`].
     pub parent_name: &'a str,
 }
 

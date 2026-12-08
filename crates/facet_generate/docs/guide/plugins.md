@@ -109,19 +109,24 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
 - `ctx.config` is the module's
   [`CodeGeneratorConfig`](crate::generation::CodeGeneratorConfig), with everything derived from
   the module's registry.
-- `ctx.name()` is the name of the type (or variant) being emitted, `ctx.fields()` its fields
-  normalised to a list (a newtype's single field is `value`, a tuple's are `field0`,
-  `field1`, …), and `ctx.variants()` the variants when the type is an enum.
+- `ctx.name()` is the name of the type (or variant) being emitted, in registry spelling.
+  `ctx.fields()` is its fields normalised to a list (a newtype's single field is `value`, a
+  tuple's are `field0`, `field1`, …). `ctx.variants()` is the variants when the type is an
+  enum, and in a variant context it is all the variants of the enum.
 - `ctx.is_indirect(member)` tells whether the Swift emitter writes a member of the struct with
   `@Indirect`. Give the member name as `ctx.fields()` does. The `Indirect` wrapper is not
   `Codable`, so a plugin that adds `Codable` must write the coding of such a struct itself.
   In the other languages, and in a variant context, the result is always `false`.
 - `ctx.variant` is `Some` inside an enum variant. Only the Kotlin emitter builds such a
   context. It builds one for the `data class` or `data object` of each variant of a
-  `sealed interface`, and there `ctx.container` is a stand-in named after the variant, not
-  the enum. It also builds one for each constant of an `enum class`, for
-  `enum_variant_annotations`, and there `ctx.container` is the enum. In every other language,
-  and for every `after_type` call, `ctx.is_variant()` is `false`.
+  `sealed interface`. It also builds one for each constant of an `enum class`, for
+  `enum_variant_annotations`. In both, `ctx.container` is the enum. So a hook that reads
+  `ctx.container.format` must check `ctx.is_variant()` first. In every other language, and
+  for every `after_type` call, `ctx.is_variant()` is `false`.
+- In a variant context, `ctx.variant.name` (and `ctx.name()`) is the variant's name in
+  registry spelling, which is also its wire name. `ctx.variant.identifier` is the name of
+  the Kotlin declaration: the constant, such as `VARIANT1`, or the class, such as `` `in` ``.
+  Use the identifier where the code names the class or the constant.
 
 The writer the body hooks receive is a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite), already indented to the right level.
