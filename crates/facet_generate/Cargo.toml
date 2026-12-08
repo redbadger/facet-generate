@@ -9,6 +9,9 @@ keywords.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 derive_builder = "0.20"
 facet.workspace = true

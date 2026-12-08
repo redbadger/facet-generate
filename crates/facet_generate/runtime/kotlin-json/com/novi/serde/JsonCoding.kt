@@ -80,6 +80,32 @@ open class JsonNewTypeSerializer<T, V>(
         wrap(decoder.decodeSerializableValue(serializer()))
 }
 
+/**
+ * A serializer for a map key that can be `null`: an option, or a newtype
+ * struct that wraps one. It works with `Json` only.
+ *
+ * Rust writes such a key as the key that the option holds, and cannot write
+ * a `None` key. kotlinx writes a `None` key as `null`, which is not JSON, or
+ * as `"null"`, which reads back as the string `"null"`. This serializer
+ * throws for a `None` key. It reads a key as [serializer] does, which reads
+ * each key as `Some`, as Rust does.
+ */
+class JsonKeySerializer<T>(private val serializer: KSerializer<T>) : KSerializer<T> {
+    override val descriptor: SerialDescriptor get() = serializer.descriptor
+
+    override fun serialize(encoder: Encoder, value: T) {
+        val jsonEncoder = encoder as? JsonEncoder
+            ?: throw SerializationException("A map key can only be serialized to JSON")
+        val element = jsonEncoder.json.encodeToJsonElement(serializer, value)
+        if (element !is JsonPrimitive || element is JsonNull) {
+            throw SerializationException("key must be a string")
+        }
+        encoder.encodeSerializableValue(serializer, value)
+    }
+
+    override fun deserialize(decoder: Decoder): T = decoder.decodeSerializableValue(serializer)
+}
+
 /** Builds the JSON for a value of the type [name]. */
 class JsonWriter internal constructor(
     val json: Json,

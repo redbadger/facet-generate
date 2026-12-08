@@ -14,14 +14,14 @@
 //!    [`Emitter<CSharp>`](crate::generation::Emitter) for each AST node type
 //!    ([`Module`](crate::generation::module::Module), [`Container`](crate::generation::Container),
 //!    `Named<Format>`, `Format`, `Doc`). Structs become
-//!    `partial class : ObservableObject` with `[ObservableProperty]` private
-//!    fields; enums become either native `public enum` (all-unit) or
+//!    `partial class : ObservableObject` with `[ObservableProperty]` partial
+//!    properties, `required` unless the field is an `Option`; enums become either native `public enum` (all-unit) or
 //!    `abstract record` + `sealed record` variant hierarchies (mixed/data).
 //!    Serialization uses `System.Text.Json` annotations for JSON and
-//!    `IFacetSerializable`/`IFacetDeserializable<T>` interfaces for Bincode.
+//!    `IBincodeSerializable`/`IBincodeDeserializable<T>` interfaces for Bincode.
 //!    Like Kotlin/Swift/TypeScript, C# uses reusable helper functions for
 //!    serializing container types. C# places these in a shared runtime file
-//!    (`Facet/Runtime/Bincode/FacetHelpers.cs`) rather than per-module snippets,
+//!    (`Facet/Runtime/Bincode/BincodeHelpers.cs`) rather than per-module snippets,
 //!    since C# `using` directives make a shared namespace globally accessible.
 //!
 //! 3. **installer** — Project scaffolding. [`Installer`] writes a ready-to-build

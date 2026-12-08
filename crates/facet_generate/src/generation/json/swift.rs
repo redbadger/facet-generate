@@ -271,7 +271,7 @@ fn decodes_natively(format: &Format) -> bool {
 
 /// The runtime adapter a leaf value Swift cannot encode the Rust way is
 /// wrapped in, if the format is one.
-fn adapter(format: &Format) -> Option<&'static str> {
+const fn adapter(format: &Format) -> Option<&'static str> {
     match format {
         Format::Unit => Some("Serde.JsonUnit"),
         Format::Char => Some("Serde.JsonChar.Scalar"),
@@ -1225,7 +1225,7 @@ fn write_external_enum(
         with_switch(w, "self", |w| {
             for variant in variants {
                 indent::case(w, case_pattern(variant), |w| {
-                    if let VariantFormat::Unit = variant.value {
+                    if variant.value == VariantFormat::Unit {
                         writeln!(w, "var container = encoder.singleValueContainer()")?;
                         writeln!(w, "try container.encode({})", string_literal(&variant.name))
                     } else {

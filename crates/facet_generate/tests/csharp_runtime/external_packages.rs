@@ -170,7 +170,16 @@ fn app_installer(
 fn runner_program(sample: &Envelope, bincode: bool, json: bool) -> String {
     let mut program = String::from(
         r#"var point = new global::Vendor.API.Geometry.Point { X = 42 };
-var envelope = new Example.App.Envelope { Point = point };
+var envelope = new Example.App.Envelope {
+    Point = point,
+    Drawing = new Example.App.Views.Drawing {
+        Point = point,
+        Colors = new(),
+        Shape = new global::Vendor.API.Geometry.Shape.Dot(point),
+        Nothing = default,
+    },
+    Vendor = new Example.App.Vendor { Id = 3 },
+};
 if (envelope.Point.X != 42)
     throw new Exception("External type property failed");
 "#,
@@ -556,7 +565,10 @@ fn source_identifier_aliases_cannot_bypass_collision_checks() {
 var property = typeof(Example.App.Collision).GetProperty("Point");
 if (property.PropertyType.Assembly.GetName().Name != "Example.Contracts")
     throw new Exception("Unicode external type bound to the local assembly");
-var value = new Example.App.Collision { Point = new global::例.模型.Point { X = 42 } };
+var value = new Example.App.Collision {
+    Local = new Example.App.Point { X = 7 },
+    Point = new global::例.模型.Point { X = 42 },
+};
 if (value.Point.X != 42) throw new Exception("Unicode external type value lost");
 Console.WriteLine("Unicode namespaces passed");
 "#,

@@ -1164,18 +1164,14 @@ fn a_renamed_type_in_a_field_namespace_keeps_its_name() {
     );
     assert_eq!(
         references_to(&registry, "Renamed"),
-        [(
-            "ROOT::Holder".to_string(),
-            "over".to_string(),
-            renamed.clone()
-        )]
+        [("ROOT::Holder".to_string(), "over".to_string(), renamed)]
     );
     assert_eq!(
         references_to(&registry, "RenamedToo"),
         [(
             "ROOT::Event".to_string(),
             "Moved.over".to_string(),
-            renamed_too.clone()
+            renamed_too
         )]
     );
 }

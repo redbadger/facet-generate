@@ -7,7 +7,7 @@ namespace Example;
 
 public partial class Child : ObservableObject {
     [ObservableProperty]
-    private Example.Other.OtherParent _external;
+    public required partial Example.Other.OtherParent External { get; set; }
 }
 
 public abstract record Parent {

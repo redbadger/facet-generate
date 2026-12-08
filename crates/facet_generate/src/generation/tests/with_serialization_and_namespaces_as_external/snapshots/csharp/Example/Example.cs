@@ -6,9 +6,9 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class Child : ObservableObject, IFacetSerializable, IFacetDeserializable<Child> {
+public partial class Child : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Child> {
     [ObservableProperty]
-    private Example.Other.OtherParent _external;
+    public required partial Example.Other.OtherParent External { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -50,7 +50,7 @@ public partial class Child : ObservableObject, IFacetSerializable, IFacetDeseria
     }
 }
 
-public abstract record Parent : IFacetSerializable, IFacetDeserializable<Parent> {
+public abstract record Parent : IBincodeSerializable, IBincodeDeserializable<Parent> {
     public sealed partial record Child(global::Example.Child Value) : Parent;
 
     public abstract void Serialize(ISerializer serializer);

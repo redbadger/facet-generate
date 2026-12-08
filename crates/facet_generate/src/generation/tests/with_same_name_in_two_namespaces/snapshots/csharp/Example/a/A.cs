@@ -7,5 +7,5 @@ namespace Example.A;
 
 public partial class Child : ObservableObject {
     [ObservableProperty]
-    private byte _x;
+    public required partial byte X { get; set; }
 }

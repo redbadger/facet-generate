@@ -6,22 +6,22 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserializable<Card> {
+public partial class Card : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Card> {
     [ObservableProperty]
-    private Example.Kit.Presence _presence;
+    public required partial Example.Kit.Presence Presence { get; set; }
     [ObservableProperty]
-    private Example.Kit.Shape _shape;
+    public required partial Example.Kit.Shape Shape { get; set; }
     [ObservableProperty]
-    private ObservableCollection<Example.Kit.Shape?> _shapes;
+    public required partial ObservableCollection<Example.Kit.Shape?> Shapes { get; set; }
     [ObservableProperty]
-    private Example.Kit.Badge _badge;
+    public required partial Example.Kit.Badge Badge { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
         serializer.IncreaseContainerDepth();
         Example.Kit.PresenceBincode.Serialize(Presence, serializer);
         Shape.Serialize(serializer);
-        FacetHelpers.SerializeCollection(Shapes, serializer, (item, s) => FacetHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
+        BincodeHelpers.SerializeCollection(Shapes, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
         Badge.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -31,7 +31,7 @@ public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserial
         deserializer.IncreaseContainerDepth();
         var presence = Example.Kit.PresenceBincode.Deserialize(deserializer);
         var shape = Example.Kit.Shape.Deserialize(deserializer);
-        var shapes = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeOptionRef(d, d => Example.Kit.Shape.Deserialize(d)));
+        var shapes = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => Example.Kit.Shape.Deserialize(d)));
         var badge = Example.Kit.Badge.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new Card {
@@ -65,9 +65,9 @@ public partial class Card : ObservableObject, IFacetSerializable, IFacetDeserial
     }
 }
 
-public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
     [ObservableProperty]
-    private ulong _since;
+    public required partial ulong Since { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -109,9 +109,9 @@ public partial class Presence : ObservableObject, IFacetSerializable, IFacetDese
     }
 }
 
-public partial class Sighting : ObservableObject, IFacetSerializable, IFacetDeserializable<Sighting> {
+public partial class Sighting : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Sighting> {
     [ObservableProperty]
-    private Presence _lastSeen;
+    public required partial Presence LastSeen { get; set; }
 
     public void Serialize(ISerializer serializer)
     {

@@ -270,7 +270,13 @@ mod csharp {
         requalify,
         render_type,
         write_serialize_value: bincode::csharp::write_serialize_value,
-        declaration: |name, ty| format!("private {ty} _{name};"),
+        declaration: |name, ty| {
+            let required = if ty.ends_with('?') { "" } else { "required " };
+            format!(
+                "public {required}partial {ty} {} {{ get; set; }}",
+                heck::AsUpperCamelCase(name)
+            )
+        },
         value_expr: |name| heck::AsUpperCamelCase(name).to_string(),
     };
 

@@ -7,5 +7,5 @@ namespace Example;
 
 public partial class Root : ObservableObject {
     [ObservableProperty]
-    private Example.B.Parent _parent;
+    public required partial Example.B.Parent Parent { get; set; }
 }

@@ -20,6 +20,10 @@
 //! actually *executes* the generated serialization logic and verifies the
 //! bytes produced by the Kotlin code match what Rust's `bincode` produces
 //! for the same value.
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 
 use std::{
     fmt::Write as _,
@@ -2231,4 +2235,161 @@ fn test_kotlin_json_runtime_internal_tagging_round_trips_newtype_over_all_unit_v
         &["NewTypeOverAllUnit"],
         &run_kotlin_internal_payloads(),
     );
+}
+
+/// A map key that can be `null` (#400): an option, or a newtype struct that
+/// wraps one. `serde_json` writes a `Some` key as the key that it holds and
+/// rejects a `None` key. It reads each key as `Some`, also `""` and `"null"`.
+/// The generated Kotlin does the same, in a map that the type's
+/// `JsonSerializer` writes and in a map that a newtype struct wraps.
+///
+/// The test has no key type that holds itself through an option, such as
+/// `SimpleList(Option<Box<SimpleList>>)`. Kotlin cannot make the serializer
+/// of such a type, as a key or as a value.
+#[test]
+#[allow(clippy::too_many_lines, clippy::unsafe_derive_deserialize)]
+fn test_kotlin_json_runtime_on_map_keys_that_can_be_null() {
+    use std::collections::BTreeMap;
+
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Name(Option<String>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Id(Option<u32>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    struct Alias(Name);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq)]
+    struct Wrapped(BTreeMap<Name, u8>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq)]
+    struct Keys {
+        by_name: BTreeMap<Name, u8>,
+        by_id: BTreeMap<Id, u8>,
+        by_alias: BTreeMap<Alias, u8>,
+        by_option: BTreeMap<Option<String>, u8>,
+        wrapped: Wrapped,
+    }
+
+    let sample = Keys {
+        by_name: BTreeMap::from([
+            (Name(Some(String::new())), 1),
+            (Name(Some("a".to_string())), 2),
+            (Name(Some("null".to_string())), 3),
+        ]),
+        by_id: BTreeMap::from([(Id(Some(7)), 4)]),
+        by_alias: BTreeMap::from([(Alias(Name(Some("b".to_string()))), 5)]),
+        by_option: BTreeMap::from([(Some(String::new()), 6), (Some("null".to_string()), 7)]),
+        wrapped: Wrapped(BTreeMap::from([(Name(Some("null".to_string())), 8)])),
+    };
+    for error in [
+        serde_json::to_string(&BTreeMap::from([(Name(None), 1)])),
+        serde_json::to_string(&BTreeMap::from([(Id(None), 1)])),
+        serde_json::to_string(&BTreeMap::from([(Alias(Name(None)), 1)])),
+        serde_json::to_string(&BTreeMap::from([(None::<String>, 1)])),
+    ] {
+        assert!(
+            error
+                .unwrap_err()
+                .to_string()
+                .contains("key must be a string")
+        );
+    }
+
+    let dir = tempdir().unwrap();
+    let dir = dir.path().join("testing");
+    kotlin::Installer::new("com.example", &dir)
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Keys).unwrap())
+        .unwrap();
+
+    let reference = serde_json::to_vec(&sample).unwrap();
+
+    let outputs = run_kotlin_json_main(
+        &dir,
+        r#"import com.example.*
+import java.io.File
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+fun throws(expected: String, block: () -> Unit) {
+    val error = runCatching(block).exceptionOrNull()
+    check(error is SerializationException && error.message!!.contains(expected)) {
+        "expected a SerializationException with `$expected`, got $error"
+    }
+}
+
+fun keys(
+    byName: Map<Name, UByte> = mapOf(),
+    byId: Map<Id, UByte> = mapOf(),
+    byAlias: Map<Alias, UByte> = mapOf(),
+    byOption: Map<String?, UByte> = mapOf(),
+    wrapped: Map<Name, UByte> = mapOf(),
+) = Keys(byName, byId, byAlias, byOption, Wrapped(wrapped))
+
+fun main() {
+    val input = File("input.json").readText()
+    val value = Json.decodeFromString(Keys.serializer(), input)
+    val expected = keys(
+        byName = mapOf(Name("") to 1u, Name("a") to 2u, Name("null") to 3u),
+        byId = mapOf(Id(7u) to 4u),
+        byAlias = mapOf(Alias(Name("b")) to 5u),
+        byOption = mapOf("" to 6u, "null" to 7u),
+        wrapped = mapOf(Name("null") to 8u),
+    )
+    check(value == expected) { "decoded mismatch:\n  $value\n  $expected" }
+
+    // A `None` key is an error, as in Rust.
+    for (bad in listOf(
+        keys(byName = mapOf(Name(null) to 1u)),
+        keys(byId = mapOf(Id(null) to 1u)),
+        keys(byAlias = mapOf(Alias(Name(null)) to 1u)),
+        keys(byOption = mapOf(null to 1u)),
+        keys(wrapped = mapOf(Name(null) to 1u)),
+    )) {
+        throws("key must be a string") { Json.encodeToString(Keys.serializer(), bad) }
+    }
+
+    // A newtype struct over a map is written through the streaming encoder.
+    val wrapped = Wrapped(mapOf(Name("null") to 8u, Name("") to 9u))
+    val wrappedJson = """{"null":8,"":9}"""
+    check(Json.encodeToString(Wrapped.serializer(), wrapped) == wrappedJson) { "wrapped write" }
+    check(Json.decodeFromString(Wrapped.serializer(), wrappedJson) == wrapped) { "wrapped read" }
+    throws("key must be a string") {
+        Json.encodeToString(Wrapped.serializer(), Wrapped(mapOf(Name(null) to 1u)))
+    }
+
+    // A key that is not a `u32` is an error, as in Rust.
+    for (bad in listOf("x", "-1", "4294967296", "null")) {
+        val json = """{"by_name":{},"by_id":{"$bad":1},"by_alias":{},"by_option":{},"wrapped":{}}"""
+        val read = runCatching { Json.decodeFromString(Keys.serializer(), json) }
+        check(read.exceptionOrNull() is SerializationException) { "read the key $bad as $read" }
+    }
+
+    println("JSON:" + Json.encodeToString(Keys.serializer(), value))
+    println("JSON:" + Json.encodeToString(Keys.serializer(), expected))
+}
+"#,
+        &reference,
+    );
+
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    let expected: serde_json::Value = serde_json::from_slice(&reference).unwrap();
+    for output in &outputs {
+        let value: Keys = serde_json::from_str(output)
+            .unwrap_or_else(|e| panic!("Rust could not read Kotlin's JSON: {e}\n{output}"));
+        assert_eq!(value, sample, "{output}");
+        let actual: serde_json::Value = serde_json::from_str(output).unwrap();
+        assert_eq!(actual, expected, "{output}");
+    }
+    for bad in ["x", "-1", "4294967296", "null"] {
+        let json = format!(
+            r#"{{"by_name":{{}},"by_id":{{"{bad}":1}},"by_alias":{{}},"by_option":{{}},"wrapped":{{}}}}"#
+        );
+        assert!(serde_json::from_str::<Keys>(&json).is_err(), "{bad}");
+    }
 }

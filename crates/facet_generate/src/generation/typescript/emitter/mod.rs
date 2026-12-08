@@ -564,7 +564,7 @@ fn output_struct_or_variant<W: IndentWrite>(
 /// Returns the name of the tag property of an enum with `tagging`. The name is
 /// the `tag` of an internally or adjacently tagged enum, and `kind` for an
 /// externally tagged enum.
-pub(crate) fn tag_field_name(tagging: &EnumTagging) -> &str {
+pub(crate) const fn tag_field_name(tagging: &EnumTagging) -> &str {
     match tagging {
         EnumTagging::External => "kind",
         EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. } => tag.as_str(),

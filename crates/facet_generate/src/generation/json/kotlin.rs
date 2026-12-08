@@ -190,7 +190,10 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             imports.push("import kotlinx.serialization.builtins.SetSerializer".to_string());
         }
         if features.contains(&Feature::MapOfT) {
-            imports.push("import kotlinx.serialization.builtins.MapSerializer".to_string());
+            imports.extend([
+                "import kotlinx.serialization.builtins.MapSerializer".to_string(),
+                format!("import {serde}.JsonKeySerializer"),
+            ]);
         }
 
         // A tuple of four or more elements is the runtime's `TupleN`, which
@@ -293,7 +296,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             return vec![];
         }
         let name = ctx.name();
-        if has_serializer(ctx.container.format) {
+        if has_serializer(ctx.container.format, ctx.config) {
             return vec![format!("@Serializable(with = {name}.{SERIALIZER}::class)")];
         }
         let mut annotations = vec![];
@@ -316,7 +319,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             return vec![];
         }
         match ctx.container.format {
-            ContainerFormat::Struct(..) if !has_serializer(ctx.container.format) => {
+            ContainerFormat::Struct(..) if !has_serializer(ctx.container.format, ctx.config) => {
                 let mut annotations = vec![format!("@SerialName({})", string_literal(&field.name))];
                 if is_optional(&field.value) {
                     annotations.push("@EncodeDefault".to_string());
@@ -347,7 +350,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
 
     /// A `data class` or `data object` needs a body for its `JsonSerializer`.
     fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !ctx.is_variant() && has_serializer(ctx.container.format)
+        !ctx.is_variant() && has_serializer(ctx.container.format, ctx.config)
     }
 
     /// The `serialName` accessor of an all-unit enum class, and the nested
@@ -369,7 +372,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             })?;
         }
 
-        if !has_serializer(format) {
+        if !has_serializer(format, ctx.config) {
             return Ok(());
         }
         let name = ctx.name();
@@ -418,17 +421,30 @@ fn serde_package(config: &CodeGeneratorConfig) -> String {
 /// boolean and enum keys as strings, as Rust does. It reads a fixed-size
 /// array as a `List` of any length, where Rust rejects the wrong length. The
 /// emitter declares a one-element tuple `(T,)` as `T`, which kotlinx writes as
-/// the element alone, where Rust writes an array of one.
-fn is_native(format: &Format) -> bool {
+/// the element alone, where Rust writes an array of one. It writes a `null`
+/// map key, where Rust gives an error.
+fn is_native(format: &Format, config: &CodeGeneratorConfig) -> bool {
     match format {
         Format::Unit
         | Format::I128
         | Format::U128
         | Format::TupleArray { .. }
         | Format::Tuple(_) => false,
-        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => is_native(inner),
-        Format::Map { key, value } => is_native(key) && is_native(value),
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => is_native(inner, config),
+        Format::Map { key, value } => {
+            !key_can_be_null(key, config) && is_native(key, config) && is_native(value, config)
+        }
         _ => true,
+    }
+}
+
+/// Whether a map key of this format can be `null`: an option, or a newtype
+/// struct that wraps one.
+fn key_can_be_null(format: &Format, config: &CodeGeneratorConfig) -> bool {
+    match format {
+        Format::Option(_) => true,
+        Format::TypeName(name) => config.is_nullable_newtype(name),
+        _ => false,
     }
 }
 
@@ -449,7 +465,7 @@ fn is_nullable(format: &Format) -> bool {
 
 /// Whether a type of this format has a nested `JsonSerializer`, because the
 /// compiler plugin's serializer would not write the JSON Rust does.
-fn has_serializer(format: &ContainerFormat) -> bool {
+fn has_serializer(format: &ContainerFormat, config: &CodeGeneratorConfig) -> bool {
     match format {
         ContainerFormat::UnitStruct(_)
         | ContainerFormat::NewTypeStruct(..)
@@ -457,7 +473,7 @@ fn has_serializer(format: &ContainerFormat) -> bool {
         // A struct with no fields is a `data object`, which the serializer
         // writes as `{}` and reads from an object, as Rust does.
         ContainerFormat::Struct(fields, _) => {
-            fields.is_empty() || !fields.iter().all(|f| is_native(&f.value))
+            fields.is_empty() || !fields.iter().all(|f| is_native(&f.value, config))
         }
         ContainerFormat::Enum(variants, tagging, _) => {
             !Shape::Enum(variants).all_unit()
@@ -527,6 +543,12 @@ impl<'a> Names<'a> {
                 format!("JsonArraySerializer({}, {size})", self.serializer(content))
             }
             Format::Set(inner) => format!("SetSerializer({})", self.serializer(inner)),
+            // A `null` key is an error, as in Rust.
+            Format::Map { key, value } if key_can_be_null(key, self.config) => format!(
+                "MapSerializer(JsonKeySerializer({}), {})",
+                self.serializer(key),
+                self.serializer(value)
+            ),
             Format::Map { key, value } => format!(
                 "MapSerializer({}, {})",
                 self.serializer(key),

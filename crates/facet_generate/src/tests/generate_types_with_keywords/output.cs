@@ -25,37 +25,37 @@ public abstract record KeywordEnum {
 /// </summary>
 public partial class KeywordFields : ObservableObject {
     [ObservableProperty]
-    private string _default;
+    public required partial string Default { get; set; }
     [ObservableProperty]
-    private int _in;
+    public required partial int In { get; set; }
     [ObservableProperty]
-    private bool _class;
+    public required partial bool Class { get; set; }
     [ObservableProperty]
-    private string _object;
+    public required partial string Object { get; set; }
     [ObservableProperty]
-    private bool _static;
+    public required partial bool Static { get; set; }
     [ObservableProperty]
-    private string _let;
+    public required partial string Let { get; set; }
     [ObservableProperty]
-    private int _when;
+    public required partial int When { get; set; }
     [ObservableProperty]
-    private bool _is;
+    public required partial bool Is { get; set; }
     [ObservableProperty]
-    private string _fun;
+    public required partial string Fun { get; set; }
     [ObservableProperty]
-    private string _operator;
+    public required partial string Operator { get; set; }
     [ObservableProperty]
-    private string _import;
+    public required partial string Import { get; set; }
     [ObservableProperty]
-    private string _type;
+    public required partial string Type { get; set; }
     [ObservableProperty]
-    private string? _function;
+    public partial string? Function { get; set; }
     /// <summary>
     /// A tuple field: the Swift plugin derives `whereField0` / `whereField1`
     /// locals from this name, which must stay unescaped.
     /// </summary>
     [ObservableProperty]
-    private (int, string) _where;
+    public required partial (int, string) Where { get; set; }
 }
 
 /// <summary>
@@ -64,7 +64,7 @@ public partial class KeywordFields : ObservableObject {
 /// </summary>
 public partial class KeywordNewType : ObservableObject {
     [ObservableProperty]
-    private string _value;
+    public required partial string Value { get; set; }
 }
 
 /// <summary>
@@ -73,7 +73,7 @@ public partial class KeywordNewType : ObservableObject {
 /// </summary>
 public partial class KeywordTuple : ObservableObject {
     [ObservableProperty]
-    private string _field0;
+    public required partial string Field0 { get; set; }
     [ObservableProperty]
-    private int _field1;
+    public required partial int Field1 { get; set; }
 }

@@ -7,7 +7,7 @@ namespace Example;
 
 public partial class Foo : ObservableObject {
     [ObservableProperty]
-    private Guid _id;
+    public required partial Guid Id { get; set; }
     [ObservableProperty]
-    private Guid? _maybeId;
+    public partial Guid? MaybeId { get; set; }
 }

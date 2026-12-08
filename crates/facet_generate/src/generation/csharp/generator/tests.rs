@@ -236,7 +236,7 @@ fn external_namespace_mapping_preserves_casing_and_escapes_keywords() {
             "{output}"
         );
         assert!(
-            output.contains("FacetJson.Of<global::Vendor.API.@event.Point>()"),
+            output.contains("JsonHelpers.Of<global::Vendor.API.@event.Point>()"),
             "{output}"
         );
     }
@@ -323,9 +323,9 @@ fn generator_rejects_a_mapping_for_its_own_namespace() {
 #[test]
 fn forbidden_bincode_names_report_the_runtime_namespace() {
     for (name, kind) in [
-        ("FacetHelpers", "type"),
-        ("IFacetDeserializable", "interface"),
-        ("IFacetSerializable", "interface"),
+        ("BincodeHelpers", "type"),
+        ("IBincodeDeserializable", "interface"),
+        ("IBincodeSerializable", "interface"),
     ] {
         let mut registry = Registry::new();
         registry.insert(
@@ -381,11 +381,11 @@ fn output_from_a_namespaced_module_names_root_and_sibling_types_as_declared() {
         "{output}"
     );
     assert!(
-        output.contains("private Company.Models.Kit.Row _row;"),
+        output.contains("public required partial Company.Models.Kit.Row Row { get; set; }"),
         "{output}"
     );
     assert!(
-        output.contains("private Company.Models.Shared _shared;"),
+        output.contains("public required partial Company.Models.Shared Shared { get; set; }"),
         "{output}"
     );
 
@@ -395,9 +395,12 @@ fn output_from_a_namespaced_module_names_root_and_sibling_types_as_declared() {
         &registry,
     );
     assert!(output.contains("namespace Example.Feature;"), "{output}");
-    assert!(output.contains("private Example.Kit.Row _row;"), "{output}");
     assert!(
-        output.contains("private Example.Shared _shared;"),
+        output.contains("public required partial Example.Kit.Row Row { get; set; }"),
+        "{output}"
+    );
+    assert!(
+        output.contains("public required partial Example.Shared Shared { get; set; }"),
         "{output}"
     );
 }
@@ -423,7 +426,9 @@ fn output_uses_rooted_namespace_for_external_types() {
     )));
 
     let output = render_output(&config, vec![], &registry);
-    assert!(output.contains("private Company.Models.Shared.Child _value;"));
+    assert!(
+        output.contains("public required partial Company.Models.Shared.Child Value { get; set; }")
+    );
 }
 
 #[test]
@@ -513,13 +518,86 @@ fn type_named_bincode_serializer_is_rejected() {
     );
 }
 
-/// The `char` helper classes are only declared in a registry with a `char`,
-/// so a type of either name only collides there (#213).
+/// The error of the C# generator with `plugins` for `registry`.
+fn plugin_rejection(plugins: &[Arc<dyn EmitterPlugin<CSharp>>], registry: &Registry) -> String {
+    let cfg = CodeGeneratorConfig::new("Example".to_string());
+    let err = CSharpCodeGenerator::new(&cfg)
+        .with_plugins(plugins.to_vec())
+        .output(&mut Vec::new(), registry)
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    err.to_string()
+}
+
+/// Whether the C# generator with `plugins` accepts `registry`.
+fn plugin_accepts(plugins: &[Arc<dyn EmitterPlugin<CSharp>>], registry: &Registry) -> bool {
+    let cfg = CodeGeneratorConfig::new("Example".to_string());
+    CSharpCodeGenerator::new(&cfg)
+        .with_plugins(plugins.to_vec())
+        .output(&mut Vec::new(), registry)
+        .is_ok()
+}
+
+/// A type with the name of a class that a plugin declares in the namespace
+/// is rejected (#358): the class `{Enum}Bincode` of an enum with unit
+/// variants only, and the class `{Type}JsonConverter` of each type.
 #[test]
-fn type_named_like_a_char_helper_is_rejected_beside_a_char() {
+fn type_named_like_the_class_of_another_type_is_rejected() {
+    #[derive(facet::Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Color {
+        Red,
+        Green,
+    }
+
+    #[derive(facet::Facet)]
+    struct ColorBincode {
+        value: u8,
+    }
+
+    #[derive(facet::Facet)]
+    struct Foo {
+        value: u8,
+    }
+
+    #[derive(facet::Facet)]
+    struct FooJsonConverter {
+        value: u8,
+    }
+
+    let bincode: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(BincodePlugin)];
+    let json: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(JsonPlugin)];
+
+    let registry = crate::reflect!(Color, ColorBincode).unwrap();
+    assert_eq!(
+        plugin_rejection(&bincode, &registry),
+        "C#: type `ColorBincode` in the root namespace and the class `ColorBincode` that \
+         `BincodePlugin` writes for the type `Color` in the root namespace would both be \
+         `ColorBincode`; rename one of them with #[facet(rename = \"...\")]"
+    );
+    assert!(plugin_accepts(&json, &registry));
+    assert!(plugin_accepts(&[], &registry));
+
+    let registry = crate::reflect!(Foo, FooJsonConverter).unwrap();
+    assert_eq!(
+        plugin_rejection(&json, &registry),
+        "C#: type `FooJsonConverter` in the root namespace and the class `FooJsonConverter` \
+         that `JsonPlugin` writes for the type `Foo` in the root namespace would both be \
+         `FooJsonConverter`; rename one of them with #[facet(rename = \"...\")]"
+    );
+    assert!(plugin_accepts(&bincode, &registry));
+    assert!(plugin_accepts(&[], &registry));
+}
+
+/// The helper classes of a `char` and a `Uuid` are declared only by their
+/// plugin, in a module with a field of that format, so a type of that name
+/// only collides there (#213, #358).
+#[test]
+fn type_named_like_a_helper_class_is_rejected_beside_its_format() {
     #[derive(facet::Facet)]
     struct CharSerde {
-        name: String,
+        letter: char,
     }
 
     #[derive(facet::Facet)]
@@ -527,32 +605,62 @@ fn type_named_like_a_char_helper_is_rejected_beside_a_char() {
         letter: char,
     }
 
-    let cfg = CodeGeneratorConfig::new("Example".to_string());
-    let registry = crate::reflect!(CharSerde).unwrap();
-    assert!(
-        CSharpCodeGenerator::new(&cfg)
-            .output(&mut Vec::new(), &registry)
-            .is_ok()
-    );
+    #[derive(facet::Facet)]
+    struct UuidSerde {
+        id: uuid::Uuid,
+    }
 
-    let registry = crate::reflect!(CharSerde, JsonCharConverter).unwrap();
-    let err = CSharpCodeGenerator::new(&cfg)
-        .output(&mut Vec::new(), &registry)
-        .unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    #[derive(facet::Facet)]
+    struct Plain {
+        value: u8,
+    }
+
+    let bincode: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(BincodePlugin)];
+    let json: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(JsonPlugin)];
+    let rename = "; rename one of them with #[facet(rename = \"...\")]";
+
+    let registry = crate::reflect!(CharSerde).unwrap();
     assert_eq!(
-        err.to_string(),
-        "C#: type `CharSerde` collides with the generated `CharSerde` helper class used by the generated code; rename it with #[facet(rename = \"...\")]"
+        plugin_rejection(&bincode, &registry),
+        format!(
+            "C#: type `CharSerde` in the root namespace and the class `CharSerde` that \
+             `BincodePlugin` declares would both be `CharSerde`{rename}"
+        )
     );
+    assert!(plugin_accepts(&json, &registry));
+    assert!(plugin_accepts(&[], &registry));
 
     let registry = crate::reflect!(JsonCharConverter).unwrap();
-    let err = CSharpCodeGenerator::new(&cfg)
-        .output(&mut Vec::new(), &registry)
-        .unwrap_err();
     assert_eq!(
-        err.to_string(),
-        "C#: type `JsonCharConverter` collides with the generated `JsonCharConverter` converter used by the generated code; rename it with #[facet(rename = \"...\")]"
+        plugin_rejection(&json, &registry),
+        format!(
+            "C#: type `JsonCharConverter` in the root namespace and the class \
+             `JsonCharConverter` that `JsonPlugin` declares would both be \
+             `JsonCharConverter`{rename}"
+        )
     );
+    assert!(plugin_accepts(&bincode, &registry));
+    assert!(plugin_accepts(&[], &registry));
+
+    let registry = crate::reflect!(UuidSerde).unwrap();
+    assert_eq!(
+        plugin_rejection(&bincode, &registry),
+        format!(
+            "C#: type `UuidSerde` in the root namespace and the class `UuidSerde` that \
+             `BincodePlugin` declares would both be `UuidSerde`{rename}"
+        )
+    );
+    assert!(plugin_accepts(&json, &registry));
+    assert!(plugin_accepts(&[], &registry));
+
+    // With no field of the format, no plugin declares the class.
+    for name in ["CharSerde", "JsonCharConverter", "UuidSerde"] {
+        let mut registry = crate::reflect!(Plain).unwrap();
+        let plain = registry.pop_first().unwrap().1;
+        registry.insert(QualifiedTypeName::root(name.to_string()), plain);
+        assert!(plugin_accepts(&bincode, &registry), "{name}");
+        assert!(plugin_accepts(&json, &registry), "{name}");
+    }
 }
 
 #[test]
@@ -597,10 +705,12 @@ fn field_named_after_its_enclosing_type_is_accepted() {
         .unwrap();
 
     let out = String::from_utf8(out).unwrap();
-    assert!(out.contains("private ObservableCollection<string> _keys_;"));
-    assert!(out.contains("private uint _value_;"));
-    assert!(out.contains("private uint _field0_;"));
-    assert!(out.contains("private uint _field1;"));
+    assert!(
+        out.contains("public required partial ObservableCollection<string> Keys_ { get; set; }")
+    );
+    assert!(out.contains("public required partial uint Value_ { get; set; }"));
+    assert!(out.contains("public required partial uint Field0_ { get; set; }"));
+    assert!(out.contains("public required partial uint Field1 { get; set; }"));
 }
 
 /// A variant's record renames a property named like it instead (#193).

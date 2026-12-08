@@ -96,14 +96,14 @@ struct FieldOwner<'a> {
 }
 
 impl<'a> FieldOwner<'a> {
-    fn of(shape: &'a Shape) -> Self {
+    const fn of(shape: &'a Shape) -> Self {
         Self {
             shape,
             variant: None,
         }
     }
 
-    fn variant(shape: &'a Shape, variant: &'a Variant) -> Self {
+    const fn variant(shape: &'a Shape, variant: &'a Variant) -> Self {
         Self {
             shape,
             variant: Some(variant),

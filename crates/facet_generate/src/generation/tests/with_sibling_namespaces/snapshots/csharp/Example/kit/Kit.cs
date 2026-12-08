@@ -7,5 +7,5 @@ namespace Example.Kit;
 
 public partial class Row : ObservableObject {
     [ObservableProperty]
-    private string _label;
+    public required partial string Label { get; set; }
 }

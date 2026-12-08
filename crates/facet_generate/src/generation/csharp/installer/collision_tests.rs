@@ -330,3 +330,82 @@ fn rejects_a_root_package_named_like_an_external_namespace() {
         expected
     );
 }
+
+/// A type with the name of a class that a plugin declares in the namespace
+/// of the type (#358). `generate`, `install_module` and the generator's
+/// `output` reject it before they write anything. The check compares only the
+/// classes of one namespace: the class `ColorBincode` of the ROOT enum
+/// `Color` does not collide with a struct `ColorBincode` in namespace "kit".
+#[test]
+fn rejects_a_type_named_like_a_class_that_a_plugin_declares() {
+    use crate::generation::{CodeGeneratorConfig, csharp::CSharpCodeGenerator, module};
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Color {
+        Red,
+        Green,
+    }
+
+    mod apart {
+        use facet::Facet;
+
+        use crate as fg;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "kit")]
+        pub struct ColorBincode {
+            value: u8,
+        }
+    }
+
+    #[derive(Facet)]
+    struct ColorBincode {
+        value: u8,
+    }
+
+    #[derive(Facet)]
+    struct Apart {
+        color: Color,
+        other: apart::ColorBincode,
+    }
+
+    #[derive(Facet)]
+    struct Clash {
+        color: Color,
+        other: ColorBincode,
+    }
+
+    generates("Example", &reflect!(Apart).unwrap());
+
+    let clash = reflect!(Clash).unwrap();
+    let message = "C#: type `ColorBincode` in the root namespace and the class `ColorBincode` \
+                   that `BincodePlugin` writes for the type `Color` in the root namespace would \
+                   both be `ColorBincode`; rename one of them with #[facet(rename = \"...\")]";
+
+    assert_eq!(rejection("Example", &clash), message);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut installer = Installer::new("Example", dir.path()).plugin(BincodePlugin);
+    let mut errors = vec![];
+    for (module, module_registry) in module::split("Example", &clash) {
+        if let Err(error) = installer.install_module(module.config(), &module_registry) {
+            errors.push(error.to_string());
+        }
+    }
+    assert_eq!(errors, [message]);
+    assert!(
+        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
+        "nothing is written"
+    );
+
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let mut out = Vec::new();
+    let error = CSharpCodeGenerator::new(&config)
+        .with_plugins(vec![std::sync::Arc::new(BincodePlugin)])
+        .output(&mut out, &clash)
+        .unwrap_err();
+    assert_eq!(error.to_string(), message);
+    assert!(out.is_empty(), "nothing is written");
+}

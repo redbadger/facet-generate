@@ -413,11 +413,11 @@ export function deserializeShape(deserializer: Deserializer): Shape {
 ```csharp
 namespace Example;
 
-public partial class Point : ObservableObject, IFacetSerializable, IFacetDeserializable<Point> {
+public partial class Point : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Point> {
     [ObservableProperty]
-    private double _x;
+    public required partial double X { get; set; }
     [ObservableProperty]
-    private double _y;
+    public required partial double Y { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -462,7 +462,7 @@ public partial class Point : ObservableObject, IFacetSerializable, IFacetDeseria
     }
 }
 
-public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
+public abstract record Shape : IBincodeSerializable, IBincodeDeserializable<Shape> {
     public sealed partial record Circle(Point Centre, double Radius) : Shape;
 
     public sealed partial record Rectangle(Point Position, double Width, double Height) : Shape;

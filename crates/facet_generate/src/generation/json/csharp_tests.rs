@@ -135,7 +135,7 @@ fn field_annotations_returns_json_property_name() {
     let ctx = EmitContext::top_level(&container, &config);
 
     let annotations = plugin.field_annotations(&field, &ctx);
-    assert_eq!(annotations, ["[property: JsonPropertyName(\"firstName\")]"]);
+    assert_eq!(annotations, ["[JsonPropertyName(\"firstName\")]"]);
 }
 
 #[test]
@@ -154,10 +154,7 @@ fn field_annotations_keep_the_wire_name() {
     let ctx = EmitContext::top_level(&container, &config);
 
     let annotations = plugin.field_annotations(&field, &ctx);
-    assert_eq!(
-        annotations,
-        [r#"[property: JsonPropertyName("with-\"dash\"")]"#]
-    );
+    assert_eq!(annotations, [r#"[JsonPropertyName("with-\"dash\"")]"#]);
 }
 
 // ---------------------------------------------------------------------------

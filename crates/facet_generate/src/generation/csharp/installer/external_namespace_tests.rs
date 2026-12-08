@@ -378,7 +378,7 @@ fn generic_runtime_declarations_do_not_conflict_with_nongeneric_types() {
     let dir = tempfile::tempdir().unwrap();
     external_geometry(dir.path(), "Facet.Runtime.Bincode")
         .plugin(BincodePlugin)
-        .generate(&collision_registry(None, "Local", "IFacetDeserializable"))
+        .generate(&collision_registry(None, "Local", "IBincodeDeserializable"))
         .unwrap();
 }
 

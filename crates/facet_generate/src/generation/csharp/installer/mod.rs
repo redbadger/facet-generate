@@ -5,9 +5,9 @@
 //! 1. **Runtime files** — installs `Unit.cs` and `StructuralEquality.cs`
 //!    (core), then conditionally
 //!    `ISerializer.cs`/`IDeserializer.cs`/error types (serde),
-//!    `JsonSerde.cs` + `FacetJson.cs` (JSON), or
-//!    `BincodeSerializer.cs`/`BincodeDeserializer.cs`/`IFacetSerializable.cs`/
-//!    `IFacetDeserializable.cs` (Bincode). All placed under `Facet/Runtime/`
+//!    `JsonSerde.cs` + `JsonHelpers.cs` (JSON), or
+//!    `BincodeSerializer.cs`/`BincodeDeserializer.cs`/`IBincodeSerializable.cs`/
+//!    `IBincodeDeserializable.cs` (Bincode). All placed under `Facet/Runtime/`
 //!    subdirectories.
 //!    An external `serde` package supplies the whole runtime, including
 //!    `Unit.cs` and `StructuralEquality.cs`, so none of these files are
@@ -124,7 +124,7 @@ impl Installer {
     /// The installer does not delete files. With `false`, it does not delete
     /// a `.csproj` file that an earlier run wrote. The caller must delete it.
     #[must_use]
-    pub fn package_manifest(mut self, package_manifest: bool) -> Self {
+    pub const fn package_manifest(mut self, package_manifest: bool) -> Self {
         self.package_manifest = package_manifest;
         self
     }
@@ -657,7 +657,7 @@ impl Installer {
     #[must_use]
     pub fn make_manifest(&self, package_name: &str) -> String {
         let mut package_references = vec![
-            "    <PackageReference Include=\"CommunityToolkit.Mvvm\" Version=\"8.4.0\" />"
+            "    <PackageReference Include=\"CommunityToolkit.Mvvm\" Version=\"8.4.2\" />"
                 .to_string(),
         ];
         let mut project_references = Vec::new();

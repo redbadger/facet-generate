@@ -10,7 +10,7 @@
 //! |---|---|
 //! | [`Module`] | `using` directives, file-scoped `namespace` declaration |
 //! | [`Container`] | `sealed record`, `partial class : ObservableObject`, `public enum`, or `abstract record` + `sealed record` variant hierarchy (a variant record with a bytes, collection or tuple field compares it by content, see [Equality](#equality)) |
-//! | [`Named<Format>`](Named) | `[ObservableProperty]` private field (+ `[JsonPropertyName]` for JSON) |
+//! | [`Named<Format>`](Named) | `[ObservableProperty]` partial property, `required` unless the field is an `Option` (+ `[JsonPropertyName]` for JSON) |
 //! | [`Format`] | Inline type expression (`int`, `string`, `ObservableCollection<T>`, …) |
 //! | [`Doc`] | `///` XML doc comments with a `<summary>` element, written by [`write_doc`](crate::generation::csharp::write_doc), and a `<param>` element for each field of a struct variant |
 //!
@@ -49,37 +49,36 @@
 //! - `JsonPlugin` supplies `System.Text.Json` annotations (`[JsonConverter]`,
 //!   `[JsonPropertyName]`), a `JsonConverter` for each type, and `JsonSerde`
 //!   static helper methods.
-//! - `BincodePlugin` supplies `IFacetSerializable`/`IFacetDeserializable<T>`
+//! - `BincodePlugin` supplies `IBincodeSerializable`/`IBincodeDeserializable<T>`
 //!   interface implementations with `Serialize`/`Deserialize` methods and
 //!   `BincodeSerialize`/`BincodeDeserialize` wrappers.
 //! - With no plugins, only plain MVVM type declarations are emitted.
 //!
-//! # Feature helpers via `FacetHelpers.cs`
+//! # Feature helpers via `BincodeHelpers.cs`
 //!
 //! Like Kotlin, Swift, and TypeScript, C# uses reusable helper functions for
 //! serializing/deserializing generic container types (collections, maps,
 //! options, arrays). Instead of per-module snippet files (as the other
 //! languages use), C# places these helpers in a single shared runtime file
-//! (`Facet/Runtime/Bincode/FacetHelpers.cs`). This works because C#
+//! (`Facet/Runtime/Bincode/BincodeHelpers.cs`). This works because C#
 //! file-scoped namespaces and `using` directives make a helper class in
 //! `Facet.Runtime.Bincode` accessible from any generated namespace without
 //! duplication. The generated code calls helpers with lambdas rather than
 //! emitting inline loops, e.g.:
 //!
 //! ```csharp
-//! FacetHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
-//! var items = FacetHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+//! BincodeHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
+//! var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
 //! ```
 
 use super::naming::{
-    self, backing_field, builtin, format_qualified_type_name, global_name, namespace_name,
-    variant_properties,
+    self, builtin, format_qualified_type_name, global_name, namespace_name, variant_properties,
 };
 use std::{borrow::Cow, io::Result, sync::Arc};
 
 use crate::Registry;
 
-use heck::{ToLowerCamelCase, ToUpperCamelCase};
+use heck::ToUpperCamelCase;
 
 use crate::{
     generation::{
@@ -226,30 +225,24 @@ impl Emitter<CSharp> for Container<'_> {
     }
 }
 
-/// Writes a field as a backing field with `[ObservableProperty]`, after its doc
+/// Writes a field as an `[ObservableProperty]` partial property, after its doc
 /// comment, without plugin annotations.
 ///
 /// The generator does not call this impl. `write_class` writes each field with
-/// `write_field`, which also writes the field annotations of each plugin.
+/// `write_field`, which also writes the field annotations of each plugin and
+/// gives the property its name in the class.
 impl Emitter<CSharp> for Named<Format> {
-    /// Write a field declaration without plugin annotations.
+    /// Write a field as a property, without plugin annotations.
     ///
-    /// In the code-generation pipeline, fields inside `write_class` are
-    /// rendered via `write_field` instead, which also calls
-    /// `plugin.field_annotations()`. This impl is kept for completeness.
+    /// This impl does not know the class of the field, so the property name
+    /// is the field name in `UpperCamelCase`, with no trailing underscore.
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
         self.doc.write(w, lang)?;
-        writeln!(w, "[ObservableProperty]")?;
-        writeln!(
-            w,
-            "private {} _{};",
-            csharp_type(&self.value, &lang.config),
-            self.name.to_lower_camel_case()
-        )
+        write_property(w, &self.value, &self.name.to_upper_camel_case(), lang)
     }
 }
 
-/// Write a single field declaration, including plugin-provided annotations
+/// Write a single field as a property, including plugin-provided annotations
 /// (e.g. `[JsonPropertyName]`).
 fn write_field<W: IndentWrite>(
     w: &mut W,
@@ -261,12 +254,37 @@ fn write_field<W: IndentWrite>(
     for annotation in collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx)) {
         writeln!(w, "{annotation}")?;
     }
+    write_property(
+        w,
+        &field.value,
+        &naming::property_name(ctx.name(), &field.name),
+        lang,
+    )
+}
+
+/// Writes `[ObservableProperty]` and the partial property `property` of the
+/// type `format`. The MVVM toolkit writes the implementation of the property.
+///
+/// The property is `required`, unless `format` is an `Option`. Thus code that
+/// makes an instance must set each property that is not optional in an object
+/// initializer, and the compiler knows that the property is not `null`
+/// (redbadger/facet-generate#386).
+fn write_property<W: IndentWrite>(
+    w: &mut W,
+    format: &Format,
+    property: &str,
+    lang: &CSharp,
+) -> Result<()> {
+    let required = if matches!(format, Format::Option(_)) {
+        ""
+    } else {
+        "required "
+    };
     writeln!(w, "[ObservableProperty]")?;
     writeln!(
         w,
-        "private {} {};",
-        csharp_type(&field.value, &lang.config),
-        backing_field(ctx.name(), &field.name)
+        "public {required}partial {} {property} {{ get; set; }}",
+        csharp_type(format, &lang.config)
     )
 }
 
@@ -437,7 +455,7 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
     doc.write(w, lang)?;
     write_type_annotations(w, &ctx, lang)?;
 
-    // Type conformances from plugins (e.g. IFacetSerializable, IFacetDeserializable<T>).
+    // Type conformances from plugins (e.g. IBincodeSerializable, IBincodeDeserializable<T>).
     let conformances = collect_from_plugins(lang.plugins(), |p| p.type_conformances(&ctx));
     let conforms = if conformances.is_empty() {
         String::new()
@@ -921,11 +939,11 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// Reject a registry that holds a tuple too long for the JSON converters, if one of `plugins` is
 /// the JSON plugin.
 ///
-/// The JSON converter of a tuple uses `FacetJson.Tuple`, which stops at
+/// The JSON converter of a tuple uses `JsonHelpers.Tuple`, which stops at
 /// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
 /// declarations and the Bincode methods have no limit, so without the JSON plugin a tuple can
 /// have any number of elements. A plugin is the JSON plugin if its
-/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `FacetJson` class.
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonHelpers` class.
 ///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
@@ -937,13 +955,13 @@ pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
 ) -> Result<()> {
-    use crate::generation::json::csharp::{FACET_JSON, MAX_TUPLE_LEN};
+    use crate::generation::json::csharp::{JSON_HELPERS, MAX_TUPLE_LEN};
 
     let json = plugins.iter().any(|plugin| {
         plugin
             .runtime_declarations()
             .iter()
-            .any(|declaration| declaration == FACET_JSON)
+            .any(|declaration| declaration == JSON_HELPERS)
     });
     if !json {
         return Ok(());
@@ -953,7 +971,7 @@ pub(crate) fn check_json_tuple_sizes(
         "C#",
         MAX_TUPLE_LEN,
         &format!(
-            "the JSON runtime's `FacetJson.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
+            "the JSON runtime's `JsonHelpers.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
         ),
     )
 }
@@ -1005,8 +1023,7 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
 /// Both `keys` and `keys_` become `Keys`. In `struct Keys`, the field `keys`
 /// becomes `Keys_`, because it has the name of its struct, and `keys_` becomes
 /// `Keys_` too. C# rejects a class with two members of the same name
-/// (CS0102). The backing fields of the properties come from the same names, so
-/// this check covers them too.
+/// (CS0102).
 ///
 /// The record names come from
 /// [`variant_record_name`](naming::variant_record_name). In `enum Event`, the

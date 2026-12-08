@@ -52,7 +52,7 @@ fn unit_struct() {
 
         public override UnitStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.ReadUnit(ref reader, "UnitStruct");
+            JsonHelpers.ReadUnit(ref reader, "UnitStruct");
             return new UnitStruct();
         }
 
@@ -75,7 +75,7 @@ fn newtype_struct() {
     [JsonConverter(typeof(NewTypeJsonConverter))]
     public partial class NewType : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public string JsonSerialize()
         {
@@ -89,13 +89,13 @@ fn newtype_struct() {
     }
 
     public sealed class NewTypeJsonConverter : JsonConverter<NewType> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
 
         public override bool HandleNull => true;
 
         public override NewType Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new NewType { Value = FacetJson.Read(_0, ref reader, options) };
+            return new NewType { Value = JsonHelpers.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, NewType value, JsonSerializerOptions options)
@@ -105,12 +105,12 @@ fn newtype_struct() {
 
         public override NewType ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new NewType { Value = FacetJson.ReadKey(_0, ref reader, options) };
+            return new NewType { Value = JsonHelpers.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, NewType value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value, options);
+            JsonHelpers.WriteKey(_0, writer, value.Value, options);
         }
     }
     ");
@@ -152,7 +152,7 @@ fn empty_tuple_struct_and_variant() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
+        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -188,13 +188,13 @@ fn empty_tuple_struct_and_variant() {
                 case "Gone":
                 {
                     _enum.Payload(hasPayload, "Gone");
-                    FacetJson.StartArray(ref reader, "MyEnum.Gone");
-                    FacetJson.EndArray(ref reader, "MyEnum.Gone");
+                    JsonHelpers.StartArray(ref reader, "MyEnum.Gone");
+                    JsonHelpers.EndArray(ref reader, "MyEnum.Gone");
                     return new MyEnum.Gone();
                 }
                 case "Kept":
                     _enum.Payload(hasPayload, "Kept");
-                    return new MyEnum.Kept(FacetJson.Read(_0, ref reader, options));
+                    return new MyEnum.Kept(JsonHelpers.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -219,8 +219,8 @@ fn empty_tuple_struct_and_variant() {
 
         public override Skipped Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "Skipped");
-            FacetJson.EndArray(ref reader, "Skipped");
+            JsonHelpers.StartArray(ref reader, "Skipped");
+            JsonHelpers.EndArray(ref reader, "Skipped");
             return new Skipped {  };
         }
 
@@ -244,9 +244,9 @@ fn tuple_struct() {
     [JsonConverter(typeof(TupleStructJsonConverter))]
     public partial class TupleStruct : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -260,17 +260,17 @@ fn tuple_struct() {
     }
 
     public sealed class TupleStructJsonConverter : JsonConverter<TupleStruct> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override TupleStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "TupleStruct");
-            var e0 = FacetJson.Element(_0, ref reader, options, "TupleStruct");
-            var e1 = FacetJson.Element(_1, ref reader, options, "TupleStruct");
-            FacetJson.EndArray(ref reader, "TupleStruct");
+            JsonHelpers.StartArray(ref reader, "TupleStruct");
+            var e0 = JsonHelpers.Element(_0, ref reader, options, "TupleStruct");
+            var e1 = JsonHelpers.Element(_1, ref reader, options, "TupleStruct");
+            JsonHelpers.EndArray(ref reader, "TupleStruct");
             return new TupleStruct { Field0 = e0, Field1 = e1 };
         }
 
@@ -314,57 +314,57 @@ fn struct_with_fields_of_primitive_types() {
 
     [JsonConverter(typeof(StructWithFieldsJsonConverter))]
     public partial class StructWithFields : ObservableObject {
-        [property: JsonPropertyName("unit")]
+        [JsonPropertyName("unit")]
         [ObservableProperty]
-        private Unit _unit;
-        [property: JsonPropertyName("phantom")]
+        public required partial Unit Unit { get; set; }
+        [JsonPropertyName("phantom")]
         [ObservableProperty]
-        private Unit _phantom;
-        [property: JsonPropertyName("bool")]
+        public required partial Unit Phantom { get; set; }
+        [JsonPropertyName("bool")]
         [ObservableProperty]
-        private bool _bool;
-        [property: JsonPropertyName("i8")]
+        public required partial bool Bool { get; set; }
+        [JsonPropertyName("i8")]
         [ObservableProperty]
-        private sbyte _i8;
-        [property: JsonPropertyName("i16")]
+        public required partial sbyte I8 { get; set; }
+        [JsonPropertyName("i16")]
         [ObservableProperty]
-        private short _i16;
-        [property: JsonPropertyName("i32")]
+        public required partial short I16 { get; set; }
+        [JsonPropertyName("i32")]
         [ObservableProperty]
-        private int _i32;
-        [property: JsonPropertyName("i64")]
+        public required partial int I32 { get; set; }
+        [JsonPropertyName("i64")]
         [ObservableProperty]
-        private long _i64;
-        [property: JsonPropertyName("i128")]
+        public required partial long I64 { get; set; }
+        [JsonPropertyName("i128")]
         [ObservableProperty]
-        private Int128 _i128;
-        [property: JsonPropertyName("u8")]
+        public required partial Int128 I128 { get; set; }
+        [JsonPropertyName("u8")]
         [ObservableProperty]
-        private byte _u8;
-        [property: JsonPropertyName("u16")]
+        public required partial byte U8 { get; set; }
+        [JsonPropertyName("u16")]
         [ObservableProperty]
-        private ushort _u16;
-        [property: JsonPropertyName("u32")]
+        public required partial ushort U16 { get; set; }
+        [JsonPropertyName("u32")]
         [ObservableProperty]
-        private uint _u32;
-        [property: JsonPropertyName("u64")]
+        public required partial uint U32 { get; set; }
+        [JsonPropertyName("u64")]
         [ObservableProperty]
-        private ulong _u64;
-        [property: JsonPropertyName("u128")]
+        public required partial ulong U64 { get; set; }
+        [JsonPropertyName("u128")]
         [ObservableProperty]
-        private UInt128 _u128;
-        [property: JsonPropertyName("f32")]
+        public required partial UInt128 U128 { get; set; }
+        [JsonPropertyName("f32")]
         [ObservableProperty]
-        private float _f32;
-        [property: JsonPropertyName("f64")]
+        public required partial float F32 { get; set; }
+        [JsonPropertyName("f64")]
         [ObservableProperty]
-        private double _f64;
-        [property: JsonPropertyName("char")]
+        public required partial double F64 { get; set; }
+        [JsonPropertyName("char")]
         [ObservableProperty]
-        private string _char;
-        [property: JsonPropertyName("string")]
+        public required partial string Char { get; set; }
+        [JsonPropertyName("string")]
         [ObservableProperty]
-        private string _string;
+        public required partial string String { get; set; }
 
         public string JsonSerialize()
         {
@@ -378,29 +378,29 @@ fn struct_with_fields_of_primitive_types() {
     }
 
     public sealed class StructWithFieldsJsonConverter : JsonConverter<StructWithFields> {
-        private static readonly JsonConverter<Unit> _0 = FacetJson.Unit;
-        private static readonly JsonConverter<Unit> _1 = FacetJson.Unit;
-        private static readonly JsonConverter<bool> _2 = FacetJson.Bool;
-        private static readonly JsonConverter<sbyte> _3 = FacetJson.I8;
-        private static readonly JsonConverter<short> _4 = FacetJson.I16;
-        private static readonly JsonConverter<int> _5 = FacetJson.I32;
-        private static readonly JsonConverter<long> _6 = FacetJson.I64;
-        private static readonly JsonConverter<Int128> _7 = FacetJson.I128;
-        private static readonly JsonConverter<byte> _8 = FacetJson.U8;
-        private static readonly JsonConverter<ushort> _9 = FacetJson.U16;
-        private static readonly JsonConverter<uint> _10 = FacetJson.U32;
-        private static readonly JsonConverter<ulong> _11 = FacetJson.U64;
-        private static readonly JsonConverter<UInt128> _12 = FacetJson.U128;
-        private static readonly JsonConverter<float> _13 = FacetJson.F32;
-        private static readonly JsonConverter<double> _14 = FacetJson.F64;
+        private static readonly JsonConverter<Unit> _0 = JsonHelpers.Unit;
+        private static readonly JsonConverter<Unit> _1 = JsonHelpers.Unit;
+        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
+        private static readonly JsonConverter<sbyte> _3 = JsonHelpers.I8;
+        private static readonly JsonConverter<short> _4 = JsonHelpers.I16;
+        private static readonly JsonConverter<int> _5 = JsonHelpers.I32;
+        private static readonly JsonConverter<long> _6 = JsonHelpers.I64;
+        private static readonly JsonConverter<Int128> _7 = JsonHelpers.I128;
+        private static readonly JsonConverter<byte> _8 = JsonHelpers.U8;
+        private static readonly JsonConverter<ushort> _9 = JsonHelpers.U16;
+        private static readonly JsonConverter<uint> _10 = JsonHelpers.U32;
+        private static readonly JsonConverter<ulong> _11 = JsonHelpers.U64;
+        private static readonly JsonConverter<UInt128> _12 = JsonHelpers.U128;
+        private static readonly JsonConverter<float> _13 = JsonHelpers.F32;
+        private static readonly JsonConverter<double> _14 = JsonHelpers.F64;
         private static readonly JsonConverter<string> _15 = new JsonCharConverter();
-        private static readonly JsonConverter<string> _16 = FacetJson.Str;
+        private static readonly JsonConverter<string> _16 = JsonHelpers.Str;
 
         public override bool HandleNull => true;
 
         public override StructWithFields Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "StructWithFields");
+            JsonHelpers.StartObject(ref reader, "StructWithFields");
             Unit f0 = default!;
             var has0 = false;
             Unit f1 = default!;
@@ -435,76 +435,76 @@ fn struct_with_fields_of_primitive_types() {
             var has15 = false;
             string f16 = default!;
             var has16 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "unit":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "phantom":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "bool":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "i8":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     case "i16":
-                        f4 = FacetJson.Read(_4, ref reader, options);
+                        f4 = JsonHelpers.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     case "i32":
-                        f5 = FacetJson.Read(_5, ref reader, options);
+                        f5 = JsonHelpers.Read(_5, ref reader, options);
                         has5 = true;
                         break;
                     case "i64":
-                        f6 = FacetJson.Read(_6, ref reader, options);
+                        f6 = JsonHelpers.Read(_6, ref reader, options);
                         has6 = true;
                         break;
                     case "i128":
-                        f7 = FacetJson.Read(_7, ref reader, options);
+                        f7 = JsonHelpers.Read(_7, ref reader, options);
                         has7 = true;
                         break;
                     case "u8":
-                        f8 = FacetJson.Read(_8, ref reader, options);
+                        f8 = JsonHelpers.Read(_8, ref reader, options);
                         has8 = true;
                         break;
                     case "u16":
-                        f9 = FacetJson.Read(_9, ref reader, options);
+                        f9 = JsonHelpers.Read(_9, ref reader, options);
                         has9 = true;
                         break;
                     case "u32":
-                        f10 = FacetJson.Read(_10, ref reader, options);
+                        f10 = JsonHelpers.Read(_10, ref reader, options);
                         has10 = true;
                         break;
                     case "u64":
-                        f11 = FacetJson.Read(_11, ref reader, options);
+                        f11 = JsonHelpers.Read(_11, ref reader, options);
                         has11 = true;
                         break;
                     case "u128":
-                        f12 = FacetJson.Read(_12, ref reader, options);
+                        f12 = JsonHelpers.Read(_12, ref reader, options);
                         has12 = true;
                         break;
                     case "f32":
-                        f13 = FacetJson.Read(_13, ref reader, options);
+                        f13 = JsonHelpers.Read(_13, ref reader, options);
                         has13 = true;
                         break;
                     case "f64":
-                        f14 = FacetJson.Read(_14, ref reader, options);
+                        f14 = JsonHelpers.Read(_14, ref reader, options);
                         has14 = true;
                         break;
                     case "char":
-                        f15 = FacetJson.Read(_15, ref reader, options);
+                        f15 = JsonHelpers.Read(_15, ref reader, options);
                         has15 = true;
                         break;
                     case "string":
-                        f16 = FacetJson.Read(_16, ref reader, options);
+                        f16 = JsonHelpers.Read(_16, ref reader, options);
                         has16 = true;
                         break;
                     default:
@@ -514,46 +514,46 @@ fn struct_with_fields_of_primitive_types() {
             }
             return new StructWithFields
             {
-                Unit = FacetJson.Required(has0, f0, "unit", "StructWithFields"),
-                Phantom = FacetJson.Required(has1, f1, "phantom", "StructWithFields"),
-                Bool = FacetJson.Required(has2, f2, "bool", "StructWithFields"),
-                I8 = FacetJson.Required(has3, f3, "i8", "StructWithFields"),
-                I16 = FacetJson.Required(has4, f4, "i16", "StructWithFields"),
-                I32 = FacetJson.Required(has5, f5, "i32", "StructWithFields"),
-                I64 = FacetJson.Required(has6, f6, "i64", "StructWithFields"),
-                I128 = FacetJson.Required(has7, f7, "i128", "StructWithFields"),
-                U8 = FacetJson.Required(has8, f8, "u8", "StructWithFields"),
-                U16 = FacetJson.Required(has9, f9, "u16", "StructWithFields"),
-                U32 = FacetJson.Required(has10, f10, "u32", "StructWithFields"),
-                U64 = FacetJson.Required(has11, f11, "u64", "StructWithFields"),
-                U128 = FacetJson.Required(has12, f12, "u128", "StructWithFields"),
-                F32 = FacetJson.Required(has13, f13, "f32", "StructWithFields"),
-                F64 = FacetJson.Required(has14, f14, "f64", "StructWithFields"),
-                Char = FacetJson.Required(has15, f15, "char", "StructWithFields"),
-                String = FacetJson.Required(has16, f16, "string", "StructWithFields"),
+                Unit = JsonHelpers.Required(has0, f0, "unit", "StructWithFields"),
+                Phantom = JsonHelpers.Required(has1, f1, "phantom", "StructWithFields"),
+                Bool = JsonHelpers.Required(has2, f2, "bool", "StructWithFields"),
+                I8 = JsonHelpers.Required(has3, f3, "i8", "StructWithFields"),
+                I16 = JsonHelpers.Required(has4, f4, "i16", "StructWithFields"),
+                I32 = JsonHelpers.Required(has5, f5, "i32", "StructWithFields"),
+                I64 = JsonHelpers.Required(has6, f6, "i64", "StructWithFields"),
+                I128 = JsonHelpers.Required(has7, f7, "i128", "StructWithFields"),
+                U8 = JsonHelpers.Required(has8, f8, "u8", "StructWithFields"),
+                U16 = JsonHelpers.Required(has9, f9, "u16", "StructWithFields"),
+                U32 = JsonHelpers.Required(has10, f10, "u32", "StructWithFields"),
+                U64 = JsonHelpers.Required(has11, f11, "u64", "StructWithFields"),
+                U128 = JsonHelpers.Required(has12, f12, "u128", "StructWithFields"),
+                F32 = JsonHelpers.Required(has13, f13, "f32", "StructWithFields"),
+                F64 = JsonHelpers.Required(has14, f14, "f64", "StructWithFields"),
+                Char = JsonHelpers.Required(has15, f15, "char", "StructWithFields"),
+                String = JsonHelpers.Required(has16, f16, "string", "StructWithFields"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, StructWithFields value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "unit", _0, value.Unit, options);
-            FacetJson.WriteField(writer, "phantom", _1, value.Phantom, options);
-            FacetJson.WriteField(writer, "bool", _2, value.Bool, options);
-            FacetJson.WriteField(writer, "i8", _3, value.I8, options);
-            FacetJson.WriteField(writer, "i16", _4, value.I16, options);
-            FacetJson.WriteField(writer, "i32", _5, value.I32, options);
-            FacetJson.WriteField(writer, "i64", _6, value.I64, options);
-            FacetJson.WriteField(writer, "i128", _7, value.I128, options);
-            FacetJson.WriteField(writer, "u8", _8, value.U8, options);
-            FacetJson.WriteField(writer, "u16", _9, value.U16, options);
-            FacetJson.WriteField(writer, "u32", _10, value.U32, options);
-            FacetJson.WriteField(writer, "u64", _11, value.U64, options);
-            FacetJson.WriteField(writer, "u128", _12, value.U128, options);
-            FacetJson.WriteField(writer, "f32", _13, value.F32, options);
-            FacetJson.WriteField(writer, "f64", _14, value.F64, options);
-            FacetJson.WriteField(writer, "char", _15, value.Char, options);
-            FacetJson.WriteField(writer, "string", _16, value.String, options);
+            JsonHelpers.WriteField(writer, "unit", _0, value.Unit, options);
+            JsonHelpers.WriteField(writer, "phantom", _1, value.Phantom, options);
+            JsonHelpers.WriteField(writer, "bool", _2, value.Bool, options);
+            JsonHelpers.WriteField(writer, "i8", _3, value.I8, options);
+            JsonHelpers.WriteField(writer, "i16", _4, value.I16, options);
+            JsonHelpers.WriteField(writer, "i32", _5, value.I32, options);
+            JsonHelpers.WriteField(writer, "i64", _6, value.I64, options);
+            JsonHelpers.WriteField(writer, "i128", _7, value.I128, options);
+            JsonHelpers.WriteField(writer, "u8", _8, value.U8, options);
+            JsonHelpers.WriteField(writer, "u16", _9, value.U16, options);
+            JsonHelpers.WriteField(writer, "u32", _10, value.U32, options);
+            JsonHelpers.WriteField(writer, "u64", _11, value.U64, options);
+            JsonHelpers.WriteField(writer, "u128", _12, value.U128, options);
+            JsonHelpers.WriteField(writer, "f32", _13, value.F32, options);
+            JsonHelpers.WriteField(writer, "f64", _14, value.F64, options);
+            JsonHelpers.WriteField(writer, "char", _15, value.Char, options);
+            JsonHelpers.WriteField(writer, "string", _16, value.String, options);
             writer.WriteEndObject();
         }
     }
@@ -585,9 +585,9 @@ fn struct_with_fields_of_user_types() {
 
     [JsonConverter(typeof(Inner1JsonConverter))]
     public partial class Inner1 : ObservableObject {
-        [property: JsonPropertyName("field1")]
+        [JsonPropertyName("field1")]
         [ObservableProperty]
-        private string _field1;
+        public required partial string Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -601,21 +601,21 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner1JsonConverter : JsonConverter<Inner1> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
 
         public override bool HandleNull => true;
 
         public override Inner1 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Inner1");
+            JsonHelpers.StartObject(ref reader, "Inner1");
             string f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "field1":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -625,14 +625,14 @@ fn struct_with_fields_of_user_types() {
             }
             return new Inner1
             {
-                Field1 = FacetJson.Required(has0, f0, "field1", "Inner1"),
+                Field1 = JsonHelpers.Required(has0, f0, "field1", "Inner1"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Inner1 value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "field1", _0, value.Field1, options);
+            JsonHelpers.WriteField(writer, "field1", _0, value.Field1, options);
             writer.WriteEndObject();
         }
     }
@@ -640,7 +640,7 @@ fn struct_with_fields_of_user_types() {
     [JsonConverter(typeof(Inner2JsonConverter))]
     public partial class Inner2 : ObservableObject {
         [ObservableProperty]
-        private string _value;
+        public required partial string Value { get; set; }
 
         public string JsonSerialize()
         {
@@ -654,13 +654,13 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner2JsonConverter : JsonConverter<Inner2> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
 
         public override bool HandleNull => true;
 
         public override Inner2 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Inner2 { Value = FacetJson.Read(_0, ref reader, options) };
+            return new Inner2 { Value = JsonHelpers.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, Inner2 value, JsonSerializerOptions options)
@@ -670,21 +670,21 @@ fn struct_with_fields_of_user_types() {
 
         public override Inner2 ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Inner2 { Value = FacetJson.ReadKey(_0, ref reader, options) };
+            return new Inner2 { Value = JsonHelpers.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Inner2 value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value, options);
+            JsonHelpers.WriteKey(_0, writer, value.Value, options);
         }
     }
 
     [JsonConverter(typeof(Inner3JsonConverter))]
     public partial class Inner3 : ObservableObject {
         [ObservableProperty]
-        private string _field0;
+        public required partial string Field0 { get; set; }
         [ObservableProperty]
-        private int _field1;
+        public required partial int Field1 { get; set; }
 
         public string JsonSerialize()
         {
@@ -698,17 +698,17 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner3JsonConverter : JsonConverter<Inner3> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override Inner3 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "Inner3");
-            var e0 = FacetJson.Element(_0, ref reader, options, "Inner3");
-            var e1 = FacetJson.Element(_1, ref reader, options, "Inner3");
-            FacetJson.EndArray(ref reader, "Inner3");
+            JsonHelpers.StartArray(ref reader, "Inner3");
+            var e0 = JsonHelpers.Element(_0, ref reader, options, "Inner3");
+            var e1 = JsonHelpers.Element(_1, ref reader, options, "Inner3");
+            JsonHelpers.EndArray(ref reader, "Inner3");
             return new Inner3 { Field0 = e0, Field1 = e1 };
         }
 
@@ -723,15 +723,15 @@ fn struct_with_fields_of_user_types() {
 
     [JsonConverter(typeof(OuterJsonConverter))]
     public partial class Outer : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private Inner1 _one;
-        [property: JsonPropertyName("two")]
+        public required partial Inner1 One { get; set; }
+        [JsonPropertyName("two")]
         [ObservableProperty]
-        private Inner2 _two;
-        [property: JsonPropertyName("three")]
+        public required partial Inner2 Two { get; set; }
+        [JsonPropertyName("three")]
         [ObservableProperty]
-        private Inner3 _three;
+        public required partial Inner3 Three { get; set; }
 
         public string JsonSerialize()
         {
@@ -745,35 +745,35 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class OuterJsonConverter : JsonConverter<Outer> {
-        private static readonly JsonConverter<Inner1> _0 = FacetJson.Of<Inner1>();
-        private static readonly JsonConverter<Inner2> _1 = FacetJson.Of<Inner2>();
-        private static readonly JsonConverter<Inner3> _2 = FacetJson.Of<Inner3>();
+        private static readonly JsonConverter<Inner1> _0 = JsonHelpers.Of<Inner1>();
+        private static readonly JsonConverter<Inner2> _1 = JsonHelpers.Of<Inner2>();
+        private static readonly JsonConverter<Inner3> _2 = JsonHelpers.Of<Inner3>();
 
         public override bool HandleNull => true;
 
         public override Outer Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Outer");
+            JsonHelpers.StartObject(ref reader, "Outer");
             Inner1 f0 = default!;
             var has0 = false;
             Inner2 f1 = default!;
             var has1 = false;
             Inner3 f2 = default!;
             var has2 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "two":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "three":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -783,18 +783,18 @@ fn struct_with_fields_of_user_types() {
             }
             return new Outer
             {
-                One = FacetJson.Required(has0, f0, "one", "Outer"),
-                Two = FacetJson.Required(has1, f1, "two", "Outer"),
-                Three = FacetJson.Required(has2, f2, "three", "Outer"),
+                One = JsonHelpers.Required(has0, f0, "one", "Outer"),
+                Two = JsonHelpers.Required(has1, f1, "two", "Outer"),
+                Three = JsonHelpers.Required(has2, f2, "three", "Outer"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Outer value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "one", _0, value.One, options);
-            FacetJson.WriteField(writer, "two", _1, value.Two, options);
-            FacetJson.WriteField(writer, "three", _2, value.Three, options);
+            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
+            JsonHelpers.WriteField(writer, "two", _1, value.Two, options);
+            JsonHelpers.WriteField(writer, "three", _2, value.Three, options);
             writer.WriteEndObject();
         }
     }
@@ -813,9 +813,9 @@ fn struct_with_field_that_is_a_2_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int) _one;
+        public required partial (string, int) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -829,21 +829,21 @@ fn struct_with_field_that_is_a_2_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int)> _0 = FacetJson.Tuple(FacetJson.Str, FacetJson.I32);
+        private static readonly JsonConverter<(string, int)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             (string, int) f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -853,14 +853,14 @@ fn struct_with_field_that_is_a_2_tuple() {
             }
             return new MyStruct
             {
-                One = FacetJson.Required(has0, f0, "one", "MyStruct"),
+                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "one", _0, value.One, options);
+            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -879,9 +879,9 @@ fn struct_with_field_that_is_a_3_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int, ushort) _one;
+        public required partial (string, int, ushort) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -895,21 +895,21 @@ fn struct_with_field_that_is_a_3_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int, ushort)> _0 = FacetJson.Tuple(FacetJson.Str, FacetJson.I32, FacetJson.U16);
+        private static readonly JsonConverter<(string, int, ushort)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32, JsonHelpers.U16);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             (string, int, ushort) f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -919,14 +919,14 @@ fn struct_with_field_that_is_a_3_tuple() {
             }
             return new MyStruct
             {
-                One = FacetJson.Required(has0, f0, "one", "MyStruct"),
+                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "one", _0, value.One, options);
+            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -945,9 +945,9 @@ fn struct_with_field_that_is_a_4_tuple() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("one")]
+        [JsonPropertyName("one")]
         [ObservableProperty]
-        private (string, int, ushort, float) _one;
+        public required partial (string, int, ushort, float) One { get; set; }
 
         public string JsonSerialize()
         {
@@ -961,21 +961,21 @@ fn struct_with_field_that_is_a_4_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int, ushort, float)> _0 = FacetJson.Tuple(FacetJson.Str, FacetJson.I32, FacetJson.U16, FacetJson.F32);
+        private static readonly JsonConverter<(string, int, ushort, float)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32, JsonHelpers.U16, JsonHelpers.F32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             (string, int, ushort, float) f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -985,14 +985,14 @@ fn struct_with_field_that_is_a_4_tuple() {
             }
             return new MyStruct
             {
-                One = FacetJson.Required(has0, f0, "one", "MyStruct"),
+                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "one", _0, value.One, options);
+            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -1161,8 +1161,8 @@ fn enum_with_unit_struct_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    FacetJson.StartObject(ref reader, "MyEnum.Variant1");
-                    while (FacetJson.NextField(ref reader, out var key))
+                    JsonHelpers.StartObject(ref reader, "MyEnum.Variant1");
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         reader.Skip();
                     }
@@ -1204,7 +1204,7 @@ fn enum_with_1_tuple_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1232,7 +1232,7 @@ fn enum_with_1_tuple_variants() {
             {
                 case "Variant1":
                     _enum.Payload(hasPayload, "Variant1");
-                    return new MyEnum.Variant1(FacetJson.Read(_0, ref reader, options));
+                    return new MyEnum.Variant1(JsonHelpers.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -1272,8 +1272,8 @@ fn enum_with_newtype_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1304,10 +1304,10 @@ fn enum_with_newtype_variants() {
             {
                 case "Variant1":
                     _enum.Payload(hasPayload, "Variant1");
-                    return new MyEnum.Variant1(FacetJson.Read(_0, ref reader, options));
+                    return new MyEnum.Variant1(JsonHelpers.Read(_0, ref reader, options));
                 case "Variant2":
                     _enum.Payload(hasPayload, "Variant2");
-                    return new MyEnum.Variant2(FacetJson.Read(_1, ref reader, options));
+                    return new MyEnum.Variant2(JsonHelpers.Read(_1, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -1347,11 +1347,11 @@ fn enum_with_tuple_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
-        private static readonly JsonConverter<bool> _2 = FacetJson.Bool;
-        private static readonly JsonConverter<double> _3 = FacetJson.F64;
-        private static readonly JsonConverter<byte> _4 = FacetJson.U8;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
+        private static readonly JsonConverter<double> _3 = JsonHelpers.F64;
+        private static readonly JsonConverter<byte> _4 = JsonHelpers.U8;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1396,20 +1396,20 @@ fn enum_with_tuple_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    FacetJson.StartArray(ref reader, "MyEnum.Variant1");
-                    var e0 = FacetJson.Element(_0, ref reader, options, "MyEnum.Variant1");
-                    var e1 = FacetJson.Element(_1, ref reader, options, "MyEnum.Variant1");
-                    FacetJson.EndArray(ref reader, "MyEnum.Variant1");
+                    JsonHelpers.StartArray(ref reader, "MyEnum.Variant1");
+                    var e0 = JsonHelpers.Element(_0, ref reader, options, "MyEnum.Variant1");
+                    var e1 = JsonHelpers.Element(_1, ref reader, options, "MyEnum.Variant1");
+                    JsonHelpers.EndArray(ref reader, "MyEnum.Variant1");
                     return new MyEnum.Variant1(e0, e1);
                 }
                 case "Variant2":
                 {
                     _enum.Payload(hasPayload, "Variant2");
-                    FacetJson.StartArray(ref reader, "MyEnum.Variant2");
-                    var e0 = FacetJson.Element(_2, ref reader, options, "MyEnum.Variant2");
-                    var e1 = FacetJson.Element(_3, ref reader, options, "MyEnum.Variant2");
-                    var e2 = FacetJson.Element(_4, ref reader, options, "MyEnum.Variant2");
-                    FacetJson.EndArray(ref reader, "MyEnum.Variant2");
+                    JsonHelpers.StartArray(ref reader, "MyEnum.Variant2");
+                    var e0 = JsonHelpers.Element(_2, ref reader, options, "MyEnum.Variant2");
+                    var e1 = JsonHelpers.Element(_3, ref reader, options, "MyEnum.Variant2");
+                    var e2 = JsonHelpers.Element(_4, ref reader, options, "MyEnum.Variant2");
+                    JsonHelpers.EndArray(ref reader, "MyEnum.Variant2");
                     return new MyEnum.Variant2(e0, e1, e2);
                 }
                 default:
@@ -1448,8 +1448,8 @@ fn enum_with_struct_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1466,8 +1466,8 @@ fn enum_with_struct_variants() {
                 case MyEnum.Variant1 v:
                     _enum.WriteStructVariant(writer, "Variant1", w =>
                     {
-                        FacetJson.WriteField(w, "field1", _0, v.Field1, options);
-                        FacetJson.WriteField(w, "field2", _1, v.Field2, options);
+                        JsonHelpers.WriteField(w, "field1", _0, v.Field1, options);
+                        JsonHelpers.WriteField(w, "field2", _1, v.Field2, options);
                     });
                     break;
                 default:
@@ -1482,21 +1482,21 @@ fn enum_with_struct_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    FacetJson.StartObject(ref reader, "MyEnum.Variant1");
+                    JsonHelpers.StartObject(ref reader, "MyEnum.Variant1");
                     string f0 = default!;
                     var has0 = false;
                     int f1 = default!;
                     var has1 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "field1":
-                                f0 = FacetJson.Read(_0, ref reader, options);
+                                f0 = JsonHelpers.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             case "field2":
-                                f1 = FacetJson.Read(_1, ref reader, options);
+                                f1 = JsonHelpers.Read(_1, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -1505,8 +1505,8 @@ fn enum_with_struct_variants() {
                         }
                     }
                     return new MyEnum.Variant1(
-                        FacetJson.Required(has0, f0, "field1", "MyEnum.Variant1"),
-                        FacetJson.Required(has1, f1, "field2", "MyEnum.Variant1"));
+                        JsonHelpers.Required(has0, f0, "field1", "MyEnum.Variant1"),
+                        JsonHelpers.Required(has1, f1, "field2", "MyEnum.Variant1"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -1553,10 +1553,10 @@ fn enum_with_mixed_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<string> _1 = FacetJson.Str;
-        private static readonly JsonConverter<int> _2 = FacetJson.I32;
-        private static readonly JsonConverter<bool> _3 = FacetJson.Bool;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _2 = JsonHelpers.I32;
+        private static readonly JsonConverter<bool> _3 = JsonHelpers.Bool;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1588,7 +1588,7 @@ fn enum_with_mixed_variants() {
                 case MyEnum.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        FacetJson.WriteField(w, "field", _3, v.Field, options);
+                        JsonHelpers.WriteField(w, "field", _3, v.Field, options);
                     });
                     break;
                 default:
@@ -1605,28 +1605,28 @@ fn enum_with_mixed_variants() {
                     return new MyEnum.Unit();
                 case "NewType":
                     _enum.Payload(hasPayload, "NewType");
-                    return new MyEnum.NewType(FacetJson.Read(_0, ref reader, options));
+                    return new MyEnum.NewType(JsonHelpers.Read(_0, ref reader, options));
                 case "Tuple":
                 {
                     _enum.Payload(hasPayload, "Tuple");
-                    FacetJson.StartArray(ref reader, "MyEnum.Tuple");
-                    var e0 = FacetJson.Element(_1, ref reader, options, "MyEnum.Tuple");
-                    var e1 = FacetJson.Element(_2, ref reader, options, "MyEnum.Tuple");
-                    FacetJson.EndArray(ref reader, "MyEnum.Tuple");
+                    JsonHelpers.StartArray(ref reader, "MyEnum.Tuple");
+                    var e0 = JsonHelpers.Element(_1, ref reader, options, "MyEnum.Tuple");
+                    var e1 = JsonHelpers.Element(_2, ref reader, options, "MyEnum.Tuple");
+                    JsonHelpers.EndArray(ref reader, "MyEnum.Tuple");
                     return new MyEnum.Tuple(e0, e1);
                 }
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    FacetJson.StartObject(ref reader, "MyEnum.Struct");
+                    JsonHelpers.StartObject(ref reader, "MyEnum.Struct");
                     bool f0 = default!;
                     var has0 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "field":
-                                f0 = FacetJson.Read(_3, ref reader, options);
+                                f0 = JsonHelpers.Read(_3, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -1635,7 +1635,7 @@ fn enum_with_mixed_variants() {
                         }
                     }
                     return new MyEnum.Struct(
-                        FacetJson.Required(has0, f0, "field", "MyEnum.Struct"));
+                        JsonHelpers.Required(has0, f0, "field", "MyEnum.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -1659,15 +1659,15 @@ fn struct_with_vec_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("items")]
+        [JsonPropertyName("items")]
         [ObservableProperty]
-        private ObservableCollection<string> _items;
-        [property: JsonPropertyName("numbers")]
+        public required partial ObservableCollection<string> Items { get; set; }
+        [JsonPropertyName("numbers")]
         [ObservableProperty]
-        private ObservableCollection<int> _numbers;
-        [property: JsonPropertyName("nested_items")]
+        public required partial ObservableCollection<int> Numbers { get; set; }
+        [JsonPropertyName("nested_items")]
         [ObservableProperty]
-        private ObservableCollection<ObservableCollection<string>> _nestedItems;
+        public required partial ObservableCollection<ObservableCollection<string>> NestedItems { get; set; }
 
         public string JsonSerialize()
         {
@@ -1681,35 +1681,35 @@ fn struct_with_vec_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<string>> _0 = FacetJson.List(FacetJson.Str);
-        private static readonly JsonConverter<ObservableCollection<int>> _1 = FacetJson.List(FacetJson.I32);
-        private static readonly JsonConverter<ObservableCollection<ObservableCollection<string>>> _2 = FacetJson.List(FacetJson.List(FacetJson.Str));
+        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonHelpers.List(JsonHelpers.Str);
+        private static readonly JsonConverter<ObservableCollection<int>> _1 = JsonHelpers.List(JsonHelpers.I32);
+        private static readonly JsonConverter<ObservableCollection<ObservableCollection<string>>> _2 = JsonHelpers.List(JsonHelpers.List(JsonHelpers.Str));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             ObservableCollection<string> f0 = default!;
             var has0 = false;
             ObservableCollection<int> f1 = default!;
             var has1 = false;
             ObservableCollection<ObservableCollection<string>> f2 = default!;
             var has2 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "items":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "numbers":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "nested_items":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -1719,18 +1719,18 @@ fn struct_with_vec_field() {
             }
             return new MyStruct
             {
-                Items = FacetJson.Required(has0, f0, "items", "MyStruct"),
-                Numbers = FacetJson.Required(has1, f1, "numbers", "MyStruct"),
-                NestedItems = FacetJson.Required(has2, f2, "nested_items", "MyStruct"),
+                Items = JsonHelpers.Required(has0, f0, "items", "MyStruct"),
+                Numbers = JsonHelpers.Required(has1, f1, "numbers", "MyStruct"),
+                NestedItems = JsonHelpers.Required(has2, f2, "nested_items", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "items", _0, value.Items, options);
-            FacetJson.WriteField(writer, "numbers", _1, value.Numbers, options);
-            FacetJson.WriteField(writer, "nested_items", _2, value.NestedItems, options);
+            JsonHelpers.WriteField(writer, "items", _0, value.Items, options);
+            JsonHelpers.WriteField(writer, "numbers", _1, value.Numbers, options);
+            JsonHelpers.WriteField(writer, "nested_items", _2, value.NestedItems, options);
             writer.WriteEndObject();
         }
     }
@@ -1752,15 +1752,15 @@ fn struct_with_option_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("optional_string")]
+        [JsonPropertyName("optional_string")]
         [ObservableProperty]
-        private string? _optionalString;
-        [property: JsonPropertyName("optional_number")]
+        public partial string? OptionalString { get; set; }
+        [JsonPropertyName("optional_number")]
         [ObservableProperty]
-        private int? _optionalNumber;
-        [property: JsonPropertyName("optional_bool")]
+        public partial int? OptionalNumber { get; set; }
+        [JsonPropertyName("optional_bool")]
         [ObservableProperty]
-        private bool? _optionalBool;
+        public partial bool? OptionalBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -1774,30 +1774,30 @@ fn struct_with_option_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string?> _0 = FacetJson.OptionRef(FacetJson.Str);
-        private static readonly JsonConverter<int?> _1 = FacetJson.Option(FacetJson.I32);
-        private static readonly JsonConverter<bool?> _2 = FacetJson.Option(FacetJson.Bool);
+        private static readonly JsonConverter<string?> _0 = JsonHelpers.OptionRef(JsonHelpers.Str);
+        private static readonly JsonConverter<int?> _1 = JsonHelpers.Option(JsonHelpers.I32);
+        private static readonly JsonConverter<bool?> _2 = JsonHelpers.Option(JsonHelpers.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             string? f0 = default;
             int? f1 = default;
             bool? f2 = default;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "optional_string":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         break;
                     case "optional_number":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         break;
                     case "optional_bool":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -1815,9 +1815,9 @@ fn struct_with_option_field() {
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "optional_string", _0, value.OptionalString, options);
-            FacetJson.WriteField(writer, "optional_number", _1, value.OptionalNumber, options);
-            FacetJson.WriteField(writer, "optional_bool", _2, value.OptionalBool, options);
+            JsonHelpers.WriteField(writer, "optional_string", _0, value.OptionalString, options);
+            JsonHelpers.WriteField(writer, "optional_number", _1, value.OptionalNumber, options);
+            JsonHelpers.WriteField(writer, "optional_bool", _2, value.OptionalBool, options);
             writer.WriteEndObject();
         }
     }
@@ -1837,12 +1837,12 @@ fn struct_with_hashmap_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_to_int")]
+        [JsonPropertyName("string_to_int")]
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
-        [property: JsonPropertyName("int_to_bool")]
+        public required partial Dictionary<string, int> StringToInt { get; set; }
+        [JsonPropertyName("int_to_bool")]
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -1856,28 +1856,28 @@ fn struct_with_hashmap_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<Dictionary<string, int>> _0 = FacetJson.Map(FacetJson.Str, FacetJson.I32);
-        private static readonly JsonConverter<Dictionary<int, bool>> _1 = FacetJson.Map(FacetJson.I32, FacetJson.Bool);
+        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32);
+        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonHelpers.Map(JsonHelpers.I32, JsonHelpers.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             Dictionary<string, int> f0 = default!;
             var has0 = false;
             Dictionary<int, bool> f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_to_int":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_to_bool":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -1887,16 +1887,16 @@ fn struct_with_hashmap_field() {
             }
             return new MyStruct
             {
-                StringToInt = FacetJson.Required(has0, f0, "string_to_int", "MyStruct"),
-                IntToBool = FacetJson.Required(has1, f1, "int_to_bool", "MyStruct"),
+                StringToInt = JsonHelpers.Required(has0, f0, "string_to_int", "MyStruct"),
+                IntToBool = JsonHelpers.Required(has1, f1, "int_to_bool", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
-            FacetJson.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
+            JsonHelpers.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
+            JsonHelpers.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
             writer.WriteEndObject();
         }
     }
@@ -1919,21 +1919,21 @@ fn struct_with_nested_generics() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("optional_list")]
+        [JsonPropertyName("optional_list")]
         [ObservableProperty]
-        private ObservableCollection<string>? _optionalList;
-        [property: JsonPropertyName("list_of_optionals")]
+        public partial ObservableCollection<string>? OptionalList { get; set; }
+        [JsonPropertyName("list_of_optionals")]
         [ObservableProperty]
-        private ObservableCollection<int?> _listOfOptionals;
-        [property: JsonPropertyName("map_to_list")]
+        public required partial ObservableCollection<int?> ListOfOptionals { get; set; }
+        [JsonPropertyName("map_to_list")]
         [ObservableProperty]
-        private Dictionary<string, ObservableCollection<bool>> _mapToList;
-        [property: JsonPropertyName("optional_map")]
+        public required partial Dictionary<string, ObservableCollection<bool>> MapToList { get; set; }
+        [JsonPropertyName("optional_map")]
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalMap;
-        [property: JsonPropertyName("complex")]
+        public partial Dictionary<string, int>? OptionalMap { get; set; }
+        [JsonPropertyName("complex")]
         [ObservableProperty]
-        private ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> _complex;
+        public required partial ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> Complex { get; set; }
 
         public string JsonSerialize()
         {
@@ -1947,17 +1947,17 @@ fn struct_with_nested_generics() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<string>?> _0 = FacetJson.OptionRef(FacetJson.List(FacetJson.Str));
-        private static readonly JsonConverter<ObservableCollection<int?>> _1 = FacetJson.List(FacetJson.Option(FacetJson.I32));
-        private static readonly JsonConverter<Dictionary<string, ObservableCollection<bool>>> _2 = FacetJson.Map(FacetJson.Str, FacetJson.List(FacetJson.Bool));
-        private static readonly JsonConverter<Dictionary<string, int>?> _3 = FacetJson.OptionRef(FacetJson.Map(FacetJson.Str, FacetJson.I32));
-        private static readonly JsonConverter<ObservableCollection<Dictionary<string, ObservableCollection<bool>>?>> _4 = FacetJson.List(FacetJson.OptionRef(FacetJson.Map(FacetJson.Str, FacetJson.List(FacetJson.Bool))));
+        private static readonly JsonConverter<ObservableCollection<string>?> _0 = JsonHelpers.OptionRef(JsonHelpers.List(JsonHelpers.Str));
+        private static readonly JsonConverter<ObservableCollection<int?>> _1 = JsonHelpers.List(JsonHelpers.Option(JsonHelpers.I32));
+        private static readonly JsonConverter<Dictionary<string, ObservableCollection<bool>>> _2 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.List(JsonHelpers.Bool));
+        private static readonly JsonConverter<Dictionary<string, int>?> _3 = JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32));
+        private static readonly JsonConverter<ObservableCollection<Dictionary<string, ObservableCollection<bool>>?>> _4 = JsonHelpers.List(JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.List(JsonHelpers.Bool))));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             ObservableCollection<string>? f0 = default;
             ObservableCollection<int?> f1 = default!;
             var has1 = false;
@@ -1966,26 +1966,26 @@ fn struct_with_nested_generics() {
             Dictionary<string, int>? f3 = default;
             ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> f4 = default!;
             var has4 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "optional_list":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         break;
                     case "list_of_optionals":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "map_to_list":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "optional_map":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         break;
                     case "complex":
-                        f4 = FacetJson.Read(_4, ref reader, options);
+                        f4 = JsonHelpers.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -1996,21 +1996,21 @@ fn struct_with_nested_generics() {
             return new MyStruct
             {
                 OptionalList = f0,
-                ListOfOptionals = FacetJson.Required(has1, f1, "list_of_optionals", "MyStruct"),
-                MapToList = FacetJson.Required(has2, f2, "map_to_list", "MyStruct"),
+                ListOfOptionals = JsonHelpers.Required(has1, f1, "list_of_optionals", "MyStruct"),
+                MapToList = JsonHelpers.Required(has2, f2, "map_to_list", "MyStruct"),
                 OptionalMap = f3,
-                Complex = FacetJson.Required(has4, f4, "complex", "MyStruct"),
+                Complex = JsonHelpers.Required(has4, f4, "complex", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "optional_list", _0, value.OptionalList, options);
-            FacetJson.WriteField(writer, "list_of_optionals", _1, value.ListOfOptionals, options);
-            FacetJson.WriteField(writer, "map_to_list", _2, value.MapToList, options);
-            FacetJson.WriteField(writer, "optional_map", _3, value.OptionalMap, options);
-            FacetJson.WriteField(writer, "complex", _4, value.Complex, options);
+            JsonHelpers.WriteField(writer, "optional_list", _0, value.OptionalList, options);
+            JsonHelpers.WriteField(writer, "list_of_optionals", _1, value.ListOfOptionals, options);
+            JsonHelpers.WriteField(writer, "map_to_list", _2, value.MapToList, options);
+            JsonHelpers.WriteField(writer, "optional_map", _3, value.OptionalMap, options);
+            JsonHelpers.WriteField(writer, "complex", _4, value.Complex, options);
             writer.WriteEndObject();
         }
     }
@@ -2032,15 +2032,15 @@ fn struct_with_array_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("fixed_array")]
+        [JsonPropertyName("fixed_array")]
         [ObservableProperty]
-        private int[] _fixedArray;
-        [property: JsonPropertyName("byte_array")]
+        public required partial int[] FixedArray { get; set; }
+        [JsonPropertyName("byte_array")]
         [ObservableProperty]
-        private byte[] _byteArray;
-        [property: JsonPropertyName("string_array")]
+        public required partial byte[] ByteArray { get; set; }
+        [JsonPropertyName("string_array")]
         [ObservableProperty]
-        private string[] _stringArray;
+        public required partial string[] StringArray { get; set; }
 
         public string JsonSerialize()
         {
@@ -2054,35 +2054,35 @@ fn struct_with_array_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<int[]> _0 = FacetJson.Array(FacetJson.I32, 5);
-        private static readonly JsonConverter<byte[]> _1 = FacetJson.Array(FacetJson.U8, 32);
-        private static readonly JsonConverter<string[]> _2 = FacetJson.Array(FacetJson.Str, 3);
+        private static readonly JsonConverter<int[]> _0 = JsonHelpers.Array(JsonHelpers.I32, 5);
+        private static readonly JsonConverter<byte[]> _1 = JsonHelpers.Array(JsonHelpers.U8, 32);
+        private static readonly JsonConverter<string[]> _2 = JsonHelpers.Array(JsonHelpers.Str, 3);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             int[] f0 = default!;
             var has0 = false;
             byte[] f1 = default!;
             var has1 = false;
             string[] f2 = default!;
             var has2 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "fixed_array":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "byte_array":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "string_array":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -2092,18 +2092,18 @@ fn struct_with_array_field() {
             }
             return new MyStruct
             {
-                FixedArray = FacetJson.Required(has0, f0, "fixed_array", "MyStruct"),
-                ByteArray = FacetJson.Required(has1, f1, "byte_array", "MyStruct"),
-                StringArray = FacetJson.Required(has2, f2, "string_array", "MyStruct"),
+                FixedArray = JsonHelpers.Required(has0, f0, "fixed_array", "MyStruct"),
+                ByteArray = JsonHelpers.Required(has1, f1, "byte_array", "MyStruct"),
+                StringArray = JsonHelpers.Required(has2, f2, "string_array", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "fixed_array", _0, value.FixedArray, options);
-            FacetJson.WriteField(writer, "byte_array", _1, value.ByteArray, options);
-            FacetJson.WriteField(writer, "string_array", _2, value.StringArray, options);
+            JsonHelpers.WriteField(writer, "fixed_array", _0, value.FixedArray, options);
+            JsonHelpers.WriteField(writer, "byte_array", _1, value.ByteArray, options);
+            JsonHelpers.WriteField(writer, "string_array", _2, value.StringArray, options);
             writer.WriteEndObject();
         }
     }
@@ -2123,12 +2123,12 @@ fn struct_with_btreemap_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_to_int")]
+        [JsonPropertyName("string_to_int")]
         [ObservableProperty]
-        private Dictionary<string, int> _stringToInt;
-        [property: JsonPropertyName("int_to_bool")]
+        public required partial Dictionary<string, int> StringToInt { get; set; }
+        [JsonPropertyName("int_to_bool")]
         [ObservableProperty]
-        private Dictionary<int, bool> _intToBool;
+        public required partial Dictionary<int, bool> IntToBool { get; set; }
 
         public string JsonSerialize()
         {
@@ -2142,28 +2142,28 @@ fn struct_with_btreemap_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<Dictionary<string, int>> _0 = FacetJson.Map(FacetJson.Str, FacetJson.I32);
-        private static readonly JsonConverter<Dictionary<int, bool>> _1 = FacetJson.Map(FacetJson.I32, FacetJson.Bool);
+        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32);
+        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonHelpers.Map(JsonHelpers.I32, JsonHelpers.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             Dictionary<string, int> f0 = default!;
             var has0 = false;
             Dictionary<int, bool> f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_to_int":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_to_bool":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2173,16 +2173,16 @@ fn struct_with_btreemap_field() {
             }
             return new MyStruct
             {
-                StringToInt = FacetJson.Required(has0, f0, "string_to_int", "MyStruct"),
-                IntToBool = FacetJson.Required(has1, f1, "int_to_bool", "MyStruct"),
+                StringToInt = JsonHelpers.Required(has0, f0, "string_to_int", "MyStruct"),
+                IntToBool = JsonHelpers.Required(has1, f1, "int_to_bool", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
-            FacetJson.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
+            JsonHelpers.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
+            JsonHelpers.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
             writer.WriteEndObject();
         }
     }
@@ -2202,12 +2202,12 @@ fn struct_with_hashset_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_set")]
+        [JsonPropertyName("string_set")]
         [ObservableProperty]
-        private HashSet<string> _stringSet;
-        [property: JsonPropertyName("int_set")]
+        public required partial HashSet<string> StringSet { get; set; }
+        [JsonPropertyName("int_set")]
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public string JsonSerialize()
         {
@@ -2221,28 +2221,28 @@ fn struct_with_hashset_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<HashSet<string>> _0 = FacetJson.Set(FacetJson.Str);
-        private static readonly JsonConverter<HashSet<int>> _1 = FacetJson.Set(FacetJson.I32);
+        private static readonly JsonConverter<HashSet<string>> _0 = JsonHelpers.Set(JsonHelpers.Str);
+        private static readonly JsonConverter<HashSet<int>> _1 = JsonHelpers.Set(JsonHelpers.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             HashSet<string> f0 = default!;
             var has0 = false;
             HashSet<int> f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_set":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_set":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2252,16 +2252,16 @@ fn struct_with_hashset_field() {
             }
             return new MyStruct
             {
-                StringSet = FacetJson.Required(has0, f0, "string_set", "MyStruct"),
-                IntSet = FacetJson.Required(has1, f1, "int_set", "MyStruct"),
+                StringSet = JsonHelpers.Required(has0, f0, "string_set", "MyStruct"),
+                IntSet = JsonHelpers.Required(has1, f1, "int_set", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "string_set", _0, value.StringSet, options);
-            FacetJson.WriteField(writer, "int_set", _1, value.IntSet, options);
+            JsonHelpers.WriteField(writer, "string_set", _0, value.StringSet, options);
+            JsonHelpers.WriteField(writer, "int_set", _1, value.IntSet, options);
             writer.WriteEndObject();
         }
     }
@@ -2281,12 +2281,12 @@ fn struct_with_btreeset_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("string_set")]
+        [JsonPropertyName("string_set")]
         [ObservableProperty]
-        private HashSet<string> _stringSet;
-        [property: JsonPropertyName("int_set")]
+        public required partial HashSet<string> StringSet { get; set; }
+        [JsonPropertyName("int_set")]
         [ObservableProperty]
-        private HashSet<int> _intSet;
+        public required partial HashSet<int> IntSet { get; set; }
 
         public string JsonSerialize()
         {
@@ -2300,28 +2300,28 @@ fn struct_with_btreeset_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<HashSet<string>> _0 = FacetJson.Set(FacetJson.Str);
-        private static readonly JsonConverter<HashSet<int>> _1 = FacetJson.Set(FacetJson.I32);
+        private static readonly JsonConverter<HashSet<string>> _0 = JsonHelpers.Set(JsonHelpers.Str);
+        private static readonly JsonConverter<HashSet<int>> _1 = JsonHelpers.Set(JsonHelpers.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             HashSet<string> f0 = default!;
             var has0 = false;
             HashSet<int> f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_set":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_set":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2331,16 +2331,16 @@ fn struct_with_btreeset_field() {
             }
             return new MyStruct
             {
-                StringSet = FacetJson.Required(has0, f0, "string_set", "MyStruct"),
-                IntSet = FacetJson.Required(has1, f1, "int_set", "MyStruct"),
+                StringSet = JsonHelpers.Required(has0, f0, "string_set", "MyStruct"),
+                IntSet = JsonHelpers.Required(has1, f1, "int_set", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "string_set", _0, value.StringSet, options);
-            FacetJson.WriteField(writer, "int_set", _1, value.IntSet, options);
+            JsonHelpers.WriteField(writer, "string_set", _0, value.StringSet, options);
+            JsonHelpers.WriteField(writer, "int_set", _1, value.IntSet, options);
             writer.WriteEndObject();
         }
     }
@@ -2361,12 +2361,12 @@ fn struct_with_box_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("boxed_string")]
+        [JsonPropertyName("boxed_string")]
         [ObservableProperty]
-        private string _boxedString;
-        [property: JsonPropertyName("boxed_int")]
+        public required partial string BoxedString { get; set; }
+        [JsonPropertyName("boxed_int")]
         [ObservableProperty]
-        private int _boxedInt;
+        public required partial int BoxedInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2380,28 +2380,28 @@ fn struct_with_box_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "boxed_string":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "boxed_int":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2411,16 +2411,16 @@ fn struct_with_box_field() {
             }
             return new MyStruct
             {
-                BoxedString = FacetJson.Required(has0, f0, "boxed_string", "MyStruct"),
-                BoxedInt = FacetJson.Required(has1, f1, "boxed_int", "MyStruct"),
+                BoxedString = JsonHelpers.Required(has0, f0, "boxed_string", "MyStruct"),
+                BoxedInt = JsonHelpers.Required(has1, f1, "boxed_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "boxed_string", _0, value.BoxedString, options);
-            FacetJson.WriteField(writer, "boxed_int", _1, value.BoxedInt, options);
+            JsonHelpers.WriteField(writer, "boxed_string", _0, value.BoxedString, options);
+            JsonHelpers.WriteField(writer, "boxed_int", _1, value.BoxedInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2440,12 +2440,12 @@ fn struct_with_rc_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("rc_string")]
+        [JsonPropertyName("rc_string")]
         [ObservableProperty]
-        private string _rcString;
-        [property: JsonPropertyName("rc_int")]
+        public required partial string RcString { get; set; }
+        [JsonPropertyName("rc_int")]
         [ObservableProperty]
-        private int _rcInt;
+        public required partial int RcInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2459,28 +2459,28 @@ fn struct_with_rc_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "rc_string":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "rc_int":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2490,16 +2490,16 @@ fn struct_with_rc_field() {
             }
             return new MyStruct
             {
-                RcString = FacetJson.Required(has0, f0, "rc_string", "MyStruct"),
-                RcInt = FacetJson.Required(has1, f1, "rc_int", "MyStruct"),
+                RcString = JsonHelpers.Required(has0, f0, "rc_string", "MyStruct"),
+                RcInt = JsonHelpers.Required(has1, f1, "rc_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "rc_string", _0, value.RcString, options);
-            FacetJson.WriteField(writer, "rc_int", _1, value.RcInt, options);
+            JsonHelpers.WriteField(writer, "rc_string", _0, value.RcString, options);
+            JsonHelpers.WriteField(writer, "rc_int", _1, value.RcInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2519,12 +2519,12 @@ fn struct_with_arc_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("arc_string")]
+        [JsonPropertyName("arc_string")]
         [ObservableProperty]
-        private string _arcString;
-        [property: JsonPropertyName("arc_int")]
+        public required partial string ArcString { get; set; }
+        [JsonPropertyName("arc_int")]
         [ObservableProperty]
-        private int _arcInt;
+        public required partial int ArcInt { get; set; }
 
         public string JsonSerialize()
         {
@@ -2538,28 +2538,28 @@ fn struct_with_arc_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "arc_string":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "arc_int":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2569,16 +2569,16 @@ fn struct_with_arc_field() {
             }
             return new MyStruct
             {
-                ArcString = FacetJson.Required(has0, f0, "arc_string", "MyStruct"),
-                ArcInt = FacetJson.Required(has1, f1, "arc_int", "MyStruct"),
+                ArcString = JsonHelpers.Required(has0, f0, "arc_string", "MyStruct"),
+                ArcInt = JsonHelpers.Required(has1, f1, "arc_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "arc_string", _0, value.ArcString, options);
-            FacetJson.WriteField(writer, "arc_int", _1, value.ArcInt, options);
+            JsonHelpers.WriteField(writer, "arc_string", _0, value.ArcString, options);
+            JsonHelpers.WriteField(writer, "arc_int", _1, value.ArcInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2602,21 +2602,21 @@ fn struct_with_mixed_collections_and_pointers() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("vec_of_sets")]
+        [JsonPropertyName("vec_of_sets")]
         [ObservableProperty]
-        private ObservableCollection<HashSet<string>> _vecOfSets;
-        [property: JsonPropertyName("optional_btree")]
+        public required partial ObservableCollection<HashSet<string>> VecOfSets { get; set; }
+        [JsonPropertyName("optional_btree")]
         [ObservableProperty]
-        private Dictionary<string, int>? _optionalBtree;
-        [property: JsonPropertyName("boxed_vec")]
+        public partial Dictionary<string, int>? OptionalBtree { get; set; }
+        [JsonPropertyName("boxed_vec")]
         [ObservableProperty]
-        private ObservableCollection<string> _boxedVec;
-        [property: JsonPropertyName("arc_option")]
+        public required partial ObservableCollection<string> BoxedVec { get; set; }
+        [JsonPropertyName("arc_option")]
         [ObservableProperty]
-        private string? _arcOption;
-        [property: JsonPropertyName("array_of_boxes")]
+        public partial string? ArcOption { get; set; }
+        [JsonPropertyName("array_of_boxes")]
         [ObservableProperty]
-        private int[] _arrayOfBoxes;
+        public required partial int[] ArrayOfBoxes { get; set; }
 
         public string JsonSerialize()
         {
@@ -2630,17 +2630,17 @@ fn struct_with_mixed_collections_and_pointers() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<HashSet<string>>> _0 = FacetJson.List(FacetJson.Set(FacetJson.Str));
-        private static readonly JsonConverter<Dictionary<string, int>?> _1 = FacetJson.OptionRef(FacetJson.Map(FacetJson.Str, FacetJson.I32));
-        private static readonly JsonConverter<ObservableCollection<string>> _2 = FacetJson.List(FacetJson.Str);
-        private static readonly JsonConverter<string?> _3 = FacetJson.OptionRef(FacetJson.Str);
-        private static readonly JsonConverter<int[]> _4 = FacetJson.Array(FacetJson.I32, 3);
+        private static readonly JsonConverter<ObservableCollection<HashSet<string>>> _0 = JsonHelpers.List(JsonHelpers.Set(JsonHelpers.Str));
+        private static readonly JsonConverter<Dictionary<string, int>?> _1 = JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32));
+        private static readonly JsonConverter<ObservableCollection<string>> _2 = JsonHelpers.List(JsonHelpers.Str);
+        private static readonly JsonConverter<string?> _3 = JsonHelpers.OptionRef(JsonHelpers.Str);
+        private static readonly JsonConverter<int[]> _4 = JsonHelpers.Array(JsonHelpers.I32, 3);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             ObservableCollection<HashSet<string>> f0 = default!;
             var has0 = false;
             Dictionary<string, int>? f1 = default;
@@ -2649,26 +2649,26 @@ fn struct_with_mixed_collections_and_pointers() {
             string? f3 = default;
             int[] f4 = default!;
             var has4 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "vec_of_sets":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "optional_btree":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         break;
                     case "boxed_vec":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "arc_option":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         break;
                     case "array_of_boxes":
-                        f4 = FacetJson.Read(_4, ref reader, options);
+                        f4 = JsonHelpers.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -2678,22 +2678,22 @@ fn struct_with_mixed_collections_and_pointers() {
             }
             return new MyStruct
             {
-                VecOfSets = FacetJson.Required(has0, f0, "vec_of_sets", "MyStruct"),
+                VecOfSets = JsonHelpers.Required(has0, f0, "vec_of_sets", "MyStruct"),
                 OptionalBtree = f1,
-                BoxedVec = FacetJson.Required(has2, f2, "boxed_vec", "MyStruct"),
+                BoxedVec = JsonHelpers.Required(has2, f2, "boxed_vec", "MyStruct"),
                 ArcOption = f3,
-                ArrayOfBoxes = FacetJson.Required(has4, f4, "array_of_boxes", "MyStruct"),
+                ArrayOfBoxes = JsonHelpers.Required(has4, f4, "array_of_boxes", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "vec_of_sets", _0, value.VecOfSets, options);
-            FacetJson.WriteField(writer, "optional_btree", _1, value.OptionalBtree, options);
-            FacetJson.WriteField(writer, "boxed_vec", _2, value.BoxedVec, options);
-            FacetJson.WriteField(writer, "arc_option", _3, value.ArcOption, options);
-            FacetJson.WriteField(writer, "array_of_boxes", _4, value.ArrayOfBoxes, options);
+            JsonHelpers.WriteField(writer, "vec_of_sets", _0, value.VecOfSets, options);
+            JsonHelpers.WriteField(writer, "optional_btree", _1, value.OptionalBtree, options);
+            JsonHelpers.WriteField(writer, "boxed_vec", _2, value.BoxedVec, options);
+            JsonHelpers.WriteField(writer, "arc_option", _3, value.ArcOption, options);
+            JsonHelpers.WriteField(writer, "array_of_boxes", _4, value.ArrayOfBoxes, options);
             writer.WriteEndObject();
         }
     }
@@ -2716,15 +2716,15 @@ fn struct_with_bytes_field() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("data")]
+        [JsonPropertyName("data")]
         [ObservableProperty]
-        private byte[] _data;
-        [property: JsonPropertyName("name")]
+        public required partial byte[] Data { get; set; }
+        [JsonPropertyName("name")]
         [ObservableProperty]
-        private string _name;
-        [property: JsonPropertyName("header")]
+        public required partial string Name { get; set; }
+        [JsonPropertyName("header")]
         [ObservableProperty]
-        private byte[] _header;
+        public required partial byte[] Header { get; set; }
 
         public string JsonSerialize()
         {
@@ -2738,35 +2738,35 @@ fn struct_with_bytes_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<byte[]> _0 = FacetJson.Bytes;
-        private static readonly JsonConverter<string> _1 = FacetJson.Str;
-        private static readonly JsonConverter<byte[]> _2 = FacetJson.Bytes;
+        private static readonly JsonConverter<byte[]> _0 = JsonHelpers.Bytes;
+        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
+        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             byte[] f0 = default!;
             var has0 = false;
             string f1 = default!;
             var has1 = false;
             byte[] f2 = default!;
             var has2 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "data":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "name":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "header":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -2776,18 +2776,18 @@ fn struct_with_bytes_field() {
             }
             return new MyStruct
             {
-                Data = FacetJson.Required(has0, f0, "data", "MyStruct"),
-                Name = FacetJson.Required(has1, f1, "name", "MyStruct"),
-                Header = FacetJson.Required(has2, f2, "header", "MyStruct"),
+                Data = JsonHelpers.Required(has0, f0, "data", "MyStruct"),
+                Name = JsonHelpers.Required(has1, f1, "name", "MyStruct"),
+                Header = JsonHelpers.Required(has2, f2, "header", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "data", _0, value.Data, options);
-            FacetJson.WriteField(writer, "name", _1, value.Name, options);
-            FacetJson.WriteField(writer, "header", _2, value.Header, options);
+            JsonHelpers.WriteField(writer, "data", _0, value.Data, options);
+            JsonHelpers.WriteField(writer, "name", _1, value.Name, options);
+            JsonHelpers.WriteField(writer, "header", _2, value.Header, options);
             writer.WriteEndObject();
         }
     }
@@ -2811,18 +2811,18 @@ fn struct_with_bytes_field_and_slice() {
 
     [JsonConverter(typeof(MyStructJsonConverter))]
     public partial class MyStruct : ObservableObject {
-        [property: JsonPropertyName("data")]
+        [JsonPropertyName("data")]
         [ObservableProperty]
-        private byte[] _data;
-        [property: JsonPropertyName("name")]
+        public required partial byte[] Data { get; set; }
+        [JsonPropertyName("name")]
         [ObservableProperty]
-        private string _name;
-        [property: JsonPropertyName("header")]
+        public required partial string Name { get; set; }
+        [JsonPropertyName("header")]
         [ObservableProperty]
-        private byte[] _header;
-        [property: JsonPropertyName("optional_bytes")]
+        public required partial byte[] Header { get; set; }
+        [JsonPropertyName("optional_bytes")]
         [ObservableProperty]
-        private ObservableCollection<byte>? _optionalBytes;
+        public partial ObservableCollection<byte>? OptionalBytes { get; set; }
 
         public string JsonSerialize()
         {
@@ -2836,16 +2836,16 @@ fn struct_with_bytes_field_and_slice() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<byte[]> _0 = FacetJson.Bytes;
-        private static readonly JsonConverter<string> _1 = FacetJson.Str;
-        private static readonly JsonConverter<byte[]> _2 = FacetJson.Bytes;
-        private static readonly JsonConverter<ObservableCollection<byte>?> _3 = FacetJson.OptionRef(FacetJson.List(FacetJson.U8));
+        private static readonly JsonConverter<byte[]> _0 = JsonHelpers.Bytes;
+        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
+        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
+        private static readonly JsonConverter<ObservableCollection<byte>?> _3 = JsonHelpers.OptionRef(JsonHelpers.List(JsonHelpers.U8));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "MyStruct");
+            JsonHelpers.StartObject(ref reader, "MyStruct");
             byte[] f0 = default!;
             var has0 = false;
             string f1 = default!;
@@ -2853,24 +2853,24 @@ fn struct_with_bytes_field_and_slice() {
             byte[] f2 = default!;
             var has2 = false;
             ObservableCollection<byte>? f3 = default;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "data":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "name":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "header":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "optional_bytes":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -2879,9 +2879,9 @@ fn struct_with_bytes_field_and_slice() {
             }
             return new MyStruct
             {
-                Data = FacetJson.Required(has0, f0, "data", "MyStruct"),
-                Name = FacetJson.Required(has1, f1, "name", "MyStruct"),
-                Header = FacetJson.Required(has2, f2, "header", "MyStruct"),
+                Data = JsonHelpers.Required(has0, f0, "data", "MyStruct"),
+                Name = JsonHelpers.Required(has1, f1, "name", "MyStruct"),
+                Header = JsonHelpers.Required(has2, f2, "header", "MyStruct"),
                 OptionalBytes = f3,
             };
         }
@@ -2889,10 +2889,10 @@ fn struct_with_bytes_field_and_slice() {
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "data", _0, value.Data, options);
-            FacetJson.WriteField(writer, "name", _1, value.Name, options);
-            FacetJson.WriteField(writer, "header", _2, value.Header, options);
-            FacetJson.WriteField(writer, "optional_bytes", _3, value.OptionalBytes, options);
+            JsonHelpers.WriteField(writer, "data", _0, value.Data, options);
+            JsonHelpers.WriteField(writer, "name", _1, value.Name, options);
+            JsonHelpers.WriteField(writer, "header", _2, value.Header, options);
+            JsonHelpers.WriteField(writer, "optional_bytes", _3, value.OptionalBytes, options);
             writer.WriteEndObject();
         }
     }
@@ -2915,18 +2915,18 @@ fn keyword_fields_struct() {
 
     [JsonConverter(typeof(KeywordFieldsJsonConverter))]
     public partial class KeywordFields : ObservableObject {
-        [property: JsonPropertyName("default")]
+        [JsonPropertyName("default")]
         [ObservableProperty]
-        private string _default;
-        [property: JsonPropertyName("in")]
+        public required partial string Default { get; set; }
+        [JsonPropertyName("in")]
         [ObservableProperty]
-        private int _in;
-        [property: JsonPropertyName("object")]
+        public required partial int In { get; set; }
+        [JsonPropertyName("object")]
         [ObservableProperty]
-        private bool _object;
-        [property: JsonPropertyName("import")]
+        public required partial bool Object { get; set; }
+        [JsonPropertyName("import")]
         [ObservableProperty]
-        private bool _import;
+        public required partial bool Import { get; set; }
 
         public string JsonSerialize()
         {
@@ -2940,16 +2940,16 @@ fn keyword_fields_struct() {
     }
 
     public sealed class KeywordFieldsJsonConverter : JsonConverter<KeywordFields> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
-        private static readonly JsonConverter<bool> _2 = FacetJson.Bool;
-        private static readonly JsonConverter<bool> _3 = FacetJson.Bool;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
+        private static readonly JsonConverter<bool> _3 = JsonHelpers.Bool;
 
         public override bool HandleNull => true;
 
         public override KeywordFields Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "KeywordFields");
+            JsonHelpers.StartObject(ref reader, "KeywordFields");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
@@ -2958,24 +2958,24 @@ fn keyword_fields_struct() {
             var has2 = false;
             bool f3 = default!;
             var has3 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "default":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "in":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "object":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "import":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     default:
@@ -2985,20 +2985,20 @@ fn keyword_fields_struct() {
             }
             return new KeywordFields
             {
-                Default = FacetJson.Required(has0, f0, "default", "KeywordFields"),
-                In = FacetJson.Required(has1, f1, "in", "KeywordFields"),
-                Object = FacetJson.Required(has2, f2, "object", "KeywordFields"),
-                Import = FacetJson.Required(has3, f3, "import", "KeywordFields"),
+                Default = JsonHelpers.Required(has0, f0, "default", "KeywordFields"),
+                In = JsonHelpers.Required(has1, f1, "in", "KeywordFields"),
+                Object = JsonHelpers.Required(has2, f2, "object", "KeywordFields"),
+                Import = JsonHelpers.Required(has3, f3, "import", "KeywordFields"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, KeywordFields value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "default", _0, value.Default, options);
-            FacetJson.WriteField(writer, "in", _1, value.In, options);
-            FacetJson.WriteField(writer, "object", _2, value.Object, options);
-            FacetJson.WriteField(writer, "import", _3, value.Import, options);
+            JsonHelpers.WriteField(writer, "default", _0, value.Default, options);
+            JsonHelpers.WriteField(writer, "in", _1, value.In, options);
+            JsonHelpers.WriteField(writer, "object", _2, value.Object, options);
+            JsonHelpers.WriteField(writer, "import", _3, value.Import, options);
             writer.WriteEndObject();
         }
     }
@@ -3041,9 +3041,9 @@ fn keyword_enum() {
     }
 
     public sealed class KeywordEnumJsonConverter : JsonConverter<KeywordEnum> {
-        private static readonly JsonConverter<string> _0 = FacetJson.Str;
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
-        private static readonly JsonConverter<string> _2 = FacetJson.Str;
+        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _2 = JsonHelpers.Str;
         private static readonly JsonEnum _enum = new("KeywordEnum");
 
         public override bool HandleNull => true;
@@ -3066,8 +3066,8 @@ fn keyword_enum() {
                 case KeywordEnum.Where v:
                     _enum.WriteStructVariant(writer, "Where", w =>
                     {
-                        FacetJson.WriteField(w, "in", _1, v.In, options);
-                        FacetJson.WriteField(w, "default", _2, v.Default, options);
+                        JsonHelpers.WriteField(w, "in", _1, v.In, options);
+                        JsonHelpers.WriteField(w, "default", _2, v.Default, options);
                     });
                     break;
                 default:
@@ -3084,25 +3084,25 @@ fn keyword_enum() {
                     return new KeywordEnum.Default();
                 case "Switch":
                     _enum.Payload(hasPayload, "Switch");
-                    return new KeywordEnum.Switch(FacetJson.Read(_0, ref reader, options));
+                    return new KeywordEnum.Switch(JsonHelpers.Read(_0, ref reader, options));
                 case "Where":
                 {
                     _enum.Payload(hasPayload, "Where");
-                    FacetJson.StartObject(ref reader, "KeywordEnum.Where");
+                    JsonHelpers.StartObject(ref reader, "KeywordEnum.Where");
                     int f0 = default!;
                     var has0 = false;
                     string f1 = default!;
                     var has1 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "in":
-                                f0 = FacetJson.Read(_1, ref reader, options);
+                                f0 = JsonHelpers.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             case "default":
-                                f1 = FacetJson.Read(_2, ref reader, options);
+                                f1 = JsonHelpers.Read(_2, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -3111,8 +3111,8 @@ fn keyword_enum() {
                         }
                     }
                     return new KeywordEnum.Where(
-                        FacetJson.Required(has0, f0, "in", "KeywordEnum.Where"),
-                        FacetJson.Required(has1, f1, "default", "KeywordEnum.Where"));
+                        JsonHelpers.Required(has0, f0, "in", "KeywordEnum.Where"),
+                        JsonHelpers.Required(has1, f1, "default", "KeywordEnum.Where"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -3136,9 +3136,9 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
 
     [JsonConverter(typeof(WireJsonConverter))]
     public partial class Wire : ObservableObject {
-        [property: JsonPropertyName("json_serde")]
+        [JsonPropertyName("json_serde")]
         [ObservableProperty]
-        private uint _jsonSerde;
+        public required partial uint JsonSerde { get; set; }
 
         public string JsonSerialize()
         {
@@ -3152,21 +3152,21 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
     }
 
     public sealed class WireJsonConverter : JsonConverter<Wire> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
 
         public override bool HandleNull => true;
 
         public override Wire Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Wire");
+            JsonHelpers.StartObject(ref reader, "Wire");
             uint f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "json_serde":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3176,14 +3176,14 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
             }
             return new Wire
             {
-                JsonSerde = FacetJson.Required(has0, f0, "json_serde", "Wire"),
+                JsonSerde = JsonHelpers.Required(has0, f0, "json_serde", "Wire"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Wire value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "json_serde", _0, value.JsonSerde, options);
+            JsonHelpers.WriteField(writer, "json_serde", _0, value.JsonSerde, options);
             writer.WriteEndObject();
         }
     }
@@ -3241,10 +3241,10 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<Presence> _0 = FacetJson.Of<Presence>();
-        private static readonly JsonConverter<uint> _1 = FacetJson.U32;
-        private static readonly JsonConverter<Presence> _2 = FacetJson.Of<Presence>();
-        private static readonly JsonConverter<uint> _3 = FacetJson.U32;
+        private static readonly JsonConverter<Presence> _0 = JsonHelpers.Of<Presence>();
+        private static readonly JsonConverter<uint> _1 = JsonHelpers.U32;
+        private static readonly JsonConverter<Presence> _2 = JsonHelpers.Of<Presence>();
+        private static readonly JsonConverter<uint> _3 = JsonHelpers.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -3264,8 +3264,8 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
                 case Event.Seen v:
                     _enum.WriteStructVariant(writer, "Seen", w =>
                     {
-                        FacetJson.WriteField(w, "presence", _1, v.Presence, options);
-                        FacetJson.WriteField(w, "other", _2, v.Other, options);
+                        JsonHelpers.WriteField(w, "presence", _1, v.Presence, options);
+                        JsonHelpers.WriteField(w, "other", _2, v.Other, options);
                     });
                     break;
                 case Event.Value:
@@ -3285,25 +3285,25 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
             {
                 case "Presence":
                     _enum.Payload(hasPayload, "Presence");
-                    return new Event.Presence(FacetJson.Read(_0, ref reader, options));
+                    return new Event.Presence(JsonHelpers.Read(_0, ref reader, options));
                 case "Seen":
                 {
                     _enum.Payload(hasPayload, "Seen");
-                    FacetJson.StartObject(ref reader, "Event.Seen");
+                    JsonHelpers.StartObject(ref reader, "Event.Seen");
                     uint f0 = default!;
                     var has0 = false;
                     Presence f1 = default!;
                     var has1 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "presence":
-                                f0 = FacetJson.Read(_1, ref reader, options);
+                                f0 = JsonHelpers.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             case "other":
-                                f1 = FacetJson.Read(_2, ref reader, options);
+                                f1 = JsonHelpers.Read(_2, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -3312,15 +3312,15 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
                         }
                     }
                     return new Event.Seen(
-                        FacetJson.Required(has0, f0, "presence", "Event.Seen"),
-                        FacetJson.Required(has1, f1, "other", "Event.Seen"));
+                        JsonHelpers.Required(has0, f0, "presence", "Event.Seen"),
+                        JsonHelpers.Required(has1, f1, "other", "Event.Seen"));
                 }
                 case "Value":
                     _enum.Unit(hasPayload, ref reader, "Value");
                     return new Event.Value();
                 case "Wrap":
                     _enum.Payload(hasPayload, "Wrap");
-                    return new Event.Wrap(FacetJson.Read(_3, ref reader, options));
+                    return new Event.Wrap(JsonHelpers.Read(_3, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -3329,9 +3329,9 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
 
     [JsonConverter(typeof(PresenceJsonConverter))]
     public partial class Presence : ObservableObject {
-        [property: JsonPropertyName("x")]
+        [JsonPropertyName("x")]
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public string JsonSerialize()
         {
@@ -3345,21 +3345,21 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
     }
 
     public sealed class PresenceJsonConverter : JsonConverter<Presence> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
 
         public override bool HandleNull => true;
 
         public override Presence Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Presence");
+            JsonHelpers.StartObject(ref reader, "Presence");
             uint f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "x":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3369,14 +3369,14 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
             }
             return new Presence
             {
-                X = FacetJson.Required(has0, f0, "x", "Presence"),
+                X = JsonHelpers.Required(has0, f0, "x", "Presence"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Presence value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "x", _0, value.X, options);
+            JsonHelpers.WriteField(writer, "x", _0, value.X, options);
             writer.WriteEndObject();
         }
     }
@@ -3417,12 +3417,12 @@ fn renamed_fields_and_variants() {
 
     [JsonConverter(typeof(HolderJsonConverter))]
     public partial class Holder : ObservableObject {
-        [property: JsonPropertyName("renamed")]
+        [JsonPropertyName("renamed")]
         [ObservableProperty]
-        private Renamed _renamed;
-        [property: JsonPropertyName("by_level")]
+        public required partial Renamed Renamed { get; set; }
+        [JsonPropertyName("by_level")]
         [ObservableProperty]
-        private Dictionary<Level, byte> _byLevel;
+        public required partial Dictionary<Level, byte> ByLevel { get; set; }
 
         public string JsonSerialize()
         {
@@ -3436,28 +3436,28 @@ fn renamed_fields_and_variants() {
     }
 
     public sealed class HolderJsonConverter : JsonConverter<Holder> {
-        private static readonly JsonConverter<Renamed> _0 = FacetJson.Of<Renamed>();
-        private static readonly JsonConverter<Dictionary<Level, byte>> _1 = FacetJson.Map(FacetJson.Of<Level>(), FacetJson.U8);
+        private static readonly JsonConverter<Renamed> _0 = JsonHelpers.Of<Renamed>();
+        private static readonly JsonConverter<Dictionary<Level, byte>> _1 = JsonHelpers.Map(JsonHelpers.Of<Level>(), JsonHelpers.U8);
 
         public override bool HandleNull => true;
 
         public override Holder Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Holder");
+            JsonHelpers.StartObject(ref reader, "Holder");
             Renamed f0 = default!;
             var has0 = false;
             Dictionary<Level, byte> f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "renamed":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "by_level":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -3467,16 +3467,16 @@ fn renamed_fields_and_variants() {
             }
             return new Holder
             {
-                Renamed = FacetJson.Required(has0, f0, "renamed", "Holder"),
-                ByLevel = FacetJson.Required(has1, f1, "by_level", "Holder"),
+                Renamed = JsonHelpers.Required(has0, f0, "renamed", "Holder"),
+                ByLevel = JsonHelpers.Required(has1, f1, "by_level", "Holder"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Holder value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "renamed", _0, value.Renamed, options);
-            FacetJson.WriteField(writer, "by_level", _1, value.ByLevel, options);
+            JsonHelpers.WriteField(writer, "renamed", _0, value.Renamed, options);
+            JsonHelpers.WriteField(writer, "by_level", _1, value.ByLevel, options);
             writer.WriteEndObject();
         }
     }
@@ -3559,15 +3559,15 @@ fn renamed_fields_and_variants() {
 
     [JsonConverter(typeof(RenamedJsonConverter))]
     public partial class Renamed : ObservableObject {
-        [property: JsonPropertyName("snakeCaseField")]
+        [JsonPropertyName("snakeCaseField")]
         [ObservableProperty]
-        private byte _snakeCaseField;
-        [property: JsonPropertyName("$ref")]
+        public required partial byte SnakeCaseField { get; set; }
+        [JsonPropertyName("$ref")]
         [ObservableProperty]
-        private string _ref;
-        [property: JsonPropertyName("with-dash")]
+        public required partial string Ref { get; set; }
+        [JsonPropertyName("with-dash")]
         [ObservableProperty]
-        private byte? _withDash;
+        public partial byte? WithDash { get; set; }
 
         public string JsonSerialize()
         {
@@ -3581,34 +3581,34 @@ fn renamed_fields_and_variants() {
     }
 
     public sealed class RenamedJsonConverter : JsonConverter<Renamed> {
-        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
-        private static readonly JsonConverter<string> _1 = FacetJson.Str;
-        private static readonly JsonConverter<byte?> _2 = FacetJson.Option(FacetJson.U8);
+        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
+        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
+        private static readonly JsonConverter<byte?> _2 = JsonHelpers.Option(JsonHelpers.U8);
 
         public override bool HandleNull => true;
 
         public override Renamed Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Renamed");
+            JsonHelpers.StartObject(ref reader, "Renamed");
             byte f0 = default!;
             var has0 = false;
             string f1 = default!;
             var has1 = false;
             byte? f2 = default;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "snakeCaseField":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "$ref":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "with-dash":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -3617,8 +3617,8 @@ fn renamed_fields_and_variants() {
             }
             return new Renamed
             {
-                SnakeCaseField = FacetJson.Required(has0, f0, "snakeCaseField", "Renamed"),
-                Ref = FacetJson.Required(has1, f1, "$ref", "Renamed"),
+                SnakeCaseField = JsonHelpers.Required(has0, f0, "snakeCaseField", "Renamed"),
+                Ref = JsonHelpers.Required(has1, f1, "$ref", "Renamed"),
                 WithDash = f2,
             };
         }
@@ -3626,9 +3626,9 @@ fn renamed_fields_and_variants() {
         public override void Write(Utf8JsonWriter writer, Renamed value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "snakeCaseField", _0, value.SnakeCaseField, options);
-            FacetJson.WriteField(writer, "$ref", _1, value.Ref, options);
-            FacetJson.WriteField(writer, "with-dash", _2, value.WithDash, options);
+            JsonHelpers.WriteField(writer, "snakeCaseField", _0, value.SnakeCaseField, options);
+            JsonHelpers.WriteField(writer, "$ref", _1, value.Ref, options);
+            JsonHelpers.WriteField(writer, "with-dash", _2, value.WithDash, options);
             writer.WriteEndObject();
         }
     }
@@ -3677,8 +3677,8 @@ fn internally_tagged_enum() {
     }
 
     public sealed class InternalJsonConverter : JsonConverter<Internal> {
-        private static readonly JsonConverter<Point> _0 = FacetJson.Of<Point>();
-        private static readonly JsonConverter<int> _1 = FacetJson.I32;
+        private static readonly JsonConverter<Point> _0 = JsonHelpers.Of<Point>();
+        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
         private static readonly JsonEnum _enum = new("Internal", tag: "type");
 
         public override bool HandleNull => true;
@@ -3701,7 +3701,7 @@ fn internally_tagged_enum() {
                 case Internal.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        FacetJson.WriteField(w, "x", _1, v.X, options);
+                        JsonHelpers.WriteField(w, "x", _1, v.X, options);
                     });
                     break;
                 default:
@@ -3718,19 +3718,19 @@ fn internally_tagged_enum() {
                     return new Internal.Unit();
                 case "Wrapped":
                     _enum.Payload(hasPayload, "Wrapped");
-                    return new Internal.Wrapped(FacetJson.Read(_0, ref reader, options));
+                    return new Internal.Wrapped(JsonHelpers.Read(_0, ref reader, options));
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    FacetJson.StartObject(ref reader, "Internal.Struct");
+                    JsonHelpers.StartObject(ref reader, "Internal.Struct");
                     int f0 = default!;
                     var has0 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "x":
-                                f0 = FacetJson.Read(_1, ref reader, options);
+                                f0 = JsonHelpers.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -3739,7 +3739,7 @@ fn internally_tagged_enum() {
                         }
                     }
                     return new Internal.Struct(
-                        FacetJson.Required(has0, f0, "x", "Internal.Struct"));
+                        JsonHelpers.Required(has0, f0, "x", "Internal.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -3749,9 +3749,9 @@ fn internally_tagged_enum() {
 
     [JsonConverter(typeof(PointJsonConverter))]
     public partial class Point : ObservableObject {
-        [property: JsonPropertyName("x")]
+        [JsonPropertyName("x")]
         [ObservableProperty]
-        private int _x;
+        public required partial int X { get; set; }
 
         public string JsonSerialize()
         {
@@ -3765,21 +3765,21 @@ fn internally_tagged_enum() {
     }
 
     public sealed class PointJsonConverter : JsonConverter<Point> {
-        private static readonly JsonConverter<int> _0 = FacetJson.I32;
+        private static readonly JsonConverter<int> _0 = JsonHelpers.I32;
 
         public override bool HandleNull => true;
 
         public override Point Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Point");
+            JsonHelpers.StartObject(ref reader, "Point");
             int f0 = default!;
             var has0 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "x":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3789,14 +3789,14 @@ fn internally_tagged_enum() {
             }
             return new Point
             {
-                X = FacetJson.Required(has0, f0, "x", "Point"),
+                X = JsonHelpers.Required(has0, f0, "x", "Point"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Point value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "x", _0, value.X, options);
+            JsonHelpers.WriteField(writer, "x", _0, value.X, options);
             writer.WriteEndObject();
         }
     }
@@ -3907,10 +3907,10 @@ fn adjacently_tagged_enum() {
     }
 
     public sealed class AdjacentJsonConverter : JsonConverter<Adjacent> {
-        private static readonly JsonConverter<byte?> _0 = FacetJson.Option(FacetJson.U8);
-        private static readonly JsonConverter<byte> _1 = FacetJson.U8;
-        private static readonly JsonConverter<string> _2 = FacetJson.Str;
-        private static readonly JsonConverter<string> _3 = FacetJson.Str;
+        private static readonly JsonConverter<byte?> _0 = JsonHelpers.Option(JsonHelpers.U8);
+        private static readonly JsonConverter<byte> _1 = JsonHelpers.U8;
+        private static readonly JsonConverter<string> _2 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _3 = JsonHelpers.Str;
         private static readonly JsonEnum _enum = new("Adjacent", tag: "t", content: "c");
 
         public override bool HandleNull => true;
@@ -3942,7 +3942,7 @@ fn adjacently_tagged_enum() {
                 case Adjacent.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        FacetJson.WriteField(w, "name", _3, v.Name, options);
+                        JsonHelpers.WriteField(w, "name", _3, v.Name, options);
                     });
                     break;
                 default:
@@ -3959,28 +3959,28 @@ fn adjacently_tagged_enum() {
                     return new Adjacent.Unit();
                 case "NewType":
                     _enum.Payload(hasPayload, "NewType");
-                    return new Adjacent.NewType(FacetJson.Read(_0, ref reader, options));
+                    return new Adjacent.NewType(JsonHelpers.Read(_0, ref reader, options));
                 case "Tuple":
                 {
                     _enum.Payload(hasPayload, "Tuple");
-                    FacetJson.StartArray(ref reader, "Adjacent.Tuple");
-                    var e0 = FacetJson.Element(_1, ref reader, options, "Adjacent.Tuple");
-                    var e1 = FacetJson.Element(_2, ref reader, options, "Adjacent.Tuple");
-                    FacetJson.EndArray(ref reader, "Adjacent.Tuple");
+                    JsonHelpers.StartArray(ref reader, "Adjacent.Tuple");
+                    var e0 = JsonHelpers.Element(_1, ref reader, options, "Adjacent.Tuple");
+                    var e1 = JsonHelpers.Element(_2, ref reader, options, "Adjacent.Tuple");
+                    JsonHelpers.EndArray(ref reader, "Adjacent.Tuple");
                     return new Adjacent.Tuple(e0, e1);
                 }
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    FacetJson.StartObject(ref reader, "Adjacent.Struct");
+                    JsonHelpers.StartObject(ref reader, "Adjacent.Struct");
                     string f0 = default!;
                     var has0 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "name":
-                                f0 = FacetJson.Read(_3, ref reader, options);
+                                f0 = JsonHelpers.Read(_3, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -3989,7 +3989,7 @@ fn adjacently_tagged_enum() {
                         }
                     }
                     return new Adjacent.Struct(
-                        FacetJson.Required(has0, f0, "name", "Adjacent.Struct"));
+                        JsonHelpers.Required(has0, f0, "name", "Adjacent.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -4019,24 +4019,24 @@ fn struct_with_tuples_bytes_and_big_integers() {
 
     [JsonConverter(typeof(MixedJsonConverter))]
     public partial class Mixed : ObservableObject {
-        [property: JsonPropertyName("pair")]
+        [JsonPropertyName("pair")]
         [ObservableProperty]
-        private (byte, string) _pair;
-        [property: JsonPropertyName("units")]
+        public required partial (byte, string) Pair { get; set; }
+        [JsonPropertyName("units")]
         [ObservableProperty]
-        private ObservableCollection<Unit> _units;
-        [property: JsonPropertyName("bytes")]
+        public required partial ObservableCollection<Unit> Units { get; set; }
+        [JsonPropertyName("bytes")]
         [ObservableProperty]
-        private byte[] _bytes;
-        [property: JsonPropertyName("big")]
+        public required partial byte[] Bytes { get; set; }
+        [JsonPropertyName("big")]
         [ObservableProperty]
-        private UInt128 _big;
-        [property: JsonPropertyName("by_big")]
+        public required partial UInt128 Big { get; set; }
+        [JsonPropertyName("by_big")]
         [ObservableProperty]
-        private Dictionary<Int128, string?> _byBig;
-        [property: JsonPropertyName("array")]
+        public required partial Dictionary<Int128, string?> ByBig { get; set; }
+        [JsonPropertyName("array")]
         [ObservableProperty]
-        private ushort[] _array;
+        public required partial ushort[] Array { get; set; }
 
         public string JsonSerialize()
         {
@@ -4050,18 +4050,18 @@ fn struct_with_tuples_bytes_and_big_integers() {
     }
 
     public sealed class MixedJsonConverter : JsonConverter<Mixed> {
-        private static readonly JsonConverter<(byte, string)> _0 = FacetJson.Tuple(FacetJson.U8, FacetJson.Str);
-        private static readonly JsonConverter<ObservableCollection<Unit>> _1 = FacetJson.List(FacetJson.Unit);
-        private static readonly JsonConverter<byte[]> _2 = FacetJson.Bytes;
-        private static readonly JsonConverter<UInt128> _3 = FacetJson.U128;
-        private static readonly JsonConverter<Dictionary<Int128, string?>> _4 = FacetJson.Map(FacetJson.I128, FacetJson.OptionRef(new JsonCharConverter()));
-        private static readonly JsonConverter<ushort[]> _5 = FacetJson.Array(FacetJson.U16, 3);
+        private static readonly JsonConverter<(byte, string)> _0 = JsonHelpers.Tuple(JsonHelpers.U8, JsonHelpers.Str);
+        private static readonly JsonConverter<ObservableCollection<Unit>> _1 = JsonHelpers.List(JsonHelpers.Unit);
+        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
+        private static readonly JsonConverter<UInt128> _3 = JsonHelpers.U128;
+        private static readonly JsonConverter<Dictionary<Int128, string?>> _4 = JsonHelpers.Map(JsonHelpers.I128, JsonHelpers.OptionRef(new JsonCharConverter()));
+        private static readonly JsonConverter<ushort[]> _5 = JsonHelpers.Array(JsonHelpers.U16, 3);
 
         public override bool HandleNull => true;
 
         public override Mixed Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Mixed");
+            JsonHelpers.StartObject(ref reader, "Mixed");
             (byte, string) f0 = default!;
             var has0 = false;
             ObservableCollection<Unit> f1 = default!;
@@ -4074,32 +4074,32 @@ fn struct_with_tuples_bytes_and_big_integers() {
             var has4 = false;
             ushort[] f5 = default!;
             var has5 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "pair":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "units":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "bytes":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "big":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     case "by_big":
-                        f4 = FacetJson.Read(_4, ref reader, options);
+                        f4 = JsonHelpers.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     case "array":
-                        f5 = FacetJson.Read(_5, ref reader, options);
+                        f5 = JsonHelpers.Read(_5, ref reader, options);
                         has5 = true;
                         break;
                     default:
@@ -4109,24 +4109,24 @@ fn struct_with_tuples_bytes_and_big_integers() {
             }
             return new Mixed
             {
-                Pair = FacetJson.Required(has0, f0, "pair", "Mixed"),
-                Units = FacetJson.Required(has1, f1, "units", "Mixed"),
-                Bytes = FacetJson.Required(has2, f2, "bytes", "Mixed"),
-                Big = FacetJson.Required(has3, f3, "big", "Mixed"),
-                ByBig = FacetJson.Required(has4, f4, "by_big", "Mixed"),
-                Array = FacetJson.Required(has5, f5, "array", "Mixed"),
+                Pair = JsonHelpers.Required(has0, f0, "pair", "Mixed"),
+                Units = JsonHelpers.Required(has1, f1, "units", "Mixed"),
+                Bytes = JsonHelpers.Required(has2, f2, "bytes", "Mixed"),
+                Big = JsonHelpers.Required(has3, f3, "big", "Mixed"),
+                ByBig = JsonHelpers.Required(has4, f4, "by_big", "Mixed"),
+                Array = JsonHelpers.Required(has5, f5, "array", "Mixed"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Mixed value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "pair", _0, value.Pair, options);
-            FacetJson.WriteField(writer, "units", _1, value.Units, options);
-            FacetJson.WriteField(writer, "bytes", _2, value.Bytes, options);
-            FacetJson.WriteField(writer, "big", _3, value.Big, options);
-            FacetJson.WriteField(writer, "by_big", _4, value.ByBig, options);
-            FacetJson.WriteField(writer, "array", _5, value.Array, options);
+            JsonHelpers.WriteField(writer, "pair", _0, value.Pair, options);
+            JsonHelpers.WriteField(writer, "units", _1, value.Units, options);
+            JsonHelpers.WriteField(writer, "bytes", _2, value.Bytes, options);
+            JsonHelpers.WriteField(writer, "big", _3, value.Big, options);
+            JsonHelpers.WriteField(writer, "by_big", _4, value.ByBig, options);
+            JsonHelpers.WriteField(writer, "array", _5, value.Array, options);
             writer.WriteEndObject();
         }
     }
@@ -4174,12 +4174,12 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
-        private static readonly JsonConverter<byte> _1 = FacetJson.U8;
-        private static readonly JsonConverter<byte> _2 = FacetJson.U8;
-        private static readonly JsonConverter<uint> _3 = FacetJson.U32;
-        private static readonly JsonConverter<uint> _4 = FacetJson.U32;
-        private static readonly JsonConverter<uint> _5 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<byte> _1 = JsonHelpers.U8;
+        private static readonly JsonConverter<byte> _2 = JsonHelpers.U8;
+        private static readonly JsonConverter<uint> _3 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _4 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _5 = JsonHelpers.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -4196,14 +4196,14 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 case Event.Presence v:
                     _enum.WriteStructVariant(writer, "Presence", w =>
                     {
-                        FacetJson.WriteField(w, "presence", _0, v.Presence_, options);
-                        FacetJson.WriteField(w, "status", _1, v.Status, options);
+                        JsonHelpers.WriteField(w, "presence", _0, v.Presence_, options);
+                        JsonHelpers.WriteField(w, "status", _1, v.Status, options);
                     });
                     break;
                 case Event.Status v:
                     _enum.WriteStructVariant(writer, "Status", w =>
                     {
-                        FacetJson.WriteField(w, "status", _2, v.Status_, options);
+                        JsonHelpers.WriteField(w, "status", _2, v.Status_, options);
                     });
                     break;
                 case Event.Value v:
@@ -4230,21 +4230,21 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 case "Presence":
                 {
                     _enum.Payload(hasPayload, "Presence");
-                    FacetJson.StartObject(ref reader, "Event.Presence");
+                    JsonHelpers.StartObject(ref reader, "Event.Presence");
                     uint f0 = default!;
                     var has0 = false;
                     byte f1 = default!;
                     var has1 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "presence":
-                                f0 = FacetJson.Read(_0, ref reader, options);
+                                f0 = JsonHelpers.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             case "status":
-                                f1 = FacetJson.Read(_1, ref reader, options);
+                                f1 = JsonHelpers.Read(_1, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -4253,21 +4253,21 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                         }
                     }
                     return new Event.Presence(
-                        FacetJson.Required(has0, f0, "presence", "Event.Presence"),
-                        FacetJson.Required(has1, f1, "status", "Event.Presence"));
+                        JsonHelpers.Required(has0, f0, "presence", "Event.Presence"),
+                        JsonHelpers.Required(has1, f1, "status", "Event.Presence"));
                 }
                 case "Status":
                 {
                     _enum.Payload(hasPayload, "Status");
-                    FacetJson.StartObject(ref reader, "Event.Status");
+                    JsonHelpers.StartObject(ref reader, "Event.Status");
                     byte f0 = default!;
                     var has0 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "status":
-                                f0 = FacetJson.Read(_2, ref reader, options);
+                                f0 = JsonHelpers.Read(_2, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -4276,18 +4276,18 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                         }
                     }
                     return new Event.Status(
-                        FacetJson.Required(has0, f0, "status", "Event.Status"));
+                        JsonHelpers.Required(has0, f0, "status", "Event.Status"));
                 }
                 case "Value":
                     _enum.Payload(hasPayload, "Value");
-                    return new Event.Value(FacetJson.Read(_3, ref reader, options));
+                    return new Event.Value(JsonHelpers.Read(_3, ref reader, options));
                 case "Field0":
                 {
                     _enum.Payload(hasPayload, "Field0");
-                    FacetJson.StartArray(ref reader, "Event.Field0");
-                    var e0 = FacetJson.Element(_4, ref reader, options, "Event.Field0");
-                    var e1 = FacetJson.Element(_5, ref reader, options, "Event.Field0");
-                    FacetJson.EndArray(ref reader, "Event.Field0");
+                    JsonHelpers.StartArray(ref reader, "Event.Field0");
+                    var e0 = JsonHelpers.Element(_4, ref reader, options, "Event.Field0");
+                    var e1 = JsonHelpers.Element(_5, ref reader, options, "Event.Field0");
+                    JsonHelpers.EndArray(ref reader, "Event.Field0");
                     return new Event.Field0(e0, e1);
                 }
                 default:
@@ -4317,21 +4317,21 @@ fn one_element_tuples_are_one_element_arrays() {
 
     [JsonConverter(typeof(SinglesJsonConverter))]
     public partial class Singles : ObservableObject {
-        [property: JsonPropertyName("number")]
+        [JsonPropertyName("number")]
         [ObservableProperty]
-        private byte _number;
-        [property: JsonPropertyName("text")]
+        public required partial byte Number { get; set; }
+        [JsonPropertyName("text")]
         [ObservableProperty]
-        private string _text;
-        [property: JsonPropertyName("list")]
+        public required partial string Text { get; set; }
+        [JsonPropertyName("list")]
         [ObservableProperty]
-        private ObservableCollection<byte> _list;
-        [property: JsonPropertyName("maybe_text")]
+        public required partial ObservableCollection<byte> List { get; set; }
+        [JsonPropertyName("maybe_text")]
         [ObservableProperty]
-        private string? _maybeText;
-        [property: JsonPropertyName("nested")]
+        public partial string? MaybeText { get; set; }
+        [JsonPropertyName("nested")]
         [ObservableProperty]
-        private (byte, ushort) _nested;
+        public required partial (byte, ushort) Nested { get; set; }
 
         public string JsonSerialize()
         {
@@ -4345,17 +4345,17 @@ fn one_element_tuples_are_one_element_arrays() {
     }
 
     public sealed class SinglesJsonConverter : JsonConverter<Singles> {
-        private static readonly JsonConverter<byte> _0 = FacetJson.Tuple(FacetJson.U8);
-        private static readonly JsonConverter<string> _1 = FacetJson.Tuple(FacetJson.Str);
-        private static readonly JsonConverter<ObservableCollection<byte>> _2 = FacetJson.List(FacetJson.Tuple(FacetJson.U8));
-        private static readonly JsonConverter<string?> _3 = FacetJson.OptionRef(FacetJson.Tuple(FacetJson.Str));
-        private static readonly JsonConverter<(byte, ushort)> _4 = FacetJson.Tuple(FacetJson.Tuple(FacetJson.U8), FacetJson.U16);
+        private static readonly JsonConverter<byte> _0 = JsonHelpers.Tuple(JsonHelpers.U8);
+        private static readonly JsonConverter<string> _1 = JsonHelpers.Tuple(JsonHelpers.Str);
+        private static readonly JsonConverter<ObservableCollection<byte>> _2 = JsonHelpers.List(JsonHelpers.Tuple(JsonHelpers.U8));
+        private static readonly JsonConverter<string?> _3 = JsonHelpers.OptionRef(JsonHelpers.Tuple(JsonHelpers.Str));
+        private static readonly JsonConverter<(byte, ushort)> _4 = JsonHelpers.Tuple(JsonHelpers.Tuple(JsonHelpers.U8), JsonHelpers.U16);
 
         public override bool HandleNull => true;
 
         public override Singles Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Singles");
+            JsonHelpers.StartObject(ref reader, "Singles");
             byte f0 = default!;
             var has0 = false;
             string f1 = default!;
@@ -4365,27 +4365,27 @@ fn one_element_tuples_are_one_element_arrays() {
             string? f3 = default;
             (byte, ushort) f4 = default!;
             var has4 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "number":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "text":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "list":
-                        f2 = FacetJson.Read(_2, ref reader, options);
+                        f2 = JsonHelpers.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "maybe_text":
-                        f3 = FacetJson.Read(_3, ref reader, options);
+                        f3 = JsonHelpers.Read(_3, ref reader, options);
                         break;
                     case "nested":
-                        f4 = FacetJson.Read(_4, ref reader, options);
+                        f4 = JsonHelpers.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -4395,22 +4395,22 @@ fn one_element_tuples_are_one_element_arrays() {
             }
             return new Singles
             {
-                Number = FacetJson.Required(has0, f0, "number", "Singles"),
-                Text = FacetJson.Required(has1, f1, "text", "Singles"),
-                List = FacetJson.Required(has2, f2, "list", "Singles"),
+                Number = JsonHelpers.Required(has0, f0, "number", "Singles"),
+                Text = JsonHelpers.Required(has1, f1, "text", "Singles"),
+                List = JsonHelpers.Required(has2, f2, "list", "Singles"),
                 MaybeText = f3,
-                Nested = FacetJson.Required(has4, f4, "nested", "Singles"),
+                Nested = JsonHelpers.Required(has4, f4, "nested", "Singles"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Singles value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "number", _0, value.Number, options);
-            FacetJson.WriteField(writer, "text", _1, value.Text, options);
-            FacetJson.WriteField(writer, "list", _2, value.List, options);
-            FacetJson.WriteField(writer, "maybe_text", _3, value.MaybeText, options);
-            FacetJson.WriteField(writer, "nested", _4, value.Nested, options);
+            JsonHelpers.WriteField(writer, "number", _0, value.Number, options);
+            JsonHelpers.WriteField(writer, "text", _1, value.Text, options);
+            JsonHelpers.WriteField(writer, "list", _2, value.List, options);
+            JsonHelpers.WriteField(writer, "maybe_text", _3, value.MaybeText, options);
+            JsonHelpers.WriteField(writer, "nested", _4, value.Nested, options);
             writer.WriteEndObject();
         }
     }
@@ -4439,9 +4439,9 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     [JsonConverter(typeof(Field1JsonConverter))]
     public partial class Field1 : ObservableObject {
         [ObservableProperty]
-        private uint _field0;
+        public required partial uint Field0 { get; set; }
         [ObservableProperty]
-        private uint _field1_;
+        public required partial uint Field1_ { get; set; }
 
         public string JsonSerialize()
         {
@@ -4455,17 +4455,17 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class Field1JsonConverter : JsonConverter<Field1> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
-        private static readonly JsonConverter<uint> _1 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _1 = JsonHelpers.U32;
 
         public override bool HandleNull => true;
 
         public override Field1 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartArray(ref reader, "Field1");
-            var e0 = FacetJson.Element(_0, ref reader, options, "Field1");
-            var e1 = FacetJson.Element(_1, ref reader, options, "Field1");
-            FacetJson.EndArray(ref reader, "Field1");
+            JsonHelpers.StartArray(ref reader, "Field1");
+            var e0 = JsonHelpers.Element(_0, ref reader, options, "Field1");
+            var e1 = JsonHelpers.Element(_1, ref reader, options, "Field1");
+            JsonHelpers.EndArray(ref reader, "Field1");
             return new Field1 { Field0 = e0, Field1_ = e1 };
         }
 
@@ -4480,12 +4480,12 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
     [JsonConverter(typeof(KeysJsonConverter))]
     public partial class Keys : ObservableObject {
-        [property: JsonPropertyName("keys")]
+        [JsonPropertyName("keys")]
         [ObservableProperty]
-        private ObservableCollection<string> _keys_;
-        [property: JsonPropertyName("next_cursor")]
+        public required partial ObservableCollection<string> Keys_ { get; set; }
+        [JsonPropertyName("next_cursor")]
         [ObservableProperty]
-        private ulong _nextCursor;
+        public required partial ulong NextCursor { get; set; }
 
         public string JsonSerialize()
         {
@@ -4499,28 +4499,28 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class KeysJsonConverter : JsonConverter<Keys> {
-        private static readonly JsonConverter<ObservableCollection<string>> _0 = FacetJson.List(FacetJson.Str);
-        private static readonly JsonConverter<ulong> _1 = FacetJson.U64;
+        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonHelpers.List(JsonHelpers.Str);
+        private static readonly JsonConverter<ulong> _1 = JsonHelpers.U64;
 
         public override bool HandleNull => true;
 
         public override Keys Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Keys");
+            JsonHelpers.StartObject(ref reader, "Keys");
             ObservableCollection<string> f0 = default!;
             var has0 = false;
             ulong f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "keys":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "next_cursor":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -4530,16 +4530,16 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
             }
             return new Keys
             {
-                Keys_ = FacetJson.Required(has0, f0, "keys", "Keys"),
-                NextCursor = FacetJson.Required(has1, f1, "next_cursor", "Keys"),
+                Keys_ = JsonHelpers.Required(has0, f0, "keys", "Keys"),
+                NextCursor = JsonHelpers.Required(has1, f1, "next_cursor", "Keys"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Keys value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "keys", _0, value.Keys_, options);
-            FacetJson.WriteField(writer, "next_cursor", _1, value.NextCursor, options);
+            JsonHelpers.WriteField(writer, "keys", _0, value.Keys_, options);
+            JsonHelpers.WriteField(writer, "next_cursor", _1, value.NextCursor, options);
             writer.WriteEndObject();
         }
     }
@@ -4547,7 +4547,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     [JsonConverter(typeof(ValueJsonConverter))]
     public partial class Value : ObservableObject {
         [ObservableProperty]
-        private uint _value_;
+        public required partial uint Value_ { get; set; }
 
         public string JsonSerialize()
         {
@@ -4561,13 +4561,13 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class ValueJsonConverter : JsonConverter<Value> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
 
         public override bool HandleNull => true;
 
         public override Value Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Value { Value_ = FacetJson.Read(_0, ref reader, options) };
+            return new Value { Value_ = JsonHelpers.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, Value value, JsonSerializerOptions options)
@@ -4577,12 +4577,12 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
         public override Value ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Value { Value_ = FacetJson.ReadKey(_0, ref reader, options) };
+            return new Value { Value_ = JsonHelpers.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Value value, JsonSerializerOptions options)
         {
-            _0.WriteAsPropertyName(writer, value.Value_, options);
+            JsonHelpers.WriteKey(_0, writer, value.Value_, options);
         }
     }
     "#);
@@ -4645,7 +4645,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -4676,7 +4676,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
             {
                 case "Event":
                     _enum.Payload(hasPayload, "Event");
-                    return new Event.Event_(FacetJson.Read(_0, ref reader, options));
+                    return new Event.Event_(JsonHelpers.Read(_0, ref reader, options));
                 case "Other":
                     _enum.Unit(hasPayload, ref reader, "Other");
                     return new Event.Other();
@@ -4705,7 +4705,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class HolderJsonConverter : JsonConverter<Holder> {
-        private static readonly JsonConverter<uint> _0 = FacetJson.U32;
+        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
         private static readonly JsonEnum _enum = new("Holder");
 
         public override bool HandleNull => true;
@@ -4722,7 +4722,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 case Holder.Holder_ v:
                     _enum.WriteStructVariant(writer, "Holder", w =>
                     {
-                        FacetJson.WriteField(w, "holder", _0, v.Holder, options);
+                        JsonHelpers.WriteField(w, "holder", _0, v.Holder, options);
                     });
                     break;
                 default:
@@ -4737,15 +4737,15 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 case "Holder":
                 {
                     _enum.Payload(hasPayload, "Holder");
-                    FacetJson.StartObject(ref reader, "Holder.Holder");
+                    JsonHelpers.StartObject(ref reader, "Holder.Holder");
                     uint f0 = default!;
                     var has0 = false;
-                    while (FacetJson.NextField(ref reader, out var key))
+                    while (JsonHelpers.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "holder":
-                                f0 = FacetJson.Read(_0, ref reader, options);
+                                f0 = JsonHelpers.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -4754,7 +4754,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                         }
                     }
                     return new Holder.Holder_(
-                        FacetJson.Required(has0, f0, "holder", "Holder.Holder"));
+                        JsonHelpers.Required(has0, f0, "holder", "Holder.Holder"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -4783,7 +4783,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class SignalJsonConverter : JsonConverter<Signal> {
-        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
+        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
         private static readonly JsonEnum _enum = new("Signal");
 
         public override bool HandleNull => true;
@@ -4817,7 +4817,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                     return new Signal.Signal_();
                 case "Level":
                     _enum.Payload(hasPayload, "Level");
-                    return new Signal.Level(FacetJson.Read(_0, ref reader, options));
+                    return new Signal.Level(JsonHelpers.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -5024,12 +5024,12 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
 
     [JsonConverter(typeof(TextJsonConverter))]
     public partial class Text : ObservableObject {
-        [property: JsonPropertyName("a\u2028b")]
+        [JsonPropertyName("a\u2028b")]
         [ObservableProperty]
-        private byte _aB;
-        [property: JsonPropertyName("mark")]
+        public required partial byte AB { get; set; }
+        [JsonPropertyName("mark")]
         [ObservableProperty]
-        private Mark _mark;
+        public required partial Mark Mark { get; set; }
 
         public string JsonSerialize()
         {
@@ -5043,28 +5043,28 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
     }
 
     public sealed class TextJsonConverter : JsonConverter<Text> {
-        private static readonly JsonConverter<byte> _0 = FacetJson.U8;
-        private static readonly JsonConverter<Mark> _1 = FacetJson.Of<Mark>();
+        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
+        private static readonly JsonConverter<Mark> _1 = JsonHelpers.Of<Mark>();
 
         public override bool HandleNull => true;
 
         public override Text Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            FacetJson.StartObject(ref reader, "Text");
+            JsonHelpers.StartObject(ref reader, "Text");
             byte f0 = default!;
             var has0 = false;
             Mark f1 = default!;
             var has1 = false;
-            while (FacetJson.NextField(ref reader, out var key))
+            while (JsonHelpers.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "a\u2028b":
-                        f0 = FacetJson.Read(_0, ref reader, options);
+                        f0 = JsonHelpers.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "mark":
-                        f1 = FacetJson.Read(_1, ref reader, options);
+                        f1 = JsonHelpers.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -5074,16 +5074,16 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
             }
             return new Text
             {
-                AB = FacetJson.Required(has0, f0, "a\u2028b", "Text"),
-                Mark = FacetJson.Required(has1, f1, "mark", "Text"),
+                AB = JsonHelpers.Required(has0, f0, "a\u2028b", "Text"),
+                Mark = JsonHelpers.Required(has1, f1, "mark", "Text"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Text value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            FacetJson.WriteField(writer, "a\u2028b", _0, value.AB, options);
-            FacetJson.WriteField(writer, "mark", _1, value.Mark, options);
+            JsonHelpers.WriteField(writer, "a\u2028b", _0, value.AB, options);
+            JsonHelpers.WriteField(writer, "mark", _1, value.Mark, options);
             writer.WriteEndObject();
         }
     }

@@ -65,8 +65,8 @@ assert_eq!(fields[1].value, Format::Option(Box::new(Format::Str)));
 ```
 
 Field names are converted to each language's convention: `lowerCamelCase` in Swift and Kotlin,
-and in C# a `_camelCase` backing field for a `PascalCase` `[ObservableProperty]` (record
-parameters are `PascalCase`). The TypeScript classes keep the Rust names. The tables show the
+and in C# a `PascalCase` `[ObservableProperty]` partial property (record parameters are
+`PascalCase`). The TypeScript classes keep the Rust names. The tables show the
 types only.
 
 ## Primitives

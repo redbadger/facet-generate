@@ -7,5 +7,5 @@ namespace Example.Feature;
 
 public partial class FeatureView : ObservableObject {
     [ObservableProperty]
-    private ObservableCollection<Example.Kit.Row> _rows;
+    public required partial ObservableCollection<Example.Kit.Row> Rows { get; set; }
 }

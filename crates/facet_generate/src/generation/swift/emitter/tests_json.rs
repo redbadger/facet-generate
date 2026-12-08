@@ -7,6 +7,10 @@
 //! convenience wrappers.
 
 #![allow(clippy::too_many_lines)]
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},

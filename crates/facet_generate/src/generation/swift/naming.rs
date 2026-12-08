@@ -659,10 +659,10 @@ fn variant_identifier(_enum_name: &str, variant: &str, _all_unit: bool) -> Strin
 /// The owner of two names in the error of the identifier check: `` `Type` ``
 /// or `` `Enum::Variant` ``.
 fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
-    match variant {
-        None => format!("`{}`", name.name),
-        Some(variant) => format!("`{}::{variant}`", name.name),
-    }
+    variant.map_or_else(
+        || format!("`{}`", name.name),
+        |variant| format!("`{}::{variant}`", name.name),
+    )
 }
 
 /// Rejects two variants of the enum `name` whose cases Swift cannot tell

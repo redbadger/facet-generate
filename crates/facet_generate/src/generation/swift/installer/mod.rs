@@ -231,7 +231,7 @@ impl Installer {
     /// [`version`](ExternalPackage::version). Only the manifest uses the
     /// version.
     #[must_use]
-    pub fn package_manifest(mut self, package_manifest: bool) -> Self {
+    pub const fn package_manifest(mut self, package_manifest: bool) -> Self {
         self.package_manifest = package_manifest;
         self
     }

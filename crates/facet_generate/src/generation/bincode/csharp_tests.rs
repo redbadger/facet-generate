@@ -48,7 +48,7 @@ fn type_conformances_struct() {
 
     assert_eq!(
         plugin.type_conformances(&ctx),
-        vec!["IFacetSerializable", "IFacetDeserializable<MyStruct>"]
+        vec!["IBincodeSerializable", "IBincodeDeserializable<MyStruct>"]
     );
 }
 

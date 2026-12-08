@@ -116,7 +116,7 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Variant1() : MyEnum;
 
         public abstract void Serialize(ISerializer serializer);
@@ -186,7 +186,7 @@ fn enum_with_1_tuple_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Variant1(string Value) : MyEnum;
 
         public abstract void Serialize(ISerializer serializer);
@@ -259,7 +259,7 @@ fn enum_with_newtype_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Variant1(string Value) : MyEnum;
 
         public sealed partial record Variant2(int Value) : MyEnum;
@@ -352,7 +352,7 @@ fn enum_with_tuple_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Variant1(string Field0, int Field1) : MyEnum;
 
         public sealed partial record Variant2(bool Field0, double Field1, byte Field2) : MyEnum;
@@ -450,7 +450,7 @@ fn enum_with_struct_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Variant1(string Field1, int Field2) : MyEnum;
 
         public abstract void Serialize(ISerializer serializer);
@@ -527,7 +527,7 @@ fn enum_with_mixed_variants() {
     let actual = emit!(MyEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEnum : IFacetSerializable, IFacetDeserializable<MyEnum> {
+    public abstract record MyEnum : IBincodeSerializable, IBincodeDeserializable<MyEnum> {
         public sealed partial record Unit() : MyEnum;
 
         public sealed partial record NewType(string Value) : MyEnum;
@@ -692,7 +692,7 @@ fn keyword_enum() {
     let actual = emit!(KeywordEnum as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record KeywordEnum : IFacetSerializable, IFacetDeserializable<KeywordEnum> {
+    public abstract record KeywordEnum : IBincodeSerializable, IBincodeDeserializable<KeywordEnum> {
         public sealed partial record Default() : KeywordEnum;
 
         public sealed partial record Switch(string Value) : KeywordEnum;
@@ -824,7 +824,7 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Seen(uint Presence, Presence Other) : Event;
 
         public sealed partial record Moody(uint MoodBincode, Mood Mood) : Event;
@@ -958,9 +958,9 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1024,7 +1024,7 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Presence(global::Test.Presence Value) : Event;
 
         public abstract void Serialize(ISerializer serializer);
@@ -1082,9 +1082,9 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1154,7 +1154,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Presence(uint X) : Event;
 
         public sealed partial record Seen(global::Test.Presence Other, ObservableCollection<global::Test.Presence?> Others) : Event {
@@ -1197,7 +1197,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
         private static Event DeserializeSeen(IDeserializer deserializer)
         {
             var other = global::Test.Presence.Deserialize(deserializer);
-            var others = FacetHelpers.DeserializeList(deserializer, d => FacetHelpers.DeserializeOptionRef(d, d => global::Test.Presence.Deserialize(d)));
+            var others = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => global::Test.Presence.Deserialize(d)));
             return new Seen(other, others);
         }
 
@@ -1208,7 +1208,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
                 serializer.IncreaseContainerDepth();
                 serializer.SerializeVariantIndex(1);
                 Other.Serialize(serializer);
-                FacetHelpers.SerializeCollection(Others, serializer, (item, s) => FacetHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
+                BincodeHelpers.SerializeCollection(Others, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
                 serializer.DecreaseContainerDepth();
             }
         }
@@ -1250,9 +1250,9 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1317,7 +1317,7 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Presence(global::Test.Presence Value) : Event;
 
         public sealed partial record Seen(uint Presence, global::Test.Presence Other) : Event {
@@ -1399,9 +1399,9 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
         }
     }
 
-    public partial class Presence : ObservableObject, IFacetSerializable, IFacetDeserializable<Presence> {
+    public partial class Presence : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Presence> {
         [ObservableProperty]
-        private uint _x;
+        public required partial uint X { get; set; }
 
         public void Serialize(ISerializer serializer)
         {
@@ -1463,7 +1463,7 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
     let actual = emit!(Shape as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Shape : IFacetSerializable, IFacetDeserializable<Shape> {
+    public abstract record Shape : IBincodeSerializable, IBincodeDeserializable<Shape> {
         public sealed partial record Value(uint X) : Shape;
 
         public sealed partial record Wrap(uint Value) : Shape {
@@ -1607,7 +1607,7 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Presence(uint Presence_, byte Status) : Event {
             public new byte Status { get; init; } = Status;
         }
@@ -1764,7 +1764,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Event : IFacetSerializable, IFacetDeserializable<Event> {
+    public abstract record Event : IBincodeSerializable, IBincodeDeserializable<Event> {
         public sealed partial record Event_(uint Value) : Event;
 
         public sealed partial record Other() : Event;
@@ -1843,7 +1843,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     let actual = emit!(Holder as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Holder : IFacetSerializable, IFacetDeserializable<Holder> {
+    public abstract record Holder : IBincodeSerializable, IBincodeDeserializable<Holder> {
         public sealed partial record Holder_(uint Holder) : Holder;
 
         public abstract void Serialize(ISerializer serializer);
@@ -1904,7 +1904,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     let actual = emit!(Signal as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal> {
+    public abstract record Signal : IBincodeSerializable, IBincodeDeserializable<Signal> {
         public sealed partial record Signal_() : Signal;
 
         public sealed partial record Level(byte Value) : Signal;
@@ -1999,7 +1999,7 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
     let actual = emit!(Event as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record MyEvent : IFacetSerializable, IFacetDeserializable<MyEvent> {
+    public abstract record MyEvent : IBincodeSerializable, IBincodeDeserializable<MyEvent> {
         public sealed partial record Started(uint Value) : MyEvent;
 
         public sealed partial record Stopped() : MyEvent;
@@ -2172,7 +2172,7 @@ fn enum_with_data_and_a_skipped_variant() {
     let actual = emit!(Message as CSharp with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public abstract record Message : IFacetSerializable, IFacetDeserializable<Message> {
+    public abstract record Message : IBincodeSerializable, IBincodeDeserializable<Message> {
         public sealed partial record Text(string Value) : Message;
 
         public sealed partial record Point(byte X, byte Y) : Message;

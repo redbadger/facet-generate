@@ -705,9 +705,11 @@ impl Codec<'_> {
         };
         // The JSON content, which an internally tagged variant shares with
         // its tag.
-        let untagged = |content: &str| match internal {
-            Some(tag) => format!("{JSON}.untag({content}, {})", literal(tag)),
-            None => content.to_string(),
+        let untagged = |content: &str| {
+            internal.map_or_else(
+                || content.to_string(),
+                |tag| format!("{JSON}.untag({content}, {})", literal(tag)),
+            )
         };
         let adjacent = match tagging {
             EnumTagging::Adjacent { content, .. } => Some(content.as_str()),

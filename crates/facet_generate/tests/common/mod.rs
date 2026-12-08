@@ -545,7 +545,7 @@ pub type NestedTwelve = (
     (String, u8, u8, u8),
 );
 
-#[derive(Facet, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub enum WideChoice {
     Narrow,
@@ -937,10 +937,11 @@ pub mod fixed_arrays {
 );"#;
 }
 
-/// Tuples of eight to twelve elements (#212), past the seven a C# `ValueTuple`
-/// holds before it nests the rest in its `TRest`: bare, nested in each other
-/// across that boundary, and held by a list, an option, a map and an enum
-/// variant.
+/// Tuples of eight to twelve elements (#212).
+///
+/// The tuples are past the seven elements that a C# `ValueTuple` holds before it
+/// nests the rest in its `TRest`. They are bare, nested in each other across that
+/// boundary, and held by a list, an option, a map and an enum variant.
 #[allow(clippy::type_complexity)]
 pub mod long_tuples {
     use std::collections::BTreeMap;
@@ -1675,10 +1676,10 @@ pub mod tuple_lengths {
     }
 }
 
-/// Fixed-size arrays read from an array that is too short or too long
-/// (#356). The elements of `numbers` encode the same way in each language and
-/// in Rust. The elements of `letters` do not, so the generated code reads
-/// them one by one.
+/// Fixed-size arrays read from an array that is too short or too long (#356).
+///
+/// The elements of `numbers` encode the same way in each language and in Rust.
+/// The elements of `letters` do not, so the generated code reads them one by one.
 pub mod array_lengths {
     use facet::Facet;
     use facet_generate::{Registry, reflect};
@@ -2003,10 +2004,11 @@ pub mod renames {
         reflect!(Ticket).unwrap()
     }
 
-    /// [`get_registry`] with control characters in the wire names: `first-name` becomes
-    /// `first\u{1}name` and `on-hold` becomes `on\u{7f}hold`. The names are changed in the
-    /// registry, because the reflected name of a `rename` keeps an escape such as `\u{1}` as
-    /// text.
+    /// [`get_registry`] with control characters in the wire names.
+    ///
+    /// `first-name` becomes `first\u{1}name` and `on-hold` becomes `on\u{7f}hold`. The names
+    /// are changed in the registry, because the reflected name of a `rename` keeps an escape
+    /// such as `\u{1}` as text.
     pub fn get_control_character_registry() -> Registry {
         let rename = |name: &mut String| match name.as_str() {
             "first-name" => *name = "first\u{1}name".to_string(),
@@ -2301,11 +2303,12 @@ pub mod across_namespaces {
         }
     }
 
-    /// Types with no namespace attribute, reached only from a type in
-    /// `detail`, so they are generated in `detail` too, and every reference
-    /// to them, however it is wrapped, is to `detail` (#167). A ROOT type holds
-    /// the `detail` one, so a reference from `detail` to ROOT would make each
-    /// module depend on the other.
+    /// Types with no namespace attribute, reached only from a type in `detail`.
+    ///
+    /// So they are generated in `detail` too, and every reference to them,
+    /// however it is wrapped, is to `detail` (#167). A ROOT type holds the
+    /// `detail` one, so a reference from `detail` to ROOT would make each module
+    /// depend on the other.
     pub mod inherited {
         use std::collections::BTreeMap;
 
@@ -2353,6 +2356,7 @@ pub mod across_namespaces {
 }
 
 /// An internally tagged enum with one newtype variant for each kind of payload.
+///
 /// `serde_json` writes a payload's fields into the object that holds the tag.
 /// It refuses to write a payload that is not written as an object.
 pub mod internal_payloads {
@@ -2514,10 +2518,11 @@ pub mod internal_payloads {
             .collect()
     }
 
-    /// Checks the lines that a program printed for each case in `names`, as
-    /// `ENC:NAME:…` and `DEC:NAME:…`. If `serde_json` writes the case, the
-    /// program must write the same JSON and read `serde_json`'s JSON back as
-    /// an equal value (`EQUAL`). If `serde_json` refuses to write it, the
+    /// Checks the lines that a program printed for each case in `names`.
+    ///
+    /// The lines are `ENC:NAME:…` and `DEC:NAME:…`. If `serde_json` writes the
+    /// case, the program must write the same JSON and read `serde_json`'s JSON
+    /// back as an equal value (`EQUAL`). If `serde_json` refuses to write it, the
     /// program must refuse to write it and to read the tag alone (`THROWS`).
     pub fn check_outputs(language: &str, names: &[&str], output: &str) {
         let line = |kind: &str, name: &str| {

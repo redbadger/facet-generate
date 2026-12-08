@@ -157,7 +157,7 @@ public sealed class BincodeDeserializer : IDeserializer
     }
 
     public static T Deserialize<T>(byte[] input)
-        where T : IFacetDeserializable<T>
+        where T : IBincodeDeserializable<T>
     {
         var deserializer = new BincodeDeserializer(input);
         var value = T.Deserialize(deserializer);

@@ -29,7 +29,7 @@
 //! | `after_type` | After the closing brace of every top-level type | extension methods |
 //! | `module_helpers` | After imports, before types | feature helper snippets |
 //! | `module_footer` | After every type in the module | code that must follow the types |
-//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type` |
+//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type` |
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
@@ -206,6 +206,10 @@ impl<'a> EmitContext<'a> {
     /// write `init(from:)` and `encode(to:)` itself. Swift cannot synthesize
     /// them.
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "The function is `const` only without the `swift` feature, and a feature must not change the public API."
+    )]
     pub fn is_indirect(&self, member: &str) -> bool {
         #[cfg(feature = "swift")]
         if self.variant.is_none()
@@ -461,6 +465,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// declaration.
     /// The C# installer checks these names when rejecting external CLR
     /// mappings that would bind to a local helper instead of an imported type.
+    /// Before it writes anything, the C# generator rejects a module with a
+    /// type of one of these names.
     /// Use plain CLR identifiers, with metadata arity for generic types;
     /// source escapes and formatting characters are not supported.
     ///
@@ -615,7 +621,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Called once per field in a struct or data class. The `ctx`
     /// parameter provides context about the enclosing type.
     ///
-    /// Only the Kotlin and C# emitters call this hook.
+    /// Only the Kotlin and C# emitters call this hook. In C#, the emitter
+    /// writes the annotations above a partial property, so an attribute that
+    /// is valid only on a field does not compile.
     ///
     /// # Examples
     ///

@@ -6,9 +6,9 @@ using Facet.Runtime.Bincode;
 
 namespace Example;
 
-public partial class Child : ObservableObject, IFacetSerializable, IFacetDeserializable<Child> {
+public partial class Child : ObservableObject, IBincodeSerializable, IBincodeDeserializable<Child> {
     [ObservableProperty]
-    private string _name;
+    public required partial string Name { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
@@ -50,22 +50,22 @@ public partial class Child : ObservableObject, IFacetSerializable, IFacetDeseria
     }
 }
 
-public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDeserializable<MyStruct> {
+public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincodeDeserializable<MyStruct> {
     [ObservableProperty]
-    private Dictionary<string, int> _stringToInt;
+    public required partial Dictionary<string, int> StringToInt { get; set; }
     [ObservableProperty]
-    private Dictionary<string, ObservableCollection<int>> _mapToList;
+    public required partial Dictionary<string, ObservableCollection<int>> MapToList { get; set; }
     [ObservableProperty]
-    private ObservableCollection<HashSet<string>>? _optionOfVecOfSet;
+    public partial ObservableCollection<HashSet<string>>? OptionOfVecOfSet { get; set; }
     [ObservableProperty]
-    private Parent _parent;
+    public required partial Parent Parent { get; set; }
 
     public void Serialize(ISerializer serializer)
     {
         serializer.IncreaseContainerDepth();
-        FacetHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-        FacetHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeI32(item)));
-        FacetHelpers.SerializeOptionRef(OptionOfVecOfSet, serializer, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => FacetHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item))));
+        BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+        BincodeHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeI32(item)));
+        BincodeHelpers.SerializeOptionRef(OptionOfVecOfSet, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item))));
         Parent.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -73,9 +73,9 @@ public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDese
     public static MyStruct Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
-        var stringToInt = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-        var mapToList = FacetHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => FacetHelpers.DeserializeList(d, d => d.DeserializeI32()));
-        var optionOfVecOfSet = FacetHelpers.DeserializeOptionRef(deserializer, d => FacetHelpers.DeserializeList(d, d => FacetHelpers.DeserializeSet(d, d => d.DeserializeStr())));
+        var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+        var mapToList = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeI32()));
+        var optionOfVecOfSet = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => BincodeHelpers.DeserializeSet(d, d => d.DeserializeStr())));
         var parent = Parent.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new MyStruct {
@@ -109,7 +109,7 @@ public partial class MyStruct : ObservableObject, IFacetSerializable, IFacetDese
     }
 }
 
-public abstract record Parent : IFacetSerializable, IFacetDeserializable<Parent> {
+public abstract record Parent : IBincodeSerializable, IBincodeDeserializable<Parent> {
     public sealed partial record Child(global::Example.Child Value) : Parent;
 
     public abstract void Serialize(ISerializer serializer);

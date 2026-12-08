@@ -12,11 +12,11 @@
 //! | `imports` | `using Facet.Runtime.Json;`, `using System.Text.Json;` and `using System.Text.Json.Serialization;` |
 //! | `module_helpers` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
-//! | `field_annotations` | `[property: JsonPropertyName("…")]` with a struct field's wire name |
+//! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
 //! | `has_type_body` | `true` for non-unit-enum types |
 //! | `type_body` | `JsonSerialize` / `JsonDeserialize` static helper methods |
 //! | `after_type` | the type's `{Type}JsonConverter` |
-//! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `FacetJson.cs` |
+//! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` |
 //!
 //! # Wire format
 //!
@@ -34,7 +34,7 @@
 //! | float | number, always with a fraction or an exponent; `null` when not finite |
 //! | enum | externally tagged — `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`, `{"Struct": {…}}` — or internally / adjacently tagged per `#[facet(tag, content)]` |
 //!
-//! Each converter is built from the runtime's `FacetJson` converters, composed
+//! Each converter is built from the runtime's `JsonHelpers` converters, composed
 //! as the field's format is, and reaches another generated type through the
 //! converter its own attribute names.
 
@@ -67,7 +67,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             .iter()
             .copied()
             .chain([
-                FACET_JSON,
+                JSON_HELPERS,
                 "Facet.Runtime.Json.JsonEnum",
                 "Facet.Runtime.Json.JsonSerde",
             ])
@@ -85,8 +85,8 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
                 contents: include_bytes!("../../../runtime/csharp/json/JsonSerde.cs").to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Json/FacetJson.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/json/FacetJson.cs").to_vec(),
+                relative_path: "Facet/Runtime/Json/JsonHelpers.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/json/JsonHelpers.cs").to_vec(),
             },
         ]);
         files
@@ -147,17 +147,14 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         )]
     }
 
-    /// `[property: JsonPropertyName("…")]` with the wire name of a struct's
-    /// field, which the MVVM toolkit puts on the property it generates. A
-    /// newtype or tuple struct's JSON has no field names.
+    /// `[JsonPropertyName("…")]` with the wire name of a struct's field, for
+    /// the partial property of the field. A newtype or tuple struct's JSON has
+    /// no field names.
     fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<String> {
         if !matches!(ctx.container.format, ContainerFormat::Struct(..)) {
             return vec![];
         }
-        vec![format!(
-            "[property: JsonPropertyName({})]",
-            literal(&field.name)
-        )]
+        vec![format!("[JsonPropertyName({})]", literal(&field.name))]
     }
 
     /// Returns `true` for types that need `JsonSerialize` / `JsonDeserialize`
@@ -206,7 +203,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 /// code unit) cannot hold outside the BMP, so the generated types declare it
 /// as a `string`. `serde_json` writes it as a JSON string holding that one
 /// scalar, as a value and as an object key, and rejects any other string.
-/// The runtime's `FacetJson.Str` checks nothing, so this is generated rather
+/// The runtime's `JsonHelpers.Str` checks nothing, so this is generated rather
 /// than added to the runtime, and an external serde package needs nothing
 /// new. Every type is qualified, since a generated type could shadow it.
 const FEATURE_CHAR: &str = r#"internal sealed class JsonCharConverter : global::System.Text.Json.Serialization.JsonConverter<string>
@@ -258,16 +255,20 @@ fn write_json_helpers(
 
 /// The name of the converter generated for the type `name`.
 fn converter_name(name: &str) -> String {
-    format!("{}JsonConverter", name.to_upper_camel_case())
+    format!(
+        "{}{}",
+        name.to_upper_camel_case(),
+        naming::JSON_CONVERTER_SUFFIX
+    )
 }
 
 /// The full CLR name of the runtime class that holds the JSON converters, such as
-/// `FacetJson.Tuple`. Only the JSON plugin declares this class in its
+/// `JsonHelpers.Tuple`. Only the JSON plugin declares this class in its
 /// [`runtime_declarations`](EmitterPlugin::runtime_declarations).
-pub(crate) const FACET_JSON: &str = "Facet.Runtime.Json.FacetJson";
+pub(crate) const JSON_HELPERS: &str = "Facet.Runtime.Json.JsonHelpers";
 
 /// The most elements a tuple can have with the JSON plugin: the runtime's
-/// `FacetJson.Tuple` converters stop at twelve elements.
+/// `JsonHelpers.Tuple` converters stop at twelve elements.
 pub(crate) const MAX_TUPLE_LEN: usize = 12;
 
 /// A C# string literal holding `value`.
@@ -363,8 +364,8 @@ impl<'a> Converter<'a> {
         }
     }
 
-    fn facet_json(&self) -> String {
-        self.qualified("FacetJson", "Facet.Runtime.Json")
+    fn json_helpers(&self) -> String {
+        self.qualified("JsonHelpers", "Facet.Runtime.Json")
     }
 
     fn reader(&self) -> String {
@@ -383,7 +384,7 @@ impl<'a> Converter<'a> {
         render_type_hiding(format, self.config, &self.hidden)
     }
 
-    /// `, comparer` after the arguments of `FacetJson.Set` or `FacetJson.Map`,
+    /// `, comparer` after the arguments of `JsonHelpers.Set` or `JsonHelpers.Map`,
     /// when an element or key of `format` needs a comparer to compare by
     /// content (redbadger/facet-generate#347), and nothing otherwise. Without
     /// it, the set or dictionary finds a `byte[]` or collection key by
@@ -399,7 +400,7 @@ impl<'a> Converter<'a> {
     /// A C# expression for the converter that writes a value of `format` the
     /// way `serde_json` writes the Rust value.
     fn converter(&self, format: &Format) -> String {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         let builtin = |name: &str| format!("{json}.{name}");
         match format {
             Format::TypeName(_) => format!("{json}.Of<{}>()", self.render(format)),
@@ -537,7 +538,7 @@ impl<'a> Converter<'a> {
     /// A braced struct with no fields left is an empty `Struct` in the
     /// registry, not a unit struct, and is written as `{}`.
     fn write_unit_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         Self::method(w, &self.read_signature("Read"), |w| {
             writeln!(w, "{json}.ReadUnit(ref reader, {});", literal(self.name))?;
             writeln!(w, "return new {}();", self.type_name)
@@ -549,9 +550,11 @@ impl<'a> Converter<'a> {
     }
 
     /// Rust writes a newtype struct as the value it wraps, and a newtype of a
-    /// map key as that key.
+    /// map key as that key. The key goes through `JsonHelpers.WriteKey`, which
+    /// throws for a `null` key, as Rust does for a `None` key. Thus a newtype
+    /// over an `Option` can be a map key (redbadger/facet-generate#399).
     fn write_newtype_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         let ty = &self.type_name;
         let value = naming::property_name(self.name, "value");
         Self::method(w, &self.read_signature("Read"), |w| {
@@ -573,7 +576,7 @@ impl<'a> Converter<'a> {
         })?;
         writeln!(w)?;
         Self::method(w, &self.write_signature("WriteAsPropertyName"), |w| {
-            writeln!(w, "_0.WriteAsPropertyName(writer, value.{value}, options);")
+            writeln!(w, "{json}.WriteKey(_0, writer, value.{value}, options);")
         })
     }
 
@@ -644,7 +647,7 @@ impl<'a> Converter<'a> {
         count: usize,
         label: &str,
     ) -> io::Result<()> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         let label = literal(label);
         writeln!(w, "{json}.StartArray(ref reader, {label});")?;
         for i in 0..count {
@@ -666,7 +669,7 @@ impl<'a> Converter<'a> {
         fields: &[Named<Format>],
         label: &str,
     ) -> io::Result<Vec<String>> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         let label = literal(label);
         writeln!(w, "{json}.StartObject(ref reader, {label});")?;
         for (i, field) in fields.iter().enumerate() {
@@ -732,7 +735,7 @@ impl<'a> Converter<'a> {
         properties: &[String],
         value: &str,
     ) -> io::Result<()> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         for (i, (field, property)) in fields.iter().zip(properties).enumerate() {
             writeln!(
                 w,
@@ -930,7 +933,7 @@ impl<'a> Converter<'a> {
         first: usize,
         unit_enum: bool,
     ) -> io::Result<()> {
-        let json = self.facet_json();
+        let json = self.json_helpers();
         let ty = &self.type_name;
         let csharp = self.variant_name(variant, unit_enum);
         let wire = literal(&variant.name);

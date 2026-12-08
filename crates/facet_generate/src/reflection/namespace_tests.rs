@@ -3259,6 +3259,10 @@ mod one_home {
     #[test]
     fn recursion_in_an_inherited_namespace_registers_each_type_once() {
         #[derive(Facet)]
+        #[allow(
+            clippy::use_self,
+            reason = "A fixture names its own type, as user code does."
+        )]
         struct Node {
             next: Option<Box<Node>>,
         }

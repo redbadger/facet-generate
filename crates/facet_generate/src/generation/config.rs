@@ -141,6 +141,12 @@ pub struct CodeGeneratorConfig {
     /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
     /// [`is_written_as_object`](Self::is_written_as_object).
     non_object_types: BTreeSet<QualifiedTypeName>,
+    /// Every newtype struct in the registry whose content can be `null` in
+    /// JSON: a newtype struct that wraps an option, or a newtype struct that
+    /// wraps such a type. Filled and keyed like
+    /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
+    /// [`is_nullable_newtype`](Self::is_nullable_newtype).
+    nullable_newtypes: BTreeSet<QualifiedTypeName>,
     /// The unit variants of each externally tagged enum in the registry that
     /// has a unit variant, and of each newtype struct that wraps such an enum.
     /// Filled and keyed like [`unit_variant_enums`](Self::unit_variant_enums).
@@ -227,10 +233,7 @@ impl From<std::io::Error> for GenerationError {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<Invalid>())
             .map(|Invalid(message)| message.clone());
-        match message {
-            Some(message) => Self::Invalid(message),
-            None => Self::Io(error),
-        }
+        message.map_or(Self::Io(error), Self::Invalid)
     }
 }
 
@@ -275,6 +278,7 @@ impl CodeGeneratorConfig {
             declared_type_names: BTreeSet::new(),
             registry_type_names: BTreeSet::new(),
             non_object_types: BTreeSet::new(),
+            nullable_newtypes: BTreeSet::new(),
             external_unit_variants: BTreeMap::new(),
             indent: IndentConfig::Space(4),
         }
@@ -364,7 +368,7 @@ impl CodeGeneratorConfig {
     /// namespace packages live.
     #[must_use]
     pub fn root_package(&self) -> &str {
-        self.parent.as_deref().unwrap_or(self.module_name())
+        self.parent.as_deref().unwrap_or_else(|| self.module_name())
     }
 
     /// Whether this module is the one that generates the type `name`, in
@@ -655,6 +659,9 @@ impl CodeGeneratorConfig {
             if !container_written_as_object(registry, format, 0) {
                 self.non_object_types.insert(name.clone());
             }
+            if newtype_can_be_null(registry, format, 0) {
+                self.nullable_newtypes.insert(name.clone());
+            }
             if let Some(variants) = external_unit_variants(registry, format, 0) {
                 self.external_unit_variants.insert(name.clone(), variants);
             }
@@ -683,6 +690,7 @@ impl CodeGeneratorConfig {
         let mut enums = respell(&self.enum_type_names);
         let mut unit_enums = respell(&self.unit_variant_enums);
         let mut non_objects = respell(&self.non_object_types);
+        let mut nullable_newtypes = respell(&self.nullable_newtypes);
         let mut unit_variants: BTreeMap<_, _> = self
             .external_unit_variants
             .iter()
@@ -695,6 +703,10 @@ impl CodeGeneratorConfig {
             non_objects.remove(&name);
             if self.non_object_types.contains(raw) {
                 non_objects.insert(name.clone());
+            }
+            nullable_newtypes.remove(&name);
+            if self.nullable_newtypes.contains(raw) {
+                nullable_newtypes.insert(name.clone());
             }
             unit_variants.remove(&name);
             if let Some(variants) = self.external_unit_variants.get(raw) {
@@ -713,6 +725,7 @@ impl CodeGeneratorConfig {
         self.enum_type_names = enums;
         self.unit_variant_enums = unit_enums;
         self.non_object_types = non_objects;
+        self.nullable_newtypes = nullable_newtypes;
         self.external_unit_variants = unit_variants;
     }
 
@@ -809,6 +822,17 @@ impl CodeGeneratorConfig {
     #[cfg_attr(not(feature = "swift"), allow(dead_code))]
     pub(crate) fn is_written_as_object(&self, name: &QualifiedTypeName) -> bool {
         !self.non_object_types.contains(name)
+    }
+
+    /// Whether the type `name` is a newtype struct whose content can be
+    /// `null` in JSON: it wraps an option, or it wraps a newtype struct that
+    /// can be `null`. The name is in the spelling the emitter sees, as with
+    /// [`is_enum`](Self::is_enum).
+    ///
+    /// `serde_json` cannot write such a value as a map key when it is `null`.
+    #[cfg_attr(not(feature = "kotlin"), allow(dead_code))]
+    pub(crate) fn is_nullable_newtype(&self, name: &QualifiedTypeName) -> bool {
+        self.nullable_newtypes.contains(name)
     }
 
     /// The unit variants of the externally tagged enum `name`, in the spelling
@@ -935,6 +959,22 @@ fn container_written_as_object(
             }),
             _ => false,
         },
+    }
+}
+
+/// Whether the container `format` is a newtype struct whose content can be
+/// `null` in JSON: it wraps an option, or a newtype struct that can be `null`.
+/// `depth` stops a chain of newtype structs that refers to itself.
+fn newtype_can_be_null(registry: &Registry, format: &ContainerFormat, depth: usize) -> bool {
+    let ContainerFormat::NewTypeStruct(inner, _) = format else {
+        return false;
+    };
+    match inner.as_ref() {
+        Format::Option(_) => true,
+        Format::TypeName(name) => registry.get(name).is_some_and(|inner| {
+            depth < registry.len() && newtype_can_be_null(registry, inner, depth + 1)
+        }),
+        _ => false,
     }
 }
 
@@ -1325,6 +1365,40 @@ mod tests {
         );
         // A name that the registry does not declare keeps the accept.
         assert!(config.is_written_as_object(&name("Missing")));
+    }
+
+    #[test]
+    fn nullable_newtypes_follow_newtype_structs_through_the_registry() {
+        let name = |name: &str| QualifiedTypeName::root(name.to_string());
+        let newtype =
+            |format: Format| ContainerFormat::NewTypeStruct(Box::new(format), Doc::default());
+        let to = |name: QualifiedTypeName| newtype(Format::TypeName(name));
+        let option = |format: Format| Format::Option(Box::new(format));
+
+        let registry = Registry::from([
+            (name("OverOption"), newtype(option(Format::Str))),
+            (name("OverOverOption"), to(name("OverOption"))),
+            (name("OverPrimitive"), newtype(Format::U8)),
+            (
+                name("OverSeq"),
+                newtype(Format::Seq(Box::new(option(Format::U8)))),
+            ),
+            (name("OverMissing"), to(name("Missing"))),
+            (name("Loop"), to(name("Loop"))),
+            (
+                name("Struct"),
+                ContainerFormat::Struct(vec![], Doc::default()),
+            ),
+        ]);
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.index_types(&registry);
+
+        let nullable: Vec<_> = registry
+            .keys()
+            .filter(|name| config.is_nullable_newtype(name))
+            .map(|name| name.name.as_str())
+            .collect();
+        assert_eq!(nullable, ["OverOption", "OverOverOption"]);
     }
 
     #[test]
