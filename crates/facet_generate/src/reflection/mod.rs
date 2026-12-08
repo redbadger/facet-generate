@@ -328,7 +328,7 @@ impl RegistryBuilder {
     ) -> Result<Self, Error> {
         let namespace = namespace.into();
         if let Namespace::Named(name) = &namespace {
-            check_namespace_identifier(name)?;
+            check_namespace_identifier(name, &T::SHAPE)?;
         }
         self.namespace_stack.push(namespace);
         self.register_reachable(T::SHAPE)?;
@@ -664,7 +664,7 @@ impl RegistryBuilder {
         }
         // The field's own `fg::namespace` applies in each position, and through each structure
         // in the field type, such as an `Option`, a tuple or a transparent wrapper.
-        let Some(field_namespace) = extract_namespace_from_field_attributes(field)? else {
+        let Some(field_namespace) = extract_namespace_from_field_attributes(owner, field)? else {
             return self.field_format(owner, field, position);
         };
         self.namespace_stack.push(field_namespace);
@@ -1150,17 +1150,21 @@ fn extract_enum_tagging(shape: &Shape) -> EnumTagging {
 /// The own `fg::namespace` of `shape`, or `None` if it has none.
 fn extract_namespace_from_shape(shape: &Shape) -> Result<Option<Namespace>, Error> {
     for attr in shape.attributes {
-        if let Some(namespace) = extract_namespace_from_attr(attr)? {
+        if let Some(namespace) = extract_namespace_from_attr(attr, &shape)? {
             return Ok(Some(namespace));
         }
     }
     Ok(None)
 }
 
-/// The own `fg::namespace` of `field`, or `None` if it has none.
-fn extract_namespace_from_field_attributes(field: &Field) -> Result<Option<Namespace>, Error> {
+/// The own `fg::namespace` of `field`, a field of `owner`, or `None` if it has none.
+fn extract_namespace_from_field_attributes(
+    owner: FieldOwner,
+    field: &Field,
+) -> Result<Option<Namespace>, Error> {
     for attr in field.attributes {
-        if let Some(namespace) = extract_namespace_from_attr(attr)? {
+        let location = format_args!("{owner}.{}", field.name);
+        if let Some(namespace) = extract_namespace_from_attr(attr, &location)? {
             return Ok(Some(namespace));
         }
     }
@@ -1191,19 +1195,27 @@ fn is_namespace_attr(attr: &facet::Attr) -> bool {
 /// - `#[facet(fg::namespace = "MyNs")]` → `Some(Named("MyNs"))`
 /// - `#[facet(fg::namespace)]` (no value) → `Some(Root)`
 /// - Any other attribute → `None` (not a namespace attr)
-fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<Namespace>, Error> {
+///
+/// `type_name` names the type or field that has the attribute, for the error.
+fn extract_namespace_from_attr(
+    attr: &facet::Attr,
+    type_name: &dyn std::fmt::Display,
+) -> Result<Option<Namespace>, Error> {
     if !is_namespace_attr(attr) {
         return Ok(None);
     }
 
     // The data is stored as fg::Attr::Namespace(Option<&'static str>)
     let Some(gen_attr) = attr.get_as::<fg::Attr>() else {
-        return Err(Error::InvalidNamespaceFormat);
+        return Err(Error::InvalidNamespaceFormat {
+            type_name: type_name.to_string(),
+            value: format!("{attr:?}"),
+        });
     };
 
     match gen_attr {
         fg::Attr::Namespace(Some(ns_str)) => {
-            check_namespace_identifier(ns_str)?;
+            check_namespace_identifier(ns_str, type_name)?;
             Ok(Some(Namespace::Named(ns_str.to_string())))
         }
         fg::Attr::Namespace(None) => Ok(Some(Namespace::Root)),
@@ -1214,14 +1226,18 @@ fn extract_namespace_from_attr(attr: &facet::Attr) -> Result<Option<Namespace>, 
 /// Check that `name` is a valid name for a named namespace.
 ///
 /// A valid name starts with a letter or `_`, and has only letters, digits and `_` after that.
-/// An empty name is not valid.
-fn check_namespace_identifier(name: &str) -> Result<(), Error> {
+/// An empty name is not valid. `type_name` names the type or field that the namespace is for,
+/// for the error.
+fn check_namespace_identifier(name: &str, type_name: &dyn std::fmt::Display) -> Result<(), Error> {
     static VALID_IDENT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[a-zA-Z_]\w*$").expect("Invalid regex"));
     if VALID_IDENT.is_match(name) {
         Ok(())
     } else {
-        Err(Error::InvalidNamespaceIdentifier)
+        Err(Error::InvalidNamespaceIdentifier {
+            type_name: type_name.to_string(),
+            value: name.to_string(),
+        })
     }
 }
 

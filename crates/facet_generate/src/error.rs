@@ -52,12 +52,20 @@ pub enum Error {
     UntaggedEnum(String),
     #[error("unsupported layout: {0}")]
     LayoutUnsized(String),
+    /// An `fg::namespace` attribute whose data `facet_generate` can't read. `type_name` is the type
+    /// that has the attribute, or `Type.field` for a field. `value` is the attribute as facet
+    /// gives it.
     #[error(
-        r#"bad attribute format: use `#[facet(fg::namespace = "my_ns")]` or `#[facet(fg::namespace)]`"#
+        r#"`{type_name}` has an `fg::namespace` attribute that can't be read: {value}. Use `#[facet(fg::namespace = "my_ns")]` or `#[facet(fg::namespace)]`"#
     )]
-    InvalidNamespaceFormat,
-    #[error("invalid namespace identifier")]
-    InvalidNamespaceIdentifier,
+    InvalidNamespaceFormat { type_name: String, value: String },
+    /// A namespace name that is not an identifier. `type_name` is the type that has the
+    /// `fg::namespace`, `Type.field` for a field, or the type that `add_type_in` adds. `value` is
+    /// the name.
+    #[error(
+        r#"the namespace "{value}" of `{type_name}` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
+    )]
+    InvalidNamespaceIdentifier { type_name: String, value: String },
     /// One type that is reached in two namespaces. Each type has one home namespace. An
     /// unannotated type takes the namespace of the type or field that holds it, so two holders
     /// in different namespaces give two namespaces for one type. `first` and `second` are in a

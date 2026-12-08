@@ -737,7 +737,7 @@ fn invalid_namespace_identifier() {
 
     insta::assert_snapshot!(
         err.root_cause(),
-        @"failed to add type MyStruct: invalid namespace identifier"
+        @r#"failed to add type MyStruct: the namespace "x.y" of `MyStruct` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
     );
 }
 
@@ -3047,19 +3047,19 @@ fn field_namespace_is_parsed_in_every_position() {
         child: Child,
     }
 
-    for error in [
-        reflect!(TupleStruct).unwrap_err(),
-        reflect!(NewTypeStruct).unwrap_err(),
-        reflect!(TupleVariant).unwrap_err(),
-        reflect!(Optional).unwrap_err(),
-        reflect!(Tuple).unwrap_err(),
-        reflect!(Wrapped).unwrap_err(),
-        reflect!(NamedField).unwrap_err(),
+    for (error, field) in [
+        (reflect!(TupleStruct).unwrap_err(), "TupleStruct.0"),
+        (reflect!(NewTypeStruct).unwrap_err(), "NewTypeStruct.0"),
+        (reflect!(TupleVariant).unwrap_err(), "TupleVariant::Value.0"),
+        (reflect!(Optional).unwrap_err(), "Optional.optional"),
+        (reflect!(Tuple).unwrap_err(), "Tuple.tuple"),
+        (reflect!(Wrapped).unwrap_err(), "Wrapped.wrapped"),
+        (reflect!(NamedField).unwrap_err(), "NamedField.child"),
     ] {
         assert!(
-            error
-                .to_string()
-                .ends_with(": invalid namespace identifier"),
+            error.to_string().ends_with(&format!(
+                r#": the namespace "not an identifier" of `{field}` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
+            )),
             "{error}"
         );
     }
@@ -3465,13 +3465,30 @@ mod one_home {
             let err = RegistryBuilder::new()
                 .add_type_in::<Child>(name)
                 .unwrap_err();
-            assert_eq!(err, Error::InvalidNamespaceIdentifier, "{name:?}");
+            assert_eq!(
+                err,
+                Error::InvalidNamespaceIdentifier {
+                    type_name: "Child".to_string(),
+                    value: name.to_string(),
+                },
+                "{name:?}"
+            );
         }
 
         let err = RegistryBuilder::new()
             .add_type_in::<Child>(Namespace::Named(String::new()))
             .unwrap_err();
-        assert_eq!(err, Error::InvalidNamespaceIdentifier);
+        assert_eq!(
+            err,
+            Error::InvalidNamespaceIdentifier {
+                type_name: "Child".to_string(),
+                value: String::new(),
+            }
+        );
+        assert_eq!(
+            err.to_string(),
+            r#"the namespace "" of `Child` is not a valid identifier. A namespace starts with a letter or `_`, and has only letters, digits and `_` after that"#
+        );
     }
 
     /// A type added with `add_type_in` in one namespace and reached from another namespace is an

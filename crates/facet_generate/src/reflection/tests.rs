@@ -5030,7 +5030,13 @@ mod bytes_through_wrappers {
             value: Bad,
         }
 
-        assert_eq!(error_of::<Holder>(), Error::InvalidNamespaceIdentifier);
+        assert_eq!(
+            error_of::<Holder>(),
+            Error::InvalidNamespaceIdentifier {
+                type_name: "Holder.value".to_string(),
+                value: "1bad".to_string(),
+            }
+        );
     }
 }
 
