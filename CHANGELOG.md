@@ -46,6 +46,7 @@ All notable changes to this project will be documented in this file.
 - **C#: each class field is a `required` partial property.** Each field was a private backing field with `[ObservableProperty]`, and no constructor set it. So a field of a reference type gave CS8618, and a project that treats warnings as errors did not build. Now each field is `[ObservableProperty] public required partial T Name { get; set; }`. An `Option` field is `public partial T? Name { get; set; }`, and it is not `required`. Set each property that is not optional in an object initializer, or the build fails with CS9035. `[JsonPropertyName]` is now on the property. The generated `.csproj` references `CommunityToolkit.Mvvm` 8.4.2. If you build the generated code with your own project, it needs `CommunityToolkit.Mvvm` 8.4.1 or later and C# 14 or later (the default for `net10.0`), because 8.4.0 does not write the partial properties (CS9248). A plugin's C# `field_annotations` now go on a property, so an attribute that is valid only on a field does not compile. The change also removes the `MVVMTK0045` warning on WinRT targets [#386](https://github.com/redbadger/facet-generate/issues/386)
 - **C#: the runtime types have the name of their format.** The names had the word `Facet`, which did not say the format. `FacetHelpers` is now `BincodeHelpers`, `IFacetSerializable` is now `IBincodeSerializable`, `IFacetDeserializable<T>` is now `IBincodeDeserializable<T>`, and `FacetJson` is now `JsonHelpers`. The runtime files have the new names too. Change each old name in your code to the new name. A type or a variant named `BincodeHelpers` now collides with the runtime, and the generator rejects it [#351](https://github.com/redbadger/facet-generate/issues/351)
 - **Swift rejects every two variants that become one case name.** The check from 0.22.7 accepted two such variants if each had associated values and their labels were different, for example `OnHold { a: u8 }` and a variant renamed to `on_hold` with `{ b: u8 }`. Swift compiles such cases, but the serializers that the Bincode and JSON plugins write do not tell them apart: their code does not build, or it writes the wrong variant. Now generation fails for such an enum, as it does in Kotlin, C# and TypeScript, with an error that names the two variants and the case name. Rename one of the variants with `#[facet(rename = "...")]` [#328](https://github.com/redbadger/facet-generate/issues/328)
+- **The `fg::branded`, `fg::public`, `fg::readonly` and `fg::serialized_as` attributes are gone, and `Attr` is `#[non_exhaustive]`.** `facet_generate` re-exports `Attr` from `facet-generate-attrs`, and `facet-generate-attrs` 0.19.0 makes these changes. See [facet-generate-attrs 0.19.0](#facet-generate-attrs-0190---unreleased) [#244](https://github.com/redbadger/facet-generate/issues/244)
 
 ### 🚀 Features
 
@@ -87,6 +88,15 @@ All notable changes to this project will be documented in this file.
 ### ⚙️ Miscellaneous Tasks
 
 - **`facet_generate` no longer depends on `indent`.** A short function in the crate now indents the lines of the Swift and C# manifests. The output does not change. `heck` is now an optional dependency, and each language feature turns it on. `typescript` no longer turns on `indoc`, because TypeScript does not use it. So a build with no language feature, or with only `kotlin` or `typescript`, has no unused dependency [#313](https://github.com/redbadger/facet-generate/issues/313)
+
+## [facet-generate-attrs 0.19.0] - unreleased
+
+This release removes the four attributes that had no effect. It is released with `facet_generate` 0.23.0. `facet` stays pinned at `=0.46.5`.
+
+### 💥 Breaking Changes
+
+- **The `branded`, `public`, `readonly` and `serialized_as` attributes are gone.** The grammar declared them, but no code in `facet_generate` read them. So `#[facet(fg::readonly)]` compiled and changed nothing in the generated code. Remove these attributes from your types. The generated code does not change. Every generated type is already public. For a type that serde writes as a different type, facet has its own `#[facet(proxy = ...)]` attribute. `facet_generate` does not read it yet [#244](https://github.com/redbadger/facet-generate/issues/244)
+- **`Attr` is `#[non_exhaustive]`.** A `match` on `Attr` outside this crate must now have a wildcard arm (`_`). So a new attribute in a later release is not a breaking change [#244](https://github.com/redbadger/facet-generate/issues/244)
 
 ## [0.22.7] - 2026-12-04
 

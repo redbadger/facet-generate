@@ -23,6 +23,7 @@ facet::define_attr_grammar! {
     crate_path ::facet_generate_attrs;
 
     /// Extension attributes for `facet_generate` code generation.
+    #[non_exhaustive]
     pub enum Attr {
         /// Assign a type or field to a namespace for code generation module organization.
         ///
@@ -35,25 +36,5 @@ facet::define_attr_grammar! {
         ///
         /// Usage: `#[facet(fg::bytes)]`
         Bytes,
-
-        /// Mark a type as branded (a newtype with distinct identity).
-        ///
-        /// Usage: `#[facet(fg::branded)]`
-        Branded,
-
-        /// Mark a field or type as public in the generated code.
-        ///
-        /// Usage: `#[facet(fg::public)]`
-        Public,
-
-        /// Mark a field as read-only in the generated code.
-        ///
-        /// Usage: `#[facet(fg::readonly)]`
-        Readonly,
-
-        /// Specify a serialization proxy type name.
-        ///
-        /// Usage: `#[facet(fg::serialized_as = "String")]`
-        SerializedAs(&'static str),
     }
 }
