@@ -27,7 +27,6 @@ thiserror = "2.0"
 [dev-dependencies]
 bincode = "=1"
 chrono = "0.4.45"
-difficient = "0.1.0"
 expect-test.workspace = true
 facet = { workspace = true, features = ["chrono", "url", "bytes", "uuid", "tuples-12"] }
 uuid = { version = "1", features = ["v4", "serde"] }
