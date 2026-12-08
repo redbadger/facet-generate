@@ -212,7 +212,7 @@ fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<Namespace>), E
 /// the same namespace.
 #[derive(Debug, Default)]
 pub struct RegistryBuilder {
-    pub registry: Registry,
+    registry: Registry,
     processed: HashMap<QualifiedTypeName, Claim>,
     /// The name of each type that the builder reached, with its home namespace and any rename.
     /// The key is the id of the type as generated (see [`generated_shape`]). See
@@ -237,12 +237,19 @@ impl RegistryBuilder {
     ///
     /// # Errors
     /// Will return [`Error::DanglingTypeReference`] if a type reference names no registered
-    /// container. Reflection itself makes no such reference, so this check is for a registry
-    /// that a caller changed through the [`registry`](Self::registry) field.
+    /// container. Reflection makes no such reference, so this error is a bug in
+    /// `facet_generate`.
     pub fn build(self) -> Result<Registry, Error> {
         check_references(&self.registry)?;
 
         Ok(self.registry)
+    }
+
+    /// Puts `format` in the registry as `name`, with no reflection and no checks. Tests use it
+    /// to make a registry that reflection can't make.
+    #[cfg(test)]
+    pub(crate) fn insert_container(&mut self, name: QualifiedTypeName, format: ContainerFormat) {
+        self.registry.insert(name, format);
     }
 
     /// Reflect a type into the registry, as a type that ROOT reaches.

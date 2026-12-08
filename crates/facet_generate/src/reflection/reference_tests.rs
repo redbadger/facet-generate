@@ -416,7 +416,7 @@ fn an_enum_in_a_tuple_struct_is_its_field() {
 #[test]
 fn a_reference_to_an_unregistered_type_is_rejected() {
     let mut builder = RegistryBuilder::new();
-    builder.registry.insert(
+    builder.insert_container(
         QualifiedTypeName::namespaced("detail".to_string(), "Neighbourhood".to_string()),
         ContainerFormat::Struct(
             vec![Named {
@@ -447,7 +447,7 @@ fn a_reference_to_an_unregistered_type_is_rejected() {
 #[test]
 fn a_dangling_reference_in_an_enum_payload_is_located_by_its_variant() {
     let mut builder = RegistryBuilder::new();
-    builder.registry.insert(
+    builder.insert_container(
         QualifiedTypeName::root("Event".to_string()),
         ContainerFormat::Enum(
             BTreeMap::from([(
