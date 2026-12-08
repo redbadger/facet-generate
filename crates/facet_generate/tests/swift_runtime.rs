@@ -6,7 +6,7 @@ pub mod common;
 
 use common::{Choice, Test};
 use facet_generate::generation::{
-    CodeGeneratorConfig, SourceInstaller, bincode::BincodePlugin, json::JsonPlugin, swift,
+    CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, swift,
 };
 use std::{fmt::Write as _, fs::File, io::Write as _, path::Path, process::Command};
 

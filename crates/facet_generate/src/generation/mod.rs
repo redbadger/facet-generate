@@ -1,5 +1,5 @@
 #![allow(clippy::too_long_first_doc_paragraph)]
-//! Code generation — transforms a [`Registry`] into source code.
+//! Code generation — transforms a [`Registry`](crate::Registry) into source code.
 //!
 //! Each language has its own submodule (`kotlin`, `csharp`, `swift`, `typescript`)
 //! behind a feature flag.
@@ -9,8 +9,8 @@
 //! The generation pipeline has three layers, and each layer calls the next:
 //! - **Installer** — (language-specific) scaffolds project files, package manifests, and
 //!   generated source into an output directory. It calls the generator for each module.
-//! - **Generator** ([`CodeGenerator`]) — writes a complete output file from a registry. It calls
-//!   the emitter for each type.
+//! - **Generator** — (language-specific, for example `KotlinCodeGenerator`) writes a complete
+//!   output file from a registry with its `output` method. It calls the emitter for each type.
 //! - **Emitter** ([`Emitter`]) — walks the [`Format`](crate::reflection::format::Format) AST
 //!   inside each [`Container`] and emits the target language equivalent for each node
 //!   (type declarations, fields, serialization logic, etc.).
@@ -106,15 +106,12 @@ pub(crate) mod literal;
 #[cfg(any(feature = "kotlin", feature = "csharp"))]
 pub(crate) mod tuple_size;
 
-use std::io::{Result, Write};
+use std::io::Result;
 
 pub use config::*;
 use indent::IndentWrite;
 
-use crate::{
-    Registry,
-    reflection::format::{ContainerFormat, QualifiedTypeName},
-};
+use crate::reflection::format::{ContainerFormat, QualifiedTypeName};
 
 #[cfg(any(
     feature = "swift",
@@ -126,20 +123,33 @@ pub(crate) const SERDE_NAMESPACE: &str = "serde";
 #[cfg(feature = "kotlin")]
 pub(crate) const BINCODE_NAMESPACE: &str = "bincode";
 
-/// Transforms a [`Registry`] into a complete source file. Each target language provides
-/// its own implementation.
-pub trait CodeGenerator<'a> {
+/// Transforms a [`Registry`](crate::Registry) into a complete source file. Each
+/// target language provides its own implementation.
+///
+/// Only the tests use this trait, to run each generator in the same way. Outside
+/// the tests, each generator's own `new` and `output` methods do the same work.
+/// The `cfg` names the features whose tests use the trait: `emit_two_modules!`
+/// needs Kotlin, Swift or TypeScript, and the expect-file tests need all four.
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
+pub(crate) trait CodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self;
 
-    /// Generate code for the given [`Registry`] and write it to the provided `writer`.
+    /// Generate code for the given [`Registry`](crate::Registry) and write it to the provided `writer`.
     ///
     /// # Errors
     /// This function may fail if the writer encounters an error while writing the generated code.
-    fn write_output<W: Write>(&mut self, writer: &mut W, registry: &Registry) -> Result<()>;
+    fn write_output<W: std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        registry: &crate::Registry,
+    ) -> Result<()>;
 }
 
 /// A borrowed view of a single type definition (struct or enum) from the
-/// [`Registry`], ready to be passed to [`Emitter::write`].
+/// [`Registry`](crate::Registry), ready to be passed to [`Emitter::write`].
 #[derive(Debug)]
 pub struct Container<'a> {
     pub name: &'a QualifiedTypeName,
@@ -187,7 +197,7 @@ impl<'a> From<(&'a QualifiedTypeName, &'a ContainerFormat)> for Container<'a> {
 ///
 /// # Usage
 ///
-/// Generators ([`CodeGenerator`] implementations) create an [`IndentedWriter`](indent::IndentedWriter),
+/// Generators (such as `KotlinCodeGenerator`) create an [`IndentedWriter`](indent::IndentedWriter),
 /// construct the language tag, and then call `write` on each node in sequence:
 ///
 /// ```rust,ignore

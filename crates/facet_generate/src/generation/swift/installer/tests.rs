@@ -24,7 +24,7 @@ use indoc::indoc;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation, SourceInstaller as _,
+        CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
         module::split,
         plugin::{CompanionFile, EmitterPlugin},

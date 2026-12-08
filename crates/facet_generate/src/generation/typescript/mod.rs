@@ -5,9 +5,8 @@
 //!
 //! # Submodules (in pipeline order)
 //!
-//! 1. **generator** — Top-level orchestrator. [`TypeScriptCodeGenerator`] implements
-//!    [`CodeGenerator`](crate::generation::CodeGenerator) to produce a complete TypeScript source file
-//!    from a registry. It resolves qualified type names against the
+//! 1. **generator** — Top-level orchestrator. [`TypeScriptCodeGenerator`] produces a complete
+//!    TypeScript source file from a registry. It resolves qualified type names against the
 //!    configuration (external packages, namespaces), and delegates writing to the emitter layer.
 //!
 //! 2. **emitter** — AST-to-source rendering. Implements
@@ -20,8 +19,7 @@
 //!    (`ArrayOfT`, `SetOfT`, etc.) are embedded as `include_bytes!` snippets
 //!    and emitted as needed.
 //!
-//! 3. **installer** — Project scaffolding. [`Installer`] implements
-//!    [`SourceInstaller`](crate::generation::SourceInstaller) to write a ready-to-build
+//! 3. **installer** — Project scaffolding. [`Installer`] writes a ready-to-build
 //!    TypeScript project: it copies serde/bincode runtime sources, splits the
 //!    registry by namespace into per-module files, and generates a
 //!    `package.json` manifest.

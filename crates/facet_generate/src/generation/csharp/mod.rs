@@ -6,11 +6,9 @@
 //!
 //! # Submodules (in pipeline order)
 //!
-//! 1. **generator** — Top-level orchestrator. [`CSharpCodeGenerator`] implements
-//!    [`CodeGenerator`](crate::generation::CodeGenerator) to produce a complete C# source file from a
-//!    registry. It resolves qualified type names using the dotted namespace
-//!    convention (e.g. `Company.Models.Shared.Child`) and then delegates
-//!    writing to the emitter layer.
+//! 1. **generator** — Top-level orchestrator. [`CSharpCodeGenerator`] produces a complete C# source
+//!    file from a registry. It resolves qualified type names using the dotted namespace convention
+//!    (e.g. `Company.Models.Shared.Child`) and then delegates writing to the emitter layer.
 //!
 //! 2. **emitter** — AST-to-source rendering. Implements
 //!    [`Emitter<CSharp>`](crate::generation::Emitter) for each AST node type
@@ -26,8 +24,7 @@
 //!    (`Facet/Runtime/Bincode/FacetHelpers.cs`) rather than per-module snippets,
 //!    since C# `using` directives make a shared namespace globally accessible.
 //!
-//! 3. **installer** — Project scaffolding. [`Installer`] implements
-//!    [`SourceInstaller`](crate::generation::SourceInstaller) to write a ready-to-build
+//! 3. **installer** — Project scaffolding. [`Installer`] writes a ready-to-build
 //!    C# project: it copies runtime files to `Facet/Runtime/` subdirectories,
 //!    splits the registry by namespace into per-module `.cs` files, and
 //!    generates a `.csproj` manifest with a `NuGet` `PackageReference` and

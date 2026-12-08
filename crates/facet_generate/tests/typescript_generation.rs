@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use facet::Facet;
 use facet_generate::generation::{
-    CodeGeneratorConfig, SourceInstaller, bincode::BincodePlugin, json::JsonPlugin,
-    plugin::EmitterPlugin, typescript,
+    CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, plugin::EmitterPlugin,
+    typescript,
 };
 use facet_generate::reflection::RegistryBuilder;
 use serde_json::Value;

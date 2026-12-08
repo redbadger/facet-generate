@@ -18,10 +18,10 @@ All three use the [`insta`](https://docs.rs/insta) crate for snapshot assertions
 ## Cross-language expect-file tests (`tests` module, `src/tests/`)
 
 Each sub-module defines one or more Rust types and invokes the `test!` macro, which reflects
-the types and runs the full [`CodeGenerator`](crate::generation::CodeGenerator) pipeline for every listed language
-(e.g. `for kotlin, swift`). The output is compared against checked-in expect files
-(`output.kt`, `output.swift`, …) sitting alongside each `mod.rs`, using the
-[`expect_test`](https://docs.rs/expect_test) crate. These tests are fast (no compiler
+the types and runs the full generator pipeline (the `output` method of each language's
+generator) for every listed language (e.g. `for kotlin, swift`). The output is compared
+against checked-in expect files (`output.kt`, `output.swift`, …) sitting alongside each
+`mod.rs`, using the [`expect_test`](https://docs.rs/expect_test) crate. These tests are fast (no compiler
 invocation) but exercise the complete generator path — including package declarations, imports,
 and multi-type ordering — across multiple languages in a single test case. Every test should
 support all languages, except for a few that exercise language-specific features like

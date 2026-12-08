@@ -41,7 +41,7 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
-        SERDE_NAMESPACE, SourceInstaller,
+        SERDE_NAMESPACE,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
         install, invalid,
@@ -773,7 +773,7 @@ impl Installer {
     /// dependencies, and a library product exposing the top-level targets.
     ///
     /// The manifest has only the targets that the installer recorded.
-    /// [`install_module`](SourceInstaller::install_module) records the target
+    /// [`install_module`](Self::install_module) records the target
     /// of a module and its dependencies. The installer records the `Serde`
     /// target when it writes the runtime. Call this function after those
     /// calls.
@@ -1097,13 +1097,27 @@ fn builtin_type(
     }
 }
 
-impl SourceInstaller for Installer {
+impl Installer {
     /// Generate a single `.swift` source file for one namespace.
     ///
     /// Writes to `Sources/<Module>/<Module>.swift`. Skips namespaces that
     /// correspond to external packages. Tracks inter-target dependencies
     /// (external definitions, Serde runtime) for the manifest.
-    fn install_module(
+    ///
+    /// This method checks only the one module that it writes. It does not run
+    /// the checks that [`generate`](Installer::generate) runs before it writes
+    /// anything. Examples are the checks that compare one module with
+    /// another, the checks of the installer's settings and the check for a
+    /// cycle between Swift targets. So this method can write a module, and a
+    /// later call can then fail. To check all of the registry before anything
+    /// is written, use `generate`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the module can't be generated, with
+    /// [`GenerationError::Invalid`], or when a file operation fails, with
+    /// [`GenerationError::Io`].
+    pub fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
@@ -1139,7 +1153,7 @@ impl SourceInstaller for Installer {
     /// Fails, without writing the manifest, when the targets' dependencies
     /// form a cycle, or when an external package at a URL has no version.
     /// [`generate`](Installer::generate) checks both before writing anything.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
+    pub fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         self.check_external_packages()?;
         self.check_acyclic()?;
         self.write_manifest(package_name)

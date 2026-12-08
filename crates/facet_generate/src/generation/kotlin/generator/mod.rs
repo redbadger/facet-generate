@@ -1,7 +1,7 @@
 //! Top-level orchestrator for Kotlin code generation.
 //!
-//! [`KotlinCodeGenerator`] implements [`CodeGenerator`] and is the entry point for
-//! producing a single Kotlin source file from a [`Registry`].
+//! [`KotlinCodeGenerator`] is the entry point for producing a single Kotlin
+//! source file from a [`Registry`].
 
 use std::{
     io::{Result, Write},
@@ -11,7 +11,7 @@ use std::{
 use crate::{
     Registry,
     generation::{
-        CodeGenerator, CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter,
         config::PackageLocation,
         indent::IndentedWriter,
         kotlin::{
@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// Kotlin code generator — holds a reference to the shared
-/// [`CodeGeneratorConfig`] and implements [`CodeGenerator`].
+/// [`CodeGeneratorConfig`].
 pub struct KotlinCodeGenerator<'a> {
     /// Language-independent configuration (module name, external packages, etc.).
     pub(crate) config: &'a CodeGeneratorConfig,
@@ -51,7 +51,11 @@ pub(crate) struct ModulePlan<'r> {
     requalified: Registry,
 }
 
-impl<'a> CodeGenerator<'a> for KotlinCodeGenerator<'a> {
+#[cfg(all(
+    test,
+    any(feature = "kotlin", feature = "swift", feature = "typescript")
+))]
+impl<'a> crate::generation::CodeGenerator<'a> for KotlinCodeGenerator<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
         KotlinCodeGenerator::new(config)
     }

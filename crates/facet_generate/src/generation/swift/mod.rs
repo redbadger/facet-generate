@@ -5,11 +5,9 @@
 //!
 //! # Submodules (in pipeline order)
 //!
-//! 1. **`generator`** — Top-level orchestrator. [`SwiftCodeGenerator`] implements
-//!    [`CodeGenerator`](crate::generation::CodeGenerator) to produce a complete Swift source file from a
-//!    registry. It resolves qualified type names against the configuration
-//!    (external packages, namespaces) and then delegates writing to the emitter
-//!    layer.
+//! 1. **`generator`** — Top-level orchestrator. [`SwiftCodeGenerator`] produces a complete Swift
+//!    source file from a registry. It resolves qualified type names against the configuration
+//!    (external packages, namespaces) and then delegates writing to the emitter layer.
 //!
 //! 2. **`emitter`** — AST-to-source rendering. Implements
 //!    [`Emitter<Swift>`](crate::generation::Emitter) for each AST node type
@@ -21,8 +19,7 @@
 //!    `SetOfT`, etc.) are embedded as `include_bytes!` snippets and emitted as
 //!    needed.
 //!
-//! 3. **`installer`** — Project scaffolding. [`Installer`] implements
-//!    [`SourceInstaller`](crate::generation::SourceInstaller) to write a ready-to-build
+//! 3. **`installer`** — Project scaffolding. [`Installer`] writes a ready-to-build
 //!    Swift package: it copies serde runtime sources, splits the registry by
 //!    namespace into per-module files, and generates a `Package.swift` manifest
 //!    with SPM targets.

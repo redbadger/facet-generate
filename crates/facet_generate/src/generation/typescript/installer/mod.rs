@@ -40,7 +40,7 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
-        SERDE_NAMESPACE, SourceInstaller,
+        SERDE_NAMESPACE,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
         install, invalid,
@@ -596,13 +596,26 @@ impl Installer {
     }
 }
 
-impl SourceInstaller for Installer {
+impl Installer {
     /// Generate a single `.ts` source file for one namespace.
     ///
     /// The file is written as `<namespace>.ts` directly in the install
     /// directory. Namespaces that correspond to external packages are skipped
     /// — their types are imported rather than generated.
-    fn install_module(
+    ///
+    /// This method checks only the one module that it writes. It does not run
+    /// the checks that [`generate`](Installer::generate) runs before it writes
+    /// anything. Examples are the checks that compare one module with
+    /// another and the checks of the installer's settings. So this
+    /// method can write a module, and a later call can then fail. To check all
+    /// of the registry before anything is written, use `generate`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the module can't be generated, with
+    /// [`GenerationError::Invalid`], or when a file operation fails, with
+    /// [`GenerationError::Io`].
+    pub fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
@@ -618,7 +631,12 @@ impl SourceInstaller for Installer {
     }
 
     /// Write `package.json` to the output directory.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the manifest can't be serialized or the file can't be
+    /// written.
+    pub fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
         let manifest = serde_json::to_string_pretty(&manifest)?;
 

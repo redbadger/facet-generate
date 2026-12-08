@@ -35,7 +35,7 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
-        SERDE_NAMESPACE, SourceInstaller,
+        SERDE_NAMESPACE,
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
@@ -379,7 +379,7 @@ impl Installer {
         Ok(())
     }
 
-    /// Where [`install_module`](SourceInstaller::install_module) writes the
+    /// Where [`install_module`](Self::install_module) writes the
     /// module for `config`, relative to the install directory, with `/` as
     /// the separator: the package's directory, and a file named after the
     /// package's last segment.
@@ -591,7 +591,7 @@ impl Installer {
     }
 }
 
-impl SourceInstaller for Installer {
+impl Installer {
     /// Generates a single `.kt` source file for one namespace module.
     ///
     /// Skips modules whose namespace matches an external package (those types
@@ -600,7 +600,21 @@ impl SourceInstaller for Installer {
     /// name to a directory path, creates it, and writes the output of
     /// [`KotlinCodeGenerator::output`] into a `PascalCased` `.kt` file (e.g.
     /// module `com.example.types` → `com/example/types/Types.kt`).
-    fn install_module(
+    ///
+    /// This method checks only the one module that it writes. It does not run
+    /// the checks that [`generate`](Installer::generate) runs before it writes
+    /// anything. Examples are the checks that compare one module with
+    /// another and the checks of the installer's settings, such as the Kotlin
+    /// `version`. So this method can write a module, and a later call can then
+    /// fail. To check all of the registry before anything is written, use
+    /// `generate`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the module can't be generated, with
+    /// [`GenerationError::Invalid`], or when a file operation fails, with
+    /// [`GenerationError::Io`].
+    pub fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
@@ -614,7 +628,12 @@ impl SourceInstaller for Installer {
         self.write_module(&updated_config, &plan)
     }
 
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
+    /// Writes `build.gradle.kts` to the output directory.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file can't be written.
+    pub fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
 
         let manifest_path = self.install_dir.join("build.gradle.kts");

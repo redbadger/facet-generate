@@ -1222,7 +1222,7 @@ fn rejects_a_constructor_function_named_like_a_function_of_a_plugin_in_a_namespa
 /// with the same error as `generate`, and writes nothing (#327).
 #[test]
 fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
-    use crate::generation::{SourceInstaller as _, module::split};
+    use crate::generation::module::split;
 
     let registry = {
         use serialize_color::App;

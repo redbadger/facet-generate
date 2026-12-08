@@ -39,7 +39,7 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
-        SERDE_NAMESPACE, SourceInstaller,
+        SERDE_NAMESPACE,
         collision::{self, Fix, Origin, TypeName},
         csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
         install, invalid,
@@ -567,7 +567,7 @@ impl Installer {
         Ok(())
     }
 
-    /// Where [`install_module`](SourceInstaller::install_module) writes the
+    /// Where [`install_module`](Self::install_module) writes the
     /// module for `config`, relative to the install directory, with `/` as
     /// the separator: the module name's directory, and a file named after its
     /// last segment.
@@ -783,14 +783,27 @@ impl Installer {
     }
 }
 
-impl SourceInstaller for Installer {
+impl Installer {
     /// Generate a single `.cs` source file for one namespace.
     ///
     /// The directory path is derived from the dotted module name (dots become
     /// path separators). External packages are skipped — they are expected to
     /// be provided by `NuGet` or project references. It checks the module
     /// before it creates the file.
-    fn install_module(
+    ///
+    /// This method checks only the one module that it writes. It does not run
+    /// the checks that [`generate`](Installer::generate) runs before it writes
+    /// anything. Examples are the checks that compare one module with
+    /// another and the checks of the installer's settings. So this
+    /// method can write a module, and a later call can then fail. To check all
+    /// of the registry before anything is written, use `generate`.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the module can't be generated, with
+    /// [`GenerationError::Invalid`], or when a file operation fails, with
+    /// [`GenerationError::Io`].
+    pub fn install_module(
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
@@ -806,7 +819,11 @@ impl SourceInstaller for Installer {
     }
 
     /// Write the `.csproj` manifest to the output directory.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
+    ///
+    /// # Errors
+    ///
+    /// Fails when the file can't be written.
+    pub fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
 
         let manifest_path = self.install_dir.join(format!("{package_name}.csproj"));

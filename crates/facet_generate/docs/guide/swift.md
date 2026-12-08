@@ -79,7 +79,7 @@ arguments to [`new`](crate::generation::swift::Installer::new):
 [`make_manifest`](crate::generation::swift::Installer::make_manifest) returns
 the text of `Package.swift` without writing anything. The text has only the
 targets that the installer recorded, so call it after
-[`install_module`](crate::generation::SourceInstaller::install_module).
+[`install_module`](crate::generation::swift::Installer::install_module).
 
 ## What gets written
 
