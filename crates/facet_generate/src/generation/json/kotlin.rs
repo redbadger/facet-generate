@@ -392,7 +392,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
 /// the installer writes.
 fn serde_package(config: &CodeGeneratorConfig) -> String {
     config
-        .external_packages
+        .external_packages()
         .get(SERDE_NAMESPACE)
         .and_then(|pkg| match &pkg.location {
             PackageLocation::Path(path) => Some(path.clone()),

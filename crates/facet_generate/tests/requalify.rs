@@ -202,11 +202,13 @@ fn check<L: Requalify>(
     for (module_name, module) in generated {
         let config = respelled_config::<L>(&module.config, &module.registry);
         assert_eq!(
-            config.enum_type_names, module.seen.enum_type_names,
+            config.enum_type_names(),
+            module.seen.enum_type_names(),
             "enum_type_names in {module_name}"
         );
         assert_eq!(
-            config.unit_variant_enums, module.seen.unit_variant_enums,
+            config.unit_variant_enums(),
+            module.seen.unit_variant_enums(),
             "unit_variant_enums in {module_name}"
         );
 
@@ -248,13 +250,7 @@ fn holder_or_row(root_module: &str) -> impl Fn(&str) -> QualifiedTypeName {
 
 /// Configures a module as the Swift and TypeScript installers do.
 fn with_root_package(package: &str) -> impl Fn(&CodeGeneratorConfig) -> CodeGeneratorConfig {
-    move |config| {
-        let mut config = config.clone();
-        if config.module_name() != package {
-            config.parent = Some(package.to_string());
-        }
-        config
-    }
+    move |config| config.clone().with_root_package(package)
 }
 
 #[test]
@@ -397,8 +393,8 @@ fn csharp_config_requalify_enums_without_mappings_matches_the_trait() {
     by_trait.update_from(&registry());
     CSharp::requalify_enums(&mut by_trait, &registry());
 
-    assert_eq!(mapped.enum_type_names, by_trait.enum_type_names);
-    assert_eq!(mapped.unit_variant_enums, by_trait.unit_variant_enums);
+    assert_eq!(mapped.enum_type_names(), by_trait.enum_type_names());
+    assert_eq!(mapped.unit_variant_enums(), by_trait.unit_variant_enums());
 }
 
 /// With a mapping, `CSharpConfig::requalify_enums` respells a mapped enum

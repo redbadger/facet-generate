@@ -2,8 +2,6 @@
 //! the emitter snapshots do not show: the module helpers, the predicates and
 //! the public `write_serialize_value`.
 
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::generation::{
     CodeGeneratorConfig, Container, Feature,
@@ -13,9 +11,7 @@ use crate::generation::{
 use crate::reflection::format::{ContainerFormat, Doc, EnumTagging, QualifiedTypeName};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
-    let mut cfg = CodeGeneratorConfig::new("test".to_string());
-    cfg.features = features.iter().copied().collect::<BTreeSet<_>>();
-    cfg
+    CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())
 }
 
 fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
@@ -205,9 +201,7 @@ fn write_serialize_value_emits_a_method_call_for_a_named_type() {
 
 #[test]
 fn write_serialize_value_routes_enums_through_the_standalone_function() {
-    let mut cfg = make_config(&[]);
-    cfg.enum_type_names
-        .insert(QualifiedTypeName::root("HttpResult".to_string()));
+    let cfg = make_config(&[]).with_enum(QualifiedTypeName::root("HttpResult".to_string()));
     let format = Format::TypeName(QualifiedTypeName::root("HttpResult".to_string()));
     let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
     insta::assert_snapshot!(out, @"serializeHttpResult(output, serializer);");
@@ -215,9 +209,8 @@ fn write_serialize_value_routes_enums_through_the_standalone_function() {
 
 #[test]
 fn write_serialize_value_reaches_an_enum_in_another_namespace_through_its_import() {
-    let mut cfg = make_config(&[]);
     let name = QualifiedTypeName::namespaced("kit".to_string(), "HttpResult".to_string());
-    cfg.enum_type_names.insert(name.clone());
+    let cfg = make_config(&[]).with_enum(name.clone());
     let format = Format::TypeName(name);
     let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
     insta::assert_snapshot!(out, @"Kit.serializeHttpResult(output, serializer);");
@@ -225,8 +218,7 @@ fn write_serialize_value_reaches_an_enum_in_another_namespace_through_its_import
 
 #[test]
 fn a_same_named_enum_in_another_namespace_does_not_make_a_struct_an_enum() {
-    let mut cfg = make_config(&[]);
-    cfg.enum_type_names.insert(QualifiedTypeName::namespaced(
+    let cfg = make_config(&[]).with_enum(QualifiedTypeName::namespaced(
         "kit".to_string(),
         "HttpResult".to_string(),
     ));

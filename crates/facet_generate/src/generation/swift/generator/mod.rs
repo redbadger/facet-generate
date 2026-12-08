@@ -121,7 +121,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     fn conformance(&self, config: &CodeGeneratorConfig, registry: &Registry) -> Arc<Conformance> {
         match &self.conformance {
             Some(conformance) => conformance.clone(),
-            None => Arc::new(Conformance::of(registry, &config.external_packages)),
+            None => Arc::new(Conformance::of(registry, config.external_packages())),
         }
     }
 
@@ -331,12 +331,7 @@ impl<'a> SwiftCodeGenerator<'a> {
             return;
         }
 
-        let known = config.external_definitions.entry(root_package).or_default();
-        for name in names {
-            if !known.iter().any(|k| k == name) {
-                known.push(name.to_string());
-            }
-        }
+        config.add_external_definitions(root_package, names);
     }
 }
 

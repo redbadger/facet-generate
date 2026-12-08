@@ -64,7 +64,7 @@ const JSON: &str = "$json";
 
 impl EmitterPlugin<TypeScript> for JsonPlugin {
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        let serde = config.external_packages.get(SERDE_NAMESPACE).map_or_else(
+        let serde = config.external_packages().get(SERDE_NAMESPACE).map_or_else(
             || "./serde".to_string(),
             crate::generation::typescript::import_path,
         );

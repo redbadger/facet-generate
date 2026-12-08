@@ -78,8 +78,9 @@ fn requalify_registry_strips_same_namespace() {
     // The module of namespace `Users`, as `module::split` and the installer
     // make it: its namespace, not the last segment of its name, says which
     // references are its own.
-    let mut config = CodeGeneratorConfig::new("Users".to_string()).with_parent("Company.Models");
-    config.namespace = Namespace::Named("Users".to_string());
+    let config = CodeGeneratorConfig::new("Users".to_string())
+        .with_parent("Company.Models")
+        .with_namespace(Namespace::Named("Users".to_string()));
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "Users".to_string(),
         "UserSummary".to_string(),

@@ -253,13 +253,7 @@ impl Helpers {
 /// Configures a module the way the TypeScript and Swift installers do: a
 /// namespaced module keeps its name and learns the root package.
 fn with_root_package(package: &str) -> impl Fn(&CodeGeneratorConfig) -> CodeGeneratorConfig {
-    move |config| {
-        let mut config = config.clone();
-        if config.module_name() != package {
-            config.parent = Some(package.to_string());
-        }
-        config
-    }
+    move |config| config.clone().with_root_package(package)
 }
 
 #[cfg(feature = "csharp")]

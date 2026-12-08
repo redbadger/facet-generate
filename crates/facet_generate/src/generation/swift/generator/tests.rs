@@ -1001,9 +1001,7 @@ fn kv_registry() -> Registry {
 
 /// The `kv` module as the installer configures it for package `Example`.
 fn kv_config() -> CodeGeneratorConfig {
-    let mut config = CodeGeneratorConfig::new("kv".to_string());
-    config.parent = Some("Example".to_string());
-    config
+    CodeGeneratorConfig::new("kv".to_string()).with_root_package("Example")
 }
 
 #[test]
@@ -1082,9 +1080,10 @@ fn root_type_imported_into_a_namespaced_module_shadows_a_builtin() {
 
     // A ROOT struct `Set`, in scope in `kv` once it imports `Example`.
     let mut config = kv_config();
-    config
-        .registry_type_names
-        .insert(QualifiedTypeName::root("Set".to_string()));
+    config.index_types(&Registry::from([(
+        QualifiedTypeName::root("Set".to_string()),
+        ContainerFormat::UnitStruct(Doc::new()),
+    )]));
 
     let output = generate(&config, vec![], &registry);
     assert!(
@@ -1287,8 +1286,7 @@ fn non_hashable_root_registry() -> Registry {
 /// (#293).
 #[test]
 fn holder_of_a_type_holding_a_non_hashable_root_type_is_not_hashable() {
-    let mut config = CodeGeneratorConfig::new("geo".to_string());
-    config.parent = Some("Example".to_string());
+    let config = CodeGeneratorConfig::new("geo".to_string()).with_root_package("Example");
 
     let output = generate(
         &config,

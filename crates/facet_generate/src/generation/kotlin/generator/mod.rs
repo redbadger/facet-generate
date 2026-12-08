@@ -291,7 +291,7 @@ impl<'a> KotlinCodeGenerator<'a> {
         match &name.namespace {
             Namespace::Named(namespace) => {
                 // First check if this namespace has an external package configuration with a Path
-                if let Some(external_package) = config.external_packages.get(namespace)
+                if let Some(external_package) = config.external_packages().get(namespace)
                     && let PackageLocation::Path(path) = &external_package.location
                 {
                     return QualifiedTypeName::namespaced(

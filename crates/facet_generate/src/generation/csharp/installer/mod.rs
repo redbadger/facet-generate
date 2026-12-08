@@ -344,7 +344,7 @@ impl Installer {
             LANGUAGE,
             generated.iter().map(|(config, _)| {
                 (
-                    Origin::of_namespace(&config.namespace, &self.package_name),
+                    Origin::of_namespace(config.namespace(), &self.package_name),
                     Self::source_path(config),
                 )
             }),
@@ -401,7 +401,7 @@ impl Installer {
             .collect();
 
         for (module, registry) in modules {
-            let Namespace::Named(namespace) = &module.config().namespace else {
+            let Namespace::Named(namespace) = module.config().namespace() else {
                 continue;
             };
             let Some(mapped) = self.csharp_config.external_namespaces.get(namespace) else {
@@ -583,9 +583,8 @@ impl Installer {
 
     /// The config a module is generated with: `config`, with the installer's
     /// external packages.
-    fn module_config(&self, mut config: CodeGeneratorConfig) -> CodeGeneratorConfig {
-        config.external_packages = self.external_packages.clone();
-        config
+    fn module_config(&self, config: CodeGeneratorConfig) -> CodeGeneratorConfig {
+        config.with_external_packages(self.external_packages.clone())
     }
 
     /// A generator for the module config `config`, with this installer's C#
@@ -962,7 +961,7 @@ fn namespaces<'c>(
     configs: impl Iterator<Item = &'c CodeGeneratorConfig>,
 ) -> Vec<(&'c str, String, String)> {
     configs
-        .filter_map(|config| match &config.namespace {
+        .filter_map(|config| match config.namespace() {
             Namespace::Root => None,
             Namespace::Named(namespace) => Some((
                 namespace.as_str(),

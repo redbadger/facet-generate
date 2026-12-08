@@ -286,9 +286,9 @@ function readChar(deserializer: Deserializer): string {
 impl EmitterPlugin<TypeScript> for BincodePlugin {
     /// Returns the `import type { Serializer, Deserializer }` statement needed by
     /// the generated serialize/deserialize methods. The import path is resolved
-    /// from `config.external_packages`.
+    /// from `config.external_packages()`.
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        let import_path = config.external_packages.get(SERDE_NAMESPACE).map_or_else(
+        let import_path = config.external_packages().get(SERDE_NAMESPACE).map_or_else(
             || "./serde".to_string(),
             crate::generation::typescript::import_path,
         );

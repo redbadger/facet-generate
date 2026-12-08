@@ -477,7 +477,7 @@ fn same_namespace_with_external_dependency_bug_regression() {
         .keys()
         .find(|m| m.config().module_name() == "App")
         .unwrap();
-    let external_deps = &app_module.config().external_definitions;
+    let external_deps = app_module.config().external_definitions();
 
     // This should NOT be empty - it should include the "api" dependency
     assert!(
