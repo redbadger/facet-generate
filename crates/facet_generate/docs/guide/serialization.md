@@ -466,12 +466,13 @@ with the real toolchain, and check it against Rust:
 Known gaps:
 
 - `#[facet(untagged)]` enums are rejected at reflection, as above.
-- Kotlin and Swift JSON write a one-element tuple as its bare element, where `serde_json`
-  writes `[x]` ([#248](https://github.com/redbadger/facet-generate/issues/248)).
 - Kotlin and TypeScript declare `Option<Option<T>>` as a single option, so a bincode
   `Some(None)` reads back as `None`
   ([#249](https://github.com/redbadger/facet-generate/issues/249)). C# rejects the type. In JSON
   `serde_json` writes both as `null`, so no language can tell them apart.
+- Kotlin declares `Option<(Option<T>,)>` as a single option too, so `Some((None,))` reads back
+  as `None`, in bincode and in JSON, where `serde_json` writes `[null]`
+  ([#359](https://github.com/redbadger/facet-generate/issues/359)).
 - Enum tagging is JSON-only; see [Limits](#limits) for bincode.
 - Map and set bytes aren't canonical in bincode.
 - Only bincode 1.x's `bincode::serialize` format is supported.

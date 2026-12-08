@@ -436,7 +436,7 @@ fn check_leading_digit(what: &str, name: &str, owner: &str, rules: &NamingRules)
 // ---------------------------------------------------------------------------
 
 /// The parts of the error of [`check_identifiers`] that differ between
-/// languages, and how a language checks the variants of one enum.
+/// languages.
 pub(crate) struct IdentifierCheck {
     /// The owner of the names as the error names it: the type, or the
     /// variant (by its name) of the enum.
@@ -449,20 +449,7 @@ pub(crate) struct IdentifierCheck {
     pub unit_variant: &'static str,
     /// The words before the identifier of a variant of any other enum.
     pub variant: &'static str,
-    /// Checks the variants of the enum `name`. The last argument is `true` if
-    /// every variant is a unit variant. [`distinct_variants`] rejects two
-    /// variants with one [`variant_identifier`](NamingRules::variant_identifier).
-    pub variants: VariantCheck,
 }
-
-/// The check of the variants of one enum: see [`IdentifierCheck::variants`].
-pub(crate) type VariantCheck = fn(
-    &NamingRules,
-    &IdentifierCheck,
-    &QualifiedTypeName,
-    &BTreeMap<u32, Named<VariantFormat>>,
-    bool,
-) -> io::Result<()>;
 
 /// Reject a registry in which two variants of one enum, or two fields of one
 /// struct or struct variant, would get the same identifier.
@@ -504,7 +491,7 @@ pub(crate) fn check_identifiers(
                 )?;
             }
             shape @ Shape::Enum(variants) => {
-                (check.variants)(rules, check, name, variants, shape.all_unit())?;
+                distinct_variants(rules, check, name, variants, shape.all_unit())?;
                 for variant in variants.values() {
                     if let VariantFormat::Struct(fields) = &variant.value {
                         check_fields(
@@ -528,11 +515,7 @@ pub(crate) fn check_identifiers(
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the first two variants that
 /// collide.
-#[cfg_attr(
-    not(any(feature = "kotlin", feature = "csharp", feature = "typescript")),
-    allow(dead_code)
-)]
-pub(crate) fn distinct_variants(
+fn distinct_variants(
     rules: &NamingRules,
     check: &IdentifierCheck,
     name: &QualifiedTypeName,
@@ -594,7 +577,7 @@ pub(crate) fn check_distinct<'a>(
 
 /// The error for two names, each a `noun` of `owner`, that both become
 /// `identifier`. The arguments are those of [`check_distinct`].
-pub(crate) fn collision(
+fn collision(
     rules: &NamingRules,
     noun: &str,
     owner: &dyn fmt::Display,

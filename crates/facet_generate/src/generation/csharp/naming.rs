@@ -22,7 +22,7 @@ use crate::{
         csharp::emitter::CSharp,
         naming::{
             EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
-            distinct_variants, qualify,
+            qualify,
         },
         plugin::EmitterPlugin,
         shape::Shape,
@@ -343,7 +343,6 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
     field: "the property ",
     unit_variant: "the enum member ",
     variant: "the record ",
-    variants: distinct_variants,
 };
 
 /// The naming rules for this language.

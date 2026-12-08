@@ -162,6 +162,13 @@ reads back as `None` ([#249](https://github.com/redbadger/facet-generate/issues/
 `T??` keeps the difference. JSON cannot hold it in any language: `serde_json` writes both as
 `null`.
 
+`Option<(Option<T>,)>` has the same problem in Kotlin. Kotlin declares a one-element tuple as its
+element, so the type is `T??`, which is `T?`. Kotlin's nullable types do not nest, so this is a
+limit of the language. A bincode `Some((None,))` reads back as `None`. In JSON, `serde_json`
+writes `Some((None,))` as `[null]` and `None` as `null`, but Kotlin reads both as `None`
+([#359](https://github.com/redbadger/facet-generate/issues/359)). Swift's `T??` and TypeScript's
+`[T | null] | null` keep the difference. C# rejects the type.
+
 `VecDeque`, `LinkedList` and `BinaryHeap` do not implement `Facet` (in facet 0.46), so they cannot
 be used.
 
@@ -181,9 +188,8 @@ be used.
 TypeScript's `Tuple<T>` is `T`, so `Tuple<[A, B]>` is the tuple type `[A, B]`.
 
 Swift, Kotlin and C# declare a one-element tuple as its element. Bincode writes it as the
-element, as Rust does. `serde_json` writes it as a one-element array, `[x]`, and so do C# and
-TypeScript JSON, but Kotlin and Swift JSON write the bare element
-([#248](https://github.com/redbadger/facet-generate/issues/248)).
+element, as Rust does. `serde_json` writes it as a one-element array, `[x]`, and so does the
+JSON code in each language.
 
 facet implements `Facet` for tuples of up to 4 elements by default, and up to 12 with its
 `tuples-12` feature; there is no implementation for longer tuples. Tuple structs and tuple
@@ -427,6 +433,10 @@ An installer's `generate` returns an [`std::io::Error`] of kind
 - Kotlin, two variants of one enum, or two fields of one struct or struct variant, that would get
   the same identifier once renamed:
   ``Kotlin: variants `on-hold` and `on_hold` of `Status` would both become `ON_HOLD`; rename one of them with #[facet(rename = "...")]``.
+- Swift, two variants of one enum that would get the same case name, also if their associated
+  values have different labels, or two fields of one struct or struct variant that would get the
+  same property name:
+  ``Swift: variants `OnHold` and `on_hold` of `Status` would both become `onHold`; rename one of them with #[facet(rename = "...")]``.
 - Swift and C#, a variant or field renamed to a name that starts with a digit:
   ``Swift: field `2nd` of `Probe` would become `2nd`, which is not a valid identifier because it starts with a digit; rename it with #[facet(rename = "...")] to a name that starts with a letter``.
   Kotlin writes such a name with a `_` in front instead, and TypeScript quotes it.
