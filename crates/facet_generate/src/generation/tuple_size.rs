@@ -26,13 +26,10 @@ pub(crate) fn check_tuple_sizes(
 ) -> Result<()> {
     for (name, container) in registry {
         let mut longest = 0;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
+        container.visit(&mut |format| {
             if let Format::Tuple(formats) = format {
                 longest = longest.max(formats.len());
             }
-            Ok(())
         });
         if longest > max {
             return Err(invalid(format!(

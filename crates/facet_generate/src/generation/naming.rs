@@ -305,11 +305,8 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
 /// written in their own scope, not this one.
 pub(crate) fn mentions(container: &ContainerFormat, uses: fn(&Format) -> bool) -> bool {
     let mut found = false;
-    // The visitor only fails on an unresolved variable, which a finished
-    // registry never contains; a failure would just leave `found` as is.
-    let _ = container.visit(&mut |format| {
+    container.visit(&mut |format| {
         found |= uses(format);
-        Ok(())
     });
     found
 }

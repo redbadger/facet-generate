@@ -795,9 +795,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 ///                 if let Format::TypeName(name) = format {
 ///                     *name = L::requalify(&config, name);
 ///                 }
-///                 Ok(())
-///             })
-///             .expect("respelling does not fail");
+///             });
 ///     }
 ///     (config, registry)
 /// }
@@ -912,11 +910,10 @@ pub(crate) fn requalify_type_names(
     holder: &mut impl FormatHolder,
     requalify: impl Fn(&QualifiedTypeName) -> QualifiedTypeName,
 ) {
-    let _ = holder.visit_mut(&mut |format| {
+    holder.visit_mut(&mut |format| {
         if let Format::TypeName(qualified_name) = format {
             *qualified_name = requalify(qualified_name);
         }
-        Ok(())
     });
 }
 

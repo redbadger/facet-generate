@@ -92,19 +92,14 @@ pub(crate) fn check_hashable(registry: &Registry, conformance: &Conformance) -> 
     };
     for (name, container) in registry {
         let mut what = None;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
-            match format {
-                Format::Map { key, .. } if !is_hashable(key, &hashable) => {
-                    what.get_or_insert("a map whose key type");
-                }
-                Format::Set(element) if !is_hashable(element, &hashable) => {
-                    what.get_or_insert("a set whose element type");
-                }
-                _ => {}
+        container.visit(&mut |format| match format {
+            Format::Map { key, .. } if !is_hashable(key, &hashable) => {
+                what.get_or_insert("a map whose key type");
             }
-            Ok(())
+            Format::Set(element) if !is_hashable(element, &hashable) => {
+                what.get_or_insert("a set whose element type");
+            }
+            _ => {}
         });
         if let Some(what) = what {
             return Err(invalid(format!(

@@ -65,16 +65,13 @@ fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, St
 fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, QualifiedTypeName)> {
     let mut found = vec![];
     for_each_format(registry, |container, location, format| {
-        format
-            .visit(&mut |format| {
-                if let Format::TypeName(qualified) = format
-                    && qualified.name == name
-                {
-                    found.push((container.to_string(), location.clone(), qualified.clone()));
-                }
-                Ok(())
-            })
-            .unwrap();
+        format.visit(&mut |format| {
+            if let Format::TypeName(qualified) = format
+                && qualified.name == name
+            {
+                found.push((container.to_string(), location.clone(), qualified.clone()));
+            }
+        });
     });
     found
 }
@@ -83,14 +80,11 @@ fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, Qualif
 fn units_in(registry: &Registry) -> Vec<String> {
     let mut found = vec![];
     for_each_format(registry, |container, location, format| {
-        format
-            .visit(&mut |format| {
-                if *format == Format::Unit {
-                    found.push(format!("{}.{location}", container.name));
-                }
-                Ok(())
-            })
-            .unwrap();
+        format.visit(&mut |format| {
+            if *format == Format::Unit {
+                found.push(format!("{}.{location}", container.name));
+            }
+        });
     });
     found
 }

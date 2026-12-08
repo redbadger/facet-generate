@@ -975,13 +975,10 @@ pub(crate) fn check_json_tuple_sizes(
 pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
     for (name, container) in registry {
         let mut nested = false;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
+        container.visit(&mut |format| {
             if let Format::Option(inner) = format {
                 nested |= matches!(unwrap_single(inner), Format::Option(_));
             }
-            Ok(())
         });
         if nested {
             return Err(invalid(format!(

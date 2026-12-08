@@ -30,15 +30,41 @@ fn test_format_visiting() {
         Doc::new(),
     );
     let mut names = HashSet::new();
-    format
-        .visit(&mut |f| {
-            if let TypeName(x) = f {
-                names.insert(x.format(ToString::to_string, "."));
-            }
-            Ok(())
-        })
-        .unwrap();
+    format.visit(&mut |f| {
+        if let TypeName(x) = f {
+            names.insert(x.format(ToString::to_string, "."));
+        }
+    });
     assert_eq!(names.len(), 2);
+}
+
+#[test]
+fn try_visit_returns_the_first_error_and_then_stops() {
+    use crate::error::Error;
+
+    let format = Format::Tuple(vec![Format::U8, Format::Str, Format::Bool]);
+    let mut seen = vec![];
+    let result = format.try_visit(&mut |format| {
+        seen.push(format.clone());
+        match format {
+            Format::Str => Err(Error::UnsupportedGenericType("first".to_string())),
+            Format::Bool => Err(Error::UnsupportedGenericType("second".to_string())),
+            _ => Ok(()),
+        }
+    });
+    assert_eq!(
+        result,
+        Err(Error::UnsupportedGenericType("first".to_string()))
+    );
+    assert_eq!(seen, [Format::U8, Format::Str]);
+
+    let mut count = 0;
+    let result = format.try_visit(&mut |_| {
+        count += 1;
+        Ok(())
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(count, 4);
 }
 
 /// A struct with a doc comment on a field, for the serde round-trip tests.

@@ -175,14 +175,11 @@ fn respelled_config<L: Requalify>(
 fn respelled_registry<L: Requalify>(config: &CodeGeneratorConfig, registry: &Registry) -> Registry {
     let mut registry = registry.clone();
     for format in registry.values_mut() {
-        format
-            .visit_mut(&mut |format| {
-                if let Format::TypeName(name) = format {
-                    *name = L::requalify(config, name);
-                }
-                Ok(())
-            })
-            .unwrap();
+        format.visit_mut(&mut |format| {
+            if let Format::TypeName(name) = format {
+                *name = L::requalify(config, name);
+            }
+        });
     }
     registry
 }

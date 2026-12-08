@@ -982,7 +982,7 @@ fn check_reference(
     location: &str,
     format: &Format,
 ) -> Result<(), Error> {
-    format.visit(&mut |format| {
+    format.try_visit(&mut |format| {
         if let Format::TypeName(missing) = format
             && !registry.contains_key(missing)
         {

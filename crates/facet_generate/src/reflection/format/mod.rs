@@ -363,52 +363,62 @@ pub enum VariantFormat {
 /// Implemented by all AST node types: [`Format`], [`ContainerFormat`], [`VariantFormat`]
 /// and [`Named<T>`].
 pub trait FormatHolder {
-    /// Visit all the formats in `self` in a depth-first way.
-    /// Stop at the first error that `f` returns, and return it.
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()>;
+    /// Visit all the formats in `self` in a depth-first way. A nested format comes before the
+    /// format that holds it.
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format));
 
-    /// Mutably visit all the formats in `self` in a depth-first way.
-    /// Stop at the first error that `f` returns, and return it.
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()>;
+    /// Mutably visit all the formats in `self` in a depth-first way. A nested format comes
+    /// before the format that holds it.
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format));
+
+    /// Visit all the formats in `self` as [`visit`](Self::visit) does, with a visitor that can
+    /// fail. After the first error, `try_visit` calls `f` no more and returns that error.
+    fn try_visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+        let mut result = Ok(());
+        self.visit(&mut |format| {
+            if result.is_ok() {
+                result = f(format);
+            }
+        });
+        result
+    }
 }
 
 impl FormatHolder for VariantFormat {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
             Self::Unit => (),
-            Self::NewType(format) => format.visit(f)?,
+            Self::NewType(format) => format.visit(f),
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Struct(named_formats) => {
                 for format in named_formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
         }
-        Ok(())
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
             Self::Unit => (),
             Self::NewType(format) => {
-                format.visit_mut(f)?;
+                format.visit_mut(f);
             }
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Struct(named_formats) => {
                 for format in named_formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
         }
-        Ok(())
     }
 }
 
@@ -416,65 +426,63 @@ impl<T> FormatHolder for Named<T>
 where
     T: FormatHolder + fmt::Debug,
 {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
-        self.value.visit(f)
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
+        self.value.visit(f);
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
-        self.value.visit_mut(f)
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
+        self.value.visit_mut(f);
     }
 }
 
 impl FormatHolder for ContainerFormat {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
             Self::UnitStruct(_doc) => (),
-            Self::NewTypeStruct(format, _doc) => format.visit(f)?,
+            Self::NewTypeStruct(format, _doc) => format.visit(f),
             Self::TupleStruct(formats, _doc) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Struct(named_formats, _doc) => {
                 for format in named_formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Enum(variants, _tagging, _doc) => {
                 for variant in variants {
-                    variant.1.visit(f)?;
+                    variant.1.visit(f);
                 }
             }
         }
-        Ok(())
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
             Self::UnitStruct(_doc) => (),
-            Self::NewTypeStruct(format, _doc) => format.visit_mut(f)?,
+            Self::NewTypeStruct(format, _doc) => format.visit_mut(f),
             Self::TupleStruct(formats, _doc) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Struct(named_formats, _doc) => {
                 for format in named_formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Enum(variants, _tagging, _doc) => {
                 for variant in variants {
-                    variant.1.visit_mut(f)?;
+                    variant.1.visit_mut(f);
                 }
             }
         }
-        Ok(())
     }
 }
 
 impl FormatHolder for Format {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
             Self::TypeName(_)
             | Self::Unit
@@ -502,24 +510,24 @@ impl FormatHolder for Format {
             | Self::TupleArray {
                 content: format, ..
             } => {
-                format.visit(f)?;
+                format.visit(f);
             }
 
             Self::Map { key, value } => {
-                key.visit(f)?;
-                value.visit(f)?;
+                key.visit(f);
+                value.visit(f);
             }
 
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
         }
-        f(self)
+        f(self);
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
             Self::TypeName(_)
             | Self::Unit
@@ -547,21 +555,21 @@ impl FormatHolder for Format {
             | Self::TupleArray {
                 content: format, ..
             } => {
-                format.visit_mut(f)?;
+                format.visit_mut(f);
             }
 
             Self::Map { key, value } => {
-                key.visit_mut(f)?;
-                value.visit_mut(f)?;
+                key.visit_mut(f);
+                value.visit_mut(f);
             }
 
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
         }
-        f(self)
+        f(self);
     }
 }
 
