@@ -76,8 +76,7 @@ public static class LevelBincode {
             0 => Level.Low,
             1 => Level.High,
             _ => throw new DeserializationError("Unknown variant index for Level: " + index),
-        }
-        ;
+        };
     }
 
     public static byte[] BincodeSerialize(Level value)
@@ -125,8 +124,8 @@ public abstract record Outcome : IFacetSerializable, IFacetDeserializable<Outcom
             serializer.SerializeU32(Value);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     private static Outcome DeserializeMissing(IDeserializer deserializer)
     {
         return new Missing();
@@ -140,8 +139,8 @@ public abstract record Outcome : IFacetSerializable, IFacetDeserializable<Outcom
             serializer.SerializeVariantIndex(1);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     public static Outcome Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
@@ -151,8 +150,7 @@ public abstract record Outcome : IFacetSerializable, IFacetDeserializable<Outcom
             0 => DeserializeScore(deserializer),
             1 => DeserializeMissing(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Outcome: " + index),
-        }
-        ;
+        };
         deserializer.DecreaseContainerDepth();
         return value;
     }

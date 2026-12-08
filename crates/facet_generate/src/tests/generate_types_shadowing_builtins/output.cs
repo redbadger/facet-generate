@@ -9,7 +9,6 @@ public abstract record BoolResult {
     public sealed record Ok(bool Value) : BoolResult;
 
     public sealed record Err(string Value) : BoolResult;
-
 }
 
 public partial class Delete : ObservableObject {
@@ -38,7 +37,6 @@ public abstract record KeysResult {
     public sealed record Ok(Keys Value) : KeysResult;
 
     public sealed record Err(string Value) : KeysResult;
-
 }
 
 public partial class ListKeys : ObservableObject {
@@ -84,5 +82,4 @@ public abstract record ValueResult {
     }
 
     public sealed record Err(string Value) : ValueResult;
-
 }

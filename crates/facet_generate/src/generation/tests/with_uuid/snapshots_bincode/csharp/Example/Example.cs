@@ -6,6 +6,7 @@ using Facet.Runtime.Bincode;
 using System;
 
 namespace Example;
+
 internal static class UuidSerde
 {
     public static void Serialize(Guid value, ISerializer serializer)
@@ -27,7 +28,6 @@ internal static class UuidSerde
         return new Guid(bytes, bigEndian: true);
     }
 }
-
 
 public partial class StructWithUuid : ObservableObject, IFacetSerializable, IFacetDeserializable<StructWithUuid> {
     [ObservableProperty]

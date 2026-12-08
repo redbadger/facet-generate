@@ -28,8 +28,8 @@ public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal>
             serializer.SerializeU8(Value);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     private static Signal DeserializeSilent(IDeserializer deserializer)
     {
         return new Silent();
@@ -43,8 +43,8 @@ public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal>
             serializer.SerializeVariantIndex(1);
             serializer.DecreaseContainerDepth();
         }
-
     }
+
     public static Signal Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
@@ -54,8 +54,7 @@ public abstract record Signal : IFacetSerializable, IFacetDeserializable<Signal>
             0 => DeserializeLevel(deserializer),
             1 => DeserializeSilent(deserializer),
             _ => throw new DeserializationError("Unknown variant index for Signal: " + index),
-        }
-        ;
+        };
         deserializer.DecreaseContainerDepth();
         return value;
     }
@@ -109,8 +108,7 @@ public static class StatusBincode {
             0 => Status.Up,
             1 => Status.Down,
             _ => throw new DeserializationError("Unknown variant index for Status: " + index),
-        }
-        ;
+        };
     }
 
     public static byte[] BincodeSerialize(Status value)

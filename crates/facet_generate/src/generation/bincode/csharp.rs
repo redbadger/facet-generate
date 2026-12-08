@@ -539,10 +539,9 @@ fn write_record_bincode_helpers(
                 )?;
                 writeln!(w, "serializer.DecreaseContainerDepth();")?;
                 Ok(())
-            })?;
-            writeln!(w)?;
-            Ok(())
+            })
         })?;
+        writeln!(w)?;
     }
 
     writeln!(
@@ -553,7 +552,7 @@ fn write_record_bincode_helpers(
         writeln!(w, "deserializer.IncreaseContainerDepth();")?;
         writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
         writeln!(w, "{base_name} value = index switch")?;
-        indent::block(w, |w| {
+        indent::expr_block(w, |w| {
             for (_, read, variant) in wire_indexes(variants) {
                 let variant_name = naming::variant_record_name(enum_name, &variant.name);
                 writeln!(w, "{read} => Deserialize{variant_name}(deserializer),")?;
@@ -612,7 +611,7 @@ fn write_enum_bincode_helpers(
             writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
             writeln!(w, "deserializer.DecreaseContainerDepth();")?;
             writeln!(w, "return index switch")?;
-            indent::block(w, |w| {
+            indent::expr_block(w, |w| {
                 for (_, read, variant) in wire_indexes(variants) {
                     writeln!(
                         w,

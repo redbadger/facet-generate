@@ -76,8 +76,7 @@ fn enum_with_unit_variants() {
                 1 => EnumWithUnitVariants.Variant2,
                 2 => EnumWithUnitVariants.Variant3,
                 _ => throw new DeserializationError("Unknown variant index for EnumWithUnitVariants: " + index),
-            }
-            ;
+            };
         }
 
         public static byte[] BincodeSerialize(EnumWithUnitVariants value)
@@ -135,8 +134,8 @@ fn enum_with_unit_struct_variants() {
                 serializer.SerializeVariantIndex(0);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -145,8 +144,7 @@ fn enum_with_unit_struct_variants() {
             {
                 0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -208,8 +206,8 @@ fn enum_with_1_tuple_variants() {
                 serializer.SerializeStr(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -218,8 +216,7 @@ fn enum_with_1_tuple_variants() {
             {
                 0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -284,8 +281,8 @@ fn enum_with_newtype_variants() {
                 serializer.SerializeStr(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeVariant2(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeI32();
@@ -301,8 +298,8 @@ fn enum_with_newtype_variants() {
                 serializer.SerializeI32(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -312,8 +309,7 @@ fn enum_with_newtype_variants() {
                 0 => DeserializeVariant1(deserializer),
                 1 => DeserializeVariant2(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -380,8 +376,8 @@ fn enum_with_tuple_variants() {
                 serializer.SerializeI32(Field1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeVariant2(IDeserializer deserializer)
         {
             var field0 = deserializer.DeserializeBool();
@@ -401,8 +397,8 @@ fn enum_with_tuple_variants() {
                 serializer.SerializeU8(Field2);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -412,8 +408,7 @@ fn enum_with_tuple_variants() {
                 0 => DeserializeVariant1(deserializer),
                 1 => DeserializeVariant2(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -477,8 +472,8 @@ fn enum_with_struct_variants() {
                 serializer.SerializeI32(Field2);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -487,8 +482,7 @@ fn enum_with_struct_variants() {
             {
                 0 => DeserializeVariant1(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -557,8 +551,8 @@ fn enum_with_mixed_variants() {
                 serializer.SerializeVariantIndex(0);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeNewType(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeStr();
@@ -574,8 +568,8 @@ fn enum_with_mixed_variants() {
                 serializer.SerializeStr(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeTuple(IDeserializer deserializer)
         {
             var field0 = deserializer.DeserializeStr();
@@ -593,8 +587,8 @@ fn enum_with_mixed_variants() {
                 serializer.SerializeI32(Field1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEnum DeserializeStruct(IDeserializer deserializer)
         {
             var field = deserializer.DeserializeBool();
@@ -610,8 +604,8 @@ fn enum_with_mixed_variants() {
                 serializer.SerializeBool(Field);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -623,8 +617,7 @@ fn enum_with_mixed_variants() {
                 2 => DeserializeTuple(deserializer),
                 3 => DeserializeStruct(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -723,8 +716,8 @@ fn keyword_enum() {
                 serializer.SerializeVariantIndex(0);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static KeywordEnum DeserializeSwitch(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeStr();
@@ -740,8 +733,8 @@ fn keyword_enum() {
                 serializer.SerializeStr(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static KeywordEnum DeserializeWhere(IDeserializer deserializer)
         {
             var @in = deserializer.DeserializeI32();
@@ -759,8 +752,8 @@ fn keyword_enum() {
                 serializer.SerializeStr(Default);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static KeywordEnum Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -771,8 +764,7 @@ fn keyword_enum() {
                 1 => DeserializeSwitch(deserializer),
                 2 => DeserializeWhere(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for KeywordEnum: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -856,8 +848,8 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
                 Other.Serialize(serializer);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeMoody(IDeserializer deserializer)
         {
             var moodBincode = deserializer.DeserializeU32();
@@ -875,8 +867,8 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
                 global::Test.MoodBincode.Serialize(Mood, serializer);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -886,8 +878,7 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
                 0 => DeserializeSeen(deserializer),
                 1 => DeserializeMoody(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -941,8 +932,7 @@ fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
                 0 => Mood.Happy,
                 1 => Mood.Sad,
                 _ => throw new DeserializationError("Unknown variant index for Mood: " + index),
-            }
-            ;
+            };
         }
 
         public static byte[] BincodeSerialize(Mood value)
@@ -1054,8 +1044,8 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
                 Value.Serialize(serializer);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1064,8 +1054,7 @@ fn newtype_variant_named_like_its_payload_type_qualifies_the_type() {
             {
                 0 => DeserializePresence(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1203,8 +1192,8 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
                 serializer.SerializeU32(X);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeSeen(IDeserializer deserializer)
         {
             var other = global::Test.Presence.Deserialize(deserializer);
@@ -1222,8 +1211,8 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
                 FacetHelpers.SerializeCollection(Others, serializer, (item, s) => FacetHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1233,8 +1222,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
                 0 => DeserializePresence(deserializer),
                 1 => DeserializeSeen(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1353,8 +1341,8 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
                 Value.Serialize(serializer);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeSeen(IDeserializer deserializer)
         {
             var presence = deserializer.DeserializeU32();
@@ -1372,8 +1360,8 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
                 Other.Serialize(serializer);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1383,8 +1371,7 @@ fn struct_variant_field_named_like_a_sibling_variant_redeclares_the_property() {
                 0 => DeserializePresence(deserializer),
                 1 => DeserializeSeen(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1506,8 +1493,8 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 serializer.SerializeU32(X);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Shape DeserializeWrap(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeU32();
@@ -1523,8 +1510,8 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 serializer.SerializeU32(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Shape DeserializePair(IDeserializer deserializer)
         {
             var field0 = deserializer.DeserializeU32();
@@ -1542,8 +1529,8 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 serializer.SerializeU32(Field1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Shape DeserializeField0(IDeserializer deserializer)
         {
             return new Field0();
@@ -1557,8 +1544,8 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 serializer.SerializeVariantIndex(3);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Shape Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1570,8 +1557,7 @@ fn newtype_and_tuple_variant_properties_named_like_a_sibling_variant_are_redecla
                 2 => DeserializePair(deserializer),
                 3 => DeserializeField0(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Shape: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1651,8 +1637,8 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 serializer.SerializeU8(Status);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeStatus(IDeserializer deserializer)
         {
             var status = deserializer.DeserializeU8();
@@ -1668,8 +1654,8 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 serializer.SerializeU8(Status_);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeValue(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeU32();
@@ -1685,8 +1671,8 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 serializer.SerializeU32(Value_);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeField0(IDeserializer deserializer)
         {
             var field0 = deserializer.DeserializeU32();
@@ -1704,8 +1690,8 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 serializer.SerializeU32(Field1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1717,8 +1703,7 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 2 => DeserializeValue(deserializer),
                 3 => DeserializeField0(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1801,8 +1786,8 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 serializer.SerializeU32(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Event DeserializeOther(IDeserializer deserializer)
         {
             return new Other();
@@ -1816,8 +1801,8 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 serializer.SerializeVariantIndex(1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Event Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1827,8 +1812,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 0 => DeserializeEvent_(deserializer),
                 1 => DeserializeOther(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Event: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1879,8 +1863,8 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 serializer.SerializeU32(Holder);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Holder Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1889,8 +1873,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
             {
                 0 => DeserializeHolder_(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Holder: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -1941,8 +1924,8 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 serializer.SerializeVariantIndex(0);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Signal DeserializeLevel(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeU8();
@@ -1958,8 +1941,8 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 serializer.SerializeU8(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Signal Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -1969,8 +1952,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 0 => DeserializeSignal_(deserializer),
                 1 => DeserializeLevel(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Signal: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -2039,8 +2021,8 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
                 serializer.SerializeU32(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static MyEvent DeserializeStopped(IDeserializer deserializer)
         {
             return new Stopped();
@@ -2054,8 +2036,8 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
                 serializer.SerializeVariantIndex(1);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static MyEvent Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -2065,8 +2047,7 @@ fn data_enum_with_a_snake_case_name_returns_the_record_name() {
                 0 => DeserializeStarted(deserializer),
                 1 => DeserializeStopped(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for MyEvent: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -2143,8 +2124,7 @@ fn enum_with_a_skipped_unit_variant() {
                 2 => Level.Mid,
                 3 => Level.High,
                 _ => throw new DeserializationError("Unknown variant index for Level: " + index),
-            }
-            ;
+            };
         }
 
         public static byte[] BincodeSerialize(Level value)
@@ -2216,8 +2196,8 @@ fn enum_with_data_and_a_skipped_variant() {
                 serializer.SerializeStr(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Message DeserializePoint(IDeserializer deserializer)
         {
             var x = deserializer.DeserializeU8();
@@ -2235,8 +2215,8 @@ fn enum_with_data_and_a_skipped_variant() {
                 serializer.SerializeU8(Y);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         private static Message DeserializeCount(IDeserializer deserializer)
         {
             var value = deserializer.DeserializeU8();
@@ -2252,8 +2232,8 @@ fn enum_with_data_and_a_skipped_variant() {
                 serializer.SerializeU8(Value);
                 serializer.DecreaseContainerDepth();
             }
-
         }
+
         public static Message Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
@@ -2264,8 +2244,7 @@ fn enum_with_data_and_a_skipped_variant() {
                 2 => DeserializePoint(deserializer),
                 3 => DeserializeCount(deserializer),
                 _ => throw new DeserializationError("Unknown variant index for Message: " + index),
-            }
-            ;
+            };
             deserializer.DecreaseContainerDepth();
             return value;
         }
@@ -2337,8 +2316,7 @@ fn enum_with_a_skipped_first_variant() {
                 1 => Mode.On,
                 2 => Mode.Off,
                 _ => throw new DeserializationError("Unknown variant index for Mode: " + index),
-            }
-            ;
+            };
         }
 
         public static byte[] BincodeSerialize(Mode value)
