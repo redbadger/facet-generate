@@ -130,7 +130,7 @@ pub(crate) const CONSTRUCTED_GLOBALS: &[(&str, ConstructsGlobal)] = &[
 /// Whether a container's code constructs a global.
 type ConstructsGlobal = fn(&ContainerFormat) -> bool;
 
-fn is_uuid(format: &Format) -> bool {
+const fn is_uuid(format: &Format) -> bool {
     matches!(format, Format::Uuid)
 }
 
@@ -295,10 +295,10 @@ fn variant_identifier(enum_name: &str, variant: &str, _all_unit: bool) -> String
 /// The owner of two names in the error of the identifier check: `` `Type` ``
 /// or `` `Enum::Variant` ``.
 fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
-    match variant {
-        None => format!("`{}`", name.name),
-        Some(variant) => format!("`{}::{variant}`", name.name),
-    }
+    variant.map_or_else(
+        || format!("`{}`", name.name),
+        |variant| format!("`{}::{variant}`", name.name),
+    )
 }
 
 /// The parts of the identifier check that are TypeScript's.

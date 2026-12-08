@@ -1,4 +1,8 @@
 #![cfg(feature = "typescript")]
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 // Copyright (c) Facebook, Inc. and its affiliates
 // SPDX-License-Identifier: MIT OR Apache-2.0
 pub mod common;

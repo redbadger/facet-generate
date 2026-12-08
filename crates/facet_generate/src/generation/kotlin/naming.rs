@@ -356,10 +356,10 @@ fn variant_identifier(_enum_name: &str, variant: &str, all_unit: bool) -> String
 /// The owner of two names in the error of the identifier check: `` `Type` ``
 /// or `` `Enum::Variant` ``.
 fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
-    match variant {
-        None => format!("`{}`", name.name),
-        Some(variant) => format!("`{}::{variant}`", name.name),
-    }
+    variant.map_or_else(
+        || format!("`{}`", name.name),
+        |variant| format!("`{}::{variant}`", name.name),
+    )
 }
 
 /// The parts of the identifier check that are Kotlin's.

@@ -331,10 +331,10 @@ fn member_case(name: &str) -> String {
 /// The owner of two names in the error of the identifier check: the type, or
 /// the variant of the enum, each with its namespace.
 fn identifier_owner(name: &QualifiedTypeName, variant: Option<&str>) -> String {
-    match variant {
-        None => TypeName(name).to_string(),
-        Some(variant) => VariantName(name, variant).to_string(),
-    }
+    variant.map_or_else(
+        || TypeName(name).to_string(),
+        |variant| VariantName(name, variant).to_string(),
+    )
 }
 
 /// The parts of the identifier check that are C#'s.

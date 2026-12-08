@@ -296,7 +296,7 @@ mod tests {
         let foo = root("Foo");
         let other = QualifiedTypeName::namespaced("other".to_string(), "Foo".to_string());
         let registry = BTreeMap::from([
-            (foo.clone(), struct_of(&[("other", type_name(&other))])),
+            (foo, struct_of(&[("other", type_name(&other))])),
             (other.clone(), struct_of(&[("x", Format::U8)])),
         ]);
         assert_eq!(marked(&registry), Vec::<String>::new());
@@ -305,7 +305,7 @@ mod tests {
     #[test]
     fn a_type_that_is_not_in_the_registry_is_not_a_cycle() {
         let (a, elsewhere) = (root("A"), root("Elsewhere"));
-        let registry = BTreeMap::from([(a.clone(), struct_of(&[("x", optional(&elsewhere))]))]);
+        let registry = BTreeMap::from([(a, struct_of(&[("x", optional(&elsewhere))]))]);
         assert_eq!(marked(&registry), Vec::<String>::new());
     }
 
@@ -313,7 +313,7 @@ mod tests {
     fn a_member_that_only_leads_to_a_cycle_is_not_marked() {
         let (top, node) = (root("Top"), root("Node"));
         let registry = BTreeMap::from([
-            (top.clone(), struct_of(&[("node", type_name(&node))])),
+            (top, struct_of(&[("node", type_name(&node))])),
             (node.clone(), struct_of(&[("next", optional(&node))])),
         ]);
         assert_eq!(marked(&registry), ["Node.next"]);

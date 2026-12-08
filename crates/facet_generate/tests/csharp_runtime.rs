@@ -5,6 +5,10 @@
 //! `serde_json`, then run the generated C# code to deserialize, verify, and
 //! re-serialize — checking that the bytes (for JSON, the values) roundtrip
 //! correctly.
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 
 use std::{
     fmt::Write as _,

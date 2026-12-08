@@ -20,6 +20,10 @@
 //! actually *executes* the generated serialization logic and verifies the
 //! bytes produced by the Kotlin code match what Rust's `bincode` produces
 //! for the same value.
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 
 use std::{
     fmt::Write as _,

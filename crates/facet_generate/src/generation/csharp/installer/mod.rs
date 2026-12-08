@@ -124,7 +124,7 @@ impl Installer {
     /// The installer does not delete files. With `false`, it does not delete
     /// a `.csproj` file that an earlier run wrote. The caller must delete it.
     #[must_use]
-    pub fn package_manifest(mut self, package_manifest: bool) -> Self {
+    pub const fn package_manifest(mut self, package_manifest: bool) -> Self {
         self.package_manifest = package_manifest;
         self
     }

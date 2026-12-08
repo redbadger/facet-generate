@@ -64,7 +64,7 @@ pub(crate) struct ModulePlan<'r> {
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
-    pub(crate) fn config(&self) -> &CodeGeneratorConfig {
+    pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
         &self.config
     }
 }
@@ -122,10 +122,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// reference to a ROOT type (`Example.Shared`) is not in the registry, so
     /// the conformance code takes that type to conform.
     fn conformance(&self, config: &CodeGeneratorConfig, registry: &Registry) -> Arc<Conformance> {
-        match &self.conformance {
-            Some(conformance) => conformance.clone(),
-            None => Arc::new(Conformance::of(registry, config.external_packages())),
-        }
+        self.conformance
+            .clone()
+            .unwrap_or_else(|| Arc::new(Conformance::of(registry, config.external_packages())))
     }
 
     /// The language tag the module of `plan` is written with. It carries

@@ -206,6 +206,10 @@ impl<'a> EmitContext<'a> {
     /// write `init(from:)` and `encode(to:)` itself. Swift cannot synthesize
     /// them.
     #[must_use]
+    #[allow(
+        clippy::missing_const_for_fn,
+        reason = "The function is `const` only without the `swift` feature, and a feature must not change the public API."
+    )]
     pub fn is_indirect(&self, member: &str) -> bool {
         #[cfg(feature = "swift")]
         if self.variant.is_none()

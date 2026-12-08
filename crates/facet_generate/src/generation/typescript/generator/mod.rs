@@ -49,7 +49,7 @@ pub(crate) struct ModulePlan<'r> {
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
-    pub(crate) fn config(&self) -> &CodeGeneratorConfig {
+    pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
         &self.config
     }
 }

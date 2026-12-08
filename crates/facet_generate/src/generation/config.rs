@@ -233,10 +233,7 @@ impl From<std::io::Error> for GenerationError {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<Invalid>())
             .map(|Invalid(message)| message.clone());
-        match message {
-            Some(message) => Self::Invalid(message),
-            None => Self::Io(error),
-        }
+        message.map_or(Self::Io(error), Self::Invalid)
     }
 }
 
@@ -371,7 +368,7 @@ impl CodeGeneratorConfig {
     /// namespace packages live.
     #[must_use]
     pub fn root_package(&self) -> &str {
-        self.parent.as_deref().unwrap_or(self.module_name())
+        self.parent.as_deref().unwrap_or_else(|| self.module_name())
     }
 
     /// Whether this module is the one that generates the type `name`, in

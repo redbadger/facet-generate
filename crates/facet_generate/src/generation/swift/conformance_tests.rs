@@ -188,13 +188,12 @@ fn a_type_from_an_external_package_is_assumed_to_conform() {
         h: Holder,
     }
 
-    let external_packages = [ExternalPackage {
+    let external_packages = std::iter::once(ExternalPackage {
         for_namespace: "api".to_string(),
         location: PackageLocation::Path("../Api".to_string()),
         module_name: None,
         version: None,
-    }]
-    .into_iter()
+    })
     .map(|p| (p.for_namespace.clone(), p))
     .collect();
 

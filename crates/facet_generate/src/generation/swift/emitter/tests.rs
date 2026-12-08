@@ -1211,6 +1211,10 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
     }
 
     #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
     struct S(u8, Option<Box<S>>);
 
     #[derive(Facet)]

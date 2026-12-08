@@ -100,7 +100,7 @@ impl<'a> Shape<'a> {
     ///
     /// The kind still tells these apart. An enum is never empty.
     #[cfg_attr(not(any(feature = "kotlin", feature = "swift")), allow(dead_code))]
-    pub(crate) fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         match self {
             Self::Unit | Self::Tuple([]) | Self::Struct([]) => true,
             Self::NewType(_) | Self::Tuple(_) | Self::Struct(_) | Self::Enum(_) => false,

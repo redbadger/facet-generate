@@ -1,4 +1,8 @@
 #![cfg(feature = "csharp")]
+#![allow(
+    clippy::use_self,
+    reason = "A fixture names its own type, as user code does."
+)]
 
 use std::{path::Path, process::Command};
 
