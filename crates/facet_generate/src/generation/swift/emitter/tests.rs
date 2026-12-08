@@ -1167,6 +1167,105 @@ fn after_type_fires_once_for_an_enum_not_per_case() {
 }
 
 // ---------------------------------------------------------------------------
+// `EmitContext::is_indirect` (#309)
+// ---------------------------------------------------------------------------
+
+/// A plugin that writes, in `type_body` and in `after_type`, the members of
+/// the type for which `ctx.is_indirect` is `true`.
+#[derive(Debug)]
+struct IndirectProbe;
+
+impl IndirectProbe {
+    fn indirect_members(ctx: &EmitContext) -> String {
+        ctx.fields()
+            .iter()
+            .filter(|field| ctx.is_indirect(&field.name))
+            .map(|field| field.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+impl EmitterPlugin<Swift> for IndirectProbe {
+    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+        writeln!(w, "// type_body: [{}]", Self::indirect_members(ctx))
+    }
+
+    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+        writeln!(w, "// after_type: [{}]", Self::indirect_members(ctx))
+    }
+}
+
+/// `is_indirect` is `true` for each member that the emitter writes with
+/// `@Indirect`: a field, the `value` of a newtype struct and an element of a
+/// tuple struct. It is `false` for each other member and for an enum.
+#[test]
+fn is_indirect_gives_the_members_with_the_wrapper() {
+    #[derive(Facet)]
+    struct N(Option<Box<M>>);
+
+    #[derive(Facet)]
+    struct M {
+        id: u8,
+        n: N,
+    }
+
+    #[derive(Facet)]
+    struct S(u8, Option<Box<S>>);
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum E {
+        V(Box<M>),
+    }
+
+    let actual = emit!(N, S, E as Swift with IndirectProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    indirect public enum E: Hashable, Equatable {
+        case v(M)
+        // type_body: []
+    }
+    // after_type: []
+
+    public struct M: Hashable, Equatable {
+        public var id: UInt8
+        @Indirect public var n: N
+
+        public init(id: UInt8, n: N) {
+            self.id = id
+            self.n = n
+        }
+        // type_body: [n]
+    }
+    // after_type: [n]
+
+    public struct N: Hashable, Equatable {
+        @Indirect public var value: M?
+
+        public init(value: M?) {
+            self.value = value
+        }
+        // type_body: [value]
+    }
+    // after_type: [value]
+
+    public struct S: Hashable, Equatable {
+        public var field0: UInt8
+        @Indirect public var field1: S?
+
+        public init(field0: UInt8, field1: S?) {
+            self.field0 = field0
+            self.field1 = field1
+        }
+        // type_body: [field1]
+    }
+    // after_type: [field1]
+    ");
+}
+
+// ---------------------------------------------------------------------------
 // Public naming / type-rendering helpers
 // ---------------------------------------------------------------------------
 

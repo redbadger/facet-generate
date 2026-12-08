@@ -112,6 +112,10 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
 - `ctx.name()` is the name of the type (or variant) being emitted, `ctx.fields()` its fields
   normalised to a list (a newtype's single field is `value`, a tuple's are `field0`,
   `field1`, …), and `ctx.variants()` the variants when the type is an enum.
+- `ctx.is_indirect(member)` tells whether the Swift emitter writes a member of the struct with
+  `@Indirect`. Give the member name as `ctx.fields()` does. The `Indirect` wrapper is not
+  `Codable`, so a plugin that adds `Codable` must write the coding of such a struct itself.
+  In the other languages, and in a variant context, the result is always `false`.
 - `ctx.variant` is `Some` inside an enum variant. Only the Kotlin emitter builds such a
   context. It builds one for the `data class` or `data object` of each variant of a
   `sealed interface`, and there `ctx.container` is a stand-in named after the variant, not

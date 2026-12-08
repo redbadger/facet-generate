@@ -162,6 +162,12 @@ impl Swift {
         }
     }
 
+    /// The plugin context of the top-level type `container`. It carries the
+    /// members that need `@Indirect`.
+    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
+        EmitContext::top_level(container, &self.config).with_indirection(&self.indirection)
+    }
+
     /// Whether the type `name` (in the emitter's spelling) conforms to
     /// `Hashable`.
     fn is_hashable_type(&self, name: &QualifiedTypeName) -> bool {
@@ -315,7 +321,7 @@ impl Emitter<Swift> for Container<'_> {
 
         // Plugin after-type hook — fires once per top-level type, after its
         // closing brace. Never called for individual enum cases.
-        let ctx = EmitContext::top_level(self, &lang.config);
+        let ctx = lang.context(self);
         for plugin in lang.plugins() {
             plugin.after_type(w, &ctx)?;
         }
@@ -730,7 +736,7 @@ fn struct_<W: IndentWrite>(
     if all_equatable_auto || all_can_eq {
         implements.push(builtin("Equatable", &lang.config));
     }
-    let ctx = EmitContext::top_level(container, &lang.config);
+    let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
     if has_plugins && !implements.is_empty() {
@@ -741,12 +747,11 @@ fn struct_<W: IndentWrite>(
 
     indent::block(w, |w| {
         for field in fields {
-            let usage =
-                if has_plugins && lang.indirection.needs_wrapper(container.name, &field.name) {
-                    Usage::IndirectField
-                } else {
-                    Usage::Field
-                };
+            let usage = if has_plugins && ctx.is_indirect(&field.name) {
+                Usage::IndirectField
+            } else {
+                Usage::Field
+            };
             (*field, usage).write(w, lang)?;
         }
 
@@ -850,7 +855,7 @@ fn enum_<W: IndentWrite>(
     if all_equatable_auto || all_can_eq {
         implements.push(builtin("Equatable", &lang.config));
     }
-    let ctx = EmitContext::top_level(container, &lang.config);
+    let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
     if has_plugins && !implements.is_empty() {

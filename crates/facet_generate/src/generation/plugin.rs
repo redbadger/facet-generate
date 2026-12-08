@@ -83,6 +83,8 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "swift")]
+use super::swift::indirect::Indirection;
 use super::{CodeGeneratorConfig, Container, indent::IndentWrite, shape::Shape};
 use crate::Registry;
 #[cfg(any(
@@ -135,6 +137,11 @@ pub struct EmitContext<'a> {
     /// sealed interface, this carries the variant-specific details.
     /// `None` for top-level types.
     pub variant: Option<VariantInfo<'a>>,
+
+    /// The members of the structs that the Swift emitter writes with
+    /// `@Indirect`. Only the Swift emitter sets it.
+    #[cfg(feature = "swift")]
+    indirection: Option<&'a Indirection>,
 }
 
 impl<'a> EmitContext<'a> {
@@ -145,6 +152,8 @@ impl<'a> EmitContext<'a> {
             container,
             config,
             variant: None,
+            #[cfg(feature = "swift")]
+            indirection: None,
         }
     }
 
@@ -159,7 +168,51 @@ impl<'a> EmitContext<'a> {
             container,
             config,
             variant: Some(variant),
+            #[cfg(feature = "swift")]
+            indirection: None,
         }
+    }
+
+    /// Attaches the members that the Swift emitter writes with `@Indirect`.
+    #[cfg(feature = "swift")]
+    #[must_use]
+    pub(crate) const fn with_indirection(mut self, indirection: &'a Indirection) -> Self {
+        self.indirection = Some(indirection);
+        self
+    }
+
+    /// Whether the Swift emitter writes the member `member` of
+    /// [`container`](Self::container) with the `@Indirect` property wrapper.
+    ///
+    /// A Swift struct that holds itself by value, directly or through other
+    /// structs, does not build. The wrapper puts the member on the heap and
+    /// breaks the cycle. The emitter finds these members one time for the
+    /// registry of the module.
+    ///
+    /// Give `member` in registry spelling, as [`fields`](Self::fields) does:
+    /// the field name for a struct, `value` for a newtype struct, and
+    /// `field0`, `field1` and so on for a tuple struct.
+    ///
+    /// The result is always `false` in a variant context, and in Kotlin,
+    /// TypeScript and C#.
+    ///
+    /// # Swift
+    ///
+    /// The `Indirect` wrapper of the Serde runtime is not `Codable`. So if a
+    /// plugin adds `Codable` to a struct with an `@Indirect` member, it must
+    /// write `init(from:)` and `encode(to:)` itself. Swift cannot synthesize
+    /// them.
+    #[must_use]
+    pub fn is_indirect(&self, member: &str) -> bool {
+        #[cfg(feature = "swift")]
+        if self.variant.is_none()
+            && let Some(indirection) = self.indirection
+        {
+            return indirection.needs_wrapper(self.container.name, member);
+        }
+        #[cfg(not(feature = "swift"))]
+        let _ = member;
+        false
     }
 
     /// Whether this context represents a variant (as opposed to a top-level

@@ -771,17 +771,18 @@ print("Skipped variants: PASSED")
 /// Two structs that hold each other by value. Only the `Option` in `Head`
 /// keeps the value finite, so Swift needs `@Indirect` on a member of the
 /// cycle (#309).
+#[allow(clippy::unsafe_derive_deserialize)]
 mod cross_recursion {
     use facet::Facet;
-    use serde::Serialize;
+    use serde::{Deserialize, Serialize};
 
-    #[derive(Facet, Serialize)]
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     pub struct Head {
         pub label: String,
         pub tail: Option<Box<Tail>>,
     }
 
-    #[derive(Facet, Serialize)]
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     pub struct Tail {
         pub depth: u32,
         pub head: Head,
@@ -914,6 +915,215 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
         let value: Node = serde_json::from_str(output)
             .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
         assert_eq!(value, sample(), "{output}");
+    }
+}
+
+/// Structs on a cycle that the `@Indirect` wrapper of a member breaks, in the
+/// shapes whose generated JSON coding changed in 0.23 (#309). The wrapper is
+/// not `Codable`, so each struct with an `@Indirect` member needs hand-written
+/// coding. The root `Foo` holds a struct with its name from another namespace.
+/// That is not a cycle, so the coding of the root `Foo` is synthesized.
+#[allow(clippy::unsafe_derive_deserialize)]
+mod json_cycles {
+    use facet::Facet;
+    use facet_generate as fg;
+    use serde::{Deserialize, Serialize};
+
+    /// A cycle through three structs, with an `Option` on one edge only.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct First {
+        pub second: Second,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Second {
+        pub third: Third,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Third {
+        pub first: Option<Box<First>>,
+    }
+
+    /// Two structs that hold each other, one of them through a tuple field.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Fore {
+        pub pair: (u8, Option<Box<Aft>>),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Aft {
+        pub fore: Fore,
+    }
+
+    /// A newtype struct on a cycle through a second struct.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Link(pub Option<Box<Holder>>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        pub link: Link,
+    }
+
+    /// A tuple struct on a cycle through a second struct.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Couple(pub u8, pub Option<Box<Owner>>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Owner {
+        pub couple: Couple,
+    }
+
+    pub mod other {
+        use super::{Deserialize, Facet, Serialize, fg};
+
+        #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+        #[facet(fg::namespace = "other")]
+        pub struct Foo {
+            pub x: u8,
+        }
+    }
+
+    /// A struct with a field of the type with its name in another namespace.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Foo {
+        pub other: other::Foo,
+    }
+
+    pub fn first() -> First {
+        First {
+            second: Second {
+                third: Third {
+                    first: Some(Box::new(First {
+                        second: Second {
+                            third: Third { first: None },
+                        },
+                    })),
+                },
+            },
+        }
+    }
+
+    pub fn fore() -> Fore {
+        Fore {
+            pair: (
+                1,
+                Some(Box::new(Aft {
+                    fore: Fore { pair: (2, None) },
+                })),
+            ),
+        }
+    }
+
+    pub fn link() -> Link {
+        Link(Some(Box::new(Holder { link: Link(None) })))
+    }
+
+    pub fn couple() -> Couple {
+        Couple(
+            1,
+            Some(Box::new(Owner {
+                couple: Couple(2, None),
+            })),
+        )
+    }
+
+    pub fn foo() -> Foo {
+        Foo {
+            other: other::Foo { x: 7 },
+        }
+    }
+}
+
+/// Reads `output`, which Swift wrote, as a `T`, and checks that it is
+/// `expected`.
+fn check_swift_json<T>(output: &str, expected: &T)
+where
+    T: serde::de::DeserializeOwned + std::fmt::Debug + PartialEq,
+{
+    let value: T = serde_json::from_str(output)
+        .unwrap_or_else(|e| panic!("Rust could not read Swift's JSON: {e}\n{output}"));
+    assert_eq!(&value, expected, "{output}");
+}
+
+/// Round-trips structs on a cycle that `@Indirect` breaks, and a struct with
+/// a field of the type with its name in another namespace, through JSON
+/// between `serde_json` and the generated Swift. Each of these structs
+/// builds only if its JSON coding agrees with the `@Indirect` members of the
+/// emitter (#309).
+#[test]
+fn test_swift_json_runtime_on_value_type_cycles() {
+    use cross_recursion::{Head, sample as head};
+    use json_cycles::{Couple, First, Foo, Fore, Link, couple, first, foo, fore, link};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Head, First, Fore, Link, Couple, Foo).unwrap())
+        .unwrap();
+
+    let inputs = [
+        serde_json::to_vec(&head()).unwrap(),
+        serde_json::to_vec(&first()).unwrap(),
+        serde_json::to_vec(&fore()).unwrap(),
+        serde_json::to_vec(&link()).unwrap(),
+        serde_json::to_vec(&couple()).unwrap(),
+        serde_json::to_vec(&foo()).unwrap(),
+    ];
+
+    let outputs = run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+import Other
+
+/// Decodes `input` as a `T`, checks it, and prints the JSON of the decoded
+/// value and of `expected`.
+func roundTrip<T: Codable & Equatable>(_ type: T.Type, _ input: [UInt8], _ expected: T) throws {{
+    let value = try JSONDecoder().decode(T.self, from: Data(input))
+    precondition(value == expected, "mismatch: \(value)")
+    for value in [value, expected] {{
+        print("JSON:" + String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
+    }}
+}}
+
+try roundTrip(Head.self, {head}, Head(label: "a", tail: Tail(depth: 1, head: Head(label: "b", tail: nil))))
+try roundTrip(First.self, {first}, First(second: Second(third: Third(first: First(second: Second(third: Third(first: nil)))))))
+try roundTrip(Fore.self, {fore}, Fore(pair: (1, Aft(fore: Fore(pair: (2, nil))))))
+try roundTrip(Link.self, {link}, Link(value: Holder(link: Link(value: nil))))
+try roundTrip(Couple.self, {couple}, Couple(field0: 1, field1: Owner(couple: Couple(field0: 2, field1: nil))))
+try roundTrip(Example.Foo.self, {foo}, Example.Foo(other: Other.Foo(x: 7)))
+"#,
+            head = quote_bytes(&inputs[0]),
+            first = quote_bytes(&inputs[1]),
+            fore = quote_bytes(&inputs[2]),
+            link = quote_bytes(&inputs[3]),
+            couple = quote_bytes(&inputs[4]),
+            foo = quote_bytes(&inputs[5]),
+        ),
+    );
+
+    assert_eq!(outputs.len(), 12, "{outputs:?}");
+    for output in &outputs[0..2] {
+        check_swift_json(output, &head());
+    }
+    for output in &outputs[2..4] {
+        check_swift_json(output, &first());
+    }
+    for output in &outputs[4..6] {
+        check_swift_json(output, &fore());
+    }
+    for output in &outputs[6..8] {
+        check_swift_json(output, &link());
+    }
+    for output in &outputs[8..10] {
+        check_swift_json(output, &couple());
+    }
+    for output in &outputs[10..12] {
+        check_swift_json(output, &foo());
     }
 }
 

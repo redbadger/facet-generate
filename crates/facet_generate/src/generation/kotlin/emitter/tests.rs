@@ -1027,6 +1027,72 @@ fn enum_variant_annotations_receives_the_variant_context() {
 }
 
 // ---------------------------------------------------------------------------
+// `EmitContext::is_indirect` (#309)
+// ---------------------------------------------------------------------------
+
+/// A plugin that writes, in `type_annotations`, the members of the type or
+/// variant for which `ctx.is_indirect` is `true`.
+#[derive(Debug)]
+struct IndirectProbe;
+
+impl EmitterPlugin<Kotlin> for IndirectProbe {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+        let members: Vec<String> = ctx
+            .fields()
+            .into_iter()
+            .filter(|field| ctx.is_indirect(&field.name))
+            .map(|field| field.name)
+            .collect();
+        vec![format!("// {}: [{}]", ctx.name(), members.join(", "))]
+    }
+}
+
+/// Only the Swift emitter writes `@Indirect`. So in Kotlin, `is_indirect` is
+/// `false` for each member, also on a cycle that Swift breaks, and in a
+/// variant context.
+#[test]
+fn is_indirect_is_false_in_kotlin() {
+    #[derive(Facet)]
+    struct A {
+        b: Option<Box<B>>,
+    }
+
+    #[derive(Facet)]
+    struct B {
+        a: A,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum E {
+        V { a: A },
+    }
+
+    let actual = emit!(A, E as Kotlin with IndirectProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    // A: []
+    data class A(
+        val b: B? = null,
+    )
+
+    // B: []
+    data class B(
+        val a: A,
+    )
+
+    // E: []
+    sealed interface E {
+        // V: []
+        data class V(
+            val a: A,
+        ) : E
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
 // Public naming / type-rendering helpers
 // ---------------------------------------------------------------------------
 
