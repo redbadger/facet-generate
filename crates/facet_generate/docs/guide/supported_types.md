@@ -162,6 +162,13 @@ reads back as `None` ([#249](https://github.com/redbadger/facet-generate/issues/
 `T??` keeps the difference. JSON cannot hold it in any language: `serde_json` writes both as
 `null`.
 
+`Option<(Option<T>,)>` has the same problem in Kotlin. Kotlin declares a one-element tuple as its
+element, so the type is `T??`, which is `T?`. Kotlin's nullable types do not nest, so this is a
+limit of the language. A bincode `Some((None,))` reads back as `None`. In JSON, `serde_json`
+writes `Some((None,))` as `[null]` and `None` as `null`, but Kotlin reads both as `None`
+([#359](https://github.com/redbadger/facet-generate/issues/359)). Swift's `T??` and TypeScript's
+`[T | null] | null` keep the difference. C# rejects the type.
+
 `VecDeque`, `LinkedList` and `BinaryHeap` do not implement `Facet` (in facet 0.46), so they cannot
 be used.
 
@@ -181,9 +188,8 @@ be used.
 TypeScript's `Tuple<T>` is `T`, so `Tuple<[A, B]>` is the tuple type `[A, B]`.
 
 Swift, Kotlin and C# declare a one-element tuple as its element. Bincode writes it as the
-element, as Rust does. `serde_json` writes it as a one-element array, `[x]`, and so do C# and
-TypeScript JSON, but Kotlin and Swift JSON write the bare element
-([#248](https://github.com/redbadger/facet-generate/issues/248)).
+element, as Rust does. `serde_json` writes it as a one-element array, `[x]`, and so does the
+JSON code in each language.
 
 facet implements `Facet` for tuples of up to 4 elements by default, and up to 12 with its
 `tuples-12` feature; there is no implementation for longer tuples. Tuple structs and tuple
