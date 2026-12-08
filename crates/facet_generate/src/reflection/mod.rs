@@ -262,8 +262,9 @@ impl RegistryBuilder {
     /// # Errors
     /// Will return an error if:
     /// * there is a problem building the registry,
-    /// * non-special generic types are used with different type parameters,
-    /// * there is an unsupported layout,
+    /// * a generic type is used with two sets of type arguments
+    ///   ([`Error::UnsupportedGenericType`]),
+    /// * an integer type has no fixed size ([`Error::LayoutUnsized`]),
     /// * a type is reached in two namespaces ([`Error::TwoNamespaces`]),
     /// * namespaces have invalid names, or
     /// * attributes are malformed.
@@ -501,7 +502,12 @@ impl RegistryBuilder {
     /// Registers the struct or enum `shape`, and every container it reaches.
     fn format_container(&mut self, shape: &Shape) -> Result<(), Error> {
         if !self.is_supported_generic_type(shape) {
-            return Err(Error::UnsupportedGenericType(shape.to_string()));
+            // The field that reaches `shape`, if any, is named by `Self::field_format`.
+            return Err(Error::UnsupportedGenericType {
+                container: None,
+                field: None,
+                generic_type: shape.to_string(),
+            });
         }
         match &shape.ty {
             Type::User(UserType::Struct(struct_type)) => self.format_struct(struct_type, shape),
@@ -682,6 +688,9 @@ impl RegistryBuilder {
     ///
     /// # Errors
     /// * [`Error::UnsupportedFieldType`] if the field's type can't be generated.
+    /// * [`Error::LayoutUnsized`] if the field's type holds an integer type with no fixed size.
+    /// * [`Error::UnsupportedGenericType`] if the field's type holds a generic type that is
+    ///   already used with other type arguments.
     /// * [`Error::OpaqueFieldNotSkipped`] if the field is opaque, except at
     ///   [`FieldPosition::NewTypeStruct`].
     fn field_format(
@@ -710,11 +719,33 @@ impl RegistryBuilder {
                     unsupported: type_name,
                 });
             }
+            Err(ReferenceError::Unsized { type_name }) => {
+                return Err(Error::LayoutUnsized {
+                    container: owner.to_string(),
+                    field: field.name.to_string(),
+                    field_type: field_shape.to_string(),
+                    shape: type_name,
+                });
+            }
             Err(ReferenceError::Other(err)) => return Err(err),
         };
         // Register every container that the reference reaches, with the namespace stack with
-        // which `reference_to` named them.
-        self.register_reachable(field_shape)?;
+        // which `reference_to` named them. A generic type that is used with other type arguments
+        // is reported with the innermost field that reaches it. The fields around it find the
+        // error already located, and leave it as it is.
+        self.register_reachable(field_shape)
+            .map_err(|err| match err {
+                Error::UnsupportedGenericType {
+                    container: None,
+                    field: None,
+                    generic_type,
+                } => Error::UnsupportedGenericType {
+                    container: Some(owner.to_string()),
+                    field: Some(field.name.to_string()),
+                    generic_type,
+                },
+                err => err,
+            })?;
         Ok(Some(format))
     }
 
@@ -1057,7 +1088,9 @@ fn type_to_format(shape: &Shape) -> Result<Option<Format>, ReferenceError> {
                     let size_bytes = shape
                         .layout
                         .sized_layout()
-                        .map_err(|_| Error::LayoutUnsized(shape.to_string()))?
+                        .map_err(|_| ReferenceError::Unsized {
+                            type_name: shape.to_string(),
+                        })?
                         .size();
                     let size_bits = size_bytes * 8;
 
@@ -1343,8 +1376,9 @@ fn is_bytes_shape(shape: &Shape) -> bool {
 
 /// Why [`reference_format`] gives no format for a reference.
 ///
-/// An unsupported type has its own case. [`RegistryBuilder::field_format`] reports it with the
-/// field that holds it, and no other error can take that path by mistake.
+/// An unsupported type, an opaque type and an unsized integer type each have their own case.
+/// [`RegistryBuilder::field_format`] reports each of them with the field that holds it, and no
+/// other error can take that path by mistake.
 #[derive(Debug)]
 enum ReferenceError {
     /// A type within the reference that can't be generated, such as `Result`.
@@ -1352,6 +1386,8 @@ enum ReferenceError {
     /// A type within the reference that is opaque, such as a type with `#[facet(opaque)]` or the
     /// shape of a field with `#[facet(opaque)]`. Reflection can't see its type.
     Opaque { type_name: String },
+    /// An integer type that has no fixed size, so reflection can't get its width.
+    Unsized { type_name: String },
     /// Any other error, such as an error from naming a container.
     Other(Error),
 }
@@ -1373,6 +1409,10 @@ impl From<ReferenceError> for Error {
             ReferenceError::Opaque { type_name } => Self::ReflectionError {
                 type_name,
                 message: "the type is opaque (`#[facet(opaque)]`), so it has no format".to_string(),
+            },
+            ReferenceError::Unsized { type_name } => Self::ReflectionError {
+                type_name,
+                message: "the integer type has no fixed size, so it has no format".to_string(),
             },
             ReferenceError::Other(err) => err,
         }

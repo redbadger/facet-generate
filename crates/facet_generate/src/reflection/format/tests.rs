@@ -47,15 +47,12 @@ fn try_visit_returns_the_first_error_and_then_stops() {
     let result = format.try_visit(&mut |format| {
         seen.push(format.clone());
         match format {
-            Format::Str => Err(Error::UnsupportedGenericType("first".to_string())),
-            Format::Bool => Err(Error::UnsupportedGenericType("second".to_string())),
+            Format::Str => Err(Error::UntaggedEnum("first".to_string())),
+            Format::Bool => Err(Error::UntaggedEnum("second".to_string())),
             _ => Ok(()),
         }
     });
-    assert_eq!(
-        result,
-        Err(Error::UnsupportedGenericType("first".to_string()))
-    );
+    assert_eq!(result, Err(Error::UntaggedEnum("first".to_string())));
     assert_eq!(seen, [Format::U8, Format::Str]);
 
     let mut count = 0;

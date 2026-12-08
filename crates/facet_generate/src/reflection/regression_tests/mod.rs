@@ -199,7 +199,7 @@ mod tests {
 
         insta::assert_snapshot!(
             err,
-            @"unsupported generic type: MyResult<i32>, the type may have already been used with different parameters"
+            @"field `result` of `MyEnum::Variant2` uses `MyResult<i32>`, but the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only"
         );
     }
 }

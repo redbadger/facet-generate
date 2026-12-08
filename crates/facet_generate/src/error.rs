@@ -5,10 +5,16 @@ use thiserror::Error;
 pub enum Error {
     #[error("problem reflecting type '{type_name}': {message}")]
     ReflectionError { type_name: String, message: String },
-    #[error(
-        "unsupported generic type: {0}, the type may have already been used with different parameters"
-    )]
-    UnsupportedGenericType(String),
+    /// A generic type that is used with two sets of type arguments. Reflection generates one
+    /// type for each generic type, so it can't generate the second set. `generic_type` is the
+    /// second use, such as `Page<u32>`. `container` and `field` name the innermost field that uses
+    /// it. They are `None` if no field holds the second use, for example if `add_type` adds it.
+    #[error("{}", unsupported_generic_type(.container.as_deref(), .field.as_deref(), .generic_type))]
+    UnsupportedGenericType {
+        container: Option<String>,
+        field: Option<String>,
+        generic_type: String,
+    },
     /// A field whose type, or a type within it, can't be generated, such as `Result` or
     /// `std::time::Duration`. Mark the field `#[facet(skip)]` to leave it out of the generated
     /// type.
@@ -48,8 +54,18 @@ pub enum Error {
         r#"enum `{0}` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation"#
     )]
     UntaggedEnum(String),
-    #[error("unsupported layout: {0}")]
-    LayoutUnsized(String),
+    /// A field whose type, or a type within it, is an integer that has no fixed size. Reflection
+    /// gets the width of an integer from its size. No integer type of Rust is unsized, so only a
+    /// hand-written `Facet` implementation can cause this error. `shape` is the unsized type.
+    #[error(
+        "field `{field}` of `{container}` has type `{field_type}`, which can't be generated because the integer type `{shape}` has no fixed size"
+    )]
+    LayoutUnsized {
+        container: String,
+        field: String,
+        field_type: String,
+        shape: String,
+    },
     /// An `fg::namespace` attribute whose data `facet_generate` can't read. `type_name` is the type
     /// that has the attribute, or `Type.field` for a field. `value` is the attribute as facet
     /// gives it.
@@ -112,4 +128,21 @@ pub enum Error {
         missing_name: String,
         missing_namespace: String,
     },
+}
+
+/// The message of [`Error::UnsupportedGenericType`].
+fn unsupported_generic_type(
+    container: Option<&str>,
+    field: Option<&str>,
+    generic_type: &str,
+) -> String {
+    let what = match (container, field) {
+        (Some(container), Some(field)) => {
+            format!("field `{field}` of `{container}` uses `{generic_type}`, but")
+        }
+        _ => format!("`{generic_type}` is added, but"),
+    };
+    format!(
+        "{what} the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only"
+    )
 }

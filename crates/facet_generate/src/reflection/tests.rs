@@ -4189,7 +4189,152 @@ fn generics_unsupported_if_used_twice() {
 
     let err = reflect!(MyStruct).unwrap_err();
 
-    insta::assert_snapshot!(err, @"unsupported generic type: UnsupportedGenerics<u16>, the type may have already been used with different parameters");
+    insta::assert_snapshot!(err, @"field `field2` of `MyStruct` uses `UnsupportedGenerics<u16>`, but the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only");
+    assert_eq!(
+        err,
+        Error::UnsupportedGenericType {
+            container: Some("MyStruct".to_string()),
+            field: Some("field2".to_string()),
+            generic_type: "UnsupportedGenerics<u16>".to_string(),
+        }
+    );
+}
+
+/// A generic type in a nested container is reported with the innermost field that uses it,
+/// not with the field of the outer type that reaches the container (#393).
+#[test]
+fn unsupported_generic_names_the_innermost_field() {
+    #[derive(Facet)]
+    struct Page<T> {
+        item: T,
+    }
+
+    #[derive(Facet)]
+    struct Inner {
+        pages: Vec<Page<u32>>,
+    }
+
+    #[derive(Facet)]
+    struct Outer {
+        first: Page<String>,
+        inner: Inner,
+    }
+
+    let err = reflect!(Outer).unwrap_err();
+
+    assert_eq!(
+        err,
+        Error::UnsupportedGenericType {
+            container: Some("Inner".to_string()),
+            field: Some("pages".to_string()),
+            generic_type: "Page<u32>".to_string(),
+        }
+    );
+}
+
+/// A generic type in the payload of a newtype variant is reported with the variant (#393).
+#[test]
+fn unsupported_generic_names_the_variant_payload() {
+    #[derive(Facet)]
+    struct Page<T> {
+        item: T,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Strings(Page<String>),
+        Numbers(Page<u32>),
+    }
+
+    let err = reflect!(Event).unwrap_err();
+
+    insta::assert_snapshot!(err, @"field `0` of `Event::Numbers` uses `Page<u32>`, but the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only");
+}
+
+/// A generic type that `add_type` adds itself has no field to name (#393).
+#[test]
+fn unsupported_generic_added_itself_names_no_field() {
+    #[derive(Facet)]
+    struct Page<T> {
+        item: T,
+    }
+
+    let err = reflect!(Page<String>, Page<u32>).unwrap_err();
+
+    insta::assert_snapshot!(err, @"`Page<u32>` is added, but the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only");
+    assert_eq!(
+        err,
+        Error::UnsupportedGenericType {
+            container: None,
+            field: None,
+            generic_type: "Page<u32>".to_string(),
+        }
+    );
+}
+
+/// A type that claims to be an integer with no fixed size. No integer type of Rust is unsized,
+/// so only a hand-written `Facet` implementation such as this one gives such a shape.
+struct UnsizedInteger;
+
+// SAFETY: reflection only reads the shape. Nothing makes or reads a value of the type.
+unsafe impl Facet<'_> for UnsizedInteger {
+    const SHAPE: &'static Shape = &Shape::builder_for_unsized::<Self>("UnsizedInteger")
+        .ty(Type::Primitive(PrimitiveType::Numeric(
+            NumericType::Integer { signed: false },
+        )))
+        .def(Def::Scalar)
+        .build();
+}
+
+/// An integer type with no fixed size is reported with the field that holds it (#393).
+#[test]
+fn unsized_integer_names_the_field() {
+    #[derive(Facet)]
+    struct Holder {
+        counts: Vec<UnsizedInteger>,
+    }
+
+    let err = reflect!(Holder).unwrap_err();
+
+    insta::assert_snapshot!(err, @"field `counts` of `Holder` has type `Vec<UnsizedInteger>`, which can't be generated because the integer type `UnsizedInteger` has no fixed size");
+    assert_eq!(
+        err,
+        Error::LayoutUnsized {
+            container: "Holder".to_string(),
+            field: "counts".to_string(),
+            field_type: "Vec<UnsizedInteger>".to_string(),
+            shape: "UnsizedInteger".to_string(),
+        }
+    );
+}
+
+/// An integer type with no fixed size in the payload of a newtype variant is reported with the
+/// variant (#393).
+#[test]
+fn unsized_integer_names_the_variant_payload() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Event {
+        Count(UnsizedInteger),
+    }
+
+    let err = reflect!(Event).unwrap_err();
+
+    insta::assert_snapshot!(err, @"field `0` of `Event::Count` has type `UnsizedInteger`, which can't be generated because the integer type `UnsizedInteger` has no fixed size");
+}
+
+/// `format_of` has no field to name, so an integer type with no fixed size is a
+/// `ReflectionError`.
+#[test]
+fn format_of_unsized_integer_is_a_reflection_error() {
+    let err = RegistryBuilder::new()
+        .format_of::<UnsizedInteger>()
+        .unwrap_err();
+
+    insta::assert_snapshot!(err, @"problem reflecting type 'UnsizedInteger': the integer type has no fixed size, so it has no format");
 }
 
 // ---------------------------------------------------------------------------
