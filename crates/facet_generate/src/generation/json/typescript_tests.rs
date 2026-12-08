@@ -2,15 +2,11 @@
 //! emitter snapshots do not show: the imports, the runtime files, the module
 //! helpers and the map and object keys.
 
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::generation::{Feature, indent::IndentConfig};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
-    let mut cfg = CodeGeneratorConfig::new("test".to_string());
-    cfg.features = features.iter().copied().collect::<BTreeSet<_>>();
-    cfg
+    CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())
 }
 
 fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {

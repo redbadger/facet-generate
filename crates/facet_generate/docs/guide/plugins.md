@@ -123,7 +123,8 @@ Use `writeln!` on it. To write a `{ }` block or an indented body, use the functi
 [`indent`](crate::generation::indent) module, such as
 [`block`](crate::generation::indent::block) and
 [`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
-the indentation after it.
+the indentation after it. Each level of indentation is four spaces in each language, and you
+can't change it.
 
 ### Module hooks
 
@@ -168,7 +169,7 @@ both the runtime files and their local declarations.
 [`module_footer`](crate::generation::plugin::EmitterPlugin::module_footer) is the counterpart at
 the other end: it is written once per module, after every `after_type` output, in the order the
 plugins were registered. It is called for a namespaced module too, so a plugin picks its module
-with `config.generates(..)` or `config.namespace`. The footer starts straight after the last
+with `config.generates(..)` or `config.namespace()`. The footer starts straight after the last
 type's closing line with no blank line, so write a leading newline if you want one. As with
 `after_type`, a footer's names are not discovered automatically. Report them
 through `module_declarations`, so that the C# external mapping checks, the

@@ -486,7 +486,7 @@ impl Installer {
             // Every module this one imports, by the name it qualifies their
             // types with.
             let imported: Vec<&str> = module_config
-                .external_definitions
+                .external_definitions()
                 .keys()
                 .map(String::as_str)
                 .collect();
@@ -604,7 +604,7 @@ impl Installer {
             for p in planned {
                 if p.plan
                     .config()
-                    .external_definitions
+                    .external_definitions()
                     .keys()
                     .any(|name| importing.contains(name.as_str()))
                 {
@@ -679,7 +679,7 @@ impl Installer {
             .target_references
             .entry(module_name.to_string())
             .or_default();
-        for (target, types) in &module_config.external_definitions {
+        for (target, types) in module_config.external_definitions() {
             targets.insert(target.to_upper_camel_case());
             references
                 .entry(target.to_upper_camel_case())

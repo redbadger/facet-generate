@@ -758,14 +758,14 @@ pub(crate) const RULES: NamingRules = NamingRules {
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
     let imports_root = config.root_package() != config.module_name()
         && config
-            .external_definitions
+            .external_definitions()
             .contains_key(config.root_package());
     config.declared_type_names().contains(name)
         || config.registry_type_names().iter().any(|declared| {
             declared.name == name
                 && match &declared.namespace {
                     Namespace::Named(namespace) => {
-                        config.external_definitions.contains_key(namespace)
+                        config.external_definitions().contains_key(namespace)
                     }
                     Namespace::Root => imports_root,
                 }

@@ -5,12 +5,9 @@
 use super::*;
 use crate::generation::CodeGeneratorConfig;
 use crate::reflection::format::EnumTagging;
-use std::collections::BTreeSet;
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
-    let mut cfg = CodeGeneratorConfig::new("com.example".to_string());
-    cfg.features = features.iter().copied().collect::<BTreeSet<_>>();
-    cfg
+    CodeGeneratorConfig::new("com.example".to_string()).with_features(features.iter().copied())
 }
 
 #[test]

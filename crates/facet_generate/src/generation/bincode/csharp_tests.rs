@@ -128,9 +128,8 @@ fn write_serialize_value_emits_a_method_call_for_a_named_type() {
 
 #[test]
 fn write_serialize_value_routes_c_style_enums_through_their_helper() {
-    let mut cfg = CodeGeneratorConfig::new("test".to_string());
-    cfg.unit_variant_enums
-        .insert(QualifiedTypeName::root("Flag".to_string()));
+    let cfg = CodeGeneratorConfig::new("test".to_string())
+        .with_unit_enum(QualifiedTypeName::root("Flag".to_string()));
     let format = Format::TypeName(QualifiedTypeName::root("Flag".to_string()));
     let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
     insta::assert_snapshot!(out, @"FlagBincode.Serialize(output, serializer);");
@@ -138,9 +137,8 @@ fn write_serialize_value_routes_c_style_enums_through_their_helper() {
 
 #[test]
 fn write_serialize_value_qualifies_the_helper_of_an_enum_in_another_namespace() {
-    let mut cfg = CodeGeneratorConfig::new("test".to_string());
     let name = QualifiedTypeName::namespaced("Example.kit".to_string(), "Flag".to_string());
-    cfg.unit_variant_enums.insert(name.clone());
+    let cfg = CodeGeneratorConfig::new("test".to_string()).with_unit_enum(name.clone());
     let format = Format::TypeName(name);
     let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
     insta::assert_snapshot!(out, @"Example.Kit.FlagBincode.Serialize(output, serializer);");

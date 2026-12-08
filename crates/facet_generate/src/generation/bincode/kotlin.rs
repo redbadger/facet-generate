@@ -35,7 +35,7 @@ fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> std::borrow::Cow
 /// Falls back to `default` when no override is configured.
 fn resolve_package(config: &CodeGeneratorConfig, namespace: &str, default: &str) -> String {
     config
-        .external_packages
+        .external_packages()
         .get(namespace)
         .and_then(|pkg| {
             if let PackageLocation::Path(path) = &pkg.location {

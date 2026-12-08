@@ -18,7 +18,7 @@ pub(crate) fn is_external(
     // Decide from the module's namespace, not its name. The root module's
     // name is the package name, which can be spelled like an external
     // namespace.
-    match &config.namespace {
+    match config.namespace() {
         Namespace::Root => false,
         Namespace::Named(namespace) => external_packages.contains_key(namespace),
     }
@@ -39,12 +39,10 @@ pub(crate) fn flat_module_config(
     package_name: &str,
     external_packages: &ExternalPackages,
 ) -> CodeGeneratorConfig {
-    let mut updated_config = config.clone();
-    updated_config.external_packages = external_packages.clone();
-    if config.module_name() != package_name {
-        updated_config.parent = Some(package_name.to_string());
-    }
-    updated_config
+    config
+        .clone()
+        .with_external_packages(external_packages.clone())
+        .with_root_package(package_name)
 }
 
 /// The types of the root module among `generated`, each module with the
@@ -54,7 +52,7 @@ pub(crate) fn root_types<'r>(
     generated: impl Iterator<Item = (&'r CodeGeneratorConfig, &'r Registry)>,
 ) -> Vec<&'r QualifiedTypeName> {
     generated
-        .filter(|(config, _)| config.namespace == Namespace::Root)
+        .filter(|(config, _)| *config.namespace() == Namespace::Root)
         .flat_map(|(_, registry)| registry.keys())
         .collect()
 }
@@ -78,8 +76,11 @@ pub(crate) fn nested_modules<'m>(
         .iter()
         .filter(|(m, _)| !is_external(external_packages, m.config()))
         .map(|(m, registry)| {
-            let mut config = m.config().clone().with_parent(package_name);
-            config.external_packages = external_packages.clone();
+            let config = m
+                .config()
+                .clone()
+                .with_parent(package_name)
+                .with_external_packages(external_packages.clone());
             (config, registry)
         })
         .collect()

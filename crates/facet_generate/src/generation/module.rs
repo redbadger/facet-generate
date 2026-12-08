@@ -115,8 +115,8 @@ pub fn split(root: &str, registry: &Registry) -> BTreeMap<Module, Registry> {
             Namespace::Named(namespace_key.clone())
         };
         let mut config = CodeGeneratorConfig::new(namespace_key)
-            .with_external_definitions(all_external_definitions);
-        config.namespace = namespace;
+            .with_external_definitions(all_external_definitions)
+            .with_namespace(namespace);
         config.index_types(registry);
         let module = Module(config);
 

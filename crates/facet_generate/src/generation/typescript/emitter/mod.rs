@@ -127,7 +127,7 @@ impl TypeScript {
 impl Module {
     fn ts_namespace_import_path(&self, namespace: &str) -> String {
         self.config()
-            .external_packages
+            .external_packages()
             .get(namespace)
             .map_or_else(|| format!("./{namespace}"), super::import_path)
     }
@@ -415,8 +415,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 ///     reflection::format::{Format, QualifiedTypeName},
 /// };
 ///
-/// let mut config = CodeGeneratorConfig::new("kv".to_string());
-/// config.parent = Some("example".to_string());
+/// let config = CodeGeneratorConfig::new("kv".to_string()).with_root_package("example");
 ///
 /// let event = QualifiedTypeName::root("Event".to_string());
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));

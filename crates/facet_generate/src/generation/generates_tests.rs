@@ -171,7 +171,7 @@ fn typescript() {
 
     assert_generates(&recorder, "shared", "kit");
     for config in &recorder.configs()["kit"] {
-        assert_eq!(config.parent.as_deref(), Some("shared"));
+        assert_eq!(config.parent(), Some("shared"));
     }
 }
 

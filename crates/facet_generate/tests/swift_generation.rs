@@ -881,8 +881,7 @@ fn test_that_swift_code_holding_a_non_hashable_root_type_with_a_parent_compiles(
         &root_registry,
         "Example",
     );
-    let mut geo_config = CodeGeneratorConfig::new("geo".to_string());
-    geo_config.parent = Some("Example".to_string());
+    let geo_config = CodeGeneratorConfig::new("geo".to_string()).with_root_package("Example");
     generate(&geo_config, &registry, "Geo");
 
     let serde_package_path = std::env::current_dir().unwrap().join("runtime/swift");

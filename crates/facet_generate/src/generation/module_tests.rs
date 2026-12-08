@@ -39,8 +39,6 @@ fn single_namespace() {
                 namespace: Root,
                 external_definitions: {},
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,
@@ -211,8 +209,6 @@ fn root_namespace_with_two_child_namespaces() {
                     ],
                 },
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,
@@ -298,8 +294,6 @@ fn root_namespace_with_two_child_namespaces() {
                 ),
                 external_definitions: {},
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,
@@ -392,8 +386,6 @@ fn root_namespace_with_two_child_namespaces() {
                 ),
                 external_definitions: {},
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,
@@ -485,7 +477,7 @@ fn same_namespace_with_external_dependency_bug_regression() {
         .keys()
         .find(|m| m.config().module_name() == "App")
         .unwrap();
-    let external_deps = &app_module.config().external_definitions;
+    let external_deps = app_module.config().external_definitions();
 
     // This should NOT be empty - it should include the "api" dependency
     assert!(
@@ -515,8 +507,6 @@ fn same_namespace_with_external_dependency_bug_regression() {
                     ],
                 },
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,
@@ -602,8 +592,6 @@ fn same_namespace_with_external_dependency_bug_regression() {
                 ),
                 external_definitions: {},
                 external_packages: {},
-                comments: {},
-                package_manifest: true,
                 features: {},
                 indent: Space(
                     4,

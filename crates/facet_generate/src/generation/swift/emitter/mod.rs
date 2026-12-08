@@ -131,7 +131,7 @@ impl Swift {
     pub fn new(config: &CodeGeneratorConfig, registry: &Registry) -> Self {
         Self::decided_by(
             config,
-            &Conformance::of(registry, &config.external_packages),
+            &Conformance::of(registry, config.external_packages()),
             Arc::new(Indirection::of(registry)),
         )
     }
@@ -274,7 +274,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
 /// and `Foundation` for `UUID` (#191).
 pub(crate) fn base_imports(config: &CodeGeneratorConfig) -> Vec<String> {
     let mut imports: Vec<String> = config
-        .external_definitions
+        .external_definitions()
         .keys()
         .map(|ns| ns.to_upper_camel_case())
         .collect();
@@ -421,8 +421,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 ///     reflection::format::{Format, QualifiedTypeName},
 /// };
 ///
-/// let mut config = CodeGeneratorConfig::new("kv".to_string());
-/// config.parent = Some("SharedTypes".to_string());
+/// let config = CodeGeneratorConfig::new("kv".to_string()).with_root_package("SharedTypes");
 ///
 /// let event = QualifiedTypeName::root("Event".to_string());
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));

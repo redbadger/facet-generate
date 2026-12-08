@@ -56,9 +56,7 @@ fn create_test_config_with_external_packages(
     module_name: &str,
     external_packages: BTreeMap<String, ExternalPackage>,
 ) -> CodeGeneratorConfig {
-    let mut config = CodeGeneratorConfig::new(module_name.to_string());
-    config.external_packages = external_packages;
-    config
+    CodeGeneratorConfig::new(module_name.to_string()).with_external_packages(external_packages)
 }
 
 fn registry_with_struct_field(field_type: Format) -> Registry {
@@ -146,8 +144,7 @@ fn requalify_registry_root_namespace_is_unchanged() {
 
 #[test]
 fn requalify_registry_qualifies_root_type_with_root_package_from_namespaced_module() {
-    let mut config = CodeGeneratorConfig::new("kv".to_string());
-    config.parent = Some("example".to_string());
+    let config = CodeGeneratorConfig::new("kv".to_string()).with_root_package("example");
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::root(
         "Shared".to_string(),
     )));
@@ -165,8 +162,7 @@ fn requalify_registry_qualifies_root_type_with_root_package_from_namespaced_modu
 fn requalify_registry_leaves_root_type_bare_in_root_module() {
     // `with_parent` of the root package itself leaves `parent` unset, but a
     // root module that has it set to its own name must not qualify its types.
-    let mut config = CodeGeneratorConfig::new("example".to_string());
-    config.parent = Some("example".to_string());
+    let config = CodeGeneratorConfig::new("example".to_string()).with_own_name_as_parent();
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::root(
         "Shared".to_string(),
     )));
@@ -228,7 +224,9 @@ fn namespace_to_root(parent: Option<&str>) -> (CodeGeneratorConfig, Registry) {
     );
 
     let mut config = CodeGeneratorConfig::new("kv".to_string());
-    config.parent = parent.map(str::to_string);
+    if let Some(parent) = parent {
+        config = config.with_root_package(parent);
+    }
     config.index_types(&Registry::from([
         (
             QualifiedTypeName::root("Level".to_string()),
@@ -527,8 +525,8 @@ fn output_external_package_takes_priority_over_relative_import() {
         },
     );
 
-    let mut config = create_test_config("root", external_definitions);
-    config.external_packages = external_packages;
+    let config =
+        create_test_config("root", external_definitions).with_external_packages(external_packages);
     let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
         "other".to_string(),
         "Child".to_string(),
@@ -606,7 +604,7 @@ fn output_handles_multiple_external_packages() {
 
 #[test]
 fn output_deserialization_uses_local_and_external_qualification() {
-    let mut config = CodeGeneratorConfig::new("root".to_string());
+    let config = CodeGeneratorConfig::new("root".to_string());
     let mut external_packages = BTreeMap::new();
     external_packages.insert(
         "other".to_string(),
@@ -617,7 +615,7 @@ fn output_deserialization_uses_local_and_external_qualification() {
             version: None,
         },
     );
-    config.external_packages = external_packages;
+    let config = config.with_external_packages(external_packages);
 
     let mut registry = Registry::new();
     registry.insert(

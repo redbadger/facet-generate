@@ -673,8 +673,7 @@ mod tests {
     fn bincode_helper_names_are_read_from_its_helpers() {
         use crate::generation::{Feature, bincode::BincodePlugin};
 
-        let mut config = CodeGeneratorConfig::new("test".to_string());
-        config.features = [
+        let config = CodeGeneratorConfig::new("test".to_string()).with_features([
             Feature::BigInt,
             Feature::Bytes,
             Feature::Char,
@@ -685,9 +684,7 @@ mod tests {
             Feature::Tuple(4),
             Feature::TupleArray,
             Feature::Uuid,
-        ]
-        .into_iter()
-        .collect();
+        ]);
         let names = super::super::emitter::helper_names(&config, &BincodePlugin).unwrap();
         assert_eq!(
             names,

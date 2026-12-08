@@ -829,8 +829,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 ///     .iter()
 ///     .find(|(module, _)| module.config().module_name() == "kit")
 ///     .expect("the registry has the module `kit`");
-/// let mut config = kit.config().clone();
-/// config.parent = Some("SharedTypes".to_string());
+/// let config = kit.config().clone().with_root_package("SharedTypes");
 ///
 /// let (config, module) = respell::<Swift>(&config, module);
 /// let container = Container::from((&row, &module[&row]));

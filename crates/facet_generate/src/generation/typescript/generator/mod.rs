@@ -140,7 +140,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// The config the module for `registry` is written with: this generator's
     /// config, completed from the registry and from the types the plugins
     /// reference, including every namespace the module imports
-    /// ([`referenced_namespaces`](CodeGeneratorConfig::referenced_namespaces)).
+    /// ([`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces())).
     ///
     /// # Errors
     ///
@@ -236,7 +236,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
 
     /// Adds the namespace of every reference in `names` that
     /// [`requalify`](Self::requalify) points into another module to
-    /// [`referenced_namespaces`](CodeGeneratorConfig::referenced_namespaces),
+    /// [`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces()),
     /// so that the module imports it. `update_from` (for the registry's
     /// references) and
     /// [`reference_types`](CodeGeneratorConfig::reference_types) (for the
@@ -253,7 +253,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
                 _ => None,
             })
             .collect();
-        config.referenced_namespaces.extend(namespaces);
+        config.add_referenced_namespaces(namespaces);
     }
 }
 

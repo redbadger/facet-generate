@@ -308,7 +308,7 @@ impl Installer {
         );
 
         for (config, _) in generated {
-            if let Namespace::Named(namespace) = &config.namespace
+            if let Namespace::Named(namespace) = config.namespace()
                 && let Some(class) = root_types.iter().find(|t| &t.name == namespace)
             {
                 return Err(collision::error(
@@ -333,7 +333,7 @@ impl Installer {
             LANGUAGE,
             generated.iter().map(|(config, _)| {
                 (
-                    Origin::of_namespace(&config.namespace, &self.package_name),
+                    Origin::of_namespace(config.namespace(), &self.package_name),
                     Self::source_path(config),
                 )
             }),
@@ -395,9 +395,8 @@ impl Installer {
 
     /// The config a module is generated with: `config`, with the installer's
     /// external packages.
-    fn module_config(&self, mut config: CodeGeneratorConfig) -> CodeGeneratorConfig {
-        config.external_packages = self.external_packages.clone();
-        config
+    fn module_config(&self, config: CodeGeneratorConfig) -> CodeGeneratorConfig {
+        config.with_external_packages(self.external_packages.clone())
     }
 
     /// A generator for the module config `config`, with this installer's

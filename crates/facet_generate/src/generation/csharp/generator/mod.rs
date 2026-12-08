@@ -320,7 +320,7 @@ impl<'a> CSharpCodeGenerator<'a> {
                 }
             }
             Namespace::Root => {
-                if config.parent.is_some() || config.module_name().contains('.') {
+                if config.parent().is_some() || config.module_name().contains('.') {
                     QualifiedTypeName::namespaced(
                         config.root_package().to_string(),
                         name.name.clone(),

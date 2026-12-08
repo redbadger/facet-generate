@@ -53,9 +53,7 @@ fn create_test_config_with_external_packages(
     module_name: &str,
     external_packages: BTreeMap<String, ExternalPackage>,
 ) -> CodeGeneratorConfig {
-    let mut config = CodeGeneratorConfig::new(module_name.to_string());
-    config.external_packages = external_packages;
-    config
+    CodeGeneratorConfig::new(module_name.to_string()).with_external_packages(external_packages)
 }
 
 fn create_test_registry_with_struct_field(
@@ -147,8 +145,9 @@ fn test_requalify_registry_same_namespace_type() {
     // The module of namespace `other`, as `module::split` and the installer
     // make it: its namespace, not the last segment of its name, says which
     // references are its own (#164).
-    let mut config = create_test_config("other", external_definitions).with_parent("com.example");
-    config.namespace = Namespace::Named("other".to_string());
+    let config = create_test_config("other", external_definitions)
+        .with_parent("com.example")
+        .with_namespace(Namespace::Named("other".to_string()));
     let original_registry = create_test_registry_with_struct_field(
         Namespace::Named("other".to_string()),
         "LocalTypeInOtherModule",
@@ -636,8 +635,8 @@ fn test_requalify_registry_external_package_priority() {
         },
     );
 
-    let mut config = create_test_config("com.example.main", external_definitions);
-    config.external_packages = external_packages;
+    let config = create_test_config("com.example.main", external_definitions)
+        .with_external_packages(external_packages);
 
     let original_registry =
         create_test_registry_with_struct_field(Namespace::Named("Shared".to_string()), "Type");
@@ -756,8 +755,8 @@ fn test_requalify_registry_fallback_to_external_definitions() {
         },
     );
 
-    let mut config = create_test_config("com.example.main", external_definitions);
-    config.external_packages = external_packages;
+    let config = create_test_config("com.example.main", external_definitions)
+        .with_external_packages(external_packages);
 
     let original_registry =
         create_test_registry_with_struct_field(Namespace::Named("Legacy".to_string()), "OldType");
@@ -806,8 +805,8 @@ fn test_deserialization_uses_fully_qualified_names() {
         },
     );
 
-    let mut config = CodeGeneratorConfig::new("com.example.main".to_string());
-    config.external_packages = external_packages;
+    let config = CodeGeneratorConfig::new("com.example.main".to_string())
+        .with_external_packages(external_packages);
 
     // Create a registry with types that reference external types
     let mut registry = Registry::new();
@@ -880,8 +879,8 @@ fn test_requalify_registry_mixed_external_and_local() {
         },
     );
 
-    let mut config = create_test_config("com.example.main", external_definitions);
-    config.external_packages = external_packages;
+    let config = create_test_config("com.example.main", external_definitions)
+        .with_external_packages(external_packages);
 
     // Create a registry with all three types of references
     let mut registry = Registry::new();
