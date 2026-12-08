@@ -110,6 +110,7 @@ use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat}
 /// the full rule, see the guide section
 /// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct EmitContext<'a> {
     /// The top-level container (struct or enum) being emitted.
     pub container: &'a Container<'a>,
@@ -215,6 +216,7 @@ impl<'a> EmitContext<'a> {
 /// Kotlin plugin gets a `VariantInfo`. The Swift, TypeScript and C# emitters
 /// set [`EmitContext::variant`] to `None`.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct VariantInfo<'a> {
     /// The variant's own name (e.g. `"Ok"`, `"Err"`).
     pub name: &'a str,
@@ -943,6 +945,7 @@ pub(crate) fn requalify_registry(
 ///
 /// Returned by [`EmitterPlugin::runtime_files`].
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct RuntimeFile {
     /// Path relative to the installation root directory.
     ///
@@ -952,6 +955,17 @@ pub struct RuntimeFile {
 
     /// The raw file contents.
     pub contents: Vec<u8>,
+}
+
+impl RuntimeFile {
+    /// Create a runtime file at `relative_path` with `contents`.
+    #[must_use]
+    pub fn new(relative_path: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
+        Self {
+            relative_path: relative_path.into(),
+            contents: contents.into(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -965,6 +979,7 @@ pub struct RuntimeFile {
 /// generator, which prepends the module header (see
 /// [`companion_files`](EmitterPlugin::companion_files)).
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct CompanionFile {
     /// File name, including the extension — e.g. `"FfiBridge.swift"`.
     ///
@@ -996,6 +1011,23 @@ pub struct CompanionFile {
     /// comments can come before them. The header writes each import without
     /// its trailing `;` and its `//` comment.
     pub contents: String,
+}
+
+impl CompanionFile {
+    /// Create a companion file called `file_name`, with the extra `imports`
+    /// and the body `contents`.
+    #[must_use]
+    pub fn new(
+        file_name: impl Into<String>,
+        imports: Vec<String>,
+        contents: impl Into<String>,
+    ) -> Self {
+        Self {
+            file_name: file_name.into(),
+            imports,
+            contents: contents.into(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
