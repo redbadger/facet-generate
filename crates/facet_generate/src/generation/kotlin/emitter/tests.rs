@@ -980,6 +980,53 @@ fn after_type_fires_once_for_a_sealed_interface_not_per_variant() {
 }
 
 // ---------------------------------------------------------------------------
+// Plugin `enum_variant_annotations` hook
+// ---------------------------------------------------------------------------
+
+/// A plugin that writes the context of each `enum_variant_annotations` call as
+/// an annotation, to pin down the context that the hook receives.
+#[derive(Debug)]
+struct EnumVariantProbe;
+
+impl EmitterPlugin<Kotlin> for EnumVariantProbe {
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+        let variant = ctx.variant.as_ref().expect("a variant context");
+        vec![format!(
+            "@Probe({}, {}, {}, {}, {})",
+            variant.name,
+            variant.index,
+            variant.parent_name,
+            ctx.container.name.name,
+            ctx.variants().map_or(0, BTreeMap::len),
+        )]
+    }
+}
+
+#[test]
+fn enum_variant_annotations_receives_the_variant_context() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the variants only have to exist for reflection")]
+    enum Level {
+        Low,
+        #[facet(skip)]
+        Hidden,
+        HighValue,
+    }
+
+    // The index of `HighValue` is its position (1), not its key (2), and the
+    // container is the enum, with its two variants.
+    let actual = emit!(Level as Kotlin with EnumVariantProbe).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    enum class Level {
+        @Probe(Low, 0, Level, Level, 2) LOW,
+        @Probe(HighValue, 1, Level, Level, 2) HIGHVALUE;
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
 // Public naming / type-rendering helpers
 // ---------------------------------------------------------------------------
 

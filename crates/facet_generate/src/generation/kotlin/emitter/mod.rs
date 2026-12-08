@@ -395,15 +395,20 @@ impl Emitter<Kotlin> for Doc {
 /// Tells a variant emitter whether it is being written inside a
 /// `sealed interface` or an `enum class`, since the Kotlin syntax differs.
 #[derive(Clone)]
-pub enum VariantContext {
+pub enum VariantContext<'a> {
     /// Variant inside a `sealed interface` — carries the interface name and
     /// the variant's zero-based index (used as the bincode discriminant).
     SealedInterface(String, usize),
-    /// Variant inside an `enum class` (all-unit variants only).
-    EnumClass,
+    /// Variant inside an `enum class` (all-unit variants only) — carries the
+    /// enum's container and the variant's position among the variants that
+    /// are not skipped.
+    EnumClass {
+        container: &'a Container<'a>,
+        position: usize,
+    },
 }
 
-impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
+impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
         let (
             Named {
@@ -415,13 +420,30 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
         ) = self;
 
         match (&format, context) {
-            (VariantFormat::Unit, VariantContext::EnumClass) => {
+            (
+                VariantFormat::Unit,
+                VariantContext::EnumClass {
+                    container,
+                    position,
+                },
+            ) => {
                 doc.write(w, lang)?;
                 let name_upper = enum_constant_name(name);
+                let ctx = EmitContext::for_variant(
+                    container,
+                    &lang.config,
+                    VariantInfo {
+                        name,
+                        index: *position,
+                        format,
+                        fields: &[],
+                        parent_name: &container.name.name,
+                    },
+                );
                 let prefix_parts: Vec<String> = lang
                     .plugins()
                     .iter()
-                    .flat_map(|p| p.enum_variant_annotations(name))
+                    .flat_map(|p| p.enum_variant_annotations(&ctx))
                     .collect();
                 if prefix_parts.is_empty() {
                     write!(w, "{name_upper}")?;
@@ -430,13 +452,13 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext) {
                     write!(w, "{prefix} {name_upper}")?;
                 }
             }
-            (VariantFormat::NewType(_format), VariantContext::EnumClass) => {
+            (VariantFormat::NewType(_format), VariantContext::EnumClass { .. }) => {
                 unreachable!("NewType variants are not supported in enum classes")
             }
-            (VariantFormat::Tuple(_formats), VariantContext::EnumClass) => {
+            (VariantFormat::Tuple(_formats), VariantContext::EnumClass { .. }) => {
                 unreachable!("Tuple variants are not supported in enum classes")
             }
-            (VariantFormat::Struct(_fields), VariantContext::EnumClass) => {
+            (VariantFormat::Struct(_fields), VariantContext::EnumClass { .. }) => {
                 unreachable!("Struct variants are not supported in enum classes")
             }
             (_, VariantContext::SealedInterface(interface_name, index)) => {
@@ -940,7 +962,14 @@ fn enum_class<W: IndentWrite>(
                 writeln!(w, ",")?;
             }
 
-            (variant, &VariantContext::EnumClass).write(w, lang)?;
+            (
+                variant,
+                &VariantContext::EnumClass {
+                    container,
+                    position,
+                },
+            )
+                .write(w, lang)?;
         }
         writeln!(w, ";")?;
 

@@ -73,6 +73,12 @@
 //! runtime comes from an external package.
 
 use std::io;
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 use std::sync::Arc;
 
 use std::collections::BTreeMap;
@@ -561,12 +567,19 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// The returned strings are space-joined and written immediately before
     /// the variant name, with a trailing space separator.
     ///
+    /// The `ctx` parameter is the context of the variant. Its
+    /// [`variant`](EmitContext::variant) is always `Some`, and its
+    /// [`VariantInfo::name`] is the variant's name as the Rust enum declares
+    /// it, not the upper-case Kotlin constant. Its
+    /// [`container`](EmitContext::container) is the enum itself, so
+    /// [`EmitContext::variants`] gives all the variants of the enum.
+    ///
     /// # Examples
     ///
     /// ```text
     /// vec![r#"@SerialName("Variant1")"#.into()]
     /// ```
-    fn enum_variant_annotations(&self, _name: &str) -> Vec<String> {
+    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
         vec![]
     }
 
@@ -1038,7 +1051,8 @@ impl CompanionFile {
 /// the results into a single `Vec`.
 ///
 /// Avoids repetitive `iter().flat_map().collect()` at every call site.
-pub fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
+#[cfg(any(feature = "typescript", feature = "csharp"))]
+pub(crate) fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
 where
     F: Fn(&dyn EmitterPlugin<L>) -> Vec<String>,
 {
@@ -1161,7 +1175,8 @@ pub(crate) fn join_header(header: &str, body: &str) -> String {
 }
 
 /// Check whether *any* plugin in the list returns `true` for a predicate.
-pub fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
+#[cfg(feature = "csharp")]
+pub(crate) fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
 where
     F: Fn(&dyn EmitterPlugin<L>) -> bool,
 {
