@@ -11,5 +11,5 @@ pub enum Colors {
 // facet 0.46.5 does not unescape a `rename` value: it removes each `"` at the ends of the
 // literal, so the name of the variant is `Green\`, not `Green"`.
 crate::test! {
-    Colors for kotlin, swift, typescript = "#278", csharp
+    Colors for kotlin, swift, typescript, csharp
 }

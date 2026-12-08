@@ -1626,7 +1626,6 @@ pub(super) fn emit_renamed<'a, T: Facet<'a>>(
 }
 
 #[test]
-#[ignore = "#278"]
 fn variant_name_with_quote_or_backslash_is_escaped() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1672,7 +1671,6 @@ fn variant_name_with_quote_or_backslash_is_escaped() {
 }
 
 #[test]
-#[ignore = "#278"]
 fn variant_name_with_quote_or_backslash_is_escaped_with_a_doc() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1714,7 +1712,6 @@ fn variant_name_with_quote_or_backslash_is_escaped_with_a_doc() {
 }
 
 #[test]
-#[ignore = "#278"]
 fn variant_name_with_quote_or_backslash_is_escaped_when_adjacently_tagged() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1761,7 +1758,6 @@ fn variant_name_with_quote_or_backslash_is_escaped_when_adjacently_tagged() {
 }
 
 #[test]
-#[ignore = "#278"]
 fn tag_with_quote_or_backslash_is_escaped_when_internally_tagged() {
     #[derive(Facet)]
     #[repr(C)]

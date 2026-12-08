@@ -464,8 +464,7 @@ fn write_enum_standalone_functions(
         write!(w, "switch ({tag}) ")?;
         indent::block(w, |w| {
             for (write, _, variant) in wire_indexes(variants) {
-                let vname = &variant.name;
-                write!(w, r#"case "{vname}": "#)?;
+                write!(w, "case {}: ", naming::string_literal(&variant.name))?;
                 indent::block(w, |w| {
                     writeln!(w, "serializer.serializeVariantIndex({write});")?;
                     write_serialize_variant_fields(w, tagging, &variant.value, config)?;
@@ -625,7 +624,10 @@ fn write_deserialize_variant_return(
         VariantFormat::Tuple(_) => Some(format!("[{}]", entries.join(", "))),
         VariantFormat::Struct(_) => Some(format!("{{ {} }}", entries.join(", "))),
     };
-    let mut parts = vec![format!(r#"{tag_key}: "{variant_name}""#)];
+    let mut parts = vec![format!(
+        "{tag_key}: {}",
+        naming::string_literal(variant_name)
+    )];
     match (adjacent, payload) {
         (Some(content), Some(payload)) => {
             parts.push(format!("{}: {payload}", naming::property_key(content)));

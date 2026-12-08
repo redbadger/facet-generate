@@ -2764,7 +2764,6 @@ fn enum_with_a_skipped_first_variant() {
 }
 
 #[test]
-#[ignore = "#278"]
 fn variant_name_with_quote_or_backslash_is_escaped() {
     #[derive(Facet)]
     #[repr(C)]

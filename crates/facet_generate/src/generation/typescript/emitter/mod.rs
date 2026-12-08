@@ -608,21 +608,19 @@ fn write_variant_type_expr<W: std::io::Write>(
         content_key,
         is_internal,
     } = tagging;
+    let variant_name = naming::string_literal(variant_name);
     match variant {
         VariantFormat::Unit => {
-            write!(w, r#"{{ {tag_key}: "{variant_name}" }}"#)?;
+            write!(w, "{{ {tag_key}: {variant_name} }}")?;
         }
         VariantFormat::NewType(inner) => {
             let type_str = quote_type(inner, lang);
             if let Some(content) = content_key {
-                write!(
-                    w,
-                    r#"{{ {tag_key}: "{variant_name}"; {content}: {type_str} }}"#
-                )?;
+                write!(w, "{{ {tag_key}: {variant_name}; {content}: {type_str} }}")?;
             } else if *is_internal && matches!(inner.as_ref(), Format::TypeName(_)) {
-                write!(w, r#"{{ {tag_key}: "{variant_name}" }} & {type_str}"#)?;
+                write!(w, "{{ {tag_key}: {variant_name} }} & {type_str}")?;
             } else {
-                write!(w, r#"{{ {tag_key}: "{variant_name}"; value: {type_str} }}"#)?;
+                write!(w, "{{ {tag_key}: {variant_name}; value: {type_str} }}")?;
             }
         }
         VariantFormat::Tuple(formats) => {
@@ -630,11 +628,11 @@ fn write_variant_type_expr<W: std::io::Write>(
                 let types: Vec<String> = formats.iter().map(|f| quote_type(f, lang)).collect();
                 write!(
                     w,
-                    r#"{{ {tag_key}: "{variant_name}"; {content}: [{}] }}"#,
+                    "{{ {tag_key}: {variant_name}; {content}: [{}] }}",
                     types.join(", ")
                 )?;
             } else {
-                write!(w, r#"{{ {tag_key}: "{variant_name}""#)?;
+                write!(w, "{{ {tag_key}: {variant_name}")?;
                 for (name, f) in Shape::Tuple(formats).member_refs() {
                     write!(w, "; {name}: {}", quote_type(f, lang))?;
                 }
@@ -643,7 +641,7 @@ fn write_variant_type_expr<W: std::io::Write>(
         }
         VariantFormat::Struct(fields) => {
             if let Some(content) = content_key {
-                write!(w, r#"{{ {tag_key}: "{variant_name}"; {content}: {{"#)?;
+                write!(w, "{{ {tag_key}: {variant_name}; {content}: {{")?;
                 for field in fields {
                     write!(
                         w,
@@ -655,7 +653,7 @@ fn write_variant_type_expr<W: std::io::Write>(
                 let space = if fields.is_empty() { "" } else { " " };
                 write!(w, "{space}}} }}")?;
             } else {
-                write!(w, r#"{{ {tag_key}: "{variant_name}""#)?;
+                write!(w, "{{ {tag_key}: {variant_name}")?;
                 for field in fields {
                     write!(
                         w,
@@ -701,7 +699,7 @@ fn write_documented_variant_type_expr<W: IndentWrite>(
     let mut intersection = None;
     indent::expr_block(w, |w| {
         variant.doc.write(w, lang)?;
-        writeln!(w, r#"{tag_key}: "{}";"#, variant.name)?;
+        writeln!(w, "{tag_key}: {};", naming::string_literal(&variant.name))?;
         match &variant.value {
             VariantFormat::Unit => {}
             VariantFormat::NewType(inner) => {
@@ -768,24 +766,22 @@ fn write_variant_constructor<W: std::io::Write>(
         content_key,
         is_internal,
     } = tagging;
+    let tag_value = naming::string_literal(variant_name);
     let fn_name = naming::RULES.variant_identifier(enum_name, variant_name, all_unit);
     let binding = |field: &Named<Format>| {
         naming::RULES.member_identifier(Owner::Variant(enum_name, variant_name), &field.name)
     };
 
     let (params_str, object_str) = match variant {
-        VariantFormat::Unit => (
-            String::new(),
-            format!(r#"{{ {tag_key}: "{variant_name}" }}"#),
-        ),
+        VariantFormat::Unit => (String::new(), format!("{{ {tag_key}: {tag_value} }}")),
         VariantFormat::NewType(inner) => {
             let type_str = quote_type(inner, lang);
             let obj = if let Some(content) = content_key {
-                format!(r#"{{ {tag_key}: "{variant_name}", {content}: value }}"#)
+                format!("{{ {tag_key}: {tag_value}, {content}: value }}")
             } else if *is_internal && matches!(inner.as_ref(), Format::TypeName(_)) {
-                format!(r#"{{ {tag_key}: "{variant_name}", ...value }}"#)
+                format!("{{ {tag_key}: {tag_value}, ...value }}")
             } else {
-                format!(r#"{{ {tag_key}: "{variant_name}", value }}"#)
+                format!("{{ {tag_key}: {tag_value}, value }}")
             };
             (format!("value: {type_str}"), obj)
         }
@@ -798,11 +794,11 @@ fn write_variant_constructor<W: std::io::Write>(
             let field_names: Vec<&str> = members.iter().map(|(name, _)| name.as_ref()).collect();
             let obj = if let Some(content) = content_key {
                 format!(
-                    r#"{{ {tag_key}: "{variant_name}", {content}: [{}] }}"#,
+                    "{{ {tag_key}: {tag_value}, {content}: [{}] }}",
                     field_names.join(", ")
                 )
             } else {
-                tagged_object(tag_key, variant_name, &field_names)
+                tagged_object(tag_key, &tag_value, &field_names)
             };
             (params.join(", "), obj)
         }
@@ -830,9 +826,9 @@ fn write_variant_constructor<W: std::io::Write>(
                 } else {
                     format!("{{ {} }}", field_names.join(", "))
                 };
-                format!(r#"{{ {tag_key}: "{variant_name}", {content}: {fields} }}"#)
+                format!("{{ {tag_key}: {tag_value}, {content}: {fields} }}")
             } else {
-                tagged_object(tag_key, variant_name, &field_names)
+                tagged_object(tag_key, &tag_value, &field_names)
             };
             (params.join(", "), obj)
         }
@@ -847,8 +843,9 @@ fn write_variant_constructor<W: std::io::Write>(
 
 /// The object literal `{ tag: "Variant", member, … }` of a variant whose
 /// members sit beside the tag. A variant with no members has only the tag.
-fn tagged_object(tag_key: &str, variant_name: &str, members: &[impl AsRef<str>]) -> String {
-    let mut object = format!(r#"{{ {tag_key}: "{variant_name}""#);
+/// `tag_value` is the string literal of the tag.
+fn tagged_object(tag_key: &str, tag_value: &str, members: &[impl AsRef<str>]) -> String {
+    let mut object = format!("{{ {tag_key}: {tag_value}");
     for member in members {
         object.push_str(", ");
         object.push_str(member.as_ref());
@@ -867,11 +864,11 @@ fn write_match_function<W: IndentWrite>(
     writeln!(w, "export function match{name}<R>(value: {name}, cases: {{")?;
     indent::indent(w, |w| {
         for variant in variants.values() {
-            let vname = &variant.name;
-            let key = naming::property_key(vname);
+            let key = naming::property_key(&variant.name);
+            let vname = naming::string_literal(&variant.name);
             writeln!(
                 w,
-                r#"{key}: (v: Extract<{name}, {{ {tag_key}: "{vname}" }}>) => R;"#
+                "{key}: (v: Extract<{name}, {{ {tag_key}: {vname} }}>) => R;"
             )?;
         }
         Ok(())
@@ -885,8 +882,9 @@ fn write_match_function<W: IndentWrite>(
         }
         writeln!(
             w,
-            r#"return cases[{} as {name}["{tag_field}"]](value as never);"#,
+            "return cases[{} as {name}[{}]](value as never);",
             naming::member("value", tag_field),
+            naming::string_literal(tag_field),
         )
     })?;
     writeln!(w, "}}")

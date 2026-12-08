@@ -111,20 +111,15 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
 // Literals and property access
 // ---------------------------------------------------------------------------
 
-/// `s` as a JavaScript string literal.
-fn literal(s: &str) -> String {
-    serde_json::to_string(s).expect("a string always serializes")
-}
-
 /// The key of an object-literal entry holding the JSON field `name`.
 ///
 /// Quoted, as it is a wire name; `__proto__` is computed, since the plain
 /// key would set the object's prototype instead.
 fn json_key(name: &str) -> String {
     if name == "__proto__" {
-        format!("[{}]", literal(name))
+        format!("[{}]", naming::string_literal(name))
     } else {
-        literal(name)
+        naming::string_literal(name)
     }
 }
 
@@ -402,7 +397,11 @@ impl Codec<'_> {
         write!(w, "static fromJson(json: unknown): {name} ")?;
         indent::block(w, |w| match format {
             ContainerFormat::UnitStruct(_) => {
-                writeln!(w, "{JSON}.readUnitStruct(json, {});", literal(name))?;
+                writeln!(
+                    w,
+                    "{JSON}.readUnitStruct(json, {});",
+                    naming::string_literal(name)
+                )?;
                 writeln!(w, "return new {name}();")
             }
             ContainerFormat::NewTypeStruct(inner, _) => {
@@ -420,7 +419,7 @@ impl Codec<'_> {
                 )
             }
             ContainerFormat::Struct(fields, _) => {
-                write_read_object(w, fields, "json", &literal(name))?;
+                write_read_object(w, fields, "json", &naming::string_literal(name))?;
                 self.write_new(w, name, fields, "obj")
             }
             ContainerFormat::Enum(..) => unreachable!("an enum is not a class"),
@@ -494,7 +493,10 @@ impl Codec<'_> {
     fn read_field(&self, obj: &str, field: &Named<Format>) -> String {
         self.read_json(
             &field.value,
-            &format!("{JSON}.field({obj}, {})", literal(&field.name)),
+            &format!(
+                "{JSON}.field({obj}, {})",
+                naming::string_literal(&field.name)
+            ),
             0,
         )
     }
@@ -513,7 +515,7 @@ impl Codec<'_> {
         tagging: &EnumTagging,
     ) -> io::Result<()> {
         let tag_field = tag_field_name(tagging);
-        let what = literal(name);
+        let what = naming::string_literal(name);
         let to_json = naming::enum_function_name(naming::TO_JSON, name);
         let from_json = naming::enum_function_name(naming::FROM_JSON, name);
         let json_serialize = naming::enum_function_name(naming::JSON_SERIALIZE, name);
@@ -531,7 +533,7 @@ impl Codec<'_> {
             write!(w, "switch ({}) ", naming::member("value", tag_field))?;
             indent::block(w, |w| {
                 for variant in variants {
-                    write!(w, "case {}: ", literal(&variant.name))?;
+                    write!(w, "case {}: ", naming::string_literal(&variant.name))?;
                     self.write_variant_to_json(w, variant, tagging)?;
                 }
                 writeln!(w, "default: throw {JSON}.unknownVariant({what}, value);")
@@ -544,7 +546,7 @@ impl Codec<'_> {
             let units: Vec<String> = variants
                 .iter()
                 .filter(|v| matches!(v.value, VariantFormat::Unit))
-                .map(|v| literal(&v.name))
+                .map(|v| naming::string_literal(&v.name))
                 .collect();
             let units = format!("[{}]", units.join(", "));
             let (content, read) = match tagging {
@@ -554,14 +556,17 @@ impl Codec<'_> {
                 ),
                 EnumTagging::Internal { tag } => (
                     "obj",
-                    format!("{JSON}.readInternal(json, {}, {what})", literal(tag)),
+                    format!(
+                        "{JSON}.readInternal(json, {}, {what})",
+                        naming::string_literal(tag)
+                    ),
                 ),
                 EnumTagging::Adjacent { tag, content } => (
                     "content",
                     format!(
                         "{JSON}.readAdjacent(json, {}, {}, {what}, {units})",
-                        literal(tag),
-                        literal(content)
+                        naming::string_literal(tag),
+                        naming::string_literal(content)
                     ),
                 ),
             };
@@ -579,7 +584,7 @@ impl Codec<'_> {
             write!(w, "switch (variant) ")?;
             indent::block(w, |w| {
                 for variant in variants {
-                    write!(w, "case {}: ", literal(&variant.name))?;
+                    write!(w, "case {}: ", naming::string_literal(&variant.name))?;
                     self.write_variant_from_json(w, name, variant, tagging, tag_field, content)?;
                 }
                 writeln!(w, "default: throw {JSON}.unknownVariant({what}, variant);")
@@ -656,7 +661,7 @@ impl Codec<'_> {
             VariantFormat::Struct(fields) => {
                 if let EnumTagging::Internal { tag } = tagging {
                     write!(w, "return ")?;
-                    self.write_object(w, &[(tag, literal(vname))], fields, "value")?;
+                    self.write_object(w, &[(tag, naming::string_literal(vname))], fields, "value")?;
                     return writeln!(w, ";");
                 }
                 let mut buf = Vec::new();
@@ -669,19 +674,21 @@ impl Codec<'_> {
         };
 
         match (tagging, content) {
-            (EnumTagging::External, None) => writeln!(w, "return {};", literal(vname)),
+            (EnumTagging::External, None) => {
+                writeln!(w, "return {};", naming::string_literal(vname))
+            }
             (EnumTagging::External, Some(content)) => write_return_object(w, &[(vname, content)]),
             (EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. }, None) => {
-                write_return_object(w, &[(tag, literal(vname))])
+                write_return_object(w, &[(tag, naming::string_literal(vname))])
             }
             (EnumTagging::Internal { tag }, Some(content)) => writeln!(
                 w,
                 "return {JSON}.writeTagged({}, {}, {content});",
-                literal(tag),
-                literal(vname)
+                naming::string_literal(tag),
+                naming::string_literal(vname)
             ),
             (EnumTagging::Adjacent { tag, content: key }, Some(content)) => {
-                write_return_object(w, &[(tag, literal(vname)), (key, content)])
+                write_return_object(w, &[(tag, naming::string_literal(vname)), (key, content)])
             }
         }
     }
@@ -698,7 +705,11 @@ impl Codec<'_> {
         content: &str,
     ) -> io::Result<()> {
         let vname = variant.name.as_str();
-        let tag_entry = format!("{}: {}", naming::property_key(tag_field), literal(vname));
+        let tag_entry = format!(
+            "{}: {}",
+            naming::property_key(tag_field),
+            naming::string_literal(vname)
+        );
         let internal = match tagging {
             EnumTagging::Internal { tag } => Some(tag.as_str()),
             _ => None,
@@ -708,7 +719,7 @@ impl Codec<'_> {
         let untagged = |content: &str| {
             internal.map_or_else(
                 || content.to_string(),
-                |tag| format!("{JSON}.untag({content}, {})", literal(tag)),
+                |tag| format!("{JSON}.untag({content}, {})", naming::string_literal(tag)),
             )
         };
         let adjacent = match tagging {
@@ -786,7 +797,7 @@ impl Codec<'_> {
                     return write_return(w, content);
                 }
                 indent::block(w, |w| {
-                    let what = literal(&format!("{enum_name}::{vname}"));
+                    let what = naming::string_literal(&format!("{enum_name}::{vname}"));
                     write_read_object(w, fields, content, &what)?;
                     write_return(w, "obj")
                 })
