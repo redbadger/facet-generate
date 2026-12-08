@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, io};
 
 use crate::{
     Registry,
-    generation::{ExternalPackages, collision::TypeName},
+    generation::{ExternalPackages, collision::TypeName, invalid},
     reflection::format::{
         ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName, VariantFormat,
     },
@@ -107,13 +107,10 @@ pub(crate) fn check_hashable(registry: &Registry, conformance: &Conformance) -> 
             Ok(())
         });
         if let Some(what) = what {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "Swift: {type_name} holds {what} is not Hashable; {NOT_HASHABLE}",
-                    type_name = TypeName(name),
-                ),
-            ));
+            return Err(invalid(format!(
+                "Swift: {type_name} holds {what} is not Hashable; {NOT_HASHABLE}",
+                type_name = TypeName(name),
+            )));
         }
     }
     Ok(())

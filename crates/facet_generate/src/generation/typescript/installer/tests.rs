@@ -607,12 +607,11 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert_eq!(
-        error.to_string(),
+        error,
         "plugin ReferencesPlugin { module: \"my-package\", types: [QualifiedTypeName { \
          namespace: Named(\"kit\"), name: \"Presence\" }] } declares that module \
          `my-package` references `kit::Presence`, which is not a type in the registry"
@@ -654,12 +653,11 @@ fn every_module_is_planned_before_its_imports_are_checked() {
         .generate(&registry)
         .unwrap_err();
 
-    let crate::generation::Error::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
     assert_eq!(
-        error.to_string(),
+        error,
         "plugin ReferencesPlugin { module: \"kv\", types: [QualifiedTypeName { \
          namespace: Named(\"kit\"), name: \"Presence\" }] } declares that module \
          `kv` references `kit::Presence`, which is not a type in the registry"
@@ -769,7 +767,7 @@ fn typescript_version_sets_the_dev_dependency() {
 /// anything is written, also when `package.json` is not written.
 #[test]
 fn empty_typescript_version_is_rejected_before_writing() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     struct MyStruct {
@@ -780,19 +778,18 @@ fn empty_typescript_version_is_rejected_before_writing() {
 
     for (version, package_manifest) in [("", true), ("  \t", true), ("", false)] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("example", dir.path())
+        let GenerationError::Invalid(error) = Installer::new("example", dir.path())
             .plugin(BincodePlugin)
             .package_manifest(package_manifest)
             .typescript_version(version)
             .generate(&registry)
             .unwrap_err()
         else {
-            panic!("expected an I/O error");
+            panic!("expected an invalid-input error");
         };
 
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
-            error.to_string(),
+            error,
             "TypeScript: the version of the `typescript` dev dependency is empty or has only \
              whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\""
         );
@@ -829,7 +826,7 @@ fn manifest_with_typescript_version() {
 /// generated, so its names are not checked.
 #[test]
 fn reserved_name_is_rejected_before_writing() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     #[facet(rename = "Serializer")]
@@ -847,17 +844,16 @@ fn reserved_name_is_rejected_before_writing() {
 
     for registry in [reflect!(Root).unwrap(), reflect!(Kit).unwrap()] {
         let dir = tempfile::tempdir().unwrap();
-        let Error::Io(error) = Installer::new("example", dir.path())
+        let GenerationError::Invalid(error) = Installer::new("example", dir.path())
             .plugin(BincodePlugin)
             .generate(&registry)
             .unwrap_err()
         else {
-            panic!("expected an I/O error");
+            panic!("expected an invalid-input error");
         };
 
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(
-            error.to_string(),
+            error,
             "TypeScript: type `Serializer` collides with the `Serializer` import used by the \
              generated code; rename it with #[facet(rename = \"...\")]"
         );
@@ -884,7 +880,7 @@ fn reserved_name_is_rejected_before_writing() {
 /// checked, although an external package provides namespace `kit` (#284).
 #[test]
 fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
-    use crate::generation::{Error, bincode::BincodePlugin};
+    use crate::generation::{GenerationError, bincode::BincodePlugin};
 
     #[derive(Facet)]
     #[facet(rename = "Serializer")]
@@ -894,7 +890,7 @@ fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let Error::Io(error) = Installer::new("app.kit", dir.path())
+    let GenerationError::Invalid(error) = Installer::new("app.kit", dir.path())
         .external_packages(&[ExternalPackage {
             for_namespace: "kit".to_string(),
             location: PackageLocation::Path("../kit".to_string()),
@@ -905,11 +901,11 @@ fn root_module_is_checked_when_the_package_ends_in_an_external_namespace() {
         .generate(&reflect!(Root).unwrap())
         .unwrap_err()
     else {
-        panic!("expected an I/O error");
+        panic!("expected an invalid-input error");
     };
 
     assert_eq!(
-        error.to_string(),
+        error,
         "TypeScript: type `Serializer` collides with the `Serializer` import used by the \
          generated code; rename it with #[facet(rename = \"...\")]"
     );

@@ -38,11 +38,11 @@ use indoc::writedoc;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
         collision::{self, Fix, Origin, TypeName},
         csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
-        install,
+        install, invalid,
         module::{self, Module},
         naming::mentions,
         plugin::{EmitterPlugin, RuntimeFile},
@@ -189,7 +189,10 @@ impl Installer {
     /// would get the same property name. With the JSON plugin, it also fails
     /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the JSON runtime has no converter.
-    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
+    pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
@@ -202,7 +205,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, Error> {
+    ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_external_namespaces()?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
@@ -233,7 +236,7 @@ impl Installer {
     /// Writes the runtime files, each module of `planned` and the package
     /// manifest. This function runs no check. The caller must call
     /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
+    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         // An external serde package supplies the whole runtime, Unit.cs and
         // StructuralEquality.cs included. Otherwise both are required even
         // with no plugins: Format::Unit maps to the C# Unit struct, and a
@@ -293,7 +296,7 @@ impl Installer {
         &self,
         modules: &BTreeMap<Module, Registry>,
         generated: &[(CodeGeneratorConfig, &Registry)],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
         let root_types = install::root_types(
             generated
@@ -366,7 +369,7 @@ impl Installer {
         &self,
         modules: &BTreeMap<Module, Registry>,
         planned: &[Planned],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         self.check_mapped_type_names(modules, planned)?;
 
         let root_types = install::root_types(planned.iter().map(|p| (&p.config, p.registry)));
@@ -385,7 +388,7 @@ impl Installer {
         &self,
         modules: &BTreeMap<Module, Registry>,
         planned: &[Planned],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         if self.csharp_config.external_namespaces.is_empty() {
             return Ok(());
         }
@@ -417,19 +420,14 @@ impl Installer {
                          Rename the generated type or choose a different external CLR namespace",
                         TypeName(external),
                     );
-                    return Err(
-                        std::io::Error::new(std::io::ErrorKind::InvalidInput, message).into(),
-                    );
+                    return Err(invalid(message).into());
                 }
                 if namespaces.contains(&path) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "C#: external {} maps to `{path}`, which is a generated namespace. \
+                    return Err(invalid(format!(
+                        "C#: external {} maps to `{path}`, which is a generated namespace. \
                          Choose a different external CLR namespace",
-                            TypeName(external),
-                        ),
-                    )
+                        TypeName(external),
+                    ))
                     .into());
                 }
             }
@@ -439,7 +437,10 @@ impl Installer {
 
     /// Inventory installed runtime types, reflected types and module helpers
     /// using the config of each plan, which the module is written with.
-    fn generated_clr_types(&self, planned: &[Planned]) -> Result<BTreeMap<String, String>, Error> {
+    fn generated_clr_types(
+        &self,
+        planned: &[Planned],
+    ) -> Result<BTreeMap<String, String>, GenerationError> {
         let mut declarations = BTreeMap::new();
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             declarations.insert(
@@ -452,10 +453,9 @@ impl Installer {
                 .flat_map(|plugin| plugin.runtime_declarations())
             {
                 if !naming::plain_clr_type_name(&name) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!("C#: runtime declaration {name:?} requires a plain CLR type name"),
-                    )
+                    return Err(invalid(format!(
+                        "C#: runtime declaration {name:?} requires a plain CLR type name"
+                    ))
                     .into());
                 }
                 declarations.insert(clr_identity(&name), format!("runtime declaration `{name}`"));
@@ -475,12 +475,9 @@ impl Installer {
                 .flat_map(|plugin| plugin.module_declarations(p.plan.config()))
             {
                 if !naming::plain_type_identifier(&name) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        format!(
-                            "C#: module declaration {name:?} requires a plain CLR type identifier"
-                        ),
-                    )
+                    return Err(invalid(format!(
+                        "C#: module declaration {name:?} requires a plain CLR type identifier"
+                    ))
                     .into());
                 }
                 declarations
@@ -503,7 +500,7 @@ impl Installer {
         registry: &Registry,
         root_types: &[&QualifiedTypeName],
         namespaces: &[(&str, String, String)],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         for reference in registry_references(registry) {
             let qualified = self.csharp_config.requalify(config, &reference);
             let Namespace::Named(path) = &qualified.namespace else {
@@ -556,15 +553,13 @@ impl Installer {
     /// The generator checks the mappings again in the plan of each module.
     /// This check runs first, so its error comes before the errors of the
     /// other checks.
-    fn check_external_namespaces(&self) -> Result<(), Error> {
+    fn check_external_namespaces(&self) -> Result<(), GenerationError> {
         for namespace in self.csharp_config.external_namespaces.keys() {
             if !self.external_packages.contains_key(namespace) {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "C#: external namespace mapping for \"{namespace}\" requires an external package entry"
-                    ),
-                )
+                return Err(invalid(format!(
+                    "C#: external namespace mapping for \"{namespace}\" requires an external \
+                     package entry"
+                ))
                 .into());
             }
         }
@@ -606,7 +601,11 @@ impl Installer {
     /// that the module's generator borrows, as
     /// [`module_config`](Self::module_config) returns it. The caller must
     /// validate `plan` first.
-    fn write_module(&self, config: &CodeGeneratorConfig, plan: &ModulePlan) -> Result<(), Error> {
+    fn write_module(
+        &self,
+        config: &CodeGeneratorConfig,
+        plan: &ModulePlan,
+    ) -> Result<(), GenerationError> {
         let module_path = config.module_name().replace('.', "/");
         let module_dir = self.install_dir.join(module_path);
         std::fs::create_dir_all(&module_dir)?;
@@ -752,7 +751,7 @@ impl Installer {
         manifest
     }
 
-    fn install_core_runtime(&self) -> std::result::Result<(), Error> {
+    fn install_core_runtime(&self) -> std::result::Result<(), GenerationError> {
         self.install_runtime_file(
             "Facet/Runtime/Serde/Unit.cs",
             include_str!("../../../../runtime/csharp/core/Unit.cs"),
@@ -768,7 +767,7 @@ impl Installer {
         &self,
         relative_path: &str,
         content: &str,
-    ) -> std::result::Result<(), Error> {
+    ) -> std::result::Result<(), GenerationError> {
         let full_path = self.install_dir.join(relative_path);
         if let Some(parent) = full_path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -796,7 +795,7 @@ impl SourceInstaller for Installer {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::result::Result<(), Error> {
+    ) -> std::result::Result<(), GenerationError> {
         if self.is_external(config) {
             return Ok(());
         }
@@ -808,7 +807,7 @@ impl SourceInstaller for Installer {
     }
 
     /// Write the `.csproj` manifest to the output directory.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
 
         let manifest_path = self.install_dir.join(format!("{package_name}.csproj"));

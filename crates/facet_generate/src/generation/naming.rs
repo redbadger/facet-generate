@@ -15,6 +15,7 @@ use std::{borrow::Cow, collections::BTreeMap, fmt, io};
 use super::shape::Shape;
 use crate::{
     Registry,
+    generation::invalid,
     reflection::format::{
         ContainerFormat, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
     },
@@ -636,10 +637,6 @@ pub(crate) fn sanitize_identifier(name: &str) -> Cow<'_, str> {
             .map(|c| if is_identifier_char(c) { c } else { '_' }),
     );
     Cow::Owned(out)
-}
-
-fn invalid(message: String) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
 #[cfg(test)]

@@ -9,8 +9,8 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        Error, ExternalPackage, PackageLocation, bincode::BincodePlugin, json::JsonPlugin,
-        typescript::installer::Installer,
+        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
+        json::JsonPlugin, typescript::installer::Installer,
     },
     reflect,
 };
@@ -37,11 +37,10 @@ fn rejection_with(
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    error.to_string()
+    error
 }
 
 fn generates(package: &str, registry: &Registry) {
@@ -722,18 +721,17 @@ fn identifier_rejection(registry: &Registry, plugins: Plugins) -> String {
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
 
     let mut out = Vec::new();
     let generator_error = plugins.generator_output(registry, &mut out).unwrap_err();
     assert!(out.is_empty(), "nothing is written");
     assert_eq!(generator_error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(generator_error.to_string(), error.to_string());
+    assert_eq!(generator_error.to_string(), error);
 
-    error.to_string()
+    error
 }
 
 /// Checks that the installer and the generator, each with `plugins`, accept
@@ -1241,14 +1239,10 @@ fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plug
         std::fs::read_dir(dir.path()).unwrap().next().is_none(),
         "nothing is written"
     );
-    let Error::Io(error) = error else {
-        panic!("expected an I/O error, got {error:?}");
+    let GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
     };
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(
-        error.to_string(),
-        identifier_rejection(&registry, Plugins::Bincode)
-    );
+    assert_eq!(error, identifier_rejection(&registry, Plugins::Bincode));
 }
 
 /// The Bincode plugin writes the `readChar` helper only in a module that uses

@@ -242,18 +242,60 @@ pub type DocComments = BTreeMap</* qualified name */ Vec<String>, /* comment */ 
 
 /// Errors that can occur during code generation and installation.
 #[derive(Debug, Error)]
-pub enum Error {
+#[non_exhaustive]
+pub enum GenerationError {
     /// An I/O error occurred while reading or writing files.
     #[error(transparent)]
-    Io(#[from] std::io::Error),
+    Io(std::io::Error),
 
-    /// A runtime file contained invalid UTF-8.
-    #[error("invalid UTF-8 in runtime file: {0}")]
-    Utf8(#[from] std::str::Utf8Error),
+    /// The input cannot be generated. The message says why.
+    ///
+    /// Examples are two types with the same generated name, a namespace that collides with a
+    /// name in the target language, and an installer setting that is not valid.
+    #[error("{0}")]
+    Invalid(String),
 
     /// JSON serialization failed (e.g. when writing a TypeScript `package.json`).
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+}
+
+/// An `io::Error` from a check of the input is [`GenerationError::Invalid`]. Each other
+/// `io::Error` is [`GenerationError::Io`].
+impl From<std::io::Error> for GenerationError {
+    fn from(error: std::io::Error) -> Self {
+        let message = error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<Invalid>())
+            .map(|Invalid(message)| message.clone());
+        match message {
+            Some(message) => Self::Invalid(message),
+            None => Self::Io(error),
+        }
+    }
+}
+
+/// The message of an input that cannot be generated, inside an `io::Error`.
+///
+/// The code that writes the generated source returns `io::Result`, so a check deep in it
+/// returns its error as an `io::Error`. This type marks the error, so that the conversion to
+/// [`GenerationError`] gives [`GenerationError::Invalid`].
+#[derive(Debug)]
+struct Invalid(String);
+
+impl std::fmt::Display for Invalid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Invalid {}
+
+/// The error for an input that cannot be generated: an `io::Error` of kind
+/// [`InvalidInput`](std::io::ErrorKind::InvalidInput) with `message`. It converts to
+/// [`GenerationError::Invalid`].
+pub(crate) fn invalid(message: impl Into<String>) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidInput, Invalid(message.into()))
 }
 
 /// Writes generated source code and runtime support files to disk.
@@ -277,10 +319,10 @@ pub trait SourceInstaller {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::result::Result<(), Error>;
+    ) -> std::result::Result<(), GenerationError>;
 
     /// Install a package manifest.
-    fn install_manifest(&self, _module_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, _module_name: &str) -> std::result::Result<(), GenerationError> {
         Ok(())
     }
 }
@@ -1432,5 +1474,49 @@ mod tests {
         assert_eq!(copy.package_name, "MyPackage");
         assert_eq!(copy.platforms, config.platforms);
         assert!(format!("{copy:?}").starts_with("Config { package_name: \"MyPackage\""));
+    }
+
+    #[test]
+    fn an_invalid_input_error_converts_to_invalid() {
+        let error = invalid("two types are `Thing`");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), "two types are `Thing`");
+
+        let error = GenerationError::from(error);
+        let GenerationError::Invalid(message) = &error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        assert_eq!(message, "two types are `Thing`");
+        assert_eq!(error.to_string(), "two types are `Thing`");
+    }
+
+    #[test]
+    fn another_io_error_stays_io() {
+        for error in [
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "not marked"),
+            std::io::Error::other("write failed"),
+            std::io::Error::from(std::io::ErrorKind::NotFound),
+        ] {
+            let kind = error.kind();
+            let error = GenerationError::from(error);
+            let GenerationError::Io(error) = error else {
+                panic!("expected an I/O error, got {error:?}");
+            };
+            assert_eq!(error.kind(), kind);
+        }
+    }
+
+    #[test]
+    fn the_question_mark_operator_converts_an_invalid_input_error() {
+        fn check() -> std::io::Result<()> {
+            Err(invalid("bad input"))
+        }
+        fn generate() -> Result<(), GenerationError> {
+            check()?;
+            Ok(())
+        }
+        assert!(
+            matches!(generate(), Err(GenerationError::Invalid(message)) if message == "bad input")
+        );
     }
 }

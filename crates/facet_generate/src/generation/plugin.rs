@@ -1039,14 +1039,11 @@ pub(crate) fn referenced_types<L>(
     for plugin in plugins {
         for name in plugin.referenced_types(config) {
             if !config.registry_type_names().contains(&name) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!(
-                        "plugin {plugin:?} declares that module `{module}` references \
-                         `{name}`, which is not a type in the registry",
-                        module = config.module_name(),
-                    ),
-                ));
+                return Err(crate::generation::invalid(format!(
+                    "plugin {plugin:?} declares that module `{module}` references \
+                     `{name}`, which is not a type in the registry",
+                    module = config.module_name(),
+                )));
             }
             names.push(name);
         }

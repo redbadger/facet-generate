@@ -39,11 +39,11 @@ use serde_json::{Value, json};
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Origin, TypeName},
-        install,
+        install, invalid,
         json::JsonPlugin,
         module::{self, Module},
         plugin::EmitterPlugin,
@@ -193,7 +193,10 @@ impl Installer {
     /// of the generated code. It also fails before writing anything when the
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
-    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
+    pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
@@ -206,7 +209,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, Error> {
+    ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_typescript_version()?;
         self.check_files(modules)?;
 
@@ -243,7 +246,7 @@ impl Installer {
     /// Writes the runtime files, each module of `planned` and the package
     /// manifest. This function runs no check. The caller must call
     /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
+    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -267,12 +270,12 @@ impl Installer {
 
     /// Fails when the [`typescript_version`](Self::typescript_version) is
     /// empty or has only whitespace.
-    fn check_typescript_version(&self) -> Result<(), Error> {
+    fn check_typescript_version(&self) -> Result<(), GenerationError> {
         if self.typescript_version.trim().is_empty() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(invalid(
                 "TypeScript: the version of the `typescript` dev dependency is empty or has \
-                 only whitespace. Give `typescript_version` an npm version range, for example \"^5.8.3\"",
+                 only whitespace. Give `typescript_version` an npm version range, for example \
+                 \"^5.8.3\"",
             )
             .into());
         }
@@ -301,7 +304,7 @@ impl Installer {
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_files(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_files(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         collision::check_files(
@@ -344,7 +347,7 @@ impl Installer {
     ///
     /// [`prepare`](Self::prepare) runs this check after it plans every
     /// module. [`check_files`](Self::check_files) runs before this check.
-    fn check_namespaces(&self, planned: &Planned) -> Result<(), Error> {
+    fn check_namespaces(&self, planned: &Planned) -> Result<(), GenerationError> {
         let Planned {
             split: config,
             registry,
@@ -417,7 +420,10 @@ impl Installer {
 
     /// Fails when a module is written to `serde.ts` beside the runtime (see
     /// [`check_files`](Self::check_files)).
-    fn check_serde_file(&self, modules: &BTreeMap<Module, Registry>) -> Result<(), Error> {
+    fn check_serde_file(
+        &self,
+        modules: &BTreeMap<Module, Registry>,
+    ) -> Result<(), GenerationError> {
         // `./serde` resolves to `serde.ts` before `serde/index.ts`; the JSON
         // plugin's `./serde/json` is found either way.
         let installs_serde = !self.external_packages.contains_key(SERDE_NAMESPACE)
@@ -472,7 +478,7 @@ impl Installer {
         module_name: &str,
         config: &CodeGeneratorConfig,
         plan: &ModulePlan,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         create_dir_all(&self.install_dir)?;
         let file_name = self.install_dir.join(format!("{module_name}.ts"));
         let mut file = File::create(file_name)?;
@@ -495,7 +501,7 @@ impl Installer {
     /// Returns an error if any file I/O fails.
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
-    pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
+    pub fn install_serde_runtime(&mut self) -> Result<(), GenerationError> {
         install::write_runtime_files(
             &self.install_dir,
             EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
@@ -516,7 +522,7 @@ impl Installer {
     /// Returns an error if any file I/O fails.
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
-    pub fn install_bincode_runtime(&self) -> Result<(), Error> {
+    pub fn install_bincode_runtime(&self) -> Result<(), GenerationError> {
         install::write_runtime_files(
             &self.install_dir,
             EmitterPlugin::<TypeScript>::runtime_files(&BincodePlugin)
@@ -600,7 +606,7 @@ impl SourceInstaller for Installer {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         if self.is_external(config) {
             return Ok(());
         }
@@ -612,7 +618,7 @@ impl SourceInstaller for Installer {
     }
 
     /// Write `package.json` to the output directory.
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
         let manifest = serde_json::to_string_pretty(&manifest)?;
 

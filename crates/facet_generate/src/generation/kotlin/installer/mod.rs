@@ -34,12 +34,12 @@ use indoc::{formatdoc, indoc};
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Error, ExternalPackage, ExternalPackages, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE, SourceInstaller,
         bincode::BincodePlugin,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
-        install,
+        install, invalid,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan, string_literal},
         module::{self, Module},
         plugin::EmitterPlugin,
@@ -190,7 +190,10 @@ impl Installer {
     /// of an enum or two fields of a struct would get the same identifier. It
     /// also fails before writing anything when the [`version`](Self::version)
     /// is empty or has only whitespace.
-    pub fn generate(self, registry: &Registry) -> Result<(), Error> {
+    ///
+    /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
+    /// operation is [`GenerationError::Io`].
+    pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
@@ -203,7 +206,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, Error> {
+    ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_version()?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
@@ -228,7 +231,7 @@ impl Installer {
     /// Writes the runtime files, each module of `planned` and the package
     /// manifest. This function runs no check. The caller must call
     /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), Error> {
+    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -252,10 +255,9 @@ impl Installer {
 
     /// Fails when the [`version`](Self::version) is empty or has only
     /// whitespace.
-    fn check_version(&self) -> Result<(), Error> {
+    fn check_version(&self) -> Result<(), GenerationError> {
         if self.version.trim().is_empty() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(invalid(
                 "Kotlin: the version of the package is empty or has only whitespace. Give \
                  `version` a version, for example \"1.0.0\"",
             )
@@ -296,7 +298,7 @@ impl Installer {
     fn check_namespaces(
         &self,
         generated: &[(CodeGeneratorConfig, &Registry)],
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
         let root_types = install::root_types(
@@ -350,7 +352,7 @@ impl Installer {
     fn check_qualified_references(
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> Result<(), Error> {
+    ) -> Result<(), GenerationError> {
         for reference in registry_references(registry) {
             let qualified = KotlinCodeGenerator::requalify(config, &reference);
             let Namespace::Named(package) = &qualified.namespace else {
@@ -409,7 +411,11 @@ impl Installer {
     /// that the module's generator borrows, as
     /// [`module_config`](Self::module_config) returns it. The caller must
     /// validate `plan` first.
-    fn write_module(&self, config: &CodeGeneratorConfig, plan: &ModulePlan) -> Result<(), Error> {
+    fn write_module(
+        &self,
+        config: &CodeGeneratorConfig,
+        plan: &ModulePlan,
+    ) -> Result<(), GenerationError> {
         // Convert module name to package path (e.g., "com.example.types" -> "com/example/types")
         let package_path = config.module_name().replace('.', "/");
         let module_dir = self.install_dir.join(&package_path);
@@ -453,7 +459,7 @@ impl Installer {
     /// Returns an error if any file I/O fails.
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
-    pub fn install_serde_runtime(&mut self) -> Result<(), Error> {
+    pub fn install_serde_runtime(&mut self) -> Result<(), GenerationError> {
         install::write_runtime_files(
             &self.install_dir,
             EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
@@ -474,7 +480,7 @@ impl Installer {
     /// Returns an error if any file I/O fails.
     // Hidden: only the tests call this, and its shape differs by language.
     #[doc(hidden)]
-    pub fn install_bincode_runtime(&self) -> Result<(), Error> {
+    pub fn install_bincode_runtime(&self) -> Result<(), GenerationError> {
         install::write_runtime_files(
             &self.install_dir,
             EmitterPlugin::<Kotlin>::runtime_files(&BincodePlugin)
@@ -599,7 +605,7 @@ impl SourceInstaller for Installer {
         &mut self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::result::Result<(), Error> {
+    ) -> std::result::Result<(), GenerationError> {
         if self.is_external(config) {
             return Ok(());
         }
@@ -609,7 +615,7 @@ impl SourceInstaller for Installer {
         self.write_module(&updated_config, &plan)
     }
 
-    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), Error> {
+    fn install_manifest(&self, package_name: &str) -> std::result::Result<(), GenerationError> {
         let manifest = self.make_manifest(package_name);
 
         let manifest_path = self.install_dir.join("build.gradle.kts");
