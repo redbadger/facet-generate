@@ -5,8 +5,6 @@ use thiserror::Error;
 pub enum Error {
     #[error("problem reflecting type '{type_name}': {message}")]
     ReflectionError { type_name: String, message: String },
-    #[error("incomplete reflection detected")]
-    UnknownFormat,
     #[error(
         "unsupported generic type: {0}, the type may have already been used with different parameters"
     )]

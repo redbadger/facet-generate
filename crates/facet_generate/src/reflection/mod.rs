@@ -212,7 +212,7 @@ fn strip_transparent(mut shape: &Shape) -> Result<(&Shape, Option<Namespace>), E
 /// the same namespace.
 #[derive(Debug, Default)]
 pub struct RegistryBuilder {
-    pub registry: Registry,
+    registry: Registry,
     processed: HashMap<QualifiedTypeName, Claim>,
     /// The name of each type that the builder reached, with its home namespace and any rename.
     /// The key is the id of the type as generated (see [`generated_shape`]). See
@@ -236,25 +236,20 @@ impl RegistryBuilder {
     /// Builds the registry from the current state.
     ///
     /// # Errors
-    /// Will return an error if:
-    /// * a format in the registry is unknown ([`Error::ReflectionError`]). Reflection itself
-    ///   leaves no unknown format, so this check is for a registry that a caller changed through
-    ///   the [`registry`](Self::registry) field, or
-    /// * a type reference names no registered container
-    ///   ([`Error::DanglingTypeReference`]), which is a reflection bug.
+    /// Will return [`Error::DanglingTypeReference`] if a type reference names no registered
+    /// container. Reflection makes no such reference, so this error is a bug in
+    /// `facet_generate`.
     pub fn build(self) -> Result<Registry, Error> {
-        for (type_name, format) in &self.registry {
-            if let Err(err) = format.visit(&mut |_| Ok(())) {
-                return Err(Error::ReflectionError {
-                    type_name: type_name.clone().to_string(),
-                    message: err.to_string(),
-                });
-            }
-        }
-
         check_references(&self.registry)?;
 
         Ok(self.registry)
+    }
+
+    /// Puts `format` in the registry as `name`, with no reflection and no checks. Tests use it
+    /// to make a registry that reflection can't make.
+    #[cfg(test)]
+    pub(crate) fn insert_container(&mut self, name: QualifiedTypeName, format: ContainerFormat) {
+        self.registry.insert(name, format);
     }
 
     /// Reflect a type into the registry, as a type that ROOT reaches.
@@ -967,7 +962,7 @@ fn check_references(registry: &Registry) -> Result<(), Error> {
                 for variant in variants.values() {
                     let variant_name = &variant.name;
                     match &variant.value {
-                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                        VariantFormat::Unit => {}
                         VariantFormat::NewType(format) => check(variant_name.clone(), format)?,
                         VariantFormat::Tuple(formats) => {
                             for (index, format) in formats.iter().enumerate() {
@@ -994,7 +989,7 @@ fn check_reference(
     location: &str,
     format: &Format,
 ) -> Result<(), Error> {
-    format.visit(&mut |format| {
+    format.try_visit(&mut |format| {
         if let Format::TypeName(missing) = format
             && !registry.contains_key(missing)
         {

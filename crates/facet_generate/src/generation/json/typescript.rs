@@ -214,7 +214,6 @@ impl Codec<'_> {
                     self.write_json(content, &format!("{v}[0]"), depth + 1)
                 )
             }
-            Format::Variable(_) => panic!("unexpected variable in a JSON format"),
             _ => unreachable!("plain formats are handled above"),
         }
     }
@@ -308,7 +307,6 @@ impl Codec<'_> {
                     self.read_json(content, &j, depth + 1)
                 )
             }
-            Format::Variable(_) => panic!("unexpected variable in a JSON format"),
             _ => unreachable!("leaf formats are handled above"),
         }
     }
@@ -668,7 +666,6 @@ impl Codec<'_> {
                 }
                 Some(String::from_utf8(buf).expect("generated code is UTF-8"))
             }
-            VariantFormat::Variable(_) => panic!("unexpected variable in a variant"),
         };
 
         match (tagging, content) {
@@ -792,7 +789,6 @@ impl Codec<'_> {
                     write_return(w, "obj")
                 })
             }
-            VariantFormat::Variable(_) => panic!("unexpected variable in a variant"),
         }
     }
 }

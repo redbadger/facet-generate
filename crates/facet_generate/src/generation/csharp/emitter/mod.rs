@@ -975,13 +975,10 @@ pub(crate) fn check_json_tuple_sizes(
 pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
     for (name, container) in registry {
         let mut nested = false;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
+        container.visit(&mut |format| {
             if let Format::Option(inner) = format {
                 nested |= matches!(unwrap_single(inner), Format::Option(_));
             }
-            Ok(())
         });
         if nested {
             return Err(invalid(format!(
@@ -1069,7 +1066,6 @@ pub(crate) fn is_value_type(format: &Format, config: &CodeGeneratorConfig) -> bo
 fn csharp_type_in(format: &Format, config: &CodeGeneratorConfig, nested: &[String]) -> String {
     let render = |format: &Format| csharp_type_in(format, config, nested);
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qualified_type_name) => {
             let name = format_qualified_type_name(qualified_type_name);
             let first = name.split('.').next().unwrap_or(&name);

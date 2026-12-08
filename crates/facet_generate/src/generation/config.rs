@@ -493,91 +493,83 @@ impl CodeGeneratorConfig {
     }
 
     /// Updates a config with features present in the specified registry.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the registry is not properly formatted.
     pub fn update_from(&mut self, registry: &Registry) {
         let module_name = self.module_name().to_owned();
         for format in registry.values() {
-            format
-                .visit(&mut |f| {
-                    match f {
-                        Format::I128 | Format::U128 => {
-                            self.features.insert(Feature::BigInt);
-                        }
-                        Format::Bytes => {
-                            self.features.insert(Feature::Bytes);
-                        }
-                        Format::Char => {
-                            self.features.insert(Feature::Char);
-                        }
-                        Format::Uuid => {
-                            self.features.insert(Feature::Uuid);
-                        }
-                        Format::Seq(..) => {
-                            self.features.insert(Feature::ListOfT);
-                        }
-                        Format::Option(..) => {
-                            self.features.insert(Feature::OptionOfT);
-                        }
-                        Format::Set(..) => {
-                            self.features.insert(Feature::SetOfT);
-                        }
-                        Format::Map { .. } => {
-                            self.features.insert(Feature::MapOfT);
-                        }
-                        Format::TupleArray { .. } => {
-                            self.features.insert(Feature::TupleArray);
-                        }
-                        Format::Tuple(formats) if formats.len() > 3 => {
-                            self.features.insert(Feature::Tuple(formats.len()));
-                        }
-                        _ => (),
+            format.visit(&mut |f| {
+                match f {
+                    Format::I128 | Format::U128 => {
+                        self.features.insert(Feature::BigInt);
                     }
-
-                    // Track external namespaces actually referenced in format types.
-                    if let Format::TypeName(qualified_name) = f
-                        && let Namespace::Named(ns) = &qualified_name.namespace
-                        && ns != &module_name
-                    {
-                        self.referenced_namespaces.insert(ns.clone());
+                    Format::Bytes => {
+                        self.features.insert(Feature::Bytes);
                     }
-
-                    // Also record the leaf format type key (used by TypeScript for type aliases).
-                    let format_key = match f {
-                        Format::Unit => "unit",
-                        Format::Bool => "bool",
-                        Format::I8 => "int8",
-                        Format::I16 => "int16",
-                        Format::I32 => "int32",
-                        Format::I64 => "int64",
-                        Format::I128 => "int128",
-                        Format::U8 => "uint8",
-                        Format::U16 => "uint16",
-                        Format::U32 => "uint32",
-                        Format::U64 => "uint64",
-                        Format::U128 => "uint128",
-                        Format::F32 => "float32",
-                        Format::F64 => "float64",
-                        Format::Char => "char",
-                        Format::Str => "str",
-                        Format::Bytes => "bytes",
-                        Format::Uuid => "uuid",
-                        Format::Option(_) => "option",
-                        Format::Seq(_) | Format::Set(_) => "seq",
-                        Format::Map { .. } => "map",
-                        Format::Tuple(_) => "tuple",
-                        Format::TupleArray { .. } => "list_tuple",
-                        Format::TypeName(_) | Format::Variable(_) => "",
-                    };
-                    if !format_key.is_empty() {
-                        self.used_format_types.insert(format_key.to_string());
+                    Format::Char => {
+                        self.features.insert(Feature::Char);
                     }
+                    Format::Uuid => {
+                        self.features.insert(Feature::Uuid);
+                    }
+                    Format::Seq(..) => {
+                        self.features.insert(Feature::ListOfT);
+                    }
+                    Format::Option(..) => {
+                        self.features.insert(Feature::OptionOfT);
+                    }
+                    Format::Set(..) => {
+                        self.features.insert(Feature::SetOfT);
+                    }
+                    Format::Map { .. } => {
+                        self.features.insert(Feature::MapOfT);
+                    }
+                    Format::TupleArray { .. } => {
+                        self.features.insert(Feature::TupleArray);
+                    }
+                    Format::Tuple(formats) if formats.len() > 3 => {
+                        self.features.insert(Feature::Tuple(formats.len()));
+                    }
+                    _ => (),
+                }
 
-                    Ok(())
-                })
-                .expect("failed to parse registry");
+                // Track external namespaces actually referenced in format types.
+                if let Format::TypeName(qualified_name) = f
+                    && let Namespace::Named(ns) = &qualified_name.namespace
+                    && ns != &module_name
+                {
+                    self.referenced_namespaces.insert(ns.clone());
+                }
+
+                // Also record the leaf format type key (used by TypeScript for type aliases).
+                let format_key = match f {
+                    Format::Unit => "unit",
+                    Format::Bool => "bool",
+                    Format::I8 => "int8",
+                    Format::I16 => "int16",
+                    Format::I32 => "int32",
+                    Format::I64 => "int64",
+                    Format::I128 => "int128",
+                    Format::U8 => "uint8",
+                    Format::U16 => "uint16",
+                    Format::U32 => "uint32",
+                    Format::U64 => "uint64",
+                    Format::U128 => "uint128",
+                    Format::F32 => "float32",
+                    Format::F64 => "float64",
+                    Format::Char => "char",
+                    Format::Str => "str",
+                    Format::Bytes => "bytes",
+                    Format::Uuid => "uuid",
+                    Format::Option(_) => "option",
+                    Format::Seq(_) | Format::Set(_) => "seq",
+                    Format::Map { .. } => "map",
+                    Format::Tuple(_) => "tuple",
+                    Format::TupleArray { .. } => "list_tuple",
+                    Format::TypeName(_) => "",
+                };
+                if !format_key.is_empty() {
+                    self.used_format_types.insert(format_key.to_string());
+                }
+            });
         }
 
         for (name, format) in registry {
@@ -842,11 +834,10 @@ impl CodeGeneratorConfig {
 pub(crate) fn registry_references(registry: &Registry) -> BTreeSet<QualifiedTypeName> {
     let mut names = BTreeSet::new();
     for format in registry.values() {
-        let _ = format.visit(&mut |format| {
+        format.visit(&mut |format| {
             if let Format::TypeName(name) = format {
                 names.insert(name.clone());
             }
-            Ok(())
         });
     }
     names

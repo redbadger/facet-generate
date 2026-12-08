@@ -24,18 +24,13 @@
 #[cfg(test)]
 mod tests;
 
-use crate::{Result, error::Error};
+use crate::Result;
 use facet::{Field, Shape, Variant};
 use serde::{
     Deserialize, Serialize, de, ser,
     ser::{SerializeMap, SerializeStruct},
 };
-use std::{
-    cell::{Ref, RefCell, RefMut},
-    collections::BTreeMap,
-    fmt,
-    rc::Rc,
-};
+use std::{collections::BTreeMap, fmt};
 
 /// Controls how types are grouped in generated code.
 ///
@@ -209,16 +204,6 @@ impl From<&Variant> for Doc {
 #[serde(rename_all = "UPPERCASE")]
 #[non_exhaustive]
 pub enum Format {
-    /// A placeholder for a format not yet known at construction time. The `Default` value for
-    /// `Format` is a placeholder. Fields start as variables and are filled in as the
-    /// [`RegistryBuilder`](super::RegistryBuilder) processes each type, resolving to a concrete
-    /// format (e.g. `U32`, `Str`, `TypeName(...)`). Not involved in code generation — all
-    /// variables must be resolved before
-    /// [`RegistryBuilder::build`](super::RegistryBuilder::build) completes.
-    ///
-    /// Version 0.23 removes this variant.
-    Variable(#[serde(with = "not_implemented")] Variable<Self>),
-
     /// A reference to a named container type in the [`Registry`](crate::Registry).
     TypeName(QualifiedTypeName),
 
@@ -356,19 +341,6 @@ where
     }
 }
 
-#[derive(Debug, Clone, Default, Eq, PartialEq)]
-/// A mutable cell that starts as `None` and is filled in during registry construction.
-///
-///
-/// Used inside [`Format::Variable`] and [`VariantFormat::Variable`] to hold formats
-/// that aren't known yet when the node is first created. The interior mutability
-/// (`Rc<RefCell<...>>`) allows the value to be resolved after the node is already
-/// embedded in a parent container.
-///
-/// Version 0.23 removes this type, together with [`Format::Variable`] and
-/// [`VariantFormat::Variable`].
-pub struct Variable<T>(Rc<RefCell<Option<T>>>);
-
 #[derive(Serialize, Deserialize, Debug, Clone, Eq, PartialEq)]
 #[serde(rename_all = "UPPERCASE")]
 /// A single variant within a [`ContainerFormat::Enum`] — describes what data the variant carries.
@@ -376,11 +348,6 @@ pub struct Variable<T>(Rc<RefCell<Option<T>>>);
 /// For example, given `enum Msg { Ping, Text(String), Move { x: f32, y: f32 } }`,
 /// `Ping` is `Unit`, `Text` is `NewType(Str)`, and `Move` is `Struct([x: F32, y: F32])`.
 pub enum VariantFormat {
-    /// A placeholder for a variant format not yet known at construction time.
-    /// See [`Format::Variable`] for details.
-    ///
-    /// Version 0.23 removes this variant.
-    Variable(#[serde(with = "not_implemented")] Variable<Self>),
     /// A variant without parameters, e.g. `A` in `enum X { A }`
     Unit,
     /// A variant with a single unnamed parameter, e.g. `A` in `enum X { A(u16) }`
@@ -391,130 +358,67 @@ pub enum VariantFormat {
     Struct(Vec<Named<Format>>),
 }
 
-/// Recursive traversal and resolution of format AST nodes. Provides immutable and mutable
-/// visiting, variable resolution, and normalization (e.g. collapsing uniform tuples into
-/// `TupleArray`).
+/// Recursive traversal of format AST nodes, immutable and mutable.
 ///
-/// Implemented by all AST node types: [`Format`], [`ContainerFormat`], [`VariantFormat`],
-/// [`Named<T>`], and [`Variable<T>`].
+/// Implemented by all AST node types: [`Format`], [`ContainerFormat`], [`VariantFormat`]
+/// and [`Named<T>`].
 pub trait FormatHolder {
-    /// Visit all the formats in `self` in a depth-first way.
-    /// Variables are not supported and will cause an error.
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()>;
+    /// Visit all the formats in `self` in a depth-first way. A nested format comes before the
+    /// format that holds it.
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format));
 
-    /// Mutably visit all the formats in `self` in a depth-first way.
-    /// * Replace variables (if any) with their known values then apply the
-    ///   visiting function `f`.
-    /// * Return an error if any variable has still an unknown value (thus cannot be removed).
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()>;
+    /// Mutably visit all the formats in `self` in a depth-first way. A nested format comes
+    /// before the format that holds it.
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format));
 
-    /// Finalize the formats within `self` by removing variables and making sure
-    /// that all eligible tuples are compressed into a `TupleArray`. Return an error
-    /// if any variable has an unknown value.
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing in the crate calls this method. Version 0.23 removes it"
-    )]
-    fn normalize(&mut self) -> Result<()> {
-        self.visit_mut(&mut |format: &mut Format| {
-            let normalized = match format {
-                Format::Tuple(formats) => {
-                    let size = formats.len();
-                    if size <= 1 {
-                        return Ok(());
-                    }
-                    let format0 = &formats[0];
-                    for format in formats.iter().skip(1) {
-                        if format != format0 {
-                            return Ok(());
-                        }
-                    }
-                    Format::TupleArray {
-                        content: Box::new(std::mem::take(&mut formats[0])),
-                        size,
-                    }
-                }
-                _ => {
-                    return Ok(());
-                }
-            };
-            *format = normalized;
-            Ok(())
-        })
+    /// Visit all the formats in `self` as [`visit`](Self::visit) does, with a visitor that can
+    /// fail. After the first error, `try_visit` calls `f` no more and returns that error.
+    fn try_visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+        let mut result = Ok(());
+        self.visit(&mut |format| {
+            if result.is_ok() {
+                result = f(format);
+            }
+        });
+        result
     }
-
-    /// Attempt to remove known variables within `self`. Silently abort
-    /// if some variables have unknown values.
-    #[deprecated(
-        since = "0.22.7",
-        note = "nothing in the crate calls this method. Version 0.23 removes it"
-    )]
-    fn reduce(&mut self) {
-        self.visit_mut(&mut |_| Ok(())).unwrap_or(());
-    }
-
-    /// Whether this format is a variable with no known value yet.
-    #[deprecated(
-        since = "0.22.7",
-        note = "version 0.23 removes the `Variable` variants, and this method with them"
-    )]
-    fn is_unknown(&self) -> bool;
 }
 
 impl FormatHolder for VariantFormat {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
-            Self::Variable(variable) => variable.visit(f)?,
             Self::Unit => (),
-            Self::NewType(format) => format.visit(f)?,
+            Self::NewType(format) => format.visit(f),
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Struct(named_formats) => {
                 for format in named_formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
         }
-        Ok(())
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
-            Self::Variable(variable) => {
-                variable.visit_mut(f)?;
-                // At this point, `variable` is known and points to variable-free content.
-                // Remove the variable.
-                *self = std::mem::take(variable)
-                    .into_inner()
-                    .expect("variable is known");
-            }
             Self::Unit => (),
             Self::NewType(format) => {
-                format.visit_mut(f)?;
+                format.visit_mut(f);
             }
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Struct(named_formats) => {
                 for format in named_formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
         }
-        Ok(())
-    }
-
-    #[allow(deprecated)]
-    fn is_unknown(&self) -> bool {
-        if let Self::Variable(v) = self {
-            return v.is_unknown();
-        }
-        false
     }
 }
 
@@ -522,141 +426,64 @@ impl<T> FormatHolder for Named<T>
 where
     T: FormatHolder + fmt::Debug,
 {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
-        self.value.visit(f)
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
+        self.value.visit(f);
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
-        self.value.visit_mut(f)
-    }
-
-    fn is_unknown(&self) -> bool {
-        false
-    }
-}
-
-impl<T> Variable<T> {
-    pub(crate) fn new(content: Option<T>) -> Self {
-        Self(Rc::new(RefCell::new(content)))
-    }
-
-    #[must_use]
-    pub fn borrow(&self) -> Ref<'_, Option<T>> {
-        self.0.as_ref().borrow()
-    }
-
-    #[must_use]
-    pub fn borrow_mut(&self) -> RefMut<'_, Option<T>> {
-        self.0.as_ref().borrow_mut()
-    }
-}
-
-impl<T> Variable<T>
-where
-    T: Clone,
-{
-    fn into_inner(self) -> Option<T> {
-        match Rc::try_unwrap(self.0) {
-            Ok(cell) => cell.into_inner(),
-            Err(rc) => rc.borrow().clone(),
-        }
-    }
-}
-
-mod not_implemented {
-    pub fn serialize<T, S>(_: &T, _serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::ser::Serializer,
-    {
-        use serde::ser::Error;
-        Err(S::Error::custom("Cannot serialize variables"))
-    }
-
-    pub fn deserialize<'de, T, D>(_deserializer: D) -> Result<T, D::Error>
-    where
-        D: serde::de::Deserializer<'de>,
-    {
-        use serde::de::Error;
-        Err(D::Error::custom("Cannot deserialize variables"))
-    }
-}
-
-impl<T> FormatHolder for Variable<T>
-where
-    T: FormatHolder + fmt::Debug + Clone,
-{
-    fn visit<'a>(&'a self, _f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
-        Err(Error::UnknownFormat)
-    }
-
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
-        (*self.borrow_mut())
-            .as_mut()
-            .map_or(Err(Error::UnknownFormat), |value| value.visit_mut(f))
-    }
-
-    #[allow(deprecated)]
-    fn is_unknown(&self) -> bool {
-        self.borrow().as_ref().is_none_or(FormatHolder::is_unknown)
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
+        self.value.visit_mut(f);
     }
 }
 
 impl FormatHolder for ContainerFormat {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
             Self::UnitStruct(_doc) => (),
-            Self::NewTypeStruct(format, _doc) => format.visit(f)?,
+            Self::NewTypeStruct(format, _doc) => format.visit(f),
             Self::TupleStruct(formats, _doc) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Struct(named_formats, _doc) => {
                 for format in named_formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
             Self::Enum(variants, _tagging, _doc) => {
                 for variant in variants {
-                    variant.1.visit(f)?;
+                    variant.1.visit(f);
                 }
             }
         }
-        Ok(())
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
             Self::UnitStruct(_doc) => (),
-            Self::NewTypeStruct(format, _doc) => format.visit_mut(f)?,
+            Self::NewTypeStruct(format, _doc) => format.visit_mut(f),
             Self::TupleStruct(formats, _doc) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Struct(named_formats, _doc) => {
                 for format in named_formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
             Self::Enum(variants, _tagging, _doc) => {
                 for variant in variants {
-                    variant.1.visit_mut(f)?;
+                    variant.1.visit_mut(f);
                 }
             }
         }
-        Ok(())
-    }
-
-    fn is_unknown(&self) -> bool {
-        false
     }
 }
 
 impl FormatHolder for Format {
-    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format) -> Result<()>) -> Result<()> {
+    fn visit<'a>(&'a self, f: &mut dyn FnMut(&'a Format)) {
         match self {
-            Self::Variable(variable) => variable.visit(f)?,
             Self::TypeName(_)
             | Self::Unit
             | Self::Bool
@@ -683,33 +510,25 @@ impl FormatHolder for Format {
             | Self::TupleArray {
                 content: format, ..
             } => {
-                format.visit(f)?;
+                format.visit(f);
             }
 
             Self::Map { key, value } => {
-                key.visit(f)?;
-                value.visit(f)?;
+                key.visit(f);
+                value.visit(f);
             }
 
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit(f)?;
+                    format.visit(f);
                 }
             }
         }
-        f(self)
+        f(self);
     }
 
-    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format) -> Result<()>) -> Result<()> {
+    fn visit_mut(&mut self, f: &mut dyn FnMut(&mut Format)) {
         match self {
-            Self::Variable(variable) => {
-                variable.visit_mut(f)?;
-                // At this point, `variable` is known and points to variable-free content.
-                // Remove the variable.
-                *self = std::mem::take(variable)
-                    .into_inner()
-                    .expect("variable is known");
-            }
             Self::TypeName(_)
             | Self::Unit
             | Self::Bool
@@ -736,43 +555,25 @@ impl FormatHolder for Format {
             | Self::TupleArray {
                 content: format, ..
             } => {
-                format.visit_mut(f)?;
+                format.visit_mut(f);
             }
 
             Self::Map { key, value } => {
-                key.visit_mut(f)?;
-                value.visit_mut(f)?;
+                key.visit_mut(f);
+                value.visit_mut(f);
             }
 
             Self::Tuple(formats) => {
                 for format in formats {
-                    format.visit_mut(f)?;
+                    format.visit_mut(f);
                 }
             }
         }
-        f(self)
-    }
-
-    #[allow(deprecated)]
-    fn is_unknown(&self) -> bool {
-        if let Self::Variable(v) = self {
-            return v.is_unknown();
-        }
-        false
+        f(self);
     }
 }
 
 impl Format {
-    /// Return a format made of a fresh variable with no known value.
-    #[must_use]
-    #[deprecated(
-        since = "0.22.7",
-        note = "version 0.23 removes the `Variable` variant that this function makes"
-    )]
-    pub fn unknown() -> Self {
-        Self::Variable(Variable::new(None))
-    }
-
     /// Whether this format is a native/primitive type (not a container or
     /// reference).
     #[cfg(feature = "kotlin")]
@@ -807,30 +608,6 @@ impl Format {
     #[must_use]
     pub(crate) const fn is_leaf(&self) -> bool {
         self.is_native() || matches!(self, Self::TypeName(..))
-    }
-}
-
-impl VariantFormat {
-    /// Return a format made of a fresh variable with no known value.
-    #[must_use]
-    #[deprecated(
-        since = "0.22.7",
-        note = "version 0.23 removes the `Variable` variant that this function makes"
-    )]
-    pub fn unknown() -> Self {
-        Self::Variable(Variable::new(None))
-    }
-}
-
-impl Default for Format {
-    fn default() -> Self {
-        Self::Variable(Variable::new(None))
-    }
-}
-
-impl Default for VariantFormat {
-    fn default() -> Self {
-        Self::Variable(Variable::new(None))
     }
 }
 

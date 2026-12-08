@@ -246,7 +246,6 @@ fn json_key(name: &str) -> String {
 /// native.
 fn is_native(format: &Format) -> bool {
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::Unit | Format::Char | Format::Uuid | Format::Tuple(_) => false,
         Format::Option(inner)
         | Format::Seq(inner)
@@ -1061,7 +1060,6 @@ fn payloads(count: usize) -> Vec<String> {
 fn case_pattern(variant: &Named<VariantFormat>) -> String {
     let name = case_name(&variant.name);
     let formats: Vec<&Format> = match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => vec![],
         VariantFormat::NewType(format) => vec![format.as_ref()],
         VariantFormat::Tuple(formats) => formats.iter().collect(),
@@ -1094,7 +1092,6 @@ fn write_construct(
 ) -> io::Result<()> {
     let name = case_name(&variant.name);
     let (formats, labels): (Vec<&Format>, Vec<Option<String>>) = match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => return writeln!(w, "self = .{name}"),
         VariantFormat::NewType(format) => (vec![format.as_ref()], vec![None]),
         VariantFormat::Tuple(formats) => (formats.iter().collect(), vec![None; formats.len()]),
@@ -1277,7 +1274,6 @@ fn write_payload_decode(
     names: &Names,
 ) -> io::Result<()> {
     match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
         VariantFormat::NewType(_) => write_construct(w, variant, |w, _, format| {
             write_decode(w, format, Slot::Keyed { container, key }, 0, names)
@@ -1346,7 +1342,6 @@ fn write_payload_encode(
     names: &Names,
 ) -> io::Result<()> {
     match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => Ok(()),
         VariantFormat::NewType(format) => write_encode(
             w,
@@ -1513,7 +1508,6 @@ fn write_internal_variant_decode(
     names: &Names,
 ) -> io::Result<()> {
     match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
         // The tag is not an entry of a map payload.
         VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
@@ -1565,7 +1559,6 @@ fn write_internal_variant_encode(
     names: &Names,
 ) -> io::Result<()> {
     match &variant.value {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::NewType(format) if !is_object_like(format, names) => {
             write_unsupported_internal_encode(w, name, variant, names)
         }

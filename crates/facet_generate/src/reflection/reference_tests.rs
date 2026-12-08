@@ -38,7 +38,7 @@ fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, St
             ContainerFormat::Enum(variants, _, _) => {
                 for variant in variants.values() {
                     match &variant.value {
-                        VariantFormat::Variable(_) | VariantFormat::Unit => {}
+                        VariantFormat::Unit => {}
                         VariantFormat::NewType(format) => {
                             f(container_name, variant.name.clone(), format);
                         }
@@ -65,16 +65,13 @@ fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, St
 fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, QualifiedTypeName)> {
     let mut found = vec![];
     for_each_format(registry, |container, location, format| {
-        format
-            .visit(&mut |format| {
-                if let Format::TypeName(qualified) = format
-                    && qualified.name == name
-                {
-                    found.push((container.to_string(), location.clone(), qualified.clone()));
-                }
-                Ok(())
-            })
-            .unwrap();
+        format.visit(&mut |format| {
+            if let Format::TypeName(qualified) = format
+                && qualified.name == name
+            {
+                found.push((container.to_string(), location.clone(), qualified.clone()));
+            }
+        });
     });
     found
 }
@@ -83,14 +80,11 @@ fn references_to(registry: &Registry, name: &str) -> Vec<(String, String, Qualif
 fn units_in(registry: &Registry) -> Vec<String> {
     let mut found = vec![];
     for_each_format(registry, |container, location, format| {
-        format
-            .visit(&mut |format| {
-                if *format == Format::Unit {
-                    found.push(format!("{}.{location}", container.name));
-                }
-                Ok(())
-            })
-            .unwrap();
+        format.visit(&mut |format| {
+            if *format == Format::Unit {
+                found.push(format!("{}.{location}", container.name));
+            }
+        });
     });
     found
 }
@@ -422,7 +416,7 @@ fn an_enum_in_a_tuple_struct_is_its_field() {
 #[test]
 fn a_reference_to_an_unregistered_type_is_rejected() {
     let mut builder = RegistryBuilder::new();
-    builder.registry.insert(
+    builder.insert_container(
         QualifiedTypeName::namespaced("detail".to_string(), "Neighbourhood".to_string()),
         ContainerFormat::Struct(
             vec![Named {
@@ -453,7 +447,7 @@ fn a_reference_to_an_unregistered_type_is_rejected() {
 #[test]
 fn a_dangling_reference_in_an_enum_payload_is_located_by_its_variant() {
     let mut builder = RegistryBuilder::new();
-    builder.registry.insert(
+    builder.insert_container(
         QualifiedTypeName::root("Event".to_string()),
         ContainerFormat::Enum(
             BTreeMap::from([(

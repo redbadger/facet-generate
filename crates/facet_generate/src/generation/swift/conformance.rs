@@ -92,19 +92,14 @@ pub(crate) fn check_hashable(registry: &Registry, conformance: &Conformance) -> 
     };
     for (name, container) in registry {
         let mut what = None;
-        // The visitor only fails on an unresolved variable, which a finished
-        // registry never contains.
-        let _ = container.visit(&mut |format| {
-            match format {
-                Format::Map { key, .. } if !is_hashable(key, &hashable) => {
-                    what.get_or_insert("a map whose key type");
-                }
-                Format::Set(element) if !is_hashable(element, &hashable) => {
-                    what.get_or_insert("a set whose element type");
-                }
-                _ => {}
+        container.visit(&mut |format| match format {
+            Format::Map { key, .. } if !is_hashable(key, &hashable) => {
+                what.get_or_insert("a map whose key type");
             }
-            Ok(())
+            Format::Set(element) if !is_hashable(element, &hashable) => {
+                what.get_or_insert("a set whose element type");
+            }
+            _ => {}
         });
         if let Some(what) = what {
             return Err(invalid(format!(
@@ -218,7 +213,7 @@ pub(crate) fn variants_are_equatable<'v>(
 pub(crate) fn is_hashable(format: &Format, hashable: Conforms) -> bool {
     match format {
         // Void does not conform to Hashable in Swift
-        Format::Variable(_) | Format::Unit => false,
+        Format::Unit => false,
         // [K: V] is Hashable iff K is hashable and V is hashable
         Format::Map { key, value } => is_hashable(key, hashable) && is_hashable(value, hashable),
         Format::TypeName(qtn) => hashable(qtn),
@@ -250,7 +245,6 @@ pub(crate) fn is_hashable(format: &Format, hashable: Conforms) -> bool {
 
 pub(crate) fn variant_is_hashable(format: &VariantFormat, hashable: Conforms) -> bool {
     match format {
-        VariantFormat::Variable(_) => false,
         VariantFormat::Unit => true,
         VariantFormat::NewType(fmt) => is_hashable(fmt, hashable),
         VariantFormat::Tuple(fmts) => fmts.iter().all(|f| is_hashable(f, hashable)),
@@ -263,7 +257,7 @@ pub(crate) fn variant_is_hashable(format: &VariantFormat, hashable: Conforms) ->
 pub(crate) fn is_equatable_auto(format: &Format, equatable: Conforms) -> bool {
     match format {
         Format::TypeName(qtn) => equatable(qtn),
-        Format::Variable(_) | Format::Unit => false,
+        Format::Unit => false,
         Format::Bool
         | Format::I8
         | Format::I16
@@ -306,7 +300,6 @@ pub(crate) fn can_use_eq_operator(format: &Format, equatable: Conforms) -> bool 
 
 pub(crate) fn variant_is_equatable_auto(format: &VariantFormat, equatable: Conforms) -> bool {
     match format {
-        VariantFormat::Variable(_) => false,
         VariantFormat::Unit => true,
         VariantFormat::NewType(fmt) => is_equatable_auto(fmt, equatable),
         VariantFormat::Tuple(formats) => formats.iter().all(|f| is_equatable_auto(f, equatable)),
@@ -318,7 +311,6 @@ pub(crate) fn variant_is_equatable_auto(format: &VariantFormat, equatable: Confo
 
 pub(crate) fn variant_can_use_eq_operator(format: &VariantFormat, equatable: Conforms) -> bool {
     match format {
-        VariantFormat::Variable(_) => false,
         VariantFormat::Unit => true,
         VariantFormat::NewType(fmt) => can_use_eq_operator(fmt, equatable),
         VariantFormat::Tuple(formats) => formats.iter().all(|f| can_use_eq_operator(f, equatable)),

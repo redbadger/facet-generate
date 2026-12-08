@@ -402,7 +402,6 @@ impl<'a> Converter<'a> {
         let json = self.facet_json();
         let builtin = |name: &str| format!("{json}.{name}");
         match format {
-            Format::Variable(_) => unreachable!("placeholders should not get this far"),
             Format::TypeName(_) => format!("{json}.Of<{}>()", self.render(format)),
             Format::Unit => builtin("Unit"),
             Format::Bool => builtin("Bool"),
@@ -883,9 +882,6 @@ impl<'a> Converter<'a> {
         };
         indent::case(w, format_args!("{ty}.{csharp}{binding}"), |w| {
             match &variant.value {
-                VariantFormat::Variable(_) => {
-                    unreachable!("placeholders should not get this far")
-                }
                 VariantFormat::Unit => {
                     writeln!(w, "_enum.WriteVariant(writer, {wire});")?;
                 }
@@ -941,7 +937,6 @@ impl<'a> Converter<'a> {
         let label = format!("{}.{}", self.name, variant.name);
         writeln!(w, "case {wire}:")?;
         match &variant.value {
-            VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
             VariantFormat::Unit => {
                 indent::indent(w, |w| {
                     writeln!(w, "_enum.Unit(hasPayload, ref reader, {wire});")?;
@@ -1037,7 +1032,6 @@ const fn is_optional(format: &Format) -> bool {
 /// The formats a variant's payload holds, in order.
 fn variant_formats(variant: &VariantFormat) -> Vec<&Format> {
     match variant {
-        VariantFormat::Variable(_) => unreachable!("placeholders should not get this far"),
         VariantFormat::Unit => vec![],
         VariantFormat::NewType(format) => vec![format],
         VariantFormat::Tuple(formats) => formats.iter().collect(),

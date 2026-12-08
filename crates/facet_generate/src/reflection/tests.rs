@@ -2568,7 +2568,7 @@ fn test_fixed_issues() {
         optional_set: Option<HashSet<u64>>,
     }
 
-    // This should not panic - all Variable placeholders should be resolved
+    // This should not panic
     let registry = reflect!(WithSet, EnumWithSet, ComplexNested).unwrap();
 
     // Verify all types were processed
@@ -4189,7 +4189,7 @@ fn generics_unsupported_if_used_twice() {
 
     let err = reflect!(MyStruct).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @"failed to add type MyStruct: unsupported generic type: UnsupportedGenerics<u16>, the type may have already been used with different parameters");
+    insta::assert_snapshot!(err, @"unsupported generic type: UnsupportedGenerics<u16>, the type may have already been used with different parameters");
 }
 
 // ---------------------------------------------------------------------------
@@ -4223,7 +4223,7 @@ fn duplicate_struct_names_in_root_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::one::Delete` and `facet_generate::reflection::tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::one::Delete` and `facet_generate::reflection::tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -4257,7 +4257,7 @@ fn duplicate_enum_names_in_root_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::one::Delete` and `facet_generate::reflection::tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::one::Delete` and `facet_generate::reflection::tests::two::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -4289,7 +4289,7 @@ fn duplicate_struct_and_enum_name_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::two::Delete` and `facet_generate::reflection::tests::one::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Delete" in namespace "ROOT": `facet_generate::reflection::tests::two::Delete` and `facet_generate::reflection::tests::one::Delete`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -4341,7 +4341,7 @@ fn duplicate_via_rename_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::Foo` and `facet_generate::reflection::tests::Bar`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::Foo` and `facet_generate::reflection::tests::Bar`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -4365,7 +4365,7 @@ fn duplicate_via_type_tag_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::Foo` and `facet_generate::reflection::tests::Bar`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::Foo` and `facet_generate::reflection::tests::Bar`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 #[test]
@@ -4544,7 +4544,7 @@ fn generics_from_different_modules_with_same_name_error() {
 
     let err = reflect!(Parent).unwrap_err();
 
-    insta::assert_snapshot!(err.root_cause(), @r#"failed to add type Parent: two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::one::Foo<String>` and `facet_generate::reflection::tests::two::Foo<u16>`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
+    insta::assert_snapshot!(err, @r#"two types generate as "Foo" in namespace "ROOT": `facet_generate::reflection::tests::one::Foo<String>` and `facet_generate::reflection::tests::two::Foo<u16>`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#);
 }
 
 // ---------------------------------------------------------------------------

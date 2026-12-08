@@ -69,10 +69,6 @@ impl Ord for Module {
 /// *different* namespace are recorded as external definitions so generators
 /// can emit import statements, and every type in the registry is indexed in
 /// the module's config (see [`CodeGeneratorConfig::is_enum`]).
-///
-/// # Panics
-///
-/// Panics if the registry contains unresolved format placeholders.
 #[must_use]
 pub fn split(root: &str, registry: &Registry) -> BTreeMap<Module, Registry> {
     // First, group types by their target namespace
@@ -97,20 +93,17 @@ pub fn split(root: &str, registry: &Registry) -> BTreeMap<Module, Registry> {
         let mut all_external_definitions: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
         for (_, format) in &types {
-            format
-                .visit(&mut |format| {
-                    if let Format::TypeName(qualified_name) = format
-                        && let Namespace::Named(ns) = &qualified_name.namespace
-                        && ns != &namespace_key
-                    {
-                        all_external_definitions
-                            .entry(ns.clone())
-                            .or_default()
-                            .push(qualified_name.name.clone());
-                    }
-                    Ok(())
-                })
-                .expect("should not have any remaining placeholders");
+            format.visit(&mut |format| {
+                if let Format::TypeName(qualified_name) = format
+                    && let Namespace::Named(ns) = &qualified_name.namespace
+                    && ns != &namespace_key
+                {
+                    all_external_definitions
+                        .entry(ns.clone())
+                        .or_default()
+                        .push(qualified_name.name.clone());
+                }
+            });
         }
 
         // Create the module with all collected external dependencies, and

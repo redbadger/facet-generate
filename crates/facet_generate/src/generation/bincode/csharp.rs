@@ -740,9 +740,7 @@ fn deserializer_variant_body(
     variant: &Named<VariantFormat>,
     scope: &Scope<'_>,
 ) -> io::Result<()> {
-    let Some(shape) = Shape::of_variant(&variant.value) else {
-        unreachable!("placeholders should not get this far")
-    };
+    let shape = Shape::of_variant(&variant.value);
     // Each member is read into a local with the lower camel case name of the
     // member, and the locals are passed to the record in order.
     let locals: Vec<(String, &Format)> = shape
@@ -794,7 +792,6 @@ fn write_serialize_expr(
     }
     let helpers = scope.facet_helpers();
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
             let helper = scope.type_target(qtn, "Bincode");
             write!(w, "{helper}.Serialize({val}, {ser})")
@@ -853,7 +850,6 @@ fn write_deserialize_expr(
     }
     let helpers = scope.facet_helpers();
     match format {
-        Format::Variable(_) => unreachable!("placeholders should not get this far"),
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
             let helper = scope.type_target(qtn, "Bincode");
             write!(w, "{helper}.Deserialize({de})")

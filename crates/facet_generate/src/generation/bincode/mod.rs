@@ -132,8 +132,7 @@ pub(crate) const fn leaf(format: &Format) -> Option<Leaf> {
         Format::Bytes => Leaf::Plain("Bytes"),
         Format::Char => Leaf::Char,
         Format::Uuid => Leaf::Uuid,
-        Format::Variable(_)
-        | Format::TypeName(_)
+        Format::TypeName(_)
         | Format::Option(_)
         | Format::Seq(_)
         | Format::Set(_)

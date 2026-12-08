@@ -305,11 +305,8 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
 /// written in their own scope, not this one.
 pub(crate) fn mentions(container: &ContainerFormat, uses: fn(&Format) -> bool) -> bool {
     let mut found = false;
-    // The visitor only fails on an unresolved variable, which a finished
-    // registry never contains; a failure would just leave `found` as is.
-    let _ = container.visit(&mut |format| {
+    container.visit(&mut |format| {
         found |= uses(format);
-        Ok(())
     });
     found
 }
@@ -367,10 +364,7 @@ fn check_variant(
         enum_name
     };
 
-    match Shape::of_variant(&variant.value) {
-        None => Ok(()),
-        Some(shape) => check_members(owner, &shape, rules),
-    }
+    check_members(owner, &Shape::of_variant(&variant.value), rules)
 }
 
 /// Checks the name of each member of `shape`, whose type is `owner`.
