@@ -38,7 +38,10 @@ mod caller {
     fn reflect_returns_the_typed_error() {
         let err: Error = reflect!(Mixed).unwrap_err();
         assert!(
-            matches!(&err, Error::UnsupportedGenericType(name) if name.contains("Generic")),
+            matches!(
+                &err,
+                Error::UnsupportedGenericType { generic_type, .. } if generic_type.contains("Generic")
+            ),
             "{err:?}"
         );
     }

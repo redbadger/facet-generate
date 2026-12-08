@@ -379,8 +379,10 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   writes the field of a newtype struct, so no generated type can agree with Rust:
   `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` ``.
 
-- A generic type used with two sets of type arguments:
-  `unsupported generic type: Page<String>, the type may have already been used with different parameters`.
+- A generic type used with two sets of type arguments
+  ([`UnsupportedGenericType`](crate::error::Error::UnsupportedGenericType)). The error names the
+  field that uses the second set:
+  `` field `next` of `Feed` uses `Page<u32>`, but the generic type is already used with different type arguments. Reflection generates one type for each generic type, so use it with one set of type arguments only ``.
 - Two Rust types that would generate the same name in one namespace:
   `` two types generate as "Key" in namespace "ROOT": `app::Key` and `app::other::Key`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]` ``.
 - One type that is reached in two namespaces
