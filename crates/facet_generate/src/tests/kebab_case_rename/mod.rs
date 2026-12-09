@@ -10,3 +10,7 @@ pub struct Things {
     #[facet(rename = "label-left")]
     pub label_left: Option<String>,
 }
+
+crate::test! {
+    Things for kotlin, swift, typescript, csharp
+}

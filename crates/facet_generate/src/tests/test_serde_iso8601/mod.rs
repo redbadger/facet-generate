@@ -6,3 +6,7 @@ use facet::Facet;
 pub struct Foo {
     pub time: DateTime<Utc>,
 }
+
+crate::test! {
+    Foo for kotlin, swift, typescript, csharp
+}

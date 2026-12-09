@@ -19,3 +19,7 @@ pub struct Person2 {
     pub last_name: String,
     pub age: u8,
 }
+
+crate::test! {
+    Person, Person2 for kotlin, swift, typescript, csharp
+}

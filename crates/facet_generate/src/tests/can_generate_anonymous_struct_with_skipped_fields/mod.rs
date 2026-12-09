@@ -11,3 +11,7 @@ pub enum SomeEnum {
         none: bool,
     },
 }
+
+crate::test! {
+    SomeEnum for kotlin, swift, typescript, csharp
+}

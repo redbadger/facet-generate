@@ -1582,3 +1582,209 @@ fn doc_comments_with_links() {
     }
     "#);
 }
+
+/// Reflects `T`, gives its variants the names in `variants` in order, and
+/// gives a tagged enum the tag `tag`. Then emits the TypeScript of each
+/// container with `plugins`.
+///
+/// facet does not unescape a `rename` value, so it cannot give a variant a
+/// name with `"` (#278). These tests set the names by hand.
+pub(super) fn emit_renamed<'a, T: Facet<'a>>(
+    variants: &[&str],
+    tag: Option<&str>,
+    plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+) -> String {
+    use crate::generation::{Container, Emitter as _, indent::IndentedWriter};
+    use std::io::Write as _;
+
+    let mut registry = crate::reflect!(T).unwrap();
+    for format in registry.values_mut() {
+        if let ContainerFormat::Enum(named, tagging, _) = format {
+            for (variant, name) in named.values_mut().zip(variants) {
+                variant.name = (*name).to_string();
+            }
+            if let (
+                Some(tag),
+                EnumTagging::Internal { tag: old } | EnumTagging::Adjacent { tag: old, .. },
+            ) = (tag, tagging)
+            {
+                *old = tag.to_string();
+            }
+        }
+    }
+
+    let mut out = Vec::new();
+    let mut cfg = CodeGeneratorConfig::new("test".to_string());
+    cfg.update_from(&registry);
+    let mut w = IndentedWriter::new(&mut out, cfg.indent());
+    let lang = TypeScript::new(&cfg, &registry).with_plugins(plugins);
+    for container in registry.iter().map(Container::from) {
+        writeln!(&mut w).unwrap();
+        container.write(&mut w, &lang).unwrap();
+    }
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn variant_name_with_quote_or_backslash_is_escaped() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Escaped {
+        Unit,
+        NewType(String),
+        Tuple(String, u8),
+        Struct { field: String },
+    }
+
+    let actual = emit_renamed::<Escaped>(
+        &[r#"Un"it"#, r"New\Type", r#"Tu"ple"#, r"Str\uct"],
+        None,
+        &[],
+    );
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Escaped =
+        | { kind: "Un\"it" }
+        | { kind: "New\\Type"; value: str }
+        | { kind: "Tu\"ple"; field0: str; field1: uint8 }
+        | { kind: "Str\\uct"; field: str };
+
+    export const escapedUnIt = (): Escaped => ({ kind: "Un\"it" });
+
+    export const escapedNewType = (value: str): Escaped => ({ kind: "New\\Type", value });
+
+    export const escapedTuPle = (field0: str, field1: uint8): Escaped => ({ kind: "Tu\"ple", field0, field1 });
+
+    export const escapedStrUct = (field: str): Escaped => ({ kind: "Str\\uct", field });
+
+    export function matchEscaped<R>(value: Escaped, cases: {
+        "Un\"it": (v: Extract<Escaped, { kind: "Un\"it" }>) => R;
+        "New\\Type": (v: Extract<Escaped, { kind: "New\\Type" }>) => R;
+        "Tu\"ple": (v: Extract<Escaped, { kind: "Tu\"ple" }>) => R;
+        "Str\\uct": (v: Extract<Escaped, { kind: "Str\\uct" }>) => R;
+    }): R {
+        return cases[value.kind as Escaped["kind"]](value as never);
+    }
+    "#);
+}
+
+#[test]
+fn variant_name_with_quote_or_backslash_is_escaped_with_a_doc() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Escaped {
+        /// A doc.
+        Quote,
+        /// A doc.
+        Backslash,
+    }
+
+    let actual = emit_renamed::<Escaped>(&[r#"Quo"te"#, r"Back\slash"], None, &[]);
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Escaped =
+        | {
+            /** A doc. */
+            kind: "Quo\"te";
+        }
+        | {
+            /** A doc. */
+            kind: "Back\\slash";
+        };
+
+    /** A doc. */
+    export const escapedQuoTe = (): Escaped => ({ kind: "Quo\"te" });
+
+    /** A doc. */
+    export const escapedBackSlash = (): Escaped => ({ kind: "Back\\slash" });
+
+    export function matchEscaped<R>(value: Escaped, cases: {
+        "Quo\"te": (v: Extract<Escaped, { kind: "Quo\"te" }>) => R;
+        "Back\\slash": (v: Extract<Escaped, { kind: "Back\\slash" }>) => R;
+    }): R {
+        return cases[value.kind as Escaped["kind"]](value as never);
+    }
+    "#);
+}
+
+#[test]
+fn variant_name_with_quote_or_backslash_is_escaped_when_adjacently_tagged() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "c")]
+    #[allow(dead_code)]
+    enum Escaped {
+        Unit,
+        NewType(String),
+        Tuple(String, u8),
+        Struct { field: String },
+    }
+
+    let actual = emit_renamed::<Escaped>(
+        &[r#"Un"it"#, r"New\Type", r#"Tu"ple"#, r"Str\uct"],
+        None,
+        &[],
+    );
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Escaped =
+        | { t: "Un\"it" }
+        | { t: "New\\Type"; c: str }
+        | { t: "Tu\"ple"; c: [str, uint8] }
+        | { t: "Str\\uct"; c: { field: str; } };
+
+    export const escapedUnIt = (): Escaped => ({ t: "Un\"it" });
+
+    export const escapedNewType = (value: str): Escaped => ({ t: "New\\Type", c: value });
+
+    export const escapedTuPle = (field0: str, field1: uint8): Escaped => ({ t: "Tu\"ple", c: [field0, field1] });
+
+    export const escapedStrUct = (field: str): Escaped => ({ t: "Str\\uct", c: { field } });
+
+    export function matchEscaped<R>(value: Escaped, cases: {
+        "Un\"it": (v: Extract<Escaped, { t: "Un\"it" }>) => R;
+        "New\\Type": (v: Extract<Escaped, { t: "New\\Type" }>) => R;
+        "Tu\"ple": (v: Extract<Escaped, { t: "Tu\"ple" }>) => R;
+        "Str\\uct": (v: Extract<Escaped, { t: "Str\\uct" }>) => R;
+    }): R {
+        return cases[value.t as Escaped["t"]](value as never);
+    }
+    "#);
+}
+
+#[test]
+fn tag_with_quote_or_backslash_is_escaped_when_internally_tagged() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[facet(tag = "type")]
+    #[allow(dead_code)]
+    enum Escaped {
+        Unit,
+        Struct { field: String },
+    }
+
+    let actual = emit_renamed::<Escaped>(&[r#"Un"it"#, r"Str\uct"], Some(r#"ty"p\e"#), &[]);
+    insta::assert_snapshot!(actual, @r#"
+
+
+    export type Escaped =
+        | { "ty\"p\\e": "Un\"it" }
+        | { "ty\"p\\e": "Str\\uct"; field: str };
+
+    export const escapedUnIt = (): Escaped => ({ "ty\"p\\e": "Un\"it" });
+
+    export const escapedStrUct = (field: str): Escaped => ({ "ty\"p\\e": "Str\\uct", field });
+
+    export function matchEscaped<R>(value: Escaped, cases: {
+        "Un\"it": (v: Extract<Escaped, { "ty\"p\\e": "Un\"it" }>) => R;
+        "Str\\uct": (v: Extract<Escaped, { "ty\"p\\e": "Str\\uct" }>) => R;
+    }): R {
+        return cases[value["ty\"p\\e"] as Escaped["ty\"p\\e"]](value as never);
+    }
+    "#);
+}

@@ -35,5 +35,5 @@ pub enum EnumWithManyVariants {
 }
 
 crate::test! {
-    AutofilledBy, EnumWithManyVariants for typescript
+    AutofilledBy, EnumWithManyVariants for kotlin, swift, typescript, csharp
 }

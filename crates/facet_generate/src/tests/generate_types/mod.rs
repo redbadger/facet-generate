@@ -19,7 +19,6 @@ pub struct Types {
     pub custom_type: CustomType,
 }
 
-// TODO: enable swift
 crate::test! {
-    Types for kotlin, typescript
+    Types for kotlin, swift, typescript, csharp
 }

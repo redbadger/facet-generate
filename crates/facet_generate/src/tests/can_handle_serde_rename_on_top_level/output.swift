@@ -1,19 +1,19 @@
-import Foundation
 
-struct OtherType: Codable {
-    init() {}
+public struct OtherType {
+    public init() {
+    }
 }
 
 /// This is a comment.
-struct PersonTwo: Codable {
-    var name: String
-    var age: UInt8
-    var extraSpecialFieldOne: Int32
-    var extraSpecialFieldTwo: [String]?
-    var nonStandardDataType: OtherType
-    var nonStandardDataTypeInArray: [OtherType]?
+public struct PersonTwo {
+    public var name: String
+    public var age: UInt8
+    public var extraSpecialFieldOne: Int32
+    public var extraSpecialFieldTwo: [String]?
+    public var nonStandardDataType: OtherType
+    public var nonStandardDataTypeInArray: [OtherType]?
 
-    init(name: String, age: UInt8, extraSpecialFieldOne: Int32, extraSpecialFieldTwo: [String]?, nonStandardDataType: OtherType, nonStandardDataTypeInArray: [OtherType]?) {
+    public init(name: String, age: UInt8, extraSpecialFieldOne: Int32, extraSpecialFieldTwo: [String]?, nonStandardDataType: OtherType, nonStandardDataTypeInArray: [OtherType]?) {
         self.name = name
         self.age = age
         self.extraSpecialFieldOne = extraSpecialFieldOne

@@ -11,7 +11,6 @@ pub struct Foo {
     pub g: u32,
 }
 
-// TODO: enable swift
 crate::test! {
-    Foo for kotlin, typescript
+    Foo for kotlin, swift, typescript, csharp
 }

@@ -19,3 +19,7 @@ pub enum MoreOptions {
     Exactly { config: String },
     Built { top: Box<Self> },
 }
+
+crate::test! {
+    Options, MoreOptions for kotlin, swift, typescript, csharp
+}

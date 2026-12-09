@@ -1,9 +1,8 @@
-import Foundation
 
-struct MyType: Codable {
-    var field: Unicode.Scalar
+public struct MyType {
+    public var field: Character
 
-    init(field: Unicode.Scalar) {
+    public init(field: Character) {
         self.field = field
     }
 }

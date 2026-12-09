@@ -1,6 +1,5 @@
-import Foundation
 
 /// This is a comment.
-enum Colors: String, Codable {
-    case green = "Green\""
+indirect public enum Colors {
+    case green
 }

@@ -9,7 +9,6 @@ pub struct MyStruct {
     d: i32,
 }
 
-// TODO: enable swift
 crate::test! {
-    MyStruct for kotlin, typescript
+    MyStruct for kotlin, swift, typescript, csharp
 }

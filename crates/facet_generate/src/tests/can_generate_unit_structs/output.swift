@@ -1,5 +1,5 @@
-import Foundation
 
-struct UnitStruct: Codable {
-    init() {}
+public struct UnitStruct {
+    public init() {
+    }
 }

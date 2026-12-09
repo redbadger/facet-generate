@@ -10,3 +10,7 @@ pub struct FooBar {
     foo: OptionalU32,
     bar: OptionalU16,
 }
+
+crate::test! {
+    FooBar for kotlin, swift, typescript, csharp
+}

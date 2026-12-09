@@ -27,5 +27,5 @@ pub enum SomeEnum {
 }
 
 crate::test! {
-    SomeResult, SomeNamedStruct, SomeEnum for typescript
+    SomeResult, SomeNamedStruct, SomeEnum for kotlin, swift, typescript, csharp
 }

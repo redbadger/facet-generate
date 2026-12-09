@@ -1,33 +1,32 @@
-import Foundation
 
-struct A: Codable {
-    var field: UInt32
+public struct A {
+    public var field: UInt32
 
-    init(field: UInt32) {
+    public init(field: UInt32) {
         self.field = field
     }
 }
 
-struct ABC: Codable {
-    var field: UInt32
+public struct AB {
+    public var field: UInt32
 
-    init(field: UInt32) {
+    public init(field: UInt32) {
         self.field = field
     }
 }
 
-struct AB: Codable {
-    var field: UInt32
+public struct ABC {
+    public var field: UInt32
 
-    init(field: UInt32) {
+    public init(field: UInt32) {
         self.field = field
     }
 }
 
-struct OutsideOfModules: Codable {
-    var field: UInt32
+public struct OutsideOfModules {
+    public var field: UInt32
 
-    init(field: UInt32) {
+    public init(field: UInt32) {
         self.field = field
     }
 }

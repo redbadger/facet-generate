@@ -9,5 +9,5 @@ pub enum Test {
 }
 
 crate::test! {
-    Test for typescript
+    Test for kotlin, swift, typescript, csharp
 }

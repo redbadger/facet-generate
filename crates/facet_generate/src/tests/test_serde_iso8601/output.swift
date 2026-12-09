@@ -1,9 +1,8 @@
-import Foundation
 
-struct Foo: Codable {
-    var time: Date
+public struct Foo {
+    public var time: String
 
-    init(time: Date) {
+    public init(time: String) {
         self.time = time
     }
 }

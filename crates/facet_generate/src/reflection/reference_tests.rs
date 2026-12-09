@@ -927,6 +927,98 @@ fn an_unsupported_field_error_message() {
     );
 }
 
+/// A `Weak` field is an error (#414), from `std::rc` and from `std::sync`, also in an `Option`
+/// or a `Vec`. serde writes a `Weak<T>` as an `Option<T>`, so it can't be generated as `T`, as a
+/// `Box<T>`, an `Rc<T>` or an `Arc<T>` is. `format_of` has no field to name, so it gives
+/// `ReflectionError`.
+#[test]
+fn a_weak_field_is_an_error() {
+    #[derive(Facet)]
+    pub struct Leaf {
+        pub id: u32,
+    }
+
+    #[derive(Facet)]
+    pub struct RcWeak {
+        pub parent: std::rc::Weak<Leaf>,
+    }
+
+    #[derive(Facet)]
+    pub struct ArcWeak {
+        pub parent: std::sync::Weak<Leaf>,
+    }
+
+    #[derive(Facet)]
+    pub struct InOption {
+        pub parent: Option<std::rc::Weak<Leaf>>,
+    }
+
+    #[derive(Facet)]
+    pub struct InSeq {
+        pub parents: Vec<std::sync::Weak<Leaf>>,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    pub enum InVariant {
+        Tuple(u8, std::rc::Weak<Leaf>),
+    }
+
+    assert_eq!(
+        unsupported_field::<RcWeak>(),
+        strings(["RcWeak", "parent", "Weak<Leaf>", "Weak<Leaf>"]),
+    );
+    assert_eq!(
+        unsupported_field::<ArcWeak>(),
+        strings(["ArcWeak", "parent", "Weak<Leaf>", "Weak<Leaf>"]),
+    );
+    assert_eq!(
+        unsupported_field::<InOption>(),
+        strings(["InOption", "parent", "Option<Weak<Leaf>>", "Weak<Leaf>"]),
+    );
+    assert_eq!(
+        unsupported_field::<InSeq>(),
+        strings(["InSeq", "parents", "Vec<Weak<Leaf>>", "Weak<Leaf>"]),
+    );
+    assert_eq!(
+        unsupported_field::<InVariant>(),
+        strings(["InVariant::Tuple", "1", "Weak<Leaf>", "Weak<Leaf>"]),
+    );
+
+    let builder = RegistryBuilder::new();
+    assert!(matches!(
+        builder.format_of::<std::rc::Weak<Leaf>>(),
+        Err(Error::ReflectionError { type_name, .. }) if type_name == "Weak<Leaf>"
+    ));
+    assert!(matches!(
+        builder.format_of::<std::sync::Weak<Leaf>>(),
+        Err(Error::ReflectionError { type_name, .. }) if type_name == "Weak<Leaf>"
+    ));
+}
+
+/// The error for a `Weak` field says what to do about it (#414).
+#[test]
+fn a_weak_field_error_message() {
+    #[derive(Facet)]
+    pub struct Leaf {
+        pub id: u32,
+    }
+
+    #[derive(Facet)]
+    pub struct Node {
+        pub parent: std::sync::Weak<Leaf>,
+    }
+
+    let err = RegistryBuilder::new().add_type::<Node>().unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "field `parent` of `Node` has type `Weak<Leaf>`, which can't be generated because \
+         `Weak<Leaf>` is not supported. Mark the field `#[facet(skip)]` to leave it out, or \
+         change its type",
+    );
+}
+
 /// A field of an unsupported type is still left out, without an error, if it is marked
 /// `#[facet(skip)]`, with or without `opaque`, in a struct and in every kind of variant. A
 /// `PhantomData` field is not unsupported: it is a unit.

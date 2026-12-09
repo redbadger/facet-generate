@@ -11,7 +11,6 @@ pub enum Colors {
     Green = 2,
 }
 
-// TODO: enable swift
 crate::test! {
-    Colors for kotlin, typescript
+    Colors for kotlin, swift, typescript, csharp
 }

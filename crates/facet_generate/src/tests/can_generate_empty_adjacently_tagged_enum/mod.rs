@@ -15,5 +15,5 @@ pub enum Test {
 }
 
 crate::test! {
-    NamedEmptyStruct, Test for typescript
+    NamedEmptyStruct, Test for kotlin, swift, typescript, csharp
 }

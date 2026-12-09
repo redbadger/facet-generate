@@ -580,13 +580,19 @@ pub(crate) fn is_identifier(s: &str) -> bool {
         && chars.all(|c| c.is_alphanumeric() || c == '_' || c == '$')
 }
 
+/// `value` as a string literal in double quotes. The literal escapes each
+/// `"`, each `\` and each control character.
+pub(crate) fn string_literal(value: &str) -> String {
+    serde_json::to_string(value).expect("a string always serializes")
+}
+
 /// The property `name` as an object-literal key or a type member: bare when
 /// it is an identifier, and quoted otherwise (`"with-dash"`).
 pub(crate) fn property_key(name: &str) -> Cow<'_, str> {
     if is_identifier(name) {
         Cow::Borrowed(name)
     } else {
-        Cow::Owned(serde_json::to_string(name).expect("a string always serializes"))
+        Cow::Owned(string_literal(name))
     }
 }
 

@@ -1,10 +1,9 @@
-import Foundation
 
 /// This is a comment.
 /// Continued lovingly here
-enum Colors: String, Codable {
-    case red = "Red"
-    case blue = "Blue"
+indirect public enum Colors {
+    case red
+    case blue
     /// Green is a cool color
-    case green = "Green"
+    case green
 }

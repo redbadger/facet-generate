@@ -1,9 +1,13 @@
-export type OptionalU32 = number | undefined | null;
+type Optional<T> = T | null;
+type uint16 = number;
+type uint32 = number;
 
-export type OptionalU16 = number | undefined | null;
-
-export interface FooBar {
-    foo: OptionalU32;
-    bar: OptionalU16;
+export class FooBar {
+    constructor (public foo: Optional<uint32>, public bar: OptionalU16) {
+    }
 }
 
+export class OptionalU16 {
+    constructor (public value: Optional<uint16>) {
+    }
+}

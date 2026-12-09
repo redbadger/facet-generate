@@ -1,4 +1,6 @@
-export interface Foo {
-    time: string;
-}
+type str = string;
 
+export class Foo {
+    constructor (public time: str) {
+    }
+}

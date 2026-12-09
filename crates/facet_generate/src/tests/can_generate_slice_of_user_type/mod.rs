@@ -9,7 +9,6 @@ pub struct Video<'a> {
 #[derive(Facet, Serialize)]
 pub struct Tag;
 
-// TODO: enable swift
 crate::test! {
-    Video for kotlin, typescript
+    Video for kotlin, swift, typescript, csharp
 }

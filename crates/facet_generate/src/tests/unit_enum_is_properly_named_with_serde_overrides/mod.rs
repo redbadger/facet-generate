@@ -13,6 +13,6 @@ pub enum Colors {
     Green = 2,
 }
 
-// crate::test! {
-//     Colors for kotlin
-// }
+crate::test! {
+    Colors for kotlin, swift, typescript, csharp
+}

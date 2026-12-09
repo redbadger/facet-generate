@@ -18,3 +18,7 @@ pub struct Person {
     #[facet(rename = "nonStandardDataTypeInArray")]
     pub non_standard_data_type_in_array: Option<Vec<OtherType>>,
 }
+
+crate::test! {
+    Person for kotlin, swift, typescript, csharp
+}

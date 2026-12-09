@@ -20,3 +20,7 @@ impl Default for EnumHasVoidType {
         Self::HasAUnit(())
     }
 }
+
+crate::test! {
+    StructHasVoidType, EnumHasVoidType for kotlin, swift, typescript, csharp
+}

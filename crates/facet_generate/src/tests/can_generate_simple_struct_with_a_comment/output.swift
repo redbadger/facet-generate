@@ -1,19 +1,19 @@
-import Foundation
 
-struct Location: Codable {
-    init() {}
+public struct Location {
+    public init() {
+    }
 }
 
 /// This is a comment.
-struct Person: Codable {
+public struct Person {
     /// This is another comment
-    var name: String
-    var age: UInt8
-    var info: String?
-    var emails: [String]
-    var location: Location
+    public var name: String
+    public var age: UInt8
+    public var info: String?
+    public var emails: [String]
+    public var location: Location
 
-    init(name: String, age: UInt8, info: String?, emails: [String], location: Location) {
+    public init(name: String, age: UInt8, info: String?, emails: [String], location: Location) {
         self.name = name
         self.age = age
         self.info = info

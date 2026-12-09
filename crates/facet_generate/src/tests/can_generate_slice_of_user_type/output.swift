@@ -1,9 +1,13 @@
-import Foundation
 
-struct Video: Codable {
-    var tags: [Tag]
+public struct Tag {
+    public init() {
+    }
+}
 
-    init(tags: [Tag]) {
+public struct Video {
+    public var tags: [Tag]
+
+    public init(tags: [Tag]) {
         self.tags = tags
     }
 }

@@ -20,3 +20,7 @@ pub enum AdvancedEnum {
         field3: Option<bool>,
     },
 }
+
+crate::test! {
+    AdvancedEnum for kotlin, swift, typescript, csharp
+}
