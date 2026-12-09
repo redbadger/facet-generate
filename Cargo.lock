@@ -290,7 +290,7 @@ dependencies = [
 
 [[package]]
 name = "facet-generate-attrs"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "facet",
 ]
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "facet_generate"
-version = "0.22.7"
+version = "0.23.0"
 dependencies = [
  "bincode",
  "bytes",

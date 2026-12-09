@@ -2,7 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.23.0] - unreleased
+## [0.23.0] - 2026-12-09
+
+This is a breaking release with three aims. First, the generated code reads and writes the same data as Rust with serde, so some input that 0.22 accepted is now an error that names the type and the field. Second, a later release can add to the public API without a breaking change, so the error types and the plugin types are `#[non_exhaustive]` and `CodeGeneratorConfig` has private fields with builder methods. Third, the items that did nothing are gone. This release needs `facet-generate-attrs` 0.19.0. `facet` stays pinned at `=0.46.5`.
 
 The [migration guide](https://docs.rs/facet_generate/latest/facet_generate/guide/migrating/index.html) describes what to change in your code when you upgrade from 0.22.7.
 
@@ -95,7 +97,7 @@ The [migration guide](https://docs.rs/facet_generate/latest/facet_generate/guide
 - **`facet_generate` no longer depends on `indent`.** A short function in the crate now indents the lines of the Swift and C# manifests. The output does not change. `heck` is now an optional dependency, and each language feature turns it on. `typescript` no longer turns on `indoc`, because TypeScript does not use it. So a build with no language feature, or with only `kotlin` or `typescript`, has no unused dependency [#313](https://github.com/redbadger/facet-generate/issues/313)
 - **The fixtures in `src/tests` that came from typeshare now run for all four languages, or are gone.** A new test fails if a fixture does not run, or if it leaves out a language and no `FAULT` comment gives the reason [#227](https://github.com/redbadger/facet-generate/issues/227)
 
-## [facet-generate-attrs 0.19.0] - unreleased
+## [facet-generate-attrs 0.19.0] - 2026-12-09
 
 This release removes the four attributes that had no effect. It is released with `facet_generate` 0.23.0. `facet` stays pinned at `=0.46.5`.
 
