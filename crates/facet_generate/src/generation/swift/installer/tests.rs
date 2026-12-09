@@ -291,7 +291,7 @@ fn manifest_with_namespaces() {
         products: [
             .library(
                 name: "MyPackage",
-                targets: ["MyPackage"]
+                targets: ["AnotherTarget", "MyPackage"]
             )
         ],
         targets: [
@@ -650,7 +650,7 @@ fn external_dependency_references_local_dependency() {
         products: [
             .library(
                 name: "App",
-                targets: ["App"]
+                targets: ["App", "LocalDependency"]
             )
         ],
         dependencies: [
@@ -1141,7 +1141,7 @@ fn a_plugin_can_scope_its_target_edge_to_one_module() {
         products: [
             .library(
                 name: "App",
-                targets: ["App"]
+                targets: ["App", "Feature"]
             )
         ],
         dependencies: [
@@ -1204,7 +1204,7 @@ fn namespace_referencing_root_depends_on_the_root_target() {
         products: [
             .library(
                 name: "Example",
-                targets: ["App"]
+                targets: ["App", "Example", "Kv"]
             )
         ],
         targets: [
@@ -1403,7 +1403,7 @@ fn a_plugin_s_reference_imports_and_depends_on_its_namespace() {
         products: [
             .library(
                 name: "Example",
-                targets: ["Example"]
+                targets: ["Example", "Kit"]
             )
         ],
         targets: [
@@ -1558,8 +1558,8 @@ struct Outer {
 }
 
 /// With every type in a named namespace the root module has no types, so the
-/// package declares no target of its own, and the library product lists the
-/// top-level namespace target instead (#158).
+/// package declares no target of its own, and the library product lists only
+/// the namespace targets (#158, #421).
 #[test]
 fn manifest_with_no_root_types() {
     let registry = reflect!(Outer).unwrap();
@@ -1579,7 +1579,7 @@ fn manifest_with_no_root_types() {
         products: [
             .library(
                 name: "Example",
-                targets: ["A"]
+                targets: ["A", "B"]
             )
         ],
         targets: [
@@ -1623,7 +1623,7 @@ fn a_plugin_s_target_dependencies_with_no_root_types() {
         products: [
             .library(
                 name: "Example",
-                targets: ["A"]
+                targets: ["A", "B"]
             )
         ],
         dependencies: [

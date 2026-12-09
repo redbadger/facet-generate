@@ -770,7 +770,7 @@ impl Installer {
     ///
     /// Builds the SPM manifest with targets (one per namespace plus any
     /// runtime targets), inter-target dependency edges, external package
-    /// dependencies, and a library product exposing the top-level targets.
+    /// dependencies, and a library product with the target of each module.
     ///
     /// The manifest has only the targets that the installer recorded.
     /// [`install_module`](Self::install_module) records the target
@@ -789,7 +789,7 @@ impl Installer {
         let all_targets = self.all_targets_with_package(package_name);
         let external_package_names = self.external_package_names();
         let library_targets_str =
-            Self::library_targets_str(package_name, &all_targets, &external_package_names);
+            self.library_targets_str(package_name, &all_targets, &external_package_names);
         let targets = self.render_targets(&all_targets, &external_package_names);
         let dependencies_section = self.dependencies_section();
         let platforms_section = self.platforms_section();
@@ -827,8 +827,8 @@ impl Installer {
     ///
     /// When the installer generated modules but not the root one (every type
     /// is in a named namespace), there is no package target: it would have no
-    /// sources, which `SwiftPM` rejects, and the library product lists the
-    /// top-level namespace targets instead.
+    /// sources, which `SwiftPM` rejects, and the library product lists only
+    /// the namespace targets.
     fn all_targets_with_package(&self, package_name: &str) -> BTreeMap<String, BTreeSet<String>> {
         let mut all_targets = self.targets.clone();
         let package_target = package_name.to_upper_camel_case();
@@ -945,11 +945,16 @@ impl Installer {
             .collect()
     }
 
-    /// The quoted, comma-joined list of targets exposed by the library
-    /// product: those that are not external packages and not a dependency
-    /// of any other target, falling back to the main package if every
-    /// target turns out to be a dependency.
+    /// The quoted, comma-joined list of targets in the library product.
+    ///
+    /// The product has each local target that comes from the registry: the
+    /// package target and the target of each module, which a consumer can
+    /// then import. It also has each target that no other target depends on.
+    /// So a runtime target, such as `Serde`, is in the product only when it
+    /// is the only target. The product never has an external package. If the
+    /// list is empty, the product has the package target.
     fn library_targets_str(
+        &self,
         package_name: &str,
         all_targets: &BTreeMap<String, BTreeSet<String>>,
         external_package_names: &BTreeSet<String>,
@@ -961,18 +966,19 @@ impl Installer {
             }
         }
 
-        let top_level_targets: Vec<String> = all_targets
+        let library_targets: Vec<String> = all_targets
             .keys()
             .filter(|name| {
-                !external_package_names.contains(*name) && !all_dependencies.contains(*name)
+                !external_package_names.contains(*name)
+                    && (self.modules.contains(*name) || !all_dependencies.contains(*name))
             })
             .cloned()
             .collect();
 
-        let library_targets = if top_level_targets.is_empty() {
+        let library_targets = if library_targets.is_empty() {
             vec![package_name.to_string()]
         } else {
-            top_level_targets
+            library_targets
         };
 
         library_targets
