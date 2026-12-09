@@ -15,6 +15,7 @@ The [API documentation](https://docs.rs/facet_generate) is on docs.rs, together 
 - [Serialization](https://docs.rs/facet_generate/latest/facet_generate/guide/serialization/index.html): what the bincode and JSON plugins generate, and how their output lines up with Rust's `bincode` and `serde_json`.
 - [Swift](https://docs.rs/facet_generate/latest/facet_generate/guide/swift/index.html), [Kotlin](https://docs.rs/facet_generate/latest/facet_generate/guide/kotlin/index.html), [C#](https://docs.rs/facet_generate/latest/facet_generate/guide/csharp/index.html) and [TypeScript](https://docs.rs/facet_generate/latest/facet_generate/guide/typescript/index.html): the installer, the package it writes, runtimes, namespaces, external packages and toolchains.
 - [Writing a plugin](https://docs.rs/facet_generate/latest/facet_generate/guide/plugins/index.html): extending the generated code through `EmitterPlugin`.
+- [Migrating from 0.22 to 0.23](https://docs.rs/facet_generate/latest/facet_generate/guide/migrating/index.html): what to change in your code when you upgrade from 0.22.7 to 0.23.0.
 - [Contributing](https://docs.rs/facet_generate/latest/facet_generate/guide/contributing/index.html): how the crate's own tests are organised.
 
 ## Usage

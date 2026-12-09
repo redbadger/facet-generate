@@ -28,5 +28,8 @@ pub mod typescript {}
 #[doc = include_str!("../docs/guide/plugins.md")]
 pub mod plugins {}
 
+#[doc = include_str!("../docs/guide/migrating.md")]
+pub mod migrating {}
+
 #[doc = include_str!("../docs/guide/contributing.md")]
 pub mod contributing {}
