@@ -20,7 +20,6 @@ use crate::{
 /// `com.example.feature.kit.Row` for a type declared in `com.example.kit`, so
 /// the generated source did not compile.
 #[test]
-#[ignore = "#421"]
 fn test() {
     #[derive(Facet)]
     #[facet(fg::namespace = "kit")]

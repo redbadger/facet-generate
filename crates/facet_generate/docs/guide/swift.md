@@ -118,7 +118,7 @@ let package = Package(
     products: [
         .library(
             name: "Drawing",
-            targets: ["Drawing"]
+            targets: ["Drawing", "Geometry"]
         )
     ],
     targets: [
@@ -141,10 +141,11 @@ let package = Package(
 The manifest declares tools version 5.8 and has no dependencies of its own. It
 gains a `dependencies:` section only for [external
 packages](#external-packages), and a `platforms:` line only when you set one.
-The single library product, named after the package, lists the targets that no
-other target depends on. When every type is in a named namespace there is no
-root target, since SwiftPM rejects a target with no sources, and the product
-lists the namespace targets instead.
+The single library product, named after the package, lists the root target and
+the target of each namespace. It does not list the `Serde` target, unless that
+target is the only one. When every type is in a named namespace, there is no
+root target, because SwiftPM rejects a target with no sources. The product then
+lists only the namespace targets.
 
 ## Runtimes
 
@@ -181,6 +182,16 @@ indirect public enum Shape: Hashable, Equatable {
     case empty
     // …
 }
+```
+
+Each namespace module is in the library product, so an app that depends on the
+product can import the module and name its types:
+
+**Swift** (an app that depends on the `Drawing` product)
+```swift
+import Geometry
+
+let origin = Geometry.Point(x: 0, y: 0)
 ```
 
 A namespaced type that refers to a root type makes its target depend on the

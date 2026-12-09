@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.1] - unreleased
+
+### 🚀 Features
+
+- **Swift: the library product lists each namespace target.** The library product of the generated `Package.swift` listed only the targets that no other target depends on. So a namespace target that the root target depends on was not in the product. An app could still `import` its module, but only as a transitive dependency of the product. Now the product lists the root target and the target of each namespace, so each module that an app can import is in the product. External packages stay out of the product. The `Serde` target is in the product only when it is the only target, as before. An app gets more modules and loses none [#421](https://github.com/redbadger/facet-generate/issues/421)
+
 ## [0.23.0] - 2026-12-09
 
 This is a breaking release with three aims. First, the generated code reads and writes the same data as Rust with serde, so some input that 0.22 accepted is now an error that names the type and the field. Second, a later release can add to the public API without a breaking change, so the error types and the plugin types are `#[non_exhaustive]` and `CodeGeneratorConfig` has private fields with builder methods. Third, the items that did nothing are gone. This release needs `facet-generate-attrs` 0.19.0. `facet` stays pinned at `=0.46.5`.

@@ -11,7 +11,6 @@ use crate::{
 };
 
 #[test]
-#[ignore = "#421"]
 fn test() {
     #[derive(Facet)]
     #[facet(fg::namespace = "other")]

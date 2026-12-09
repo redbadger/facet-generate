@@ -258,7 +258,6 @@ fn manifest_with_serde_as_a_local_dependency() {
 }
 
 #[test]
-#[ignore = "#421"]
 fn manifest_with_namespaces() {
     #[derive(Facet)]
     #[facet(fg::namespace = "another_target")]
@@ -599,7 +598,6 @@ fn external_dependencies_collected_across_multiple_types_in_same_namespace() {
 }
 
 #[test]
-#[ignore = "#421"]
 fn external_dependency_references_local_dependency() {
     #[derive(Facet)]
     #[facet(fg::namespace = "local_dependency")]
@@ -1105,7 +1103,6 @@ fn companion_file_is_written_when_serde_is_external() {
 /// Without it a plugin bridging the package to an FFI would put that edge on
 /// every feature target as well as the app's. Harmless to SPM, and wrong.
 #[test]
-#[ignore = "#421"]
 fn a_plugin_can_scope_its_target_edge_to_one_module() {
     #[derive(Facet)]
     #[facet(fg::namespace = "feature")]
@@ -1175,7 +1172,6 @@ struct Shared {
 /// A namespaced module that references a ROOT type depends on the root
 /// package's target, which in turn no longer aggregates it.
 #[test]
-#[ignore = "#421"]
 fn namespace_referencing_root_depends_on_the_root_target() {
     #[derive(Facet)]
     #[facet(fg::namespace = "kv")]
@@ -1381,7 +1377,6 @@ struct Presence {
 /// A namespace that only a plugin's output names is imported, and its target
 /// is a dependency of the module's.
 #[test]
-#[ignore = "#421"]
 fn a_plugin_s_reference_imports_and_depends_on_its_namespace() {
     #[derive(Facet)]
     struct App {
@@ -1563,10 +1558,9 @@ struct Outer {
 }
 
 /// With every type in a named namespace the root module has no types, so the
-/// package declares no target of its own, and the library product lists the
-/// top-level namespace target instead (#158).
+/// package declares no target of its own, and the library product lists only
+/// the namespace targets (#158, #421).
 #[test]
-#[ignore = "#421"]
 fn manifest_with_no_root_types() {
     let registry = reflect!(Outer).unwrap();
     let install_dir = tempfile::tempdir().unwrap();
@@ -1610,7 +1604,6 @@ fn manifest_with_no_root_types() {
 /// A plugin's target dependencies go to the namespace targets it was asked
 /// about, and none to a root target the package does not declare (#158).
 #[test]
-#[ignore = "#421"]
 fn a_plugin_s_target_dependencies_with_no_root_types() {
     let registry = reflect!(Outer).unwrap();
     let install_dir = tempfile::tempdir().unwrap();

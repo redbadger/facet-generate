@@ -148,7 +148,6 @@ fn check_each<'r>(layout: &str, registry_for: impl Fn(&str) -> &'r Registry) {
 /// The ROOT struct `Presence` shares its name with the `kit` enum, and must
 /// still be serialized as a class.
 #[test]
-#[ignore = "#421"]
 fn root_to_kit() {
     mod kit {
         use super::*;
@@ -206,7 +205,6 @@ fn root_to_kit() {
 /// package rather than from the referring namespace (`Example.B`, not
 /// `Example.A.B`).
 #[test]
-#[ignore = "#421"]
 fn a_to_b() {
     #[derive(Facet)]
     #[repr(C)]
@@ -254,7 +252,6 @@ fn a_to_b() {
 /// depend on each other, which `SwiftPM` forbids, so Swift rejects that registry
 /// and its snapshots are of `Entry` alone.
 #[test]
-#[ignore = "#421"]
 fn namespace_to_root() {
     #[derive(Facet)]
     #[repr(C)]
@@ -317,7 +314,6 @@ fn namespace_to_root() {
 /// struct `Set` shadows `Swift.Set` in the root module. Both modules have to
 /// write the builtin fully qualified.
 #[test]
-#[ignore = "#421"]
 fn builtins_shadowed_across_namespaces() {
     mod kit {
         use std::collections::BTreeSet;
