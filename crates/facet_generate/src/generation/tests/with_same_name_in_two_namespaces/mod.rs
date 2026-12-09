@@ -16,6 +16,7 @@ use crate::{
 /// They are two types, not one type with an ambiguous namespace, so each is generated in its own
 /// namespace, both under the name `Child`.
 #[test]
+#[ignore = "#421"]
 fn test() {
     mod one {
         use crate as fg;

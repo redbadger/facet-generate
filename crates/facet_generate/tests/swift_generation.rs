@@ -1339,3 +1339,71 @@ fn test_that_two_swift_packages_sharing_the_runtime_build_in_one_app() {
         .unwrap();
     assert!(status.success());
 }
+
+/// An app that depends on the generated package's library product can import
+/// a namespace module that the root module depends on, and name a type from
+/// it (#421).
+#[test]
+fn test_that_an_app_can_import_a_namespace_module_of_the_product() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    struct Presence {
+        online: bool,
+    }
+
+    #[derive(Facet)]
+    struct Session {
+        presence: Presence,
+    }
+
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+
+    SwiftInstaller::new("Example", root.join("Example"))
+        .plugin(BincodePlugin)
+        .generate(&reflect!(Session).unwrap())
+        .unwrap();
+
+    let app = root.join("App");
+    std::fs::create_dir_all(app.join("Sources/App")).unwrap();
+    std::fs::write(
+        app.join("Package.swift"),
+        indoc::indoc! {r#"
+            // swift-tools-version: 5.8
+            import PackageDescription
+
+            let package = Package(
+                name: "App",
+                dependencies: [
+                    .package(path: "../Example"),
+                ],
+                targets: [
+                    .executableTarget(
+                        name: "App",
+                        dependencies: [
+                            .product(name: "Example", package: "Example"),
+                        ]
+                    ),
+                ]
+            )
+        "#},
+    )
+    .unwrap();
+    std::fs::write(
+        app.join("Sources/App/main.swift"),
+        indoc::indoc! {r"
+            import Kit
+
+            let presence: Kit.Presence = Presence(online: true)
+            print(try presence.bincodeSerialize())
+        "},
+    )
+    .unwrap();
+
+    let status = Command::new("swift")
+        .current_dir(&app)
+        .args(["build", "--disable-index-store"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
