@@ -24,7 +24,13 @@ clean:
     rm -rf crates/facet_generate/runtime/swift/.build
 
 # runs tests (nextest doesn't run doctests, so they run separately)
+#
+# The generated C# targets .NET 10. `DOTNET_ROLL_FORWARD=Major` lets the C#
+# tests run on a later .NET when .NET 10 is not installed. CI does not use
+# this recipe on Linux or macOS (see `test-suite`), and it installs .NET 10.
+# A value already set in the environment takes precedence.
 [unix]
+[env("DOTNET_ROLL_FORWARD", env("DOTNET_ROLL_FORWARD", "Major"))]
 test:
     @echo '{{ style("command") }}test:{{ NORMAL }}'
     cargo nextest run --all-features
@@ -64,7 +70,9 @@ swift-test:
 swift-test:
     @echo '{{ style("command") }}swift-test: skipped on Windows{{ NORMAL }}'
 
-# runs tests with snapshot review (interactive, for local dev)
+# runs tests with snapshot review (interactive, for local dev; see `test`
+# for `DOTNET_ROLL_FORWARD`)
+[env("DOTNET_ROLL_FORWARD", env("DOTNET_ROLL_FORWARD", "Major"))]
 test-review:
     @echo '{{ style("command") }}test-review:{{ NORMAL }}'
     cargo insta test --review --test-runner nextest --all-features
