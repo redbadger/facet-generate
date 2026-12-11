@@ -24,7 +24,7 @@ use crate::{
         json::JsonPlugin, module::split, plugin::EmitterPlugin, typescript::TypeScript,
     },
     reflect,
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 use super::Installer;
@@ -981,4 +981,203 @@ fn installer_writes_every_file() {
             "serde/types.ts",
         ]
     );
+}
+
+/// A plugin that declares, in the module `module`, that its code uses
+/// `formats`, and declares the module values `values`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    module: &'static str,
+    formats: Vec<Format>,
+    values: Vec<String>,
+}
+
+impl EmitterPlugin<TypeScript> for FormatsPlugin {
+    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+        if config.module_name() == self.module {
+            self.formats.clone()
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+        if config.module_name() == self.module {
+            self.values.clone()
+        } else {
+            vec![]
+        }
+    }
+}
+
+fn option_of_u64() -> Format {
+    Format::Option(Box::new(Format::U64))
+}
+
+/// A format that a plugin declares gives the module header the same aliases
+/// and helpers as a field of that format (#425).
+#[test]
+fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+            pub value: Option<u64>,
+        }
+    }
+
+    let header = |root: &str| root[..root.find("export class App").unwrap()].to_string();
+
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("my-package", install_dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            module: "my-package",
+            formats: vec![option_of_u64()],
+            values: vec![],
+        })
+        .generate(&reflect!(declared::App).unwrap())
+        .unwrap();
+    let declared = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
+
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("my-package", install_dir.path())
+        .plugin(BincodePlugin)
+        .generate(&reflect!(field::App).unwrap())
+        .unwrap();
+    let field = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
+
+    assert_eq!(header(&declared), header(&field));
+    insta::assert_snapshot!(header(&declared), @r#"
+    import type { Serializer, Deserializer } from "./serde";
+    type bool = boolean;
+    type Optional<T> = T | null;
+    type uint64 = bigint;
+
+    function serializeOption<T>(
+        value: T | null,
+        serializer: Serializer,
+        serializeElement: (value: T, serializer: Serializer) => void,
+    ): void {
+        if (value !== null) {
+            serializer.serializeOptionTag(true);
+            serializeElement(value, serializer);
+        } else {
+            serializer.serializeOptionTag(false);
+        }
+    }
+
+    function deserializeOption<T>(
+        deserializer: Deserializer,
+        deserializeElement: (deserializer: Deserializer) => T,
+    ): T | null {
+        const tag = deserializer.deserializeOptionTag();
+        if (!tag) {
+            return null;
+        } else {
+            return deserializeElement(deserializer);
+        }
+    }
+    "#);
+}
+
+/// A type name in a format that a plugin declares is a reference that the
+/// module makes, so the module imports its namespace (#425).
+#[test]
+fn a_type_in_a_plugin_s_referenced_format_imports_its_namespace() {
+    #[derive(Facet)]
+    struct App {
+        id: u32,
+    }
+
+    let registry = reflect!(App, Presence).unwrap();
+    let install_dir = tempfile::tempdir().unwrap();
+    Installer::new("my-package", install_dir.path())
+        .plugin(FormatsPlugin {
+            module: "my-package",
+            formats: vec![Format::Seq(Box::new(Format::TypeName(kit_presence())))],
+            values: vec![],
+        })
+        .generate(&registry)
+        .unwrap();
+
+    let root = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
+    insta::assert_snapshot!(root, @r#"
+    import * as Kit from "./kit";
+    type Seq<T> = T[];
+    type uint32 = number;
+
+    export class App {
+        constructor (public id: uint32) {
+        }
+    }
+    "#);
+}
+
+/// A type name in a format that a plugin declares must be a type in the
+/// registry (#425).
+#[test]
+fn a_plugin_s_referenced_format_naming_an_unregistered_type_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        id: u32,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let error = Installer::new("my-package", tempfile::tempdir().unwrap().path())
+        .plugin(FormatsPlugin {
+            module: "my-package",
+            formats: vec![Format::Option(Box::new(Format::TypeName(kit_presence())))],
+            values: vec![],
+        })
+        .generate(&registry)
+        .unwrap_err();
+
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+    assert!(
+        error.ends_with(
+            "declares that module `my-package` uses a format that references \
+             `kit::Presence`, which is not a type in the registry"
+        ),
+        "{error}"
+    );
+}
+
+/// The helpers that a plugin's referenced format adds take part in the check
+/// for two module values with one name (#425).
+#[test]
+fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_plugin_value() {
+    #[derive(Facet)]
+    struct App {
+        id: u32,
+    }
+
+    let registry = reflect!(App).unwrap();
+    let error = Installer::new("my-package", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            module: "my-package",
+            formats: vec![option_of_u64()],
+            values: vec!["serializeOption".to_string()],
+        })
+        .generate(&registry)
+        .unwrap_err();
+
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+    assert!(error.contains("`serializeOption`"), "{error}");
 }

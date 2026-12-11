@@ -38,6 +38,7 @@
 //! | `manifest_dependencies` | When writing the build manifest | `kotlinx-serialization-json` |
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
 //! | `referenced_types` | Once per module, before its header is written | a type the plugin's output names, so the module imports its namespace |
+//! | `referenced_formats` | Once per module, before its header is written | a format the plugin's output uses, so the module declares its aliases and helpers |
 //!
 //! ## Where `after_type` fires
 //!
@@ -810,6 +811,54 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     fn referenced_types(&self, _config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
         vec![]
     }
+
+    /// The formats that this plugin's output uses in the module, in addition
+    /// to the formats of the module's own types.
+    ///
+    /// The generator declares some items only for the formats that the
+    /// module uses. Examples are the TypeScript type aliases (`Optional`,
+    /// `uint64`), some imports, and the `BincodePlugin` helpers
+    /// (`serializeOption`, `serializeOptionOf`). If the code of a plugin uses
+    /// a format that no type of the module uses, these items are missing.
+    /// Then the code does not compile. Return such a format here. The
+    /// generator then treats it as if a type of the module had a field of
+    /// that format. So the module gets the declarations that the format needs
+    /// in each language. These declarations take part in the checks for two
+    /// names that are the same.
+    ///
+    /// Each format is in **registry spelling**, as
+    /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
+    /// gives it. Do not requalify it. Each type name in a format is a
+    /// reference that the module makes, as if
+    /// [`referenced_types`](Self::referenced_types) gave it. So the name must
+    /// be a type in the registry, or generation fails with an
+    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
+    /// plugin and the type.
+    ///
+    /// The generator does not check that the target language can declare a
+    /// format that a plugin gives. Examples are a Kotlin tuple with more
+    /// elements than the serde runtime has, and a C# `Option<Option<T>>`.
+    ///
+    /// The generator calls this hook once for each module, with the config of
+    /// that module, at the same time as `referenced_types`. To return formats
+    /// for one module only, ask [`CodeGeneratorConfig::generates`] if it is
+    /// the module that generates a type that you know is in that module. The
+    /// config holds everything that comes from the module's registry, but not
+    /// the formats and the types that the plugins declare.
+    ///
+    /// # Examples
+    ///
+    /// ```text
+    /// // The app's module serializes an `Option<u64>` in code that it writes.
+    /// if config.generates(&QualifiedTypeName::root("Effect".into())) {
+    ///     vec![Format::Option(Box::new(Format::U64))]
+    /// } else {
+    ///     vec![]
+    /// }
+    /// ```
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        vec![]
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1139,9 +1188,31 @@ where
     plugins.iter().flat_map(|p| f(p.as_ref())).collect()
 }
 
-/// Collect the [`referenced_types`](EmitterPlugin::referenced_types) of every
-/// plugin for the module `config` describes, checking that each names a type
-/// in the registry.
+/// The references that the plugins declare for one module, with
+/// [`referenced_types`](EmitterPlugin::referenced_types) and
+/// [`referenced_formats`](EmitterPlugin::referenced_formats).
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+#[derive(Debug, Default)]
+pub(crate) struct PluginReferences {
+    /// The types that the plugins declare, then each type name in the
+    /// formats that they declare, in registry spelling.
+    pub(crate) types: Vec<QualifiedTypeName>,
+    /// The formats that the plugins declare, in registry spelling.
+    pub(crate) formats: Vec<Format>,
+}
+
+/// Collect the [`referenced_types`](EmitterPlugin::referenced_types) and the
+/// [`referenced_formats`](EmitterPlugin::referenced_formats) of every plugin
+/// for the module `config` describes. Each type name in a format is also a
+/// referenced type. The function checks that each type is in the registry.
+///
+/// The function asks each plugin before it changes `config`, so each hook
+/// sees the config that comes from the registry only.
 ///
 /// # Errors
 ///
@@ -1153,11 +1224,11 @@ where
     feature = "kotlin",
     feature = "csharp"
 ))]
-pub(crate) fn referenced_types<L>(
+pub(crate) fn references<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
-) -> io::Result<Vec<QualifiedTypeName>> {
-    let mut names = Vec::new();
+) -> io::Result<PluginReferences> {
+    let mut references = PluginReferences::default();
     for plugin in plugins {
         for name in plugin.referenced_types(config) {
             if !config.registry_type_names().contains(&name) {
@@ -1167,10 +1238,31 @@ pub(crate) fn referenced_types<L>(
                     module = config.module_name(),
                 )));
             }
-            names.push(name);
+            references.types.push(name);
         }
     }
-    Ok(names)
+    for plugin in plugins {
+        for format in plugin.referenced_formats(config) {
+            let mut names = Vec::new();
+            format.visit(&mut |f| {
+                if let Format::TypeName(name) = f {
+                    names.push(name.clone());
+                }
+            });
+            for name in names {
+                if !config.registry_type_names().contains(&name) {
+                    return Err(crate::generation::invalid(format!(
+                        "plugin {plugin:?} declares that module `{module}` uses a format \
+                         that references `{name}`, which is not a type in the registry",
+                        module = config.module_name(),
+                    )));
+                }
+                references.types.push(name);
+            }
+            references.formats.push(format);
+        }
+    }
+    Ok(references)
 }
 
 /// Collect the companion files of every plugin, rendering each one's header

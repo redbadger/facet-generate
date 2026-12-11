@@ -141,8 +141,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     }
 
     /// The config the module for `registry` is written with: this generator's
-    /// config, completed from the registry and from the types the plugins
-    /// reference, including every namespace the module imports
+    /// config, completed from the registry and from the types and the formats
+    /// that the plugins reference, including every namespace the module
+    /// imports
     /// ([`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces())).
     ///
     /// # Errors
@@ -154,9 +155,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, registry_references(registry).iter());
-        let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
-        config.reference_types(&plugin_references);
-        Self::reference_requalified_types(&mut config, plugin_references.iter());
+        let plugin_references = plugin::references(&self.plugins, &config)?;
+        config.use_formats(&plugin_references.formats);
+        config.reference_types(&plugin_references.types);
+        Self::reference_requalified_types(&mut config, plugin_references.types.iter());
         Ok(config)
     }
 

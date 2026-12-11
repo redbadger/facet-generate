@@ -2555,3 +2555,65 @@ pub mod internal_payloads {
         }
     }
 }
+
+/// A module whose own types use almost no formats, and the formats that a
+/// plugin uses in that module all the same (#425). The plugin declares the
+/// formats with `referenced_formats`.
+pub mod plugin_formats {
+    use facet::Facet;
+    use facet_generate as fg;
+    use facet_generate::{
+        Registry, reflect,
+        reflection::format::{Format, QualifiedTypeName},
+    };
+
+    /// The only type of the root module. Its only format is `bool`.
+    #[derive(Facet)]
+    pub struct App {
+        pub flag: bool,
+    }
+
+    /// A type that no type of the root module refers to. The plugin uses it
+    /// only through a format.
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Presence {
+        pub online: bool,
+    }
+
+    pub fn app() -> QualifiedTypeName {
+        QualifiedTypeName::root("App".to_string())
+    }
+
+    pub fn presence() -> QualifiedTypeName {
+        QualifiedTypeName::namespaced("kit".to_string(), "Presence".to_string())
+    }
+
+    pub fn get_registry() -> Registry {
+        reflect!(App, Presence).unwrap()
+    }
+
+    /// One format for each serializer helper and each type alias that the
+    /// generators declare only when a module uses a format, in registry
+    /// spelling.
+    pub fn formats() -> Vec<Format> {
+        vec![
+            Format::Option(Box::new(Format::U64)),
+            Format::Seq(Box::new(Format::Str)),
+            Format::Set(Box::new(Format::I32)),
+            Format::Map {
+                key: Box::new(Format::Str),
+                value: Box::new(Format::U128),
+            },
+            Format::TupleArray {
+                content: Box::new(Format::U16),
+                size: 3,
+            },
+            Format::Tuple(vec![Format::Bool, Format::U8, Format::I16, Format::U32]),
+            Format::Char,
+            Format::Uuid,
+            Format::Bytes,
+            Format::Option(Box::new(Format::TypeName(presence()))),
+        ]
+    }
+}

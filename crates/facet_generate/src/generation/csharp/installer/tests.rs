@@ -30,7 +30,7 @@ use crate::{
         plugin::{CompanionFile, EmitterPlugin},
     },
     reflect,
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 #[test]
@@ -1674,4 +1674,92 @@ fn installer_writes_every_file_with_external_serde() {
             "Example/Types/child/FfiBridge.cs",
         ]
     );
+}
+
+/// A plugin that declares, in each module, that its code uses `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<CSharp> for FormatsPlugin {
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        self.formats.clone()
+    }
+}
+
+/// A format that a plugin declares gives the module header the same imports
+/// and helpers as a field of that format (#425).
+#[test]
+fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+            pub value: Option<char>,
+        }
+    }
+
+    let generate = |registry: &crate::Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        Installer::new("Example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap();
+        let root = std::fs::read_to_string(install_dir.path().join("Example/Example.cs")).unwrap();
+        root[..root.find("App").unwrap()].to_string()
+    };
+
+    let declared = generate(
+        &reflect!(declared::App).unwrap(),
+        vec![Format::Option(Box::new(Format::Char))],
+    );
+    let field = generate(&reflect!(field::App).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert!(
+        declared.contains("internal static class CharSerde"),
+        "{declared}"
+    );
+}
+
+/// A helper class that a plugin's referenced format adds takes part in the
+/// check for a type with the name of a plugin class (#425).
+#[test]
+fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
+    #[derive(Facet)]
+    struct CharSerde {
+        flag: bool,
+    }
+
+    let registry = reflect!(CharSerde).unwrap();
+    let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Char],
+        })
+        .generate(&registry)
+        .unwrap_err();
+
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+    assert!(error.contains("CharSerde"), "{error}");
+
+    // Without the declared format, the module has no `CharSerde` helper.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap();
 }

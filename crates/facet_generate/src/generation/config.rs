@@ -490,39 +490,7 @@ impl CodeGeneratorConfig {
         let module_name = self.module_name().to_owned();
         for format in registry.values() {
             format.visit(&mut |f| {
-                match f {
-                    Format::I128 | Format::U128 => {
-                        self.features.insert(Feature::BigInt);
-                    }
-                    Format::Bytes => {
-                        self.features.insert(Feature::Bytes);
-                    }
-                    Format::Char => {
-                        self.features.insert(Feature::Char);
-                    }
-                    Format::Uuid => {
-                        self.features.insert(Feature::Uuid);
-                    }
-                    Format::Seq(..) => {
-                        self.features.insert(Feature::ListOfT);
-                    }
-                    Format::Option(..) => {
-                        self.features.insert(Feature::OptionOfT);
-                    }
-                    Format::Set(..) => {
-                        self.features.insert(Feature::SetOfT);
-                    }
-                    Format::Map { .. } => {
-                        self.features.insert(Feature::MapOfT);
-                    }
-                    Format::TupleArray { .. } => {
-                        self.features.insert(Feature::TupleArray);
-                    }
-                    Format::Tuple(formats) if formats.len() > 3 => {
-                        self.features.insert(Feature::Tuple(formats.len()));
-                    }
-                    _ => (),
-                }
+                self.record_format(f);
 
                 // Track external namespaces actually referenced in format types.
                 if let Format::TypeName(qualified_name) = f
@@ -530,37 +498,6 @@ impl CodeGeneratorConfig {
                     && ns != &module_name
                 {
                     self.referenced_namespaces.insert(ns.clone());
-                }
-
-                // Also record the leaf format type key (used by TypeScript for type aliases).
-                let format_key = match f {
-                    Format::Unit => "unit",
-                    Format::Bool => "bool",
-                    Format::I8 => "int8",
-                    Format::I16 => "int16",
-                    Format::I32 => "int32",
-                    Format::I64 => "int64",
-                    Format::I128 => "int128",
-                    Format::U8 => "uint8",
-                    Format::U16 => "uint16",
-                    Format::U32 => "uint32",
-                    Format::U64 => "uint64",
-                    Format::U128 => "uint128",
-                    Format::F32 => "float32",
-                    Format::F64 => "float64",
-                    Format::Char => "char",
-                    Format::Str => "str",
-                    Format::Bytes => "bytes",
-                    Format::Uuid => "uuid",
-                    Format::Option(_) => "option",
-                    Format::Seq(_) | Format::Set(_) => "seq",
-                    Format::Map { .. } => "map",
-                    Format::Tuple(_) => "tuple",
-                    Format::TupleArray { .. } => "list_tuple",
-                    Format::TypeName(_) => "",
-                };
-                if !format_key.is_empty() {
-                    self.used_format_types.insert(format_key.to_string());
                 }
             });
         }
@@ -588,6 +525,96 @@ impl CodeGeneratorConfig {
         }
 
         self.index_types(registry);
+    }
+
+    /// Records the [`Feature`] and the leaf format key of `f`, one format
+    /// without the formats in it, as a module that uses `f` needs them.
+    fn record_format(&mut self, f: &Format) {
+        match f {
+            Format::I128 | Format::U128 => {
+                self.features.insert(Feature::BigInt);
+            }
+            Format::Bytes => {
+                self.features.insert(Feature::Bytes);
+            }
+            Format::Char => {
+                self.features.insert(Feature::Char);
+            }
+            Format::Uuid => {
+                self.features.insert(Feature::Uuid);
+            }
+            Format::Seq(..) => {
+                self.features.insert(Feature::ListOfT);
+            }
+            Format::Option(..) => {
+                self.features.insert(Feature::OptionOfT);
+            }
+            Format::Set(..) => {
+                self.features.insert(Feature::SetOfT);
+            }
+            Format::Map { .. } => {
+                self.features.insert(Feature::MapOfT);
+            }
+            Format::TupleArray { .. } => {
+                self.features.insert(Feature::TupleArray);
+            }
+            Format::Tuple(formats) if formats.len() > 3 => {
+                self.features.insert(Feature::Tuple(formats.len()));
+            }
+            _ => (),
+        }
+
+        // Also record the leaf format type key (used by TypeScript for type aliases).
+        let format_key = match f {
+            Format::Unit => "unit",
+            Format::Bool => "bool",
+            Format::I8 => "int8",
+            Format::I16 => "int16",
+            Format::I32 => "int32",
+            Format::I64 => "int64",
+            Format::I128 => "int128",
+            Format::U8 => "uint8",
+            Format::U16 => "uint16",
+            Format::U32 => "uint32",
+            Format::U64 => "uint64",
+            Format::U128 => "uint128",
+            Format::F32 => "float32",
+            Format::F64 => "float64",
+            Format::Char => "char",
+            Format::Str => "str",
+            Format::Bytes => "bytes",
+            Format::Uuid => "uuid",
+            Format::Option(_) => "option",
+            Format::Seq(_) | Format::Set(_) => "seq",
+            Format::Map { .. } => "map",
+            Format::Tuple(_) => "tuple",
+            Format::TupleArray { .. } => "list_tuple",
+            Format::TypeName(_) => "",
+        };
+        if !format_key.is_empty() {
+            self.used_format_types.insert(format_key.to_string());
+        }
+    }
+
+    /// Records each of `formats`, and each format in it, as if a type of the
+    /// module had a field of that format: the
+    /// [`features`](Self::features()) and the
+    /// [`used_format_types`](Self::used_format_types()). These are the
+    /// formats that a plugin declares through
+    /// [`referenced_formats`](super::plugin::EmitterPlugin::referenced_formats).
+    ///
+    /// A type name in a format is not recorded here. The generator records it
+    /// as a reference that a plugin declares.
+    #[cfg(any(
+        feature = "swift",
+        feature = "typescript",
+        feature = "kotlin",
+        feature = "csharp"
+    ))]
+    pub(crate) fn use_formats(&mut self, formats: &[Format]) {
+        for format in formats {
+            format.visit(&mut |f| self.record_format(f));
+        }
     }
 
     /// Records references to `names`, in registry spelling, on top of those

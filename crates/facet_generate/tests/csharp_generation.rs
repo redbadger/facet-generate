@@ -753,6 +753,74 @@ fn test_that_csharp_code_with_variants_named_like_types_or_properties_compiles()
     dotnet_build(&dir);
 }
 
+/// A plugin that serializes, in the root module, a value of each format of
+/// [`common::plugin_formats::formats`], and declares the formats with
+/// `referenced_formats` (#425).
+#[derive(Debug)]
+struct UsesFormatsPlugin;
+
+impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for UsesFormatsPlugin {
+    fn referenced_formats(
+        &self,
+        config: &fg::generation::CodeGeneratorConfig,
+    ) -> Vec<fg::reflection::format::Format> {
+        if config.generates(&common::plugin_formats::app()) {
+            common::plugin_formats::formats()
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_declarations(&self, config: &fg::generation::CodeGeneratorConfig) -> Vec<String> {
+        if config.generates(&common::plugin_formats::app()) {
+            vec!["DeclaredFormats".to_string()]
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn fg::generation::indent::IndentWrite,
+        config: &fg::generation::CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        if !config.generates(&common::plugin_formats::app()) {
+            return Ok(());
+        }
+        writeln!(w)?;
+        writeln!(w, "public static class DeclaredFormats")?;
+        writeln!(w, "{{")?;
+        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+            csharp::requalify_format(config, &mut format);
+            let ty = csharp::render_type(&format, config);
+            writeln!(
+                w,
+                "    public static void Serialize{index}({ty} value, ISerializer serializer)"
+            )?;
+            writeln!(w, "    {{")?;
+            fg::generation::bincode::csharp::write_serialize_value(w, "value", &format, config)?;
+            writeln!(w, "    }}")?;
+        }
+        writeln!(w, "}}")?;
+        Ok(())
+    }
+}
+
+/// The code of a plugin that uses formats that no type of its module uses
+/// builds, if the plugin declares the formats (#425).
+#[test]
+fn test_that_csharp_code_using_a_plugin_s_referenced_formats_compiles() {
+    let registry = common::plugin_formats::get_registry();
+
+    let dir = tempdir().unwrap();
+    csharp::Installer::new("Example", &dir)
+        .plugin(BincodePlugin)
+        .plugin(UsesFormatsPlugin)
+        .generate(&registry)
+        .unwrap();
+    dotnet_build(&dir);
+}
+
 /// A `Uuid` field builds with no plugin, as a `System.Guid` (#191).
 #[test]
 fn test_that_csharp_code_with_a_uuid_compiles_without_serialization() {

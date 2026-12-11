@@ -220,7 +220,10 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// which decide the module's imports and its target's dependencies.
     ///
     /// Asks each plugin for its
-    /// [`referenced_types`](EmitterPlugin::referenced_types).
+    /// [`referenced_types`](EmitterPlugin::referenced_types) and its
+    /// [`referenced_formats`](EmitterPlugin::referenced_formats). The config
+    /// records each format as if a type of the module had a field of that
+    /// format.
     ///
     /// # Errors
     ///
@@ -232,9 +235,10 @@ impl<'a> SwiftCodeGenerator<'a> {
         <Swift as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, &registry_references(registry));
 
-        let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
-        config.reference_types(&plugin_references);
-        Self::reference_requalified_types(&mut config, &plugin_references);
+        let plugin_references = plugin::references(&self.plugins, &config)?;
+        config.use_formats(&plugin_references.formats);
+        config.reference_types(&plugin_references.types);
+        Self::reference_requalified_types(&mut config, &plugin_references.types);
 
         Ok(config)
     }

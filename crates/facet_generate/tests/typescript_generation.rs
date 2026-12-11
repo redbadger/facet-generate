@@ -275,23 +275,7 @@ fn assert_installed_modules_type_check(
         .plugin(plugin)
         .generate(registry)
         .unwrap();
-
-    let mut modules: Vec<_> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "ts"))
-        .collect();
-    modules.sort();
-    assert!(!modules.is_empty(), "the installer wrote no modules");
-
-    let status = Command::new("deno")
-        .current_dir(dir.path())
-        .arg("check")
-        .arg("--sloppy-imports")
-        .args(&modules)
-        .status()
-        .unwrap();
-    assert!(status.success(), "deno check failed");
+    deno_check_modules(dir.path());
 }
 
 /// An enum from another namespace is serialized through the standalone
@@ -365,6 +349,118 @@ fn test_that_typescript_code_naming_a_plugin_s_referenced_type_type_checks() {
 
     let registry = facet_generate::reflect!(App, Presence).unwrap();
     assert_installed_modules_type_check(&registry, NamesPresencePlugin);
+}
+
+/// A plugin that serializes, in the root module, a value of each format of
+/// [`common::plugin_formats::formats`], and declares the formats with
+/// `referenced_formats` (#425).
+#[derive(Debug)]
+struct UsesFormatsPlugin;
+
+impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
+    fn referenced_formats(
+        &self,
+        config: &CodeGeneratorConfig,
+    ) -> Vec<facet_generate::reflection::format::Format> {
+        if config.generates(&common::plugin_formats::app()) {
+            common::plugin_formats::formats()
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn facet_generate::generation::indent::IndentWrite,
+        config: &CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        if !config.generates(&common::plugin_formats::app()) {
+            return Ok(());
+        }
+        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+            typescript::requalify_format(config, &mut format);
+            let ty = typescript::render_type(&format, config);
+            writeln!(w)?;
+            writeln!(
+                w,
+                "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void {{"
+            )?;
+            facet_generate::generation::bincode::typescript::write_serialize_value(
+                w, "value", &format, config,
+            )?;
+            writeln!(w, "}}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A plugin that names, in the root module, a TypeScript type for each
+/// format of [`common::plugin_formats::formats`], with no serializer, and
+/// declares the formats with `referenced_formats` (#425).
+#[derive(Debug)]
+struct NamesFormatsPlugin;
+
+impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
+    fn referenced_formats(
+        &self,
+        config: &CodeGeneratorConfig,
+    ) -> Vec<facet_generate::reflection::format::Format> {
+        UsesFormatsPlugin.referenced_formats(config)
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn facet_generate::generation::indent::IndentWrite,
+        config: &CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        if !config.generates(&common::plugin_formats::app()) {
+            return Ok(());
+        }
+        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+            typescript::requalify_format(config, &mut format);
+            let ty = typescript::render_type(&format, config);
+            writeln!(w, "export type Declared{index} = {ty};")?;
+        }
+        Ok(())
+    }
+}
+
+/// The code of a plugin that uses formats that no type of its module uses
+/// type-checks, with and without a serializer, if the plugin declares the
+/// formats (#425).
+#[test]
+fn test_that_typescript_code_using_a_plugin_s_referenced_formats_type_checks() {
+    let registry = common::plugin_formats::get_registry();
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(UsesFormatsPlugin)
+        .generate(&registry)
+        .unwrap();
+    deno_check_modules(dir.path());
+
+    assert_installed_modules_type_check(&registry, NamesFormatsPlugin);
+}
+
+/// Type-check every module that an installer wrote into `dir`.
+fn deno_check_modules(dir: &Path) {
+    let mut modules: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "ts"))
+        .collect();
+    modules.sort();
+    assert!(!modules.is_empty(), "the installer wrote no modules");
+
+    let status = Command::new("deno")
+        .current_dir(dir)
+        .arg("check")
+        .arg("--sloppy-imports")
+        .args(&modules)
+        .status()
+        .unwrap();
+    assert!(status.success(), "deno check failed");
 }
 
 /// Generate `registry` with the installer and the JSON plugin, then

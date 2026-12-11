@@ -83,6 +83,7 @@ answer every time and have no side effects.
 | `module_declarations` | module header / C# name check and external mapping preflight / TS name check | | ✓ | ✓ | ✓ |
 | `runtime_declarations` | C# external mapping preflight | | | ✓ | |
 | `referenced_types` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
+| `referenced_formats` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
 | `type_annotations` | above a type | | ✓ | ✓ | |
 | `type_conformances` | after the type name | ✓ | | ✓ | |
 | `has_type_body` | before opening `{ }` | | ✓ | ✓ | |
@@ -192,8 +193,11 @@ checks, the Kotlin import filter and the TypeScript name check see them.
 [`referenced_types`](crate::generation::plugin::EmitterPlugin::referenced_types) lists the types
 your code names that the module does not otherwise reference; it has
 [its own section](#declaring-the-types-you-reference).
+[`referenced_formats`](crate::generation::plugin::EmitterPlugin::referenced_formats) lists the
+formats that your code uses and that no type of the module uses. It has
+[its own section](#declaring-the-formats-you-use) too.
 
-All four take the module's config, so a plugin can act on one module only. Ask
+All five take the module's config, so a plugin can act on one module only. Ask
 [`CodeGeneratorConfig::generates`](crate::generation::CodeGeneratorConfig::generates) whether
 this is the module that generates a type you know lives there, rather than comparing
 `module_name()`, which each language spells differently (`kit` in Swift and TypeScript,
@@ -519,6 +523,123 @@ typescript::Installer::new("shared", &dir)
 let root = std::fs::read_to_string(dir.join("shared.ts"))?;
 assert!(root.contains(r#"import * as Kit from "./kit";"#));
 assert!(root.contains("export type CurrentPresence = Kit.Presence;"));
+# std::fs::remove_dir_all(&dir)?;
+# }
+# Ok(())
+# }
+```
+
+## Declaring the formats you use
+
+The generators declare some items in a module only for the formats that the types of the
+module use:
+
+| Language | Items for a format |
+|---|---|
+| TypeScript | the type aliases (`type uint64 = bigint;`, `type Optional<T> = T \| null;`) and the `BincodePlugin` helpers (`serializeOption`) |
+| Kotlin | the `BigInteger` and `UUID` imports, the `BincodePlugin` imports and helpers (`Tuple4`, `serializeOptionOf`), and the `JsonPlugin` imports and serializers (`ListSerializer`, the `UUID` serializer) |
+| Swift | the `Foundation` import for a `UUID`, the `BincodePlugin` helpers (`serializeOption`) and the `JsonPlugin` adapter for a `char` |
+| C# | the `BincodePlugin` helper classes for a `char` and a `Uuid` (`CharSerde`, `UuidSerde`) |
+
+If your code uses a format that no type of the module uses, these items are missing. Then the
+code does not compile. For example, a plugin can serialize an `Option<u64>` with
+[`bincode::typescript::write_serialize_value`](crate::generation::bincode::typescript::write_serialize_value).
+That code needs `Optional`, `uint64` and `serializeOption`. Return such formats from
+[`referenced_formats`](crate::generation::plugin::EmitterPlugin::referenced_formats). The
+generator then treats each format as if a type of the module had a field of that format. The
+items that the format adds take part in the checks for two names that are the same.
+
+Return each format in registry spelling, as `format_of` gives it. Each type name in a format is
+a reference that the module makes, with the same rules as a name from `referenced_types`. So the
+name must be a type in the registry. Do not also return it from `referenced_types`.
+
+The generator does not check that the target language can declare a format that you return.
+For example, it does not reject a Kotlin tuple with more elements than the serde runtime has.
+
+This plugin serializes an `Option<u64>` in the module that generates `App`. No type of that
+module uses an option:
+
+**Rust**
+```rust
+use std::io;
+
+use facet::Facet;
+# #[cfg(feature = "typescript")]
+use facet_generate::{
+    generation::{
+        CodeGeneratorConfig,
+        bincode::{self, BincodePlugin},
+        indent::IndentWrite,
+        plugin::EmitterPlugin,
+        typescript::{self, TypeScript},
+    },
+    reflection::{
+        RegistryBuilder,
+        format::{Format, QualifiedTypeName},
+    },
+};
+
+#[derive(Facet)]
+struct App {
+    flag: bool,
+}
+
+# #[cfg(feature = "typescript")]
+fn app() -> QualifiedTypeName {
+    QualifiedTypeName::root("App".to_string())
+}
+
+# #[cfg(feature = "typescript")]
+fn output() -> Format {
+    Format::Option(Box::new(Format::U64))
+}
+
+#[derive(Debug)]
+struct WritesOutput;
+
+# #[cfg(feature = "typescript")]
+impl EmitterPlugin<TypeScript> for WritesOutput {
+    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+        if config.generates(&app()) {
+            vec![output()]
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn IndentWrite,
+        config: &CodeGeneratorConfig,
+    ) -> io::Result<()> {
+        if config.generates(&app()) {
+            let format = output();
+            let ty = typescript::render_type(&format, config);
+            writeln!(w)?;
+            writeln!(w, "export function serializeOutput(value: {ty}, serializer: Serializer): void {{")?;
+            bincode::typescript::write_serialize_value(w, "value", &format, config)?;
+            writeln!(w, "}}")?;
+        }
+        Ok(())
+    }
+}
+
+# fn main() -> Result<(), Box<dyn std::error::Error>> {
+# #[cfg(feature = "typescript")]
+# {
+let registry = RegistryBuilder::new().add_type::<App>()?.build()?;
+
+let dir = std::env::temp_dir().join("facet_generate_guide_plugins_formats");
+# let _ = std::fs::remove_dir_all(&dir);
+typescript::Installer::new("shared", &dir)
+    .plugin(BincodePlugin)
+    .plugin(WritesOutput)
+    .generate(&registry)?;
+
+let root = std::fs::read_to_string(dir.join("shared.ts"))?;
+assert!(root.contains("type Optional<T> = T | null;"));
+assert!(root.contains("type uint64 = bigint;"));
+assert!(root.contains("function serializeOption<T>("));
 # std::fs::remove_dir_all(&dir)?;
 # }
 # Ok(())
