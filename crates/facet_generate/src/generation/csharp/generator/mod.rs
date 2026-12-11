@@ -191,7 +191,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     }
 
     /// The config the module for `registry` is written with: this generator's
-    /// config, completed from the registry.
+    /// config, completed from the registry and from the formats that the
+    /// plugins declare with
+    /// [`referenced_formats`](EmitterPlugin::referenced_formats).
     ///
     /// Asks each plugin for its
     /// [`referenced_types`](EmitterPlugin::referenced_types) only to check
@@ -208,7 +210,8 @@ impl<'a> CSharpCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         self.csharp_config.requalify_enums(&mut config, registry);
-        plugin::referenced_types(&self.plugins, &config)?;
+        let plugin_references = plugin::references(&self.plugins, &config)?;
+        config.use_formats(&plugin_references.formats);
         Ok(config)
     }
 

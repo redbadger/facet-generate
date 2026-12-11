@@ -340,6 +340,66 @@ fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
     assert_gradle_project_compiles(&dir, "a companion file with its own imports");
 }
 
+/// A plugin that serializes, in the root module, a value of each format of
+/// [`common::plugin_formats::formats`], and declares the formats with
+/// `referenced_formats` (#425).
+#[derive(Debug)]
+struct UsesFormatsPlugin;
+
+impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
+    fn referenced_formats(
+        &self,
+        config: &CodeGeneratorConfig,
+    ) -> Vec<facet_generate::reflection::format::Format> {
+        if config.generates(&common::plugin_formats::app()) {
+            common::plugin_formats::formats()
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn facet_generate::generation::indent::IndentWrite,
+        config: &CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        if !config.generates(&common::plugin_formats::app()) {
+            return Ok(());
+        }
+        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+            kotlin::requalify_format(config, &mut format);
+            let ty = kotlin::render_type(&format, config);
+            writeln!(w)?;
+            writeln!(
+                w,
+                "fun serializeDeclared{index}(value: {ty}, serializer: Serializer) {{"
+            )?;
+            facet_generate::generation::bincode::kotlin::write_serialize_value(
+                w, "value", &format, config,
+            )?;
+            writeln!(w, "}}")?;
+        }
+        Ok(())
+    }
+}
+
+/// The code of a plugin that uses formats that no type of its module uses
+/// compiles, if the plugin declares the formats (#425).
+#[test]
+fn test_that_kotlin_code_using_a_plugin_s_referenced_formats_compiles() {
+    let registry = common::plugin_formats::get_registry();
+
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path().join("testing");
+    kotlin::Installer::new("com.example.testing", &dir)
+        .plugin(BincodePlugin)
+        .plugin(UsesFormatsPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    assert_gradle_project_compiles(&dir, "a plugin that uses formats");
+}
+
 /// A version with `"`, `$` and `\` builds: `build.gradle.kts` escapes it in
 /// each Kotlin string literal that holds it (#333). The group is the Kotlin
 /// package of the sources, so it cannot hold these characters.

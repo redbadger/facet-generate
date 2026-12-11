@@ -26,7 +26,7 @@ use crate::{
         plugin::{CompanionFile, EmitterPlugin},
     },
     reflect,
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 #[test]
@@ -1118,5 +1118,64 @@ fn installer_writes_every_file() {
             "com/novi/serde/Tuple9.kt",
             "com/novi/serde/UInt128.kt",
         ]
+    );
+}
+
+/// A plugin that declares, in each module, that its code uses `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<Kotlin> for FormatsPlugin {
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        self.formats.clone()
+    }
+}
+
+/// A format that a plugin declares gives the module header the same imports
+/// and helpers as a field of that format (#425).
+#[test]
+fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+            pub value: Option<char>,
+        }
+    }
+
+    let generate = |registry: &crate::Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        Installer::new("com.example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap();
+        let root =
+            std::fs::read_to_string(install_dir.path().join("com/example/Example.kt")).unwrap();
+        root[..root.find("App").unwrap()].to_string()
+    };
+
+    let declared = generate(
+        &reflect!(declared::App).unwrap(),
+        vec![Format::Option(Box::new(Format::Char))],
+    );
+    let field = generate(&reflect!(field::App).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert!(
+        declared.contains("fun <T> T?.serializeOptionOf("),
+        "{declared}"
     );
 }
