@@ -187,8 +187,9 @@ impl Installer {
     /// not in the registry. It also fails before writing anything when a
     /// generated module has a name that the generated code cannot use, such
     /// as a type named like an import of the generated code. It also fails
-    /// before writing anything when a type holds a tuple of more than twelve
-    /// elements, for which the serde runtime has no type, or when two variants
+    /// before writing anything when a type or a plugin's declared format holds
+    /// a tuple of more than twelve elements, for which the serde runtime has
+    /// no type, or when two variants
     /// of an enum or two fields of a struct would get the same identifier. It
     /// also fails before writing anything when the [`version`](Self::version)
     /// is empty or has only whitespace.

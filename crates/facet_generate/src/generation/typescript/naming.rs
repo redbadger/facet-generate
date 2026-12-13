@@ -21,7 +21,7 @@ use regex::Regex;
 use crate::{
     Registry,
     generation::{
-        config::CodeGeneratorConfig,
+        config::{CodeGeneratorConfig, DeclaredFormat},
         invalid,
         naming::{
             EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, mentions, qualify,
@@ -149,13 +149,11 @@ impl ConstructsGlobal {
     /// Returns `true` if the code of the module constructs the global. The
     /// module has the containers of `registry` and the formats that the
     /// plugins declare, `declared`.
-    pub(crate) fn in_module(&self, registry: &Registry, declared: &[Format]) -> bool {
+    pub(crate) fn in_module(&self, registry: &Registry, declared: &[DeclaredFormat]) -> bool {
         registry.values().any(|container| {
             (self.by_enum && matches!(container, ContainerFormat::Enum(..)))
                 || mentions(container, self.by_format)
-        }) || declared
-            .iter()
-            .any(|format| mentions(format, self.by_format))
+        }) || declared.iter().any(|d| mentions(&d.format, self.by_format))
     }
 }
 

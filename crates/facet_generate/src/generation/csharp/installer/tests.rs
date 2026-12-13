@@ -1768,7 +1768,6 @@ fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
 /// `JsonHelpers.Tuple` converters, as a field of that tuple is. No type holds
 /// the tuple, so the error names the plugin and the module (#428).
 #[test]
-#[ignore = "#428"]
 fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected_with_json() {
     #[derive(Facet)]
     struct App {
@@ -1808,7 +1807,6 @@ fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected_with_jso
 /// type holds the format, so the error names the plugin and the module
 /// (#428).
 #[test]
-#[ignore = "#428"]
 fn a_plugin_s_referenced_option_of_an_option_is_rejected() {
     #[derive(Facet)]
     struct App {

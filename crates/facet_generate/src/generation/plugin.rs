@@ -84,6 +84,13 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+use super::config::DeclaredFormat;
 #[cfg(feature = "swift")]
 use super::swift::indirect::Indirection;
 use super::{CodeGeneratorConfig, Container, indent::IndentWrite, shape::Shape};
@@ -1202,8 +1209,9 @@ pub(crate) struct PluginReferences {
     /// The types that the plugins declare, then each type name in the
     /// formats that they declare, in registry spelling.
     pub(crate) types: Vec<QualifiedTypeName>,
-    /// The formats that the plugins declare, in registry spelling.
-    pub(crate) formats: Vec<Format>,
+    /// The formats that the plugins declare, in registry spelling, each with
+    /// the plugin that declares it.
+    pub(crate) formats: Vec<DeclaredFormat>,
 }
 
 /// Collect the [`referenced_types`](EmitterPlugin::referenced_types) and the
@@ -1259,7 +1267,10 @@ pub(crate) fn references<L>(
                 }
                 references.types.push(name);
             }
-            references.formats.push(format);
+            references.formats.push(DeclaredFormat {
+                plugin: format!("{plugin:?}"),
+                format,
+            });
         }
     }
     Ok(references)

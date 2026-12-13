@@ -41,6 +41,25 @@ use crate::{
     },
 };
 
+/// A format that a plugin declares for a module with
+/// [`referenced_formats`](super::plugin::EmitterPlugin::referenced_formats).
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+#[derive(Clone, Debug)]
+pub(crate) struct DeclaredFormat {
+    /// The [`Debug`] form of the plugin that declares the format. An error
+    /// about the format names the plugin with it. Only the Kotlin and C#
+    /// checks write such an error.
+    #[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
+    pub(crate) plugin: String,
+    /// The format, in registry spelling.
+    pub(crate) format: Format,
+}
+
 /// The settings and the facts of one module that a generator and its plugins
 /// read.
 ///
@@ -104,7 +123,7 @@ pub struct CodeGeneratorConfig {
         feature = "kotlin",
         feature = "csharp"
     ))]
-    declared_formats: Vec<Format>,
+    declared_formats: Vec<DeclaredFormat>,
     /// Every enum whose variants are all unit variants, in whichever module
     /// of the registry it lives.
     ///
@@ -630,23 +649,23 @@ impl CodeGeneratorConfig {
         feature = "kotlin",
         feature = "csharp"
     ))]
-    pub(crate) fn use_formats(&mut self, formats: &[Format]) {
-        for format in formats {
-            format.visit(&mut |f| self.record_format(f));
+    pub(crate) fn use_formats(&mut self, formats: &[DeclaredFormat]) {
+        for declared in formats {
+            declared.format.visit(&mut |f| self.record_format(f));
         }
         self.declared_formats.extend_from_slice(formats);
     }
 
     /// The formats that the plugins declare for the module, in registry
     /// spelling, as [`use_formats`](Self::use_formats) records them. The
-    /// checks for names read them as the formats of a field of the module.
+    /// checks read them as the formats of a field of the module.
     #[cfg(any(
         feature = "swift",
         feature = "typescript",
         feature = "kotlin",
         feature = "csharp"
     ))]
-    pub(crate) fn declared_formats(&self) -> &[Format] {
+    pub(crate) fn declared_formats(&self) -> &[DeclaredFormat] {
         &self.declared_formats
     }
 

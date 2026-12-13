@@ -188,7 +188,8 @@ impl Installer {
     /// C# cannot declare. It also fails when two fields of a generated module
     /// would get the same property name. With the JSON plugin, it also fails
     /// before writing anything when a type holds a tuple of more than twelve
-    /// elements, for which the JSON runtime has no converter.
+    /// elements, for which the JSON runtime has no converter. A format that a
+    /// plugin declares gets the same two checks.
     ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
@@ -326,7 +327,7 @@ impl Installer {
                         || planned
                             .iter()
                             .flat_map(|p| p.plan.config().declared_formats())
-                            .any(|format| mentions(format, *uses)))
+                            .any(|d| mentions(&d.format, *uses)))
             }) {
                 return Err(collision::error(
                     LANGUAGE,

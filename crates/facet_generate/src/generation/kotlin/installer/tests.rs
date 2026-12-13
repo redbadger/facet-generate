@@ -1231,7 +1231,6 @@ fn a_plugin_s_referenced_format_rejects_a_type_named_like_its_import() {
 /// types, as a field of that tuple is. No type holds the tuple, so the error
 /// names the plugin and the module (#428).
 #[test]
-#[ignore = "#428"]
 fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected() {
     #[derive(Facet)]
     struct App {

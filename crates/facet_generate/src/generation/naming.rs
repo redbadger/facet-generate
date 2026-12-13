@@ -15,7 +15,7 @@ use std::{borrow::Cow, collections::BTreeMap, fmt, io};
 use super::shape::Shape;
 use crate::{
     Registry,
-    generation::invalid,
+    generation::{config::DeclaredFormat, invalid},
     reflection::format::{
         ContainerFormat, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
     },
@@ -284,7 +284,7 @@ pub(crate) fn qualify_helper<'a>(
 /// Returns [`io::ErrorKind::InvalidInput`] naming the offending type or field.
 pub(crate) fn check_reserved_names(
     registry: &Registry,
-    declared: &[Format],
+    declared: &[DeclaredFormat],
     rules: &NamingRules,
 ) -> io::Result<()> {
     for (type_name, container) in registry {
@@ -292,7 +292,7 @@ pub(crate) fn check_reserved_names(
         // are written for the module as a whole.
         check_type_name(&type_name.name, rules, |uses| {
             registry.values().any(|container| mentions(container, uses))
-                || declared.iter().any(|format| mentions(format, uses))
+                || declared.iter().any(|d| mentions(&d.format, uses))
         })?;
 
         match Shape::of_container(container) {

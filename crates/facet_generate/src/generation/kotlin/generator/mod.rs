@@ -97,7 +97,10 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) one, before writing
     /// anything, if the registry has a name the generated code cannot use or
     /// a tuple of more than twelve elements, or if a plugin declares a
-    /// reference to a type that is not in the registry.
+    /// reference to a type that is not in the registry. A plugin that declares
+    /// such a tuple with
+    /// [`referenced_formats`](EmitterPlugin::referenced_formats) also gets
+    /// this error.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
         Self::validate(&plan)?;
@@ -164,7 +167,7 @@ impl<'a> KotlinCodeGenerator<'a> {
             plan.config.declared_formats(),
             &naming::RULES,
         )?;
-        check_tuple_sizes(plan.original)?;
+        check_tuple_sizes(plan.original, &plan.config)?;
         check_identifiers(plan.original)
     }
 

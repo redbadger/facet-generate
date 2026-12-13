@@ -119,7 +119,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// is not in the registry. It also returns such an error if an external
     /// namespace mapping is not valid or maps a namespace that the registry
     /// declares, or, with the JSON plugin, if the registry has a tuple of more
-    /// than twelve elements. It also returns such an error if a type has the
+    /// than twelve elements. A plugin that declares such an option or tuple
+    /// with [`referenced_formats`](EmitterPlugin::referenced_formats) also
+    /// gets this error. It also returns such an error if a type has the
     /// name of a class that a plugin declares in the namespace.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
@@ -189,9 +191,9 @@ impl<'a> CSharpCodeGenerator<'a> {
             plan.config.declared_formats(),
             &naming::RULES,
         )?;
-        check_nested_options(plan.original)?;
+        check_nested_options(plan.original, &plan.config)?;
         check_member_names(plan.original)?;
-        check_json_tuple_sizes(plan.original, &self.plugins)?;
+        check_json_tuple_sizes(plan.original, &plan.config, &self.plugins)?;
         naming::check_plugin_declarations(plan.original, &plan.config, &self.plugins)
     }
 
