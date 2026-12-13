@@ -1763,3 +1763,88 @@ fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
         .generate(&registry)
         .unwrap();
 }
+
+/// With the JSON plugin, a tuple that a plugin declares is checked against the
+/// `JsonHelpers.Tuple` converters, as a field of that tuple is. No type holds
+/// the tuple, so the error names the plugin and the module (#428).
+#[test]
+#[ignore = "#428"]
+fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected_with_json() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    let plugin = FormatsPlugin {
+        formats: vec![Format::Tuple(vec![Format::U8; 13])],
+    };
+    let name = format!("{plugin:?}");
+    let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(JsonPlugin)
+        .plugin(plugin)
+        .generate(&reflect!(App).unwrap())
+        .unwrap_err();
+
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+    assert!(error.starts_with("C#: "), "{error}");
+    assert!(error.contains(&name), "{error}");
+    assert!(error.contains("module `Example`"), "{error}");
+    assert!(error.contains("a tuple of 13 elements"), "{error}");
+
+    // Bincode and the type declarations have no limit.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Tuple(vec![Format::U8; 13])],
+        })
+        .generate(&reflect!(App).unwrap())
+        .unwrap();
+}
+
+/// An `Option<Option<T>>` that a plugin declares is rejected, as a field of
+/// that format is, also when the inner option is in a one-element tuple. No
+/// type holds the format, so the error names the plugin and the module
+/// (#428).
+#[test]
+#[ignore = "#428"]
+fn a_plugin_s_referenced_option_of_an_option_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    let option = |format: Format| Format::Option(Box::new(format));
+    for format in [
+        option(option(Format::U32)),
+        Format::Seq(Box::new(option(Format::Tuple(vec![option(Format::Str)])))),
+    ] {
+        let plugin = FormatsPlugin {
+            formats: vec![format],
+        };
+        let name = format!("{plugin:?}");
+        let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
+            .plugin(BincodePlugin)
+            .plugin(plugin)
+            .generate(&reflect!(App).unwrap())
+            .unwrap_err();
+
+        let crate::generation::GenerationError::Invalid(error) = error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        assert!(error.starts_with("C#: "), "{error}");
+        assert!(error.contains(&name), "{error}");
+        assert!(error.contains("module `Example`"), "{error}");
+        assert!(error.contains("`Option<Option<T>>`"), "{error}");
+    }
+
+    // A one-element tuple of a plain value is fine.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![option(Format::Tuple(vec![Format::U32]))],
+        })
+        .generate(&reflect!(App).unwrap())
+        .unwrap();
+}

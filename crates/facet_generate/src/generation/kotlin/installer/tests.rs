@@ -1226,3 +1226,39 @@ fn a_plugin_s_referenced_format_rejects_a_type_named_like_its_import() {
          generated code; rename it with #[facet(rename = \"...\")]"
     );
 }
+
+/// A tuple that a plugin declares is checked against the runtime's tuple
+/// types, as a field of that tuple is. No type holds the tuple, so the error
+/// names the plugin and the module (#428).
+#[test]
+#[ignore = "#428"]
+fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    let generate = |len: usize| {
+        let plugin = FormatsPlugin {
+            formats: vec![Format::Tuple(vec![Format::U8; len])],
+        };
+        let name = format!("{plugin:?}");
+        let result = Installer::new("com.example", tempfile::tempdir().unwrap().path())
+            .plugin(BincodePlugin)
+            .plugin(plugin)
+            .generate(&reflect!(App).unwrap());
+        (name, result)
+    };
+
+    let (plugin, result) = generate(13);
+    let crate::generation::GenerationError::Invalid(error) = result.unwrap_err() else {
+        panic!("expected an invalid-input error");
+    };
+    assert!(error.starts_with("Kotlin: "), "{error}");
+    assert!(error.contains(&plugin), "{error}");
+    assert!(error.contains("module `com.example`"), "{error}");
+    assert!(error.contains("a tuple of 13 elements"), "{error}");
+
+    // Twelve is the most there is a `TupleN` for.
+    generate(12).1.unwrap();
+}
