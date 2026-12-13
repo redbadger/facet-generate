@@ -9,10 +9,14 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
-        json::JsonPlugin, typescript::installer::Installer,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
+        bincode::BincodePlugin,
+        json::JsonPlugin,
+        plugin::EmitterPlugin,
+        typescript::{TypeScript, installer::Installer},
     },
     reflect,
+    reflection::format::Format,
 };
 
 /// The error generating `registry` fails with, after checking that nothing
@@ -289,6 +293,68 @@ fn rejects_a_namespace_named_like_a_global_the_uuid_helper_constructs() {
         "TypeScript: namespace \"uint8_array\" is imported as `Uint8Array` in `Example.ts`, the \
          same as the global `Uint8Array`, which `Example.ts` constructs, so `new Uint8Array(...)` \
          would find the namespace instead. Choose a different namespace"
+    );
+}
+
+/// A plugin that declares, in the module `Example`, that its code uses
+/// `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<TypeScript> for FormatsPlugin {
+    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+        if config.module_name() == "Example" {
+            self.formats.clone()
+        } else {
+            vec![]
+        }
+    }
+}
+
+/// A map that a plugin declares makes `deserializeMap` construct the global,
+/// as a map field does (#427).
+#[test]
+#[ignore = "#427"]
+fn rejects_a_namespace_named_like_a_global_that_a_plugin_s_format_constructs() {
+    mod declared {
+        use facet::Facet;
+
+        use crate as fg;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "map")]
+        pub struct Thing {
+            pub x: u32,
+        }
+
+        #[derive(Facet)]
+        pub struct App {
+            pub thing: Thing,
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let error = Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Map {
+                key: Box::new(Format::Str),
+                value: Box::new(Format::U32),
+            }],
+        })
+        .generate(&reflect!(declared::App).unwrap())
+        .unwrap_err();
+    let GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+
+    assert_eq!(
+        error,
+        "TypeScript: namespace \"map\" is imported as `Map` in `Example.ts`, the same as the \
+         global `Map`, which `Example.ts` constructs, so `new Map(...)` would find the namespace \
+         instead. Choose a different namespace"
     );
 }
 

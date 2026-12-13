@@ -1179,3 +1179,51 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
         "{declared}"
     );
 }
+
+/// A format that a plugin declares takes part in the check for a type named
+/// like an import that the format adds, as a field of that format does
+/// (#427).
+#[test]
+#[ignore = "#427"]
+fn a_plugin_s_referenced_format_rejects_a_type_named_like_its_import() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct BigInteger {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct BigInteger {
+            pub flag: bool,
+            pub value: u128,
+        }
+    }
+
+    let rejection = |registry: &Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("com.example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap_err();
+        let crate::generation::GenerationError::Invalid(error) = error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        error
+    };
+
+    let declared = rejection(&reflect!(declared::BigInteger).unwrap(), vec![Format::U128]);
+    let field = rejection(&reflect!(field::BigInteger).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert_eq!(
+        declared,
+        "Kotlin: type `BigInteger` collides with the `java.math.BigInteger` import used by the \
+         generated code; rename it with #[facet(rename = \"...\")]"
+    );
+}
