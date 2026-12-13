@@ -546,15 +546,26 @@ code does not compile. For example, a plugin can serialize an `Option<u64>` with
 [`bincode::typescript::write_serialize_value`](crate::generation::bincode::typescript::write_serialize_value).
 That code needs `Optional`, `uint64` and `serializeOption`. Return such formats from
 [`referenced_formats`](crate::generation::plugin::EmitterPlugin::referenced_formats). The
-generator then treats each format as if a type of the module had a field of that format. The
-items that the format adds take part in the checks for two names that are the same.
+generator then treats each format as if a type of the module had a field of that format.
+
+The checks of the generator also read each format as the format of a field of the module. So
+the items that the format adds take part in the checks for two names that are the same. If the
+target language cannot declare a format, generation fails with an error that names the plugin
+and the module. Examples are a Kotlin tuple with more elements than the serde runtime has, and
+a C# `Option<Option<T>>`.
 
 Return each format in registry spelling, as `format_of` gives it. Each type name in a format is
 a reference that the module makes, with the same rules as a name from `referenced_types`. So the
-name must be a type in the registry. Do not also return it from `referenced_types`.
+name must be a type in the registry. You do not need to also return the name from
+`referenced_types`.
 
-The generator does not check that the target language can declare a format that you return.
-For example, it does not reject a Kotlin tuple with more elements than the serde runtime has.
+Before your code renders or serializes a format, requalify a copy of the format. Use the
+`requalify_format` function of the target language, for example
+[`typescript::requalify_format`](crate::generation::typescript::requalify_format) (see
+[Naming references correctly](#naming-references-correctly)).
+
+We recommend that one function gives the formats to both the hook and the code that uses them.
+Then the two lists cannot differ. In the example below, `output()` is that function.
 
 This plugin serializes an `Option<u64>` in the module that generates `App`. No type of that
 module uses an option:
@@ -613,7 +624,8 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
         if config.generates(&app()) {
-            let format = output();
+            let mut format = output();
+            typescript::requalify_format(config, &mut format);
             let ty = typescript::render_type(&format, config);
             writeln!(w)?;
             writeln!(w, "export function serializeOutput(value: {ty}, serializer: Serializer): void {{")?;

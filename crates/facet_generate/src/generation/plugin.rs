@@ -830,21 +830,31 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Then the code does not compile. Return such a format here. The
     /// generator then treats it as if a type of the module had a field of
     /// that format. So the module gets the declarations that the format needs
-    /// in each language. These declarations take part in the checks for two
-    /// names that are the same.
+    /// in each language.
     ///
-    /// Each format is in **registry spelling**, as
+    /// The checks of the generator also read each format as the format of a
+    /// field of the module. So the items that the format adds take part in
+    /// the checks for two names that are the same. If the target language
+    /// cannot declare a format, generation fails with an
+    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
+    /// plugin and the module. Examples are a Kotlin tuple with more elements
+    /// than the serde runtime has, and a C# `Option<Option<T>>`.
+    ///
+    /// Return each format in **registry spelling**, as
     /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
     /// gives it. Do not requalify it. Each type name in a format is a
     /// reference that the module makes, as if
     /// [`referenced_types`](Self::referenced_types) gave it. So the name must
     /// be a type in the registry, or generation fails with an
     /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
-    /// plugin and the type.
+    /// plugin and the type. The plugin does not need to also return the name
+    /// from `referenced_types`.
     ///
-    /// The generator does not check that the target language can declare a
-    /// format that a plugin gives. Examples are a Kotlin tuple with more
-    /// elements than the serde runtime has, and a C# `Option<Option<T>>`.
+    /// Before the plugin renders or serializes the format, it must requalify a
+    /// copy of the format. Use the `requalify_format` function of the target
+    /// language (for example `typescript::requalify_format`). We recommend
+    /// that one function gives the formats to both this hook and the code
+    /// that uses them. Then the two lists cannot differ.
     ///
     /// The generator calls this hook once for each module, with the config of
     /// that module, at the same time as `referenced_types`. To return formats
