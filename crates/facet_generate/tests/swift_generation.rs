@@ -14,6 +14,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        indent,
         json::JsonPlugin,
         plugin::EmitterPlugin,
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
@@ -810,14 +811,15 @@ impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
             facet_generate::generation::swift::requalify_format(config, &mut format);
             let ty = facet_generate::generation::swift::render_type(&format, config);
             writeln!(w)?;
-            writeln!(
+            write!(
                 w,
-                "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws {{"
+                "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws "
             )?;
-            facet_generate::generation::bincode::swift::write_serialize_value(
-                w, "value", &format, config,
-            )?;
-            writeln!(w, "}}")?;
+            indent::block(w, |w| {
+                facet_generate::generation::bincode::swift::write_serialize_value(
+                    w, "value", &format, config,
+                )
+            })?;
         }
         Ok(())
     }

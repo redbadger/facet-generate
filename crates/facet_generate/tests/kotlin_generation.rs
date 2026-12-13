@@ -31,6 +31,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig,
         bincode::BincodePlugin,
+        indent,
         json::JsonPlugin,
         kotlin::{self, Kotlin},
         plugin::{CompanionFile, EmitterPlugin},
@@ -370,14 +371,15 @@ impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
             kotlin::requalify_format(config, &mut format);
             let ty = kotlin::render_type(&format, config);
             writeln!(w)?;
-            writeln!(
+            write!(
                 w,
-                "fun serializeDeclared{index}(value: {ty}, serializer: Serializer) {{"
+                "fun serializeDeclared{index}(value: {ty}, serializer: Serializer) "
             )?;
-            facet_generate::generation::bincode::kotlin::write_serialize_value(
-                w, "value", &format, config,
-            )?;
-            writeln!(w, "}}")?;
+            indent::block(w, |w| {
+                facet_generate::generation::bincode::kotlin::write_serialize_value(
+                    w, "value", &format, config,
+                )
+            })?;
         }
         Ok(())
     }

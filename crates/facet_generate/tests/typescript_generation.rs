@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use facet::Facet;
 use facet_generate::generation::{
-    CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, plugin::EmitterPlugin,
+    CodeGeneratorConfig, bincode::BincodePlugin, indent, json::JsonPlugin, plugin::EmitterPlugin,
     typescript,
 };
 use facet_generate::reflection::RegistryBuilder;
@@ -381,14 +381,15 @@ impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
             typescript::requalify_format(config, &mut format);
             let ty = typescript::render_type(&format, config);
             writeln!(w)?;
-            writeln!(
+            write!(
                 w,
-                "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void {{"
+                "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void "
             )?;
-            facet_generate::generation::bincode::typescript::write_serialize_value(
-                w, "value", &format, config,
-            )?;
-            writeln!(w, "}}")?;
+            indent::block(w, |w| {
+                facet_generate::generation::bincode::typescript::write_serialize_value(
+                    w, "value", &format, config,
+                )
+            })?;
         }
         Ok(())
     }

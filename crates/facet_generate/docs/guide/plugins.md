@@ -580,7 +580,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig,
         bincode::{self, BincodePlugin},
-        indent::IndentWrite,
+        indent::{self, IndentWrite},
         plugin::EmitterPlugin,
         typescript::{self, TypeScript},
     },
@@ -628,9 +628,10 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
             typescript::requalify_format(config, &mut format);
             let ty = typescript::render_type(&format, config);
             writeln!(w)?;
-            writeln!(w, "export function serializeOutput(value: {ty}, serializer: Serializer): void {{")?;
-            bincode::typescript::write_serialize_value(w, "value", &format, config)?;
-            writeln!(w, "}}")?;
+            write!(w, "export function serializeOutput(value: {ty}, serializer: Serializer): void ")?;
+            indent::block(w, |w| {
+                bincode::typescript::write_serialize_value(w, "value", &format, config)
+            })?;
         }
         Ok(())
     }

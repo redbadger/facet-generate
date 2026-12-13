@@ -11,7 +11,7 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        ExternalPackage, PackageLocation, bincode::BincodePlugin, csharp, json::JsonPlugin,
+        ExternalPackage, PackageLocation, bincode::BincodePlugin, csharp, indent, json::JsonPlugin,
     },
     reflect,
 };
@@ -788,21 +788,23 @@ impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for UsesFormatsPlugin
             return Ok(());
         }
         writeln!(w)?;
-        writeln!(w, "public static class DeclaredFormats")?;
-        writeln!(w, "{{")?;
-        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-            csharp::requalify_format(config, &mut format);
-            let ty = csharp::render_type(&format, config);
-            writeln!(
-                w,
-                "    public static void Serialize{index}({ty} value, ISerializer serializer)"
-            )?;
-            writeln!(w, "    {{")?;
-            fg::generation::bincode::csharp::write_serialize_value(w, "value", &format, config)?;
-            writeln!(w, "    }}")?;
-        }
-        writeln!(w, "}}")?;
-        Ok(())
+        write!(w, "public static class DeclaredFormats ")?;
+        indent::block(w, |w| {
+            for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+                csharp::requalify_format(config, &mut format);
+                let ty = csharp::render_type(&format, config);
+                write!(
+                    w,
+                    "public static void Serialize{index}({ty} value, ISerializer serializer) "
+                )?;
+                indent::block(w, |w| {
+                    fg::generation::bincode::csharp::write_serialize_value(
+                        w, "value", &format, config,
+                    )
+                })?;
+            }
+            Ok(())
+        })
     }
 }
 
