@@ -276,7 +276,8 @@ impl Installer {
     ///   the root package's namespace cannot hold both of (CS0101).
     /// - a namespace becomes the name of a builtin that the generated code
     ///   writes unqualified (`unit` for `Unit`), when the registry has a
-    ///   format that writes it: every module would find the namespace instead.
+    ///   format that writes it, or a plugin declares one: every module would
+    ///   find the namespace instead.
     /// - two modules' source files differ only in case (namespaces `kv` and
     ///   `Kv`), which are the same file on a case-insensitive file system, so
     ///   one module would be lost. These are rejected whatever the file
@@ -318,10 +319,14 @@ impl Installer {
             }
             if let Some((builtin, _)) = naming::QUALIFIED_FORMATS.iter().find(|(bare, uses)| {
                 bare == name
-                    && modules
+                    && (modules
                         .values()
                         .flat_map(Registry::values)
                         .any(|container| mentions(container, *uses))
+                        || planned
+                            .iter()
+                            .flat_map(|p| p.plan.config().declared_formats())
+                            .any(|format| mentions(format, *uses)))
             }) {
                 return Err(collision::error(
                     LANGUAGE,

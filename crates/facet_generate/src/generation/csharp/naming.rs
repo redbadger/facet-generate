@@ -190,7 +190,7 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
 /// A namespace named after a builtin cannot be qualified around, as a type
 /// can: it is a member of the root package's namespace, which every generated
 /// module is nested in, so the installer rejects it when the registry has a
-/// format that writes the builtin bare.
+/// format that writes the builtin bare, or a plugin declares one.
 pub(crate) const QUALIFIED_FORMATS: FormatBoundNames = &[
     ("Dictionary", |format| matches!(format, Format::Map { .. })),
     ("Guid", |format| matches!(format, Format::Uuid)),

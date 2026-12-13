@@ -215,7 +215,6 @@ impl EmitterPlugin<CSharp> for FormatsPlugin {
 /// A `Uuid` that a plugin declares makes the generated code write `Guid`
 /// unqualified, as a `Uuid` field does (#429).
 #[test]
-#[ignore = "#429"]
 fn rejects_a_namespace_named_like_a_builtin_that_a_plugin_s_format_uses() {
     mod declared {
         use facet::Facet;
