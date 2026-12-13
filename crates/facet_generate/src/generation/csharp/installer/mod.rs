@@ -209,7 +209,6 @@ impl Installer {
         self.check_external_namespaces()?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
-        self.check_namespaces(modules, &generated)?;
 
         // Plan each module that the installer generates. A plan checks the
         // external namespace mappings and asks each plugin for its referenced
@@ -223,6 +222,7 @@ impl Installer {
                 plan,
             });
         }
+        self.check_namespaces(modules, &planned)?;
         self.check_references(modules, &planned)?;
 
         // The checks of each module, before anything is written.
@@ -282,28 +282,25 @@ impl Installer {
     ///   one module would be lost. These are rejected whatever the file
     ///   system, so that the output does not depend on where it is generated.
     ///
-    /// `generated` holds each module that the installer generates, with the
-    /// config of its generator. Namespaces provided by external packages are
-    /// not generated, so they are not checked.
+    /// `planned` holds each module that the installer generates. Namespaces
+    /// provided by external packages are not generated, so they are not
+    /// checked.
     ///
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
     ///
-    /// [`check_references`](Self::check_references) does the checks that
-    /// read the plans of the modules.
+    /// [`prepare`](Self::prepare) runs this check after it plans every
+    /// module. [`check_references`](Self::check_references) runs after this
+    /// check.
     fn check_namespaces(
         &self,
         modules: &BTreeMap<Module, Registry>,
-        generated: &[(CodeGeneratorConfig, &Registry)],
+        planned: &[Planned],
     ) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
-        let root_types = install::root_types(
-            generated
-                .iter()
-                .map(|(config, registry)| (config, *registry)),
-        );
-        let namespaces = namespaces(generated.iter().map(|(config, _)| config));
+        let root_types = install::root_types(planned.iter().map(|p| (&p.config, p.registry)));
+        let namespaces = namespaces(planned.iter().map(|p| &p.config));
 
         for (namespace, csharp_namespace, name) in &namespaces {
             let subject = format!("namespace \"{namespace}\" becomes `{csharp_namespace}`");
@@ -342,10 +339,10 @@ impl Installer {
 
         collision::check_files(
             LANGUAGE,
-            generated.iter().map(|(config, _)| {
+            planned.iter().map(|p| {
                 (
-                    Origin::of_namespace(config.namespace(), &self.package_name),
-                    Self::source_path(config),
+                    Origin::of_namespace(p.config.namespace(), &self.package_name),
+                    Self::source_path(&p.config),
                 )
             }),
         )?;
