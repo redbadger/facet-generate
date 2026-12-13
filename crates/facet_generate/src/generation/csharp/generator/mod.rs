@@ -176,14 +176,19 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// name of a class that a plugin declares in the namespace (see
     /// [`check_plugin_declarations`](naming::check_plugin_declarations)).
     ///
-    /// The checks read the registry in registry spelling.
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also reads the formats that the plugins declare.
     ///
     /// # Errors
     ///
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault.
     pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)?;
+        check_reserved_names(
+            plan.original,
+            plan.config.declared_formats(),
+            &naming::RULES,
+        )?;
         check_nested_options(plan.original)?;
         check_member_names(plan.original)?;
         check_json_tuple_sizes(plan.original, &self.plugins)?;

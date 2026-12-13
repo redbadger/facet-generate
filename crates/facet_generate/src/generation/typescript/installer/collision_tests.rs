@@ -316,7 +316,6 @@ impl EmitterPlugin<TypeScript> for FormatsPlugin {
 /// A map that a plugin declares makes `deserializeMap` construct the global,
 /// as a map field does (#427).
 #[test]
-#[ignore = "#427"]
 fn rejects_a_namespace_named_like_a_global_that_a_plugin_s_format_constructs() {
     mod declared {
         use facet::Facet;

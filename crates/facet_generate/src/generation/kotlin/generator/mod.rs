@@ -151,14 +151,19 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// Fails if the module of `plan` has a name that the generated code
     /// cannot use, or a tuple of more than twelve elements.
     ///
-    /// The checks read the registry in registry spelling.
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also reads the formats that the plugins declare.
     ///
     /// # Errors
     ///
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault.
     pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)?;
+        check_reserved_names(
+            plan.original,
+            plan.config.declared_formats(),
+            &naming::RULES,
+        )?;
         check_tuple_sizes(plan.original)?;
         check_identifiers(plan.original)
     }

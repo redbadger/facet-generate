@@ -95,6 +95,16 @@ pub struct CodeGeneratorConfig {
     /// Populated by `update_from`. Used to generate namespace import statements.
     /// Read it with [`referenced_namespaces()`](Self::referenced_namespaces()).
     referenced_namespaces: BTreeSet<String>,
+    /// The formats that the plugins declare for the module, in registry
+    /// spelling. Populated by `use_formats`. The checks for names read it.
+    /// Read it with [`declared_formats()`](Self::declared_formats()).
+    #[cfg(any(
+        feature = "swift",
+        feature = "typescript",
+        feature = "kotlin",
+        feature = "csharp"
+    ))]
+    declared_formats: Vec<Format>,
     /// Every enum whose variants are all unit variants, in whichever module
     /// of the registry it lives.
     ///
@@ -273,6 +283,13 @@ impl CodeGeneratorConfig {
             features: BTreeSet::new(),
             used_format_types: BTreeSet::new(),
             referenced_namespaces: BTreeSet::new(),
+            #[cfg(any(
+                feature = "swift",
+                feature = "typescript",
+                feature = "kotlin",
+                feature = "csharp"
+            ))]
+            declared_formats: Vec::new(),
             unit_variant_enums: BTreeSet::new(),
             enum_type_names: BTreeSet::new(),
             declared_type_names: BTreeSet::new(),
@@ -602,6 +619,8 @@ impl CodeGeneratorConfig {
     /// [`used_format_types`](Self::used_format_types()). These are the
     /// formats that a plugin declares through
     /// [`referenced_formats`](super::plugin::EmitterPlugin::referenced_formats).
+    /// The config also keeps `formats` for the checks (see
+    /// [`declared_formats`](Self::declared_formats())).
     ///
     /// A type name in a format is not recorded here. The generator records it
     /// as a reference that a plugin declares.
@@ -615,6 +634,20 @@ impl CodeGeneratorConfig {
         for format in formats {
             format.visit(&mut |f| self.record_format(f));
         }
+        self.declared_formats.extend_from_slice(formats);
+    }
+
+    /// The formats that the plugins declare for the module, in registry
+    /// spelling, as [`use_formats`](Self::use_formats) records them. The
+    /// checks for names read them as the formats of a field of the module.
+    #[cfg(any(
+        feature = "swift",
+        feature = "typescript",
+        feature = "kotlin",
+        feature = "csharp"
+    ))]
+    pub(crate) fn declared_formats(&self) -> &[Format] {
+        &self.declared_formats
     }
 
     /// Records references to `names`, in registry spelling, on top of those

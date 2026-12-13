@@ -1184,7 +1184,6 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
 /// like an import that the format adds, as a field of that format does
 /// (#427).
 #[test]
-#[ignore = "#427"]
 fn a_plugin_s_referenced_format_rejects_a_type_named_like_its_import() {
     mod declared {
         use facet::Facet;

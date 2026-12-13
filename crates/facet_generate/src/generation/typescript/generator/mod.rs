@@ -127,7 +127,8 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// include the names that this generator's plugins declare (see
     /// [`check_module_values`](naming::check_module_values)).
     ///
-    /// The check reads the registry in registry spelling.
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also reads the formats that the plugins declare.
     ///
     /// # Errors
     ///
@@ -135,7 +136,11 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// that names the first fault, or an error if a plugin fails to write its
     /// module helpers.
     pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)?;
+        check_reserved_names(
+            plan.original,
+            plan.config.declared_formats(),
+            &naming::RULES,
+        )?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
         naming::check_module_values(plan.original, &plan.config, &self.plugins)
     }

@@ -275,15 +275,24 @@ pub(crate) fn qualify_helper<'a>(
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
+/// `declared` holds the formats that the plugins declare for the module (see
+/// [`declared_formats`](super::CodeGeneratorConfig::declared_formats)). The
+/// check reads each of them as the format of a field of the module.
+///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the offending type or field.
-pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> io::Result<()> {
+pub(crate) fn check_reserved_names(
+    registry: &Registry,
+    declared: &[Format],
+    rules: &NamingRules,
+) -> io::Result<()> {
     for (type_name, container) in registry {
         // A top-level declaration competes with the module's imports, which
         // are written for the module as a whole.
         check_type_name(&type_name.name, rules, |uses| {
             registry.values().any(|container| mentions(container, uses))
+                || declared.iter().any(|format| mentions(format, uses))
         })?;
 
         match Shape::of_container(container) {
@@ -299,13 +308,14 @@ pub(crate) fn check_reserved_names(registry: &Registry, rules: &NamingRules) -> 
     Ok(())
 }
 
-/// Returns `true` if any format reachable from `container` satisfies `uses`.
+/// Returns `true` if any format reachable from `holder`, a container or a
+/// format, satisfies `uses`.
 ///
-/// Types the container refers to by name are not followed: their fields are
+/// Types the holder refers to by name are not followed: their fields are
 /// written in their own scope, not this one.
-pub(crate) fn mentions(container: &ContainerFormat, uses: fn(&Format) -> bool) -> bool {
+pub(crate) fn mentions(holder: &impl FormatHolder, uses: fn(&Format) -> bool) -> bool {
     let mut found = false;
-    container.visit(&mut |format| {
+    holder.visit(&mut |format| {
         found |= uses(format);
     });
     found
