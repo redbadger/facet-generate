@@ -759,3 +759,88 @@ fn test_that_typescript_code_with_an_enum_with_only_skipped_variants_type_checks
         assert!(status.success(), "deno check failed");
     }
 }
+
+/// A type named like a name of a plugin that is not attached type-checks,
+/// because the module does not import that name (#431). No plugin imports
+/// `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer` or
+/// `BincodeDeserializer`, so these names also type-check with the Bincode
+/// plugin.
+#[test]
+#[ignore = "#431"]
+fn test_that_typescript_code_with_names_of_plugins_that_are_not_attached_type_checks() {
+    #[derive(Facet)]
+    struct Serializer {
+        name: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Deserializer {
+        Empty,
+        Named { name: String },
+    }
+
+    #[derive(Facet)]
+    struct BinarySerializer {
+        name: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum BinaryDeserializer {
+        Empty,
+        Named { name: String },
+    }
+
+    #[derive(Facet)]
+    struct BincodeSerializer {
+        name: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum BincodeDeserializer {
+        Empty,
+        Named { name: String },
+    }
+
+    // Every name, with no plugin and with the JSON plugin.
+    let all = facet_generate::reflect!(
+        Serializer,
+        Deserializer,
+        BinarySerializer,
+        BinaryDeserializer,
+        BincodeSerializer,
+        BincodeDeserializer
+    )
+    .unwrap();
+    // The names that no plugin imports, with the Bincode plugin.
+    let not_imported = facet_generate::reflect!(
+        BinarySerializer,
+        BinaryDeserializer,
+        BincodeSerializer,
+        BincodeDeserializer
+    )
+    .unwrap();
+
+    for (registry, install) in [
+        (
+            &all,
+            (|i| i) as fn(typescript::Installer) -> typescript::Installer,
+        ),
+        (&all, |i| i.plugin(JsonPlugin)),
+        (&not_imported, |i| i.plugin(BincodePlugin)),
+        (&not_imported, |i| {
+            i.plugin(BincodePlugin).plugin(JsonPlugin)
+        }),
+    ] {
+        let dir = tempdir().unwrap();
+        install(typescript::Installer::new("example", dir.path()))
+            .generate(registry)
+            .unwrap();
+        deno_check_modules(dir.path());
+    }
+}
