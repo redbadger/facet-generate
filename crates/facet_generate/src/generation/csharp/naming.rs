@@ -320,7 +320,9 @@ pub(crate) const FORBIDDEN_MEMBERS: ForbiddenNames = &[
     ("ToString", "hides an inherited member of every C# object"),
 ];
 
-fn type_case(name: &str) -> String {
+/// The C# name of the type with the Rust name `name`: `name` in
+/// `UpperCamelCase`.
+pub(crate) fn type_case(name: &str) -> String {
     name.to_upper_camel_case()
 }
 
@@ -516,10 +518,16 @@ pub(crate) fn global_name(
 fn member_identifier(owner: Owner<'_>, member: &str) -> String {
     match owner {
         Owner::Container(name) => property_name(name, member),
-        Owner::Variant(enum_name, variant) => {
-            property_in(&variant_record_name(enum_name, variant), member)
-        }
+        Owner::Variant(enum_name, variant) => variant_property_name(enum_name, variant, member),
     }
+}
+
+/// The C# name of the property for the member `member` of the record for the
+/// variant `variant` of the data enum `enum_name`, where all three are Rust
+/// names: `member` in `UpperCamelCase`, with a trailing underscore when that
+/// is the [`variant_record_name`].
+pub(crate) fn variant_property_name(enum_name: &str, variant: &str, member: &str) -> String {
+    property_in(&variant_record_name(enum_name, variant), member)
 }
 
 /// An enum whose variants are all unit variants is a C# `enum`, and each

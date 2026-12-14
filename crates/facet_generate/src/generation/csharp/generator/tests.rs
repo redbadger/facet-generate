@@ -17,7 +17,7 @@
 //! - Plugin-specific imports (JSON adds `System.Text.Json.Serialization`,
 //!   Bincode adds `Facet.Runtime.Bincode`)
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::*;
 use crate::{
@@ -864,5 +864,167 @@ fn module_footer_default_changes_nothing() {
     assert_eq!(
         render_output(&config, vec![Arc::new(NoFooter)], &registry),
         render_output(&config, vec![], &registry),
+    );
+}
+
+/// A registry with names that the C# naming functions change: a struct
+/// `my_type`, a unit struct `my_unit`, a unit enum `my_color`, and the data
+/// enums `my_event` and `Holder`, whose variants and members take a trailing
+/// underscore or not.
+fn naming_registry() -> Registry {
+    use crate::reflection::format::{EnumTagging, VariantFormat};
+
+    let variant = |name: &str, value: VariantFormat| Named::new(&value, name.to_string());
+    let mut registry = Registry::new();
+    registry.insert(
+        QualifiedTypeName::root("my_unit".to_string()),
+        ContainerFormat::UnitStruct(Doc::new()),
+    );
+    registry.insert(
+        QualifiedTypeName::root("my_color".to_string()),
+        ContainerFormat::Enum(
+            BTreeMap::from([(0, variant("Red", VariantFormat::Unit))]),
+            EnumTagging::External,
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        QualifiedTypeName::root("my_type".to_string()),
+        ContainerFormat::Struct(
+            vec![Named::new(&Format::U32, "count".to_string())],
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        QualifiedTypeName::root("my_event".to_string()),
+        ContainerFormat::Enum(
+            BTreeMap::from([
+                (
+                    0,
+                    variant("MyEvent", VariantFormat::NewType(Box::new(Format::U32))),
+                ),
+                (
+                    1,
+                    variant("Value", VariantFormat::NewType(Box::new(Format::U32))),
+                ),
+                (
+                    2,
+                    variant(
+                        "moved",
+                        VariantFormat::Tuple(vec![Format::U32, Format::U32]),
+                    ),
+                ),
+            ]),
+            EnumTagging::External,
+            Doc::new(),
+        ),
+    );
+    registry.insert(
+        QualifiedTypeName::root("Holder".to_string()),
+        ContainerFormat::Enum(
+            BTreeMap::from([(
+                0,
+                variant(
+                    "Holder",
+                    VariantFormat::Struct(vec![Named::new(&Format::U32, "holder".to_string())]),
+                ),
+            )]),
+            EnumTagging::External,
+            Doc::new(),
+        ),
+    );
+    registry
+}
+
+/// The public naming functions give the names that the emitter declares
+/// (#302). Each expected line is built from a function, and each function is
+/// also compared with a literal, so the two cannot drift.
+#[test]
+fn public_naming_functions_give_the_names_in_the_output() {
+    use crate::generation::csharp::{
+        namespace_name, type_name, variant_property_name, variant_record_name,
+    };
+
+    let config = CodeGeneratorConfig::new("example.shared".to_string());
+    let output = render_output(&config, vec![], &naming_registry());
+
+    assert_eq!(namespace_name("example.shared"), "Example.Shared");
+    assert!(
+        output.contains(&format!("namespace {};", namespace_name("example.shared"))),
+        "{output}"
+    );
+
+    assert_eq!(type_name("my_type"), "MyType");
+    assert!(
+        output.contains(&format!("public partial class {} :", type_name("my_type"))),
+        "{output}"
+    );
+    assert_eq!(type_name("my_unit"), "MyUnit");
+    assert!(
+        output.contains(&format!("public sealed record {};", type_name("my_unit"))),
+        "{output}"
+    );
+    assert_eq!(type_name("my_color"), "MyColor");
+    assert!(
+        output.contains(&format!("public enum {} ", type_name("my_color"))),
+        "{output}"
+    );
+    assert_eq!(type_name("my_event"), "MyEvent");
+    assert!(
+        output.contains(&format!("abstract record {}", type_name("my_event"))),
+        "{output}"
+    );
+
+    let record = |enum_name: &str, variant: &str, members: &[&str]| {
+        let properties = members
+            .iter()
+            .map(|member| format!("uint {}", variant_property_name(enum_name, variant, member)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "public sealed record {}({properties}) : {}",
+            variant_record_name(enum_name, variant),
+            type_name(enum_name),
+        )
+    };
+
+    assert_eq!(variant_record_name("my_event", "MyEvent"), "MyEvent_");
+    assert_eq!(
+        variant_property_name("my_event", "MyEvent", "value"),
+        "Value"
+    );
+    assert!(
+        output.contains(&record("my_event", "MyEvent", &["value"])),
+        "{output}"
+    );
+
+    assert_eq!(variant_record_name("my_event", "Value"), "Value");
+    assert_eq!(
+        variant_property_name("my_event", "Value", "value"),
+        "Value_"
+    );
+    assert!(
+        output.contains(&record("my_event", "Value", &["value"])),
+        "{output}"
+    );
+
+    assert_eq!(variant_record_name("my_event", "moved"), "Moved");
+    assert_eq!(
+        variant_property_name("my_event", "moved", "field1"),
+        "Field1"
+    );
+    assert!(
+        output.contains(&record("my_event", "moved", &["field0", "field1"])),
+        "{output}"
+    );
+
+    assert_eq!(variant_record_name("Holder", "Holder"), "Holder_");
+    assert_eq!(
+        variant_property_name("Holder", "Holder", "holder"),
+        "Holder"
+    );
+    assert!(
+        output.contains(&record("Holder", "Holder", &["holder"])),
+        "{output}"
     );
 }

@@ -1181,3 +1181,40 @@ fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_plugin_value() {
     };
     assert!(error.contains("`serializeOption`"), "{error}");
 }
+
+/// `typescript::package_name` gives the key of the package in the
+/// `dependencies` of `package.json` (#302).
+#[test]
+fn package_name_is_the_key_in_the_manifest() {
+    use crate::generation::typescript::package_name;
+
+    let url = ExternalPackage {
+        for_namespace: "geometry".to_string(),
+        location: PackageLocation::Url(
+            "https://registry.npmjs.org/@example/geometry-types.git".to_string(),
+        ),
+        module_name: None,
+        version: Some("^1.0.0".to_string()),
+    };
+    let path = ExternalPackage {
+        for_namespace: "shapes".to_string(),
+        location: PackageLocation::Path("../local-shapes".to_string()),
+        module_name: Some("polygons".to_string()),
+        version: None,
+    };
+    assert_eq!(package_name(&url), "@example/geometry-types");
+    assert_eq!(package_name(&path), "shapes");
+
+    let install_dir = tempfile::tempdir().unwrap();
+    let installer = Installer::new("my-package", install_dir.path())
+        .external_packages(&[url.clone(), path.clone()]);
+    let manifest = installer.make_manifest("my-package");
+    let dependencies = manifest["dependencies"].as_object().unwrap();
+    for package in [&url, &path] {
+        assert!(
+            dependencies.contains_key(&package_name(package)),
+            "{manifest}"
+        );
+    }
+    assert_eq!(dependencies.len(), 2, "{manifest}");
+}
