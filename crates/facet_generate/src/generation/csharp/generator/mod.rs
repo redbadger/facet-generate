@@ -178,10 +178,12 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// name of a class that a plugin declares in the namespace (see
     /// [`check_plugin_declarations`](naming::check_plugin_declarations)).
     ///
-    /// The checks read the registry in registry spelling. The checks for
-    /// reserved names and for `Option<Option<T>>` also read the formats that
-    /// the plugins declare. The check of the tuples for the JSON plugin does
-    /// not, because the JSON plugin writes no converter for a declared format.
+    /// The checks read the registry in registry spelling. The check for
+    /// `Option<Option<T>>` also reads the formats that the plugins declare.
+    /// The check for reserved names also gets these formats. They have no
+    /// effect there, because no C# reserved name is bound to a format. The
+    /// check of the tuples for the JSON plugin does not read them, because the
+    /// JSON plugin writes no converter for a declared format.
     ///
     /// # Errors
     ///

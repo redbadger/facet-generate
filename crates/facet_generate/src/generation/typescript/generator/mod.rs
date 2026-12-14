@@ -128,7 +128,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// [`check_module_values`](naming::check_module_values)).
     ///
     /// The checks read the registry in registry spelling. The check for
-    /// reserved names also reads the formats that the plugins declare.
+    /// reserved names also gets the formats that the plugins declare. They
+    /// have no effect there, because no TypeScript reserved name is bound to
+    /// a format.
     ///
     /// # Errors
     ///
