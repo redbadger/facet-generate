@@ -1556,7 +1556,6 @@ fn docs_with_separator_build(separator: &'static str, fenced: bool) {
 /// Swift ends a `///` comment at a carriage return (CR), as at a line feed.
 /// Thus the generator must not write this character in a doc (#444).
 #[test]
-#[ignore = "#444"]
 fn test_that_swift_docs_with_a_carriage_return_compile() {
     docs_with_separator_build("\r", false);
 }
@@ -1565,7 +1564,6 @@ fn test_that_swift_docs_with_a_carriage_return_compile() {
 /// it writes a line of a fenced code block as it is. Thus a line feed (LF)
 /// in a line of a code block must not end the `///` comment (#444).
 #[test]
-#[ignore = "#444"]
 fn test_that_swift_docs_with_a_line_feed_in_a_code_block_compile() {
     docs_with_separator_build("\n", true);
 }
@@ -1573,7 +1571,6 @@ fn test_that_swift_docs_with_a_line_feed_in_a_code_block_compile() {
 /// A CR LF in a line of a fenced code block must not end the `///` comment
 /// (#444).
 #[test]
-#[ignore = "#444"]
 fn test_that_swift_docs_with_a_crlf_in_a_code_block_compile() {
     docs_with_separator_build("\r\n", true);
 }

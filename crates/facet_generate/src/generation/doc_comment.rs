@@ -129,6 +129,29 @@ pub(crate) fn lines<S: AsRef<str>>(comments: &[S], links: Links) -> Vec<String> 
     }
 }
 
+/// Splits each line of `comments` at each character of `terminators`, for a
+/// language that ends a `///` comment at these characters. CR LF is one
+/// terminator. Thus `terminators` must hold a line feed if it holds a
+/// carriage return.
+///
+/// A terminator at the end of a line is trailing whitespace, which [`lines`]
+/// trims. Thus the function trims it first, so that it does not add a blank
+/// line.
+#[cfg_attr(not(any(feature = "swift", feature = "csharp")), allow(dead_code))]
+pub(crate) fn split_lines<S: AsRef<str>>(comments: &[S], terminators: &[char]) -> Vec<String> {
+    comments
+        .iter()
+        .flat_map(|line| {
+            line.as_ref()
+                .trim_end()
+                .replace("\r\n", "\n")
+                .split(terminators)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Returns true if `comments` holds no text, so that a doc writer writes
 /// nothing for it. A doc that holds only reference definitions has no text.
 #[cfg_attr(
