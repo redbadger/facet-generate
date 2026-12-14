@@ -763,8 +763,10 @@ fn output_user_example_multiple_external_references() {
 // Reserved-name pre-pass
 // ---------------------------------------------------------------------------
 
+/// The Bincode plugin imports `Serializer`, so a type of that name is
+/// rejected when the plugin is attached (#431).
 #[test]
-fn type_named_serializer_is_rejected() {
+fn type_named_serializer_is_rejected_with_the_bincode_plugin() {
     #[derive(facet::Facet)]
     #[facet(rename = "Serializer")]
     struct Renamed {
@@ -774,6 +776,7 @@ fn type_named_serializer_is_rejected() {
     let registry = crate::reflect!(Renamed).unwrap();
     let cfg = CodeGeneratorConfig::new("testing".to_string());
     let err = TypeScriptCodeGenerator::new(&cfg)
+        .with_plugins(vec![Arc::new(BincodePlugin)])
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
@@ -781,6 +784,84 @@ fn type_named_serializer_is_rejected() {
     assert_eq!(
         err.to_string(),
         "TypeScript: type `Serializer` collides with the `Serializer` import used by the generated code; rename it with #[facet(rename = \"...\")]"
+    );
+}
+
+/// The name of a plugin that is not attached is not reserved, so a type named
+/// `Serializer` is accepted with no plugin (#431).
+#[test]
+fn type_named_serializer_is_accepted_with_no_plugin() {
+    #[derive(facet::Facet)]
+    #[facet(rename = "Serializer")]
+    struct Renamed {
+        name: String,
+    }
+
+    let registry = crate::reflect!(Renamed).unwrap();
+    let cfg = CodeGeneratorConfig::new("testing".to_string());
+    let output = render_output(&cfg, vec![], &registry);
+    assert!(output.contains("export class Serializer {"), "{output}");
+}
+
+/// A plugin that imports `BincodeSerializer` and a namespace `codec`, as a
+/// third-party plugin can.
+#[derive(Debug)]
+struct ImportsNamesPlugin;
+
+impl EmitterPlugin<TypeScript> for ImportsNamesPlugin {
+    fn imports(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
+        vec![
+            r#"import { BincodeSerializer } from "./bincode";"#.to_string(),
+            r#"import * as codec from "./codec";"#.to_string(),
+        ]
+    }
+}
+
+/// A type is rejected if its name, verbatim or in `UpperCamelCase`, is a name
+/// that an attached plugin imports. The plugin can be a third-party plugin
+/// (#431).
+#[test]
+fn type_named_like_an_import_of_a_plugin_is_rejected() {
+    #[derive(facet::Facet)]
+    struct BincodeSerializer {
+        name: String,
+    }
+
+    #[derive(facet::Facet)]
+    #[facet(rename = "bincode_serializer")]
+    struct Snake {
+        name: String,
+    }
+
+    #[derive(facet::Facet)]
+    #[facet(rename = "codec")]
+    #[repr(C)]
+    #[allow(dead_code)]
+    enum Codec {
+        A,
+        B { name: String },
+    }
+
+    let cfg = CodeGeneratorConfig::new("testing".to_string());
+    let generator =
+        TypeScriptCodeGenerator::new(&cfg).with_plugins(vec![Arc::new(ImportsNamesPlugin)]);
+    let reject = |registry: &Registry| {
+        let err = generator.output(&mut Vec::new(), registry).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        err.to_string()
+    };
+
+    assert_eq!(
+        reject(&crate::reflect!(BincodeSerializer).unwrap()),
+        "TypeScript: type `BincodeSerializer` collides with the `BincodeSerializer` import used by the generated code; rename it with #[facet(rename = \"...\")]"
+    );
+    assert_eq!(
+        reject(&crate::reflect!(Snake).unwrap()),
+        "TypeScript: type `bincode_serializer` collides with the `BincodeSerializer` import used by the generated code; rename it with #[facet(rename = \"...\")]"
+    );
+    assert_eq!(
+        reject(&crate::reflect!(Codec).unwrap()),
+        "TypeScript: type `codec` collides with the `codec` import used by the generated code; rename it with #[facet(rename = \"...\")]"
     );
 }
 
