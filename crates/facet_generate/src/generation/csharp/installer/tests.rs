@@ -30,7 +30,7 @@ use crate::{
         plugin::{CompanionFile, EmitterPlugin},
     },
     reflect,
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 #[test]
@@ -1674,4 +1674,157 @@ fn installer_writes_every_file_with_external_serde() {
             "Example/Types/child/FfiBridge.cs",
         ]
     );
+}
+
+/// A plugin that declares, in each module, that its code uses `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<CSharp> for FormatsPlugin {
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        self.formats.clone()
+    }
+}
+
+/// A format that a plugin declares gives the module header the same imports
+/// and helpers as a field of that format (#425).
+#[test]
+fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+            pub value: Option<char>,
+        }
+    }
+
+    let generate = |registry: &crate::Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        Installer::new("Example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap();
+        let root = std::fs::read_to_string(install_dir.path().join("Example/Example.cs")).unwrap();
+        root[..root.find("App").unwrap()].to_string()
+    };
+
+    let declared = generate(
+        &reflect!(declared::App).unwrap(),
+        vec![Format::Option(Box::new(Format::Char))],
+    );
+    let field = generate(&reflect!(field::App).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert!(
+        declared.contains("internal static class CharSerde"),
+        "{declared}"
+    );
+}
+
+/// A helper class that a plugin's referenced format adds takes part in the
+/// check for a type with the name of a plugin class (#425).
+#[test]
+fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
+    #[derive(Facet)]
+    struct CharSerde {
+        flag: bool,
+    }
+
+    let registry = reflect!(CharSerde).unwrap();
+    let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Char],
+        })
+        .generate(&registry)
+        .unwrap_err();
+
+    let crate::generation::GenerationError::Invalid(error) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+    assert!(error.contains("CharSerde"), "{error}");
+
+    // Without the declared format, the module has no `CharSerde` helper.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .generate(&registry)
+        .unwrap();
+}
+
+/// With the JSON plugin, a tuple of more than twelve elements that a plugin
+/// declares is accepted. The JSON plugin writes a converter only for each
+/// field of a type of the module, so it does not use `JsonHelpers.Tuple` for
+/// a declared tuple. C# can declare a tuple of any length.
+#[test]
+fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_accepted_with_json() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(JsonPlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Tuple(vec![Format::U8; 13])],
+        })
+        .generate(&reflect!(App).unwrap())
+        .unwrap();
+}
+
+/// An `Option<Option<T>>` that a plugin declares is rejected, as a field of
+/// that format is, also when the inner option is in a one-element tuple. No
+/// type holds the format, so the error names the plugin and the module
+/// (#428).
+#[test]
+fn a_plugin_s_referenced_option_of_an_option_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    let option = |format: Format| Format::Option(Box::new(format));
+    for format in [
+        option(option(Format::U32)),
+        Format::Seq(Box::new(option(Format::Tuple(vec![option(Format::Str)])))),
+    ] {
+        let plugin = FormatsPlugin {
+            formats: vec![format],
+        };
+        let name = format!("{plugin:?}");
+        let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
+            .plugin(BincodePlugin)
+            .plugin(plugin)
+            .generate(&reflect!(App).unwrap())
+            .unwrap_err();
+
+        let crate::generation::GenerationError::Invalid(error) = error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        assert!(error.starts_with("C#: "), "{error}");
+        assert!(error.contains(&name), "{error}");
+        assert!(error.contains("module `Example`"), "{error}");
+        assert!(error.contains("`Option<Option<T>>`"), "{error}");
+    }
+
+    // A one-element tuple of a plain value is fine.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![option(Format::Tuple(vec![Format::U32]))],
+        })
+        .generate(&reflect!(App).unwrap())
+        .unwrap();
 }

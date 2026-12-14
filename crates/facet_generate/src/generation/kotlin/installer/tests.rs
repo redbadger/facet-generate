@@ -26,7 +26,7 @@ use crate::{
         plugin::{CompanionFile, EmitterPlugin},
     },
     reflect,
-    reflection::format::QualifiedTypeName,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 #[test]
@@ -1119,4 +1119,145 @@ fn installer_writes_every_file() {
             "com/novi/serde/UInt128.kt",
         ]
     );
+}
+
+/// A plugin that declares, in each module, that its code uses `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<Kotlin> for FormatsPlugin {
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        self.formats.clone()
+    }
+}
+
+/// A format that a plugin declares gives the module header the same imports
+/// and helpers as a field of that format (#425).
+#[test]
+fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct App {
+            pub flag: bool,
+            pub value: Option<char>,
+        }
+    }
+
+    let generate = |registry: &crate::Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        Installer::new("com.example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap();
+        let root =
+            std::fs::read_to_string(install_dir.path().join("com/example/Example.kt")).unwrap();
+        root[..root.find("App").unwrap()].to_string()
+    };
+
+    let declared = generate(
+        &reflect!(declared::App).unwrap(),
+        vec![Format::Option(Box::new(Format::Char))],
+    );
+    let field = generate(&reflect!(field::App).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert!(
+        declared.contains("fun <T> T?.serializeOptionOf("),
+        "{declared}"
+    );
+}
+
+/// A format that a plugin declares takes part in the check for a type named
+/// like an import that the format adds, as a field of that format does
+/// (#427).
+#[test]
+fn a_plugin_s_referenced_format_rejects_a_type_named_like_its_import() {
+    mod declared {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct BigInteger {
+            pub flag: bool,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        #[derive(Facet)]
+        pub struct BigInteger {
+            pub flag: bool,
+            pub value: u128,
+        }
+    }
+
+    let rejection = |registry: &Registry, formats: Vec<Format>| {
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("com.example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(FormatsPlugin { formats })
+            .generate(registry)
+            .unwrap_err();
+        let crate::generation::GenerationError::Invalid(error) = error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        error
+    };
+
+    let declared = rejection(&reflect!(declared::BigInteger).unwrap(), vec![Format::U128]);
+    let field = rejection(&reflect!(field::BigInteger).unwrap(), vec![]);
+    assert_eq!(declared, field);
+    assert_eq!(
+        declared,
+        "Kotlin: type `BigInteger` collides with the `java.math.BigInteger` import used by the \
+         generated code; rename it with #[facet(rename = \"...\")]"
+    );
+}
+
+/// A tuple that a plugin declares is checked against the runtime's tuple
+/// types, as a field of that tuple is. No type holds the tuple, so the error
+/// names the plugin and the module (#428).
+#[test]
+fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    let generate = |len: usize| {
+        let plugin = FormatsPlugin {
+            formats: vec![Format::Tuple(vec![Format::U8; len])],
+        };
+        let name = format!("{plugin:?}");
+        let result = Installer::new("com.example", tempfile::tempdir().unwrap().path())
+            .plugin(BincodePlugin)
+            .plugin(plugin)
+            .generate(&reflect!(App).unwrap());
+        (name, result)
+    };
+
+    let (plugin, result) = generate(13);
+    let crate::generation::GenerationError::Invalid(error) = result.unwrap_err() else {
+        panic!("expected an invalid-input error");
+    };
+    assert!(error.starts_with("Kotlin: "), "{error}");
+    assert!(error.contains(&plugin), "{error}");
+    assert!(error.contains("module `com.example`"), "{error}");
+    assert!(error.contains("a tuple of 13 elements"), "{error}");
+
+    // Twelve is the most there is a `TupleN` for.
+    generate(12).1.unwrap();
 }

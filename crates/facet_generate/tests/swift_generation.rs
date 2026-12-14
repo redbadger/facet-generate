@@ -14,6 +14,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        indent,
         json::JsonPlugin,
         plugin::EmitterPlugin,
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
@@ -772,6 +773,68 @@ fn test_that_swift_code_naming_a_plugin_s_referenced_type_compiles() {
     SwiftInstaller::new("Example", dir.path())
         .plugin(BincodePlugin)
         .plugin(NamesPresencePlugin)
+        .generate(&registry)
+        .unwrap();
+
+    let status = Command::new("swift")
+        .current_dir(dir.path())
+        .args(["build", "--disable-index-store"])
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// A plugin that serializes, in the root module, a value of each format of
+/// [`common::plugin_formats::formats`], and declares the formats with
+/// `referenced_formats` (#425).
+#[derive(Debug)]
+struct UsesFormatsPlugin;
+
+impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
+    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+        if config.generates(&common::plugin_formats::app()) {
+            common::plugin_formats::formats()
+        } else {
+            vec![]
+        }
+    }
+
+    fn module_footer(
+        &self,
+        w: &mut dyn facet_generate::generation::indent::IndentWrite,
+        config: &CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        if !config.generates(&common::plugin_formats::app()) {
+            return Ok(());
+        }
+        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
+            facet_generate::generation::swift::requalify_format(config, &mut format);
+            let ty = facet_generate::generation::swift::render_type(&format, config);
+            writeln!(w)?;
+            write!(
+                w,
+                "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws "
+            )?;
+            indent::block(w, |w| {
+                facet_generate::generation::bincode::swift::write_serialize_value(
+                    w, "value", &format, config,
+                )
+            })?;
+        }
+        Ok(())
+    }
+}
+
+/// The code of a plugin that uses formats that no type of its module uses
+/// compiles, if the plugin declares the formats (#425).
+#[test]
+fn test_that_swift_code_using_a_plugin_s_referenced_formats_compiles() {
+    let registry = common::plugin_formats::get_registry();
+
+    let dir = tempdir().unwrap();
+    SwiftInstaller::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(UsesFormatsPlugin)
         .generate(&registry)
         .unwrap();
 

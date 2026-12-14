@@ -2,6 +2,8 @@
 
 use std::io::Result;
 
+#[cfg(feature = "kotlin")]
+use crate::generation::CodeGeneratorConfig;
 use crate::{
     Registry,
     generation::{collision::TypeName, invalid},
@@ -25,12 +27,7 @@ pub(crate) fn check_tuple_sizes(
     limit: &str,
 ) -> Result<()> {
     for (name, container) in registry {
-        let mut longest = 0;
-        container.visit(&mut |format| {
-            if let Format::Tuple(formats) = format {
-                longest = longest.max(formats.len());
-            }
-        });
+        let longest = longest_tuple(container);
         if longest > max {
             return Err(invalid(format!(
                 "{language}: {type_name} holds a tuple of {longest} elements, but {limit}; \
@@ -40,4 +37,47 @@ pub(crate) fn check_tuple_sizes(
         }
     }
     Ok(())
+}
+
+/// Reject a module when a plugin declares that the module uses a tuple of more than `max`
+/// elements (see [`declared_formats`](CodeGeneratorConfig::declared_formats)).
+///
+/// Run this check after [`check_tuple_sizes`] and before anything is written.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidInput`] that names the first plugin that declares such a tuple,
+/// and the module. The message starts with `language`, and `limit` tells the reader what stops
+/// at `max` elements.
+#[cfg(feature = "kotlin")]
+pub(crate) fn check_declared_tuple_sizes(
+    config: &CodeGeneratorConfig,
+    language: &str,
+    max: usize,
+    limit: &str,
+) -> Result<()> {
+    for declared in config.declared_formats() {
+        let longest = longest_tuple(&declared.format);
+        if longest > max {
+            return Err(invalid(format!(
+                "{language}: plugin {plugin} declares that module `{module}` uses a tuple of \
+                 {longest} elements, but {limit}; group some of its elements into a struct or \
+                 a nested tuple",
+                plugin = declared.plugin,
+                module = config.module_name(),
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The number of elements of the longest tuple in `holder`, or 0 if it holds no tuple.
+fn longest_tuple(holder: &impl FormatHolder) -> usize {
+    let mut longest = 0;
+    holder.visit(&mut |format| {
+        if let Format::Tuple(formats) = format {
+            longest = longest.max(formats.len());
+        }
+    });
+    longest
 }

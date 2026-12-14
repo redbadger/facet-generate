@@ -127,7 +127,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// include the names that this generator's plugins declare (see
     /// [`check_module_values`](naming::check_module_values)).
     ///
-    /// The check reads the registry in registry spelling.
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also gets the formats that the plugins declare. They
+    /// have no effect there, because no TypeScript reserved name is bound to
+    /// a format.
     ///
     /// # Errors
     ///
@@ -135,14 +138,19 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// that names the first fault, or an error if a plugin fails to write its
     /// module helpers.
     pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)?;
+        check_reserved_names(
+            plan.original,
+            plan.config.declared_formats(),
+            &naming::RULES,
+        )?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
         naming::check_module_values(plan.original, &plan.config, &self.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's
-    /// config, completed from the registry and from the types the plugins
-    /// reference, including every namespace the module imports
+    /// config, completed from the registry and from the types and the formats
+    /// that the plugins reference, including every namespace the module
+    /// imports
     /// ([`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces())).
     ///
     /// # Errors
@@ -154,9 +162,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, registry_references(registry).iter());
-        let plugin_references = plugin::referenced_types(&self.plugins, &config)?;
-        config.reference_types(&plugin_references);
-        Self::reference_requalified_types(&mut config, plugin_references.iter());
+        let plugin_references = plugin::references(&self.plugins, &config)?;
+        config.use_formats(&plugin_references.formats);
+        config.reference_types(&plugin_references.types);
+        Self::reference_requalified_types(&mut config, plugin_references.types.iter());
         Ok(config)
     }
 

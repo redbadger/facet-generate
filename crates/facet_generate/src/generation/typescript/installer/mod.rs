@@ -340,7 +340,8 @@ impl Installer {
     ///   TS2395), or a value its plugins' helpers declare (TS2440).
     /// - a module imports a namespace under the name of a global that the
     ///   plugins' code for it constructs (`map` as `Map`, beside a map
-    ///   field), which the namespace would shadow (TS2351).
+    ///   field or a map that a plugin declares), which the namespace would
+    ///   shadow (TS2351).
     ///
     /// Namespaces provided by external packages are not generated, so only
     /// the names they are imported under are checked.
@@ -398,7 +399,7 @@ impl Installer {
                     .find(|(global, constructs)| {
                         *global == binding
                             && !self.plugins.is_empty()
-                            && registry.values().any(constructs)
+                            && constructs.in_module(registry, module_config.declared_formats())
                     })
             {
                 return Err(collision::error(

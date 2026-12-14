@@ -675,6 +675,7 @@ pub(crate) const MAX_TUPLE_LEN: usize = 12;
 
 /// Reject a registry holding a tuple longer than [`MAX_TUPLE_LEN`], which the
 /// generated code would name as a `TupleN` the serde runtime does not have.
+/// The check also reads the formats that the plugins declare in `config`.
 ///
 /// Run before anything is written, so a failing registry produces no output.
 /// A tuple struct or a tuple variant can have any number of fields: the
@@ -683,14 +684,14 @@ pub(crate) const MAX_TUPLE_LEN: usize = 12;
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type that holds such a tuple.
-pub(crate) fn check_tuple_sizes(registry: &Registry) -> Result<()> {
-    crate::generation::tuple_size::check_tuple_sizes(
-        registry,
-        "Kotlin",
-        MAX_TUPLE_LEN,
-        &format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`"),
-    )
+/// naming the first type that holds such a tuple. If no type holds one, the
+/// error names the first plugin that declares one, and the module.
+pub(crate) fn check_tuple_sizes(registry: &Registry, config: &CodeGeneratorConfig) -> Result<()> {
+    use crate::generation::tuple_size;
+
+    let limit = format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`");
+    tuple_size::check_tuple_sizes(registry, "Kotlin", MAX_TUPLE_LEN, &limit)?;
+    tuple_size::check_declared_tuple_sizes(config, "Kotlin", MAX_TUPLE_LEN, &limit)
 }
 
 /// Reject a registry in which two variants of one enum, or two fields of one

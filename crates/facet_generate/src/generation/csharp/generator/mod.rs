@@ -119,7 +119,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// is not in the registry. It also returns such an error if an external
     /// namespace mapping is not valid or maps a namespace that the registry
     /// declares, or, with the JSON plugin, if the registry has a tuple of more
-    /// than twelve elements. It also returns such an error if a type has the
+    /// than twelve elements. A plugin that declares such an option or tuple
+    /// with [`referenced_formats`](EmitterPlugin::referenced_formats) also
+    /// gets this error. It also returns such an error if a type has the
     /// name of a class that a plugin declares in the namespace.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
@@ -176,22 +178,33 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// name of a class that a plugin declares in the namespace (see
     /// [`check_plugin_declarations`](naming::check_plugin_declarations)).
     ///
-    /// The checks read the registry in registry spelling.
+    /// The checks read the registry in registry spelling. The check for
+    /// `Option<Option<T>>` also reads the formats that the plugins declare.
+    /// The check for reserved names also gets these formats. They have no
+    /// effect there, because no C# reserved name is bound to a format. The
+    /// check of the tuples for the JSON plugin does not read them, because the
+    /// JSON plugin writes no converter for a declared format.
     ///
     /// # Errors
     ///
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault.
     pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(plan.original, &naming::RULES)?;
-        check_nested_options(plan.original)?;
+        check_reserved_names(
+            plan.original,
+            plan.config.declared_formats(),
+            &naming::RULES,
+        )?;
+        check_nested_options(plan.original, &plan.config)?;
         check_member_names(plan.original)?;
         check_json_tuple_sizes(plan.original, &self.plugins)?;
         naming::check_plugin_declarations(plan.original, &plan.config, &self.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's
-    /// config, completed from the registry.
+    /// config, completed from the registry and from the formats that the
+    /// plugins declare with
+    /// [`referenced_formats`](EmitterPlugin::referenced_formats).
     ///
     /// Asks each plugin for its
     /// [`referenced_types`](EmitterPlugin::referenced_types) only to check
@@ -208,7 +221,8 @@ impl<'a> CSharpCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         self.csharp_config.requalify_enums(&mut config, registry);
-        plugin::referenced_types(&self.plugins, &config)?;
+        let plugin_references = plugin::references(&self.plugins, &config)?;
+        config.use_formats(&plugin_references.formats);
         Ok(config)
     }
 

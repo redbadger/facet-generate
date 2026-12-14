@@ -8,10 +8,13 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        ExternalPackage, GenerationError, PackageLocation, bincode::BincodePlugin,
-        csharp::installer::Installer,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
+        bincode::BincodePlugin,
+        csharp::{CSharp, installer::Installer},
+        plugin::EmitterPlugin,
     },
     reflect,
+    reflection::format::Format,
 };
 
 /// The error generating `registry` fails with, after checking that nothing
@@ -192,6 +195,81 @@ fn rejects_a_namespace_named_like_a_builtin_the_registry_uses() {
     assert_eq!(
         rejection("Example", &reflect!(Top).unwrap()),
         "C#: namespace \"unit\" becomes `Example.Unit`, the same as the builtin `Unit`, which the \
+         generated code writes unqualified, so every module in `Example` would find the \
+         namespace instead. Choose a different namespace"
+    );
+}
+
+/// A plugin that declares, in each module, that its code uses `formats`.
+#[derive(Debug)]
+struct FormatsPlugin {
+    formats: Vec<Format>,
+}
+
+impl EmitterPlugin<CSharp> for FormatsPlugin {
+    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        self.formats.clone()
+    }
+}
+
+/// A `Uuid` that a plugin declares makes the generated code write `Guid`
+/// unqualified, as a `Uuid` field does (#429).
+#[test]
+fn rejects_a_namespace_named_like_a_builtin_that_a_plugin_s_format_uses() {
+    mod declared {
+        use facet::Facet;
+
+        use crate as fg;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "guid")]
+        pub struct Thing {
+            pub x: u32,
+        }
+
+        #[derive(Facet)]
+        pub struct Top {
+            pub thing: Thing,
+        }
+    }
+
+    mod field {
+        use facet::Facet;
+
+        use crate as fg;
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "guid")]
+        pub struct Thing {
+            pub x: u32,
+        }
+
+        #[derive(Facet)]
+        pub struct Top {
+            pub thing: Thing,
+            pub id: uuid::Uuid,
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let error = Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Uuid],
+        })
+        .generate(&reflect!(declared::Top).unwrap())
+        .unwrap_err();
+    let GenerationError::Invalid(declared) = error else {
+        panic!("expected an invalid-input error, got {error:?}");
+    };
+
+    assert_eq!(
+        declared,
+        rejection("Example", &reflect!(field::Top).unwrap())
+    );
+    assert_eq!(
+        declared,
+        "C#: namespace \"guid\" becomes `Example.Guid`, the same as the builtin `Guid`, which the \
          generated code writes unqualified, so every module in `Example` would find the \
          namespace instead. Choose a different namespace"
     );

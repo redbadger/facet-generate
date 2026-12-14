@@ -21,7 +21,7 @@ use regex::Regex;
 use crate::{
     Registry,
     generation::{
-        config::CodeGeneratorConfig,
+        config::{CodeGeneratorConfig, DeclaredFormat},
         invalid,
         naming::{
             EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, mentions, qualify,
@@ -99,35 +99,63 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
 ];
 
 /// Globals the Bincode plugin's code constructs bare (`new Map`, `new Error`),
-/// each with the test for whether a container's code does. Sorted by name.
+/// each with the test for whether a module's code does. Sorted by name.
 ///
 /// A namespace imported as one of these (`import * as Map`) shadows the
 /// global's value, so `new Map()` fails (TS2351), but not its type, so a
 /// global written only in type positions (`Map<K, V>`, `Uint8Array`) is
 /// still found. The installer rejects such a namespace in a module whose
-/// containers construct the global, whichever plugins generate it: the JSON
+/// code constructs the global, whichever plugins generate it: the JSON
 /// plugin's code names no global, reaching its runtime through `$json`, but
 /// another plugin's may.
 pub(crate) const CONSTRUCTED_GLOBALS: &[(&str, ConstructsGlobal)] = &[
     // The enum functions throw on an unknown variant, the `Uuid` helpers on a
     // malformed UUID, and the `char` helpers on a string or bytes that aren't
     // one Unicode scalar value.
-    ("Error", |container| {
-        matches!(container, ContainerFormat::Enum(..))
-            || mentions(container, |format| {
-                matches!(format, Format::Uuid | Format::Char)
-            })
-    }),
+    (
+        "Error",
+        ConstructsGlobal {
+            by_enum: true,
+            by_format: |format| matches!(format, Format::Uuid | Format::Char),
+        },
+    ),
     // The `deserializeMap` helper.
-    ("Map", |container| {
-        mentions(container, |format| matches!(format, Format::Map { .. }))
-    }),
+    (
+        "Map",
+        ConstructsGlobal {
+            by_enum: false,
+            by_format: |format| matches!(format, Format::Map { .. }),
+        },
+    ),
     // The Bincode plugin's `Uuid` helper.
-    ("Uint8Array", |container| mentions(container, is_uuid)),
+    (
+        "Uint8Array",
+        ConstructsGlobal {
+            by_enum: false,
+            by_format: is_uuid,
+        },
+    ),
 ];
 
-/// Whether a container's code constructs a global.
-type ConstructsGlobal = fn(&ContainerFormat) -> bool;
+/// The test for whether a module's code constructs a global.
+pub(crate) struct ConstructsGlobal {
+    /// Whether the code of each enum constructs the global.
+    by_enum: bool,
+    /// Whether the code for a format constructs the global.
+    by_format: fn(&Format) -> bool,
+}
+
+impl ConstructsGlobal {
+    /// Returns `true` if the code of the module constructs the global. The
+    /// module has the containers of `registry` and the formats that the
+    /// plugins declare, `declared`.
+    pub(crate) fn in_module(&self, registry: &Registry, declared: &[DeclaredFormat]) -> bool {
+        registry.values().any(|container| {
+            (self.by_enum && matches!(container, ContainerFormat::Enum(..)))
+                || mentions(container, self.by_format)
+        }) || declared.iter().any(|d| mentions(&d.format, self.by_format))
+    }
+}
 
 const fn is_uuid(format: &Format) -> bool {
     matches!(format, Format::Uuid)

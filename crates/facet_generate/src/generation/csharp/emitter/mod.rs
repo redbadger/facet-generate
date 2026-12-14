@@ -945,6 +945,10 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// have any number of elements. A plugin is the JSON plugin if its
 /// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonHelpers` class.
 ///
+/// The check does not read the formats that the plugins declare. The JSON plugin writes a
+/// converter only for each field of a type of the module, so it does not use
+/// `JsonHelpers.Tuple` for a declared tuple.
+///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
 /// # Errors
@@ -984,21 +988,21 @@ pub(crate) fn check_json_tuple_sizes(
 /// with Rust either way. A one-element tuple is its element (see
 /// [`unwrap_single`]), so `Option<(Option<T>,)>` is rejected too.
 ///
+/// The check also reads the formats that the plugins declare in `config`.
+///
 /// Run before anything is written, so a failing registry produces no output.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type that holds one.
-pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
+/// naming the first type that holds one. If no type holds one, the error
+/// names the first plugin that declares one, and the module.
+pub(crate) fn check_nested_options(
+    registry: &Registry,
+    config: &CodeGeneratorConfig,
+) -> Result<()> {
     for (name, container) in registry {
-        let mut nested = false;
-        container.visit(&mut |format| {
-            if let Format::Option(inner) = format {
-                nested |= matches!(unwrap_single(inner), Format::Option(_));
-            }
-        });
-        if nested {
+        if holds_nested_option(container) {
             return Err(invalid(format!(
                 "C#: {type_name} holds an `Option<Option<T>>`, which C# cannot declare \
                  (`T??`); wrap the inner option in a struct or an enum",
@@ -1006,7 +1010,30 @@ pub(crate) fn check_nested_options(registry: &Registry) -> Result<()> {
             )));
         }
     }
+    for declared in config.declared_formats() {
+        if holds_nested_option(&declared.format) {
+            return Err(invalid(format!(
+                "C#: plugin {plugin} declares that module `{module}` uses an \
+                 `Option<Option<T>>`, which C# cannot declare (`T??`); wrap the inner option in \
+                 a struct or an enum",
+                plugin = declared.plugin,
+                module = config.module_name(),
+            )));
+        }
+    }
     Ok(())
+}
+
+/// Whether `holder` holds an `Option<Option<T>>`, also through a one-element
+/// tuple (see [`unwrap_single`]).
+fn holds_nested_option(holder: &impl FormatHolder) -> bool {
+    let mut nested = false;
+    holder.visit(&mut |format| {
+        if let Format::Option(inner) = format {
+            nested |= matches!(unwrap_single(inner), Format::Option(_));
+        }
+    });
+    nested
 }
 
 /// Reject a registry in which two members of one C# type would get the same

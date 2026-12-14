@@ -53,6 +53,8 @@ const LANGUAGE: &str = "Kotlin";
 
 /// A module that [`Installer::generate`] writes, with its plan.
 struct Planned<'m> {
+    /// The module's registry.
+    registry: &'m Registry,
     /// The config that the module's generator borrows, as
     /// [`Installer::module_config`] returns it.
     config: CodeGeneratorConfig,
@@ -185,8 +187,9 @@ impl Installer {
     /// not in the registry. It also fails before writing anything when a
     /// generated module has a name that the generated code cannot use, such
     /// as a type named like an import of the generated code. It also fails
-    /// before writing anything when a type holds a tuple of more than twelve
-    /// elements, for which the serde runtime has no type, or when two variants
+    /// before writing anything when a type or a plugin's declared format holds
+    /// a tuple of more than twelve elements, for which the serde runtime has
+    /// no type, or when two variants
     /// of an enum or two fields of a struct would get the same identifier. It
     /// also fails before writing anything when the [`version`](Self::version)
     /// is empty or has only whitespace.
@@ -210,15 +213,19 @@ impl Installer {
         self.check_version()?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
-        self.check_namespaces(&generated)?;
 
         // Plan each module that the installer generates. A plan asks each
         // plugin for its referenced types, one time for each module.
         let mut planned = Vec::new();
         for (config, module_registry) in generated {
             let plan = self.generator(&config).plan(module_registry)?;
-            planned.push(Planned { config, plan });
+            planned.push(Planned {
+                registry: module_registry,
+                config,
+                plan,
+            });
         }
+        self.check_namespaces(&planned)?;
 
         // The checks of each module, before anything is written.
         for p in &planned {
@@ -288,26 +295,22 @@ impl Installer {
     /// A namespace spelled like a ROOT type only in another case (`kv` beside
     /// `Kv`) is fine: Kotlin names are case-sensitive.
     ///
-    /// `generated` holds each module that the installer generates, with the
-    /// config of its generator. Namespaces provided by external packages are
-    /// not generated, so they are not checked.
+    /// `planned` holds each module that the installer generates. Namespaces
+    /// provided by external packages are not generated, so they are not
+    /// checked.
     ///
     /// It also fails when the root package is named exactly like a namespace
     /// that an external package provides, as that namespace's types would be
     /// merged into the root module (see [`module::split`]).
-    fn check_namespaces(
-        &self,
-        generated: &[(CodeGeneratorConfig, &Registry)],
-    ) -> Result<(), GenerationError> {
+    ///
+    /// [`prepare`](Self::prepare) runs this check after it plans every
+    /// module.
+    fn check_namespaces(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         collision::check_root_package(LANGUAGE, &self.package_name, &self.external_packages)?;
 
-        let root_types = install::root_types(
-            generated
-                .iter()
-                .map(|(config, registry)| (config, *registry)),
-        );
+        let root_types = install::root_types(planned.iter().map(|p| (&p.config, p.registry)));
 
-        for (config, _) in generated {
+        for Planned { config, .. } in planned {
             if let Namespace::Named(namespace) = config.namespace()
                 && let Some(class) = root_types.iter().find(|t| &t.name == namespace)
             {
@@ -331,16 +334,16 @@ impl Installer {
 
         collision::check_files(
             LANGUAGE,
-            generated.iter().map(|(config, _)| {
+            planned.iter().map(|p| {
                 (
-                    Origin::of_namespace(config.namespace(), &self.package_name),
-                    Self::source_path(config),
+                    Origin::of_namespace(p.config.namespace(), &self.package_name),
+                    Self::source_path(&p.config),
                 )
             }),
         )?;
 
-        for (config, registry) in generated {
-            Self::check_qualified_references(config, registry)?;
+        for p in planned {
+            Self::check_qualified_references(&p.config, p.registry)?;
         }
 
         Ok(())
