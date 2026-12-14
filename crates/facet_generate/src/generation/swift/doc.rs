@@ -24,11 +24,17 @@ use crate::generation::{doc_comment, indent::IndentWrite};
 /// A link to a URL becomes an inline Markdown link, `[text](url)`.
 /// The function does not change code spans or fenced code blocks.
 ///
+/// Swift ends a `///` comment at each of its line terminators. Thus the
+/// function starts a new `///` line at each line terminator in a line, also in
+/// a fenced code block. The line terminators are a carriage return (CR), a
+/// line feed (LF) and CR LF.
+///
 /// # Errors
 ///
 /// Returns an error if a write to `w` fails.
 pub fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
-    for line in doc_comment::lines(lines, doc_comment::Links::Markdown) {
+    let lines = doc_comment::split_lines(lines, &LINE_TERMINATORS);
+    for line in doc_comment::lines(&lines, doc_comment::Links::Markdown) {
         if line.is_empty() {
             writeln!(w, "///")?;
         } else {
@@ -37,6 +43,9 @@ pub fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<
     }
     Ok(())
 }
+
+/// The characters at which Swift ends a line, other than CR LF.
+const LINE_TERMINATORS: [char; 2] = ['\r', '\n'];
 
 /// Writes a Swift `- Parameters:` list in `///` lines, with an item for each
 /// `(name, comments)` pair that has a doc. It documents the associated values
@@ -61,7 +70,8 @@ pub(crate) fn write_parameters<W: Write + ?Sized>(
     }
     writeln!(w, "/// - Parameters:")?;
     for (name, comments) in params {
-        let lines = doc_comment::lines(comments, doc_comment::Links::Markdown);
+        let comments = doc_comment::split_lines(comments, &LINE_TERMINATORS);
+        let lines = doc_comment::lines(&comments, doc_comment::Links::Markdown);
         let Some((first, rest)) = lines.split_first() else {
             continue;
         };
@@ -134,6 +144,64 @@ mod tests {
         ///     a > b
         "
         );
+    }
+
+    /// Swift ends a `///` comment at each of its line terminators: a carriage
+    /// return (CR), a line feed (LF) and CR LF (#444). Thus the writer starts
+    /// a new `///` line at each line terminator, also in a fenced code block
+    /// and in a `- Parameters:` list. CR LF starts one new line, not two.
+    #[test]
+    fn doc_starts_a_new_line_at_each_line_terminator() {
+        for terminator in ["\r", "\n", "\r\n"] {
+            let summary = format!("{terminator}One{terminator}two.");
+            assert_eq!(
+                doc(&[summary.as_str()]),
+                "    /// One\n    /// two.\n",
+                "terminator {terminator:?}"
+            );
+            let param = format!("One{terminator}two.");
+            assert_eq!(
+                doc(&["```", param.as_str(), "```"]),
+                "    /// ```\n    /// One\n    /// two.\n    /// ```\n",
+                "terminator {terminator:?}"
+            );
+            let mut out = Vec::new();
+            write_parameters(&mut out, &[("a", std::slice::from_ref(&param))], false).unwrap();
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                "/// - Parameters:\n///   - a: One\n///     two.\n",
+                "terminator {terminator:?}"
+            );
+        }
+    }
+
+    /// A line terminator at the end of a line is trailing whitespace. Thus it
+    /// does not add a blank line, and the output does not change.
+    #[test]
+    fn doc_trims_a_line_terminator_at_the_end_of_a_line() {
+        for terminator in ["\r", "\n", "\r\n"] {
+            let first = format!("One{terminator}");
+            assert_eq!(
+                doc(&[first.as_str(), "two."]),
+                "    /// One\n    /// two.\n",
+                "terminator {terminator:?}"
+            );
+        }
+    }
+
+    /// Swift does not end a `///` comment at NEXT LINE (U+0085), LINE
+    /// SEPARATOR (U+2028) or PARAGRAPH SEPARATOR (U+2029). Thus the writer
+    /// keeps these characters in the line.
+    #[test]
+    fn doc_keeps_other_unicode_line_breaks_in_the_line() {
+        for separator in ["\u{85}", "\u{2028}", "\u{2029}"] {
+            let line = format!("One{separator}two.");
+            assert_eq!(
+                doc(&[line.as_str()]),
+                format!("    /// {line}\n"),
+                "separator {separator:?}"
+            );
+        }
     }
 
     #[test]

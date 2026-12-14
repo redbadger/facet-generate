@@ -52,7 +52,10 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
     comments: &[S],
     params: &[(&str, &[String])],
 ) -> Result<()> {
-    let summary = doc_comment::lines(&split_lines(comments), doc_comment::Links::Text);
+    let summary = doc_comment::lines(
+        &doc_comment::split_lines(comments, &LINE_TERMINATORS),
+        doc_comment::Links::Text,
+    );
     if !summary.is_empty() {
         writeln!(w, "/// <summary>")?;
         write_xml_lines(w, &summary)?;
@@ -61,7 +64,7 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
 
     let params: Vec<(&str, Vec<String>)> = params
         .iter()
-        .map(|(name, comments)| (*name, split_lines(comments)))
+        .map(|(name, comments)| (*name, doc_comment::split_lines(comments, &LINE_TERMINATORS)))
         .collect();
     if params
         .iter()
@@ -89,24 +92,6 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
 
 /// The characters at which C# ends a line, other than CR LF.
 const LINE_TERMINATORS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
-
-/// Splits each line of `comments` at each C# line terminator, with CR LF as
-/// one terminator. A terminator at the end of a line is trailing whitespace,
-/// which [`doc_comment::lines`] trims. Thus the function trims it first, so
-/// that it does not add a blank line.
-fn split_lines<S: AsRef<str>>(comments: &[S]) -> Vec<String> {
-    comments
-        .iter()
-        .flat_map(|line| {
-            line.as_ref()
-                .trim_end()
-                .replace("\r\n", "\n")
-                .split(LINE_TERMINATORS)
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect()
-}
 
 fn write_xml_lines<W: Write + ?Sized>(w: &mut W, lines: &[String]) -> Result<()> {
     for line in lines {
