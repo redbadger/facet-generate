@@ -842,7 +842,7 @@ impl<'a> Converter<'a> {
             writeln!(w, "switch (variant)")?;
             indent::block(w, |w| {
                 for (variant, first) in variants.values().zip(&firsts) {
-                    self.read_variant(w, variant, *first, unit_enum)?;
+                    self.read_variant(w, variant, tagging, *first, unit_enum)?;
                 }
                 indent::default_case(w, |w| writeln!(w, "throw _enum.Unknown(variant);"))?;
                 Ok(())
@@ -930,6 +930,7 @@ impl<'a> Converter<'a> {
         &self,
         w: &mut dyn IndentWrite,
         variant: &Named<VariantFormat>,
+        tagging: &EnumTagging,
         first: usize,
         unit_enum: bool,
     ) -> io::Result<()> {
@@ -948,6 +949,19 @@ impl<'a> Converter<'a> {
                     } else {
                         writeln!(w, "return new {ty}.{csharp}();")
                     }
+                })?;
+            }
+            VariantFormat::NewType(format)
+                if matches!(tagging, EnumTagging::Internal { .. })
+                    && self.is_unit_payload(format) =>
+            {
+                indent::block(w, |w| {
+                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
+                    self.read_internal_unit(w, &label)?;
+                    writeln!(
+                        w,
+                        "return new {ty}.{csharp}({json}.Read(_{first}, ref unit, options));"
+                    )
                 })?;
             }
             VariantFormat::NewType(_) => {
@@ -989,6 +1003,45 @@ impl<'a> Converter<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Whether `format` is `()`, or a newtype struct that wraps `()` directly
+    /// or through a chain of newtype structs. As the payload of an internally
+    /// tagged variant, Rust writes it as nothing in the object of the tag, and
+    /// reads it only from an object that holds the tag alone.
+    fn is_unit_payload(&self, format: &Format) -> bool {
+        match format {
+            Format::Unit => true,
+            Format::TypeName(name) => self.config.unit_newtypes(name).is_some(),
+            _ => false,
+        }
+    }
+
+    /// Checks that the object at `reader`, the object of the tag without the
+    /// tag, is empty, and declares the local `unit`, a reader at `null`. The
+    /// payload's converter reads `null` as `()` through each newtype struct in
+    /// the chain. `label` names the variant in the error.
+    ///
+    /// The code names the types of `System.Text.Json` in full, so the usings
+    /// do not change. It uses only the runtime calls of 0.23.0, so it also
+    /// builds with a runtime that 0.23.0 generated.
+    fn read_internal_unit(&self, w: &mut dyn IndentWrite, label: &str) -> io::Result<()> {
+        let tokens = "global::System.Text.Json.JsonTokenType";
+        writeln!(
+            w,
+            "if (reader.TokenType != {tokens}.StartObject || !reader.Read() || reader.TokenType != {tokens}.EndObject)"
+        )?;
+        indent::block(w, |w| {
+            writeln!(
+                w,
+                "throw new global::System.Text.Json.JsonException({});",
+                literal(&format!(
+                    "{label} holds (): its object must hold only the tag"
+                ))
+            )
+        })?;
+        writeln!(w, "var unit = new {}(\"null\"u8);", self.reader())?;
+        writeln!(w, "unit.Read();")
     }
 }
 
