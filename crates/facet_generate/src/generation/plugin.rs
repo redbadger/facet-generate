@@ -532,10 +532,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Whether this plugin needs a type body block `{ … }` for the given
     /// context.
     ///
-    /// Only the Kotlin and C# emitters call this hook, and only for a
-    /// declaration that can have no body. If **any** plugin returns `true`,
-    /// the emitter opens the block and calls [`type_body`](Self::type_body)
-    /// inside it:
+    /// Only the Kotlin and C# emitters call this hook. For a declaration that
+    /// can have no body, if **any** plugin returns `true`, the emitter opens
+    /// the block and calls [`type_body`](Self::type_body) inside it:
     ///
     /// | Language | Declarations that ask `has_type_body` | `type_body` is then called on |
     /// |---|---|---|
@@ -543,10 +542,14 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// | C# | `partial class` | each plugin that returned `true` |
     /// | C# | unit `sealed record` | every plugin |
     ///
-    /// The other declarations always have a body, so the emitter calls
-    /// `type_body` without this hook. This applies to a Kotlin `enum class`
-    /// and `sealed interface`, and to the C# `abstract record` of an enum
-    /// with data. Swift and TypeScript never call `has_type_body`. They call
+    /// The other declarations always have a body. This applies to a Kotlin
+    /// `enum class` and `sealed interface`, and to the C# `abstract record`
+    /// of an enum with data. For these declarations, the emitter calls
+    /// `type_body` on every plugin, whatever this hook returns. The C#
+    /// emitter asks this hook for the `abstract record` only to set the
+    /// spacing. If a plugin returns `true` and the enum has variants, the
+    /// emitter writes a blank line before the `type_body` output of that
+    /// plugin. Swift and TypeScript never call `has_type_body`. They call
     /// `type_body` for every `struct` and `enum` (Swift) and every `class`
     /// (TypeScript).
     ///
@@ -849,7 +852,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// be a type in the registry, or generation fails with an
     /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
     /// plugin and the type. The plugin does not need to also return the name
-    /// from `referenced_types`.
+    /// from `referenced_types`. A [`Format::TypeName`] in a returned format
+    /// has the same effect as that name in the list that `referenced_types`
+    /// returns. So a plugin can declare all of its references with this hook
+    /// alone.
     ///
     /// Before the plugin renders or serializes the format, it must requalify a
     /// copy of the format. Use the `requalify_format` function of the target

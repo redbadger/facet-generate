@@ -227,6 +227,9 @@ and opens a body only if some plugin says yes. For a C# class, `type_body` is ca
 plugins that said yes. A plugin for Kotlin or C# that writes into structs therefore overrides
 `has_type_body` as well; Swift and TypeScript never ask
 ([#239](https://github.com/redbadger/facet-generate/issues/239)).
+The C# emitter also asks `has_type_body` for the `abstract record` of an enum with data, but
+only to set the spacing. It calls `type_body` on every plugin there. If a plugin returns `true`
+and the enum has variants, the emitter writes a blank line before the output of that plugin.
 
 [`type_body_preamble`](crate::generation::plugin::EmitterPlugin::type_body_preamble) writes at the
 start of a Kotlin `sealed interface`, before the variant classes — the Bincode plugin declares
@@ -258,11 +261,10 @@ module, with that module's config.
 [`runtime_files`](crate::generation::plugin::EmitterPlugin::runtime_files) returns
 [`RuntimeFile`](crate::generation::plugin::RuntimeFile)s — paths relative to the output
 directory, with their contents — that the generated code depends on. The first plugin to claim
-a path wins. The Swift, Kotlin and TypeScript installers skip them when the serde runtime comes
-from an external package (an [`ExternalPackage`](crate::generation::ExternalPackage) for the
-`serde` namespace); the C# installer
-writes them whenever it has plugins ([#232](https://github.com/redbadger/facet-generate/issues/232)).
-Make one with [`RuntimeFile::new`](crate::generation::plugin::RuntimeFile::new).
+a path wins. If the serde runtime comes from an external package (an
+[`ExternalPackage`](crate::generation::ExternalPackage) for the `serde` namespace), the
+installers of all four languages write the runtime files of no plugin. The external package
+must then supply each runtime that the plugins need. Make one with [`RuntimeFile::new`](crate::generation::plugin::RuntimeFile::new).
 
 [`companion_files`](crate::generation::plugin::EmitterPlugin::companion_files) returns
 [`CompanionFile`](crate::generation::plugin::CompanionFile)s: whole source files that belong to
@@ -557,7 +559,9 @@ and the module. Examples are a Kotlin tuple with more elements than the serde ru
 Return each format in registry spelling, as `format_of` gives it. Each type name in a format is
 a reference that the module makes, with the same rules as a name from `referenced_types`. So the
 name must be a type in the registry. You do not need to also return the name from
-`referenced_types`.
+`referenced_types`. A `Format::TypeName` in a returned format has the same effect as that name
+in the list that `referenced_types` returns. So a plugin can declare all of its references with
+`referenced_formats` alone.
 
 Before your code renders or serializes a format, requalify a copy of the format. Use the
 `requalify_format` function of the target language, for example
