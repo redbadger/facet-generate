@@ -2096,3 +2096,146 @@ fn test_typescript_json_runtime_internal_tagging_reads_external_data_variants() 
         &run_typescript_internal_payloads(),
     );
 }
+
+/// For each case of [`common::internal_unit_payloads`], the JSON that
+/// `serde_json` writes, and the JSON with a field in addition to the tag:
+/// `{"Bare": {"reference": …, "extra": …}, …}`.
+fn internal_unit_payload_inputs() -> Vec<u8> {
+    use common::internal_unit_payloads::{extra_field_inputs, value};
+
+    let inputs: serde_json::Map<String, serde_json::Value> = extra_field_inputs()
+        .into_iter()
+        .map(|(name, extra)| {
+            let reference = serde_json::to_string(&value(name)).unwrap();
+            (
+                name.to_string(),
+                serde_json::json!({ "reference": reference, "extra": extra }),
+            )
+        })
+        .collect();
+    serde_json::to_vec(&inputs).unwrap()
+}
+
+/// The line that starts `KIND:NAME:` in `outputs`, without that prefix.
+fn output_line<'a>(outputs: &'a [String], kind: &str, name: &str) -> &'a str {
+    let prefix = format!("{kind}:{name}:");
+    outputs
+        .iter()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("TypeScript printed no {prefix}\n{outputs:?}"))
+}
+
+/// Generates TypeScript for [`common::internal_unit_payloads::Tagged`], and
+/// runs a program that writes each case, reads the JSON that `serde_json`
+/// writes for it, and reads the JSON with a field in addition to the tag.
+/// Returns the lines that the program printed: `ENC:NAME:…`, `DEC:NAME:…` and
+/// `EXTRA:NAME:…`.
+fn run_typescript_internal_unit_payloads() -> Vec<String> {
+    use common::internal_unit_payloads::Tagged;
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Tagged).unwrap())
+        .unwrap();
+
+    run_typescript_json_main(
+        dir.path(),
+        r#"import * as M from "./example";
+import assert from "node:assert";
+const inputs: Record<string, { reference: string; extra: string }> = JSON.parse(
+    Deno.readTextFileSync("input.json"),
+);
+const line = (text: string) => text.replaceAll("\n", " ");
+function read(value: M.Tagged, json: string): string {
+    try {
+        const read = M.jsonDeserializeTagged(json);
+        try {
+            assert.deepStrictEqual(read, value);
+            return "EQUAL";
+        } catch {
+            return "DIFFERENT " + Deno.inspect(read);
+        }
+    } catch (e) {
+        return "THROWS " + String(e);
+    }
+}
+const values: [string, M.Tagged][] = [
+    ["Bare", M.taggedBare(null)],
+    ["Wrapped", M.taggedWrapped(new M.NewTypeOverUnit(null))],
+    ["Nested", M.taggedNested(new M.NewTypeOverNewTypeOverUnit(new M.NewTypeOverUnit(null)))],
+];
+for (const [name, value] of values) {
+    let encoded: string;
+    try {
+        encoded = M.jsonSerializeTagged(value);
+    } catch (e) {
+        encoded = "THROWS " + String(e);
+    }
+    console.log(`JSON:ENC:${name}:` + line(encoded));
+    console.log(`JSON:DEC:${name}:` + line(read(value, inputs[name].reference)));
+    console.log(`JSON:EXTRA:${name}:` + line(read(value, inputs[name].extra)));
+}
+"#,
+        &internal_unit_payload_inputs(),
+    )
+}
+
+/// In an internally tagged enum, `serde_json` writes a newtype variant that
+/// holds `()`, directly or in a chain of newtype structs, as the tag alone:
+/// `{"type":"Bare"}`. TypeScript writes the same JSON (#447).
+#[test]
+fn test_typescript_json_runtime_internal_tagging_writes_unit_payloads() {
+    use common::internal_unit_payloads::{Tagged, value};
+
+    let outputs = run_typescript_internal_unit_payloads();
+    let mut failures = Vec::new();
+    for name in ["Bare", "Wrapped", "Nested"] {
+        let encoded = output_line(&outputs, "ENC", name);
+        let expected = serde_json::to_value(value(name)).unwrap();
+        let same = serde_json::from_str::<Tagged>(encoded).is_ok_and(|v| v == value(name))
+            && serde_json::from_str::<serde_json::Value>(encoded).is_ok_and(|v| v == expected);
+        if !same {
+            failures.push(format!(
+                "{name}: TypeScript wrote {encoded}, expected {expected}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// TypeScript reads the JSON that `serde_json` writes for a newtype variant of an
+/// internally tagged enum that holds `()`, directly or in a chain of newtype
+/// structs (#447).
+#[test]
+fn test_typescript_json_runtime_internal_tagging_reads_unit_payloads() {
+    use common::internal_unit_payloads::value;
+
+    let outputs = run_typescript_internal_unit_payloads();
+    let mut failures = Vec::new();
+    for name in ["Bare", "Wrapped", "Nested"] {
+        let reference = serde_json::to_string(&value(name)).unwrap();
+        let read = output_line(&outputs, "DEC", name);
+        if read != "EQUAL" {
+            failures.push(format!("{name}: TypeScript read {reference} as {read}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `serde_json` does not read a newtype variant that holds `()` from an object
+/// that has a field in addition to the tag. TypeScript does not read it either.
+#[test]
+fn test_typescript_json_runtime_internal_tagging_rejects_unit_payloads_with_other_fields() {
+    use common::internal_unit_payloads::{Tagged, extra_field_inputs};
+
+    let outputs = run_typescript_internal_unit_payloads();
+    for (name, extra) in extra_field_inputs() {
+        assert!(serde_json::from_str::<Tagged>(extra).is_err(), "{name}");
+        let read = output_line(&outputs, "EXTRA", name);
+        assert!(
+            read.starts_with("THROWS"),
+            "{name}: TypeScript read {extra}: {read}"
+        );
+    }
+}

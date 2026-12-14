@@ -729,6 +729,10 @@ impl Codec<'_> {
 
         match &variant.value {
             VariantFormat::Unit => writeln!(w, "return {{ {tag_entry} }};"),
+            VariantFormat::NewType(inner) if internal.is_some() && self.is_unit_payload(inner) => {
+                let tag = internal.unwrap_or_default();
+                self.write_internal_unit_from_json(w, enum_name, variant, &tag_entry, tag, content)
+            }
             VariantFormat::NewType(inner) => match (internal, adjacent, inner.as_ref()) {
                 (Some(_), _, f @ Format::TypeName(_)) => writeln!(
                     w,
@@ -803,6 +807,71 @@ impl Codec<'_> {
                 })
             }
         }
+    }
+
+    /// Whether `format` is `()`, or a newtype struct that wraps `()` directly
+    /// or through a chain of newtype structs. As the payload of an internally
+    /// tagged variant, Rust writes it as nothing in the object of the tag, and
+    /// reads it only from an object that holds the tag alone.
+    fn is_unit_payload(&self, format: &Format) -> bool {
+        match format {
+            Format::Unit => true,
+            Format::TypeName(name) => self.config.unit_newtypes(name).is_some(),
+            _ => false,
+        }
+    }
+
+    /// `{ … }`, which reads `variant` of the internally tagged enum
+    /// `enum_name` from the object `content`, when its payload is `()` or a
+    /// chain of newtype structs over `()` (see [`Self::is_unit_payload`]). The
+    /// block checks that the object holds only the tag `tag`. Then the
+    /// payload's reader reads `null` as `()`, through each newtype struct in
+    /// the chain.
+    ///
+    /// The block names the globals through `globalThis`, because a type of the
+    /// module can hide them. It uses only the runtime calls of 0.23.0, so the
+    /// code also builds with a runtime that 0.23.0 generated.
+    fn write_internal_unit_from_json(
+        &self,
+        w: &mut dyn IndentWrite,
+        enum_name: &str,
+        variant: &Named<VariantFormat>,
+        tag_entry: &str,
+        tag: &str,
+        content: &str,
+    ) -> io::Result<()> {
+        let VariantFormat::NewType(inner) = &variant.value else {
+            unreachable!("only a newtype variant holds a payload");
+        };
+        indent::block(w, |w| {
+            write!(
+                w,
+                "if (globalThis.Object.keys({JSON}.untag({content}, {})).length !== 0) ",
+                naming::string_literal(tag),
+            )?;
+            indent::block(w, |w| {
+                writeln!(
+                    w,
+                    "throw new globalThis.Error({});",
+                    naming::string_literal(&format!(
+                        "{enum_name}.{} holds (): its object must hold only the tag",
+                        variant.name
+                    )),
+                )
+            })?;
+            match inner.as_ref() {
+                f @ Format::TypeName(_) => writeln!(
+                    w,
+                    "return {{ {tag_entry}, ...{} }};",
+                    self.read_json(f, "null", 0)
+                ),
+                f => writeln!(
+                    w,
+                    "return {{ {tag_entry}, value: {} }};",
+                    self.read_json(f, "null", 0)
+                ),
+            }
+        })
     }
 }
 

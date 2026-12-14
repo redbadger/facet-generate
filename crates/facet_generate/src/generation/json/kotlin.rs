@@ -659,6 +659,60 @@ fn external_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) 
         .map(|variants| variants.all_unit)
 }
 
+/// Whether `format` is `()`, or a newtype struct that wraps `()` directly or
+/// through a chain of newtype structs, as the payload of an internally tagged
+/// variant. Rust writes such a payload as nothing in the object of the tag,
+/// and reads it only from an object that holds the tag alone.
+fn internal_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) -> bool {
+    matches!(tagging, EnumTagging::Internal { .. })
+        && match format {
+            Format::Unit => true,
+            Format::TypeName(name) => names.config.unit_newtypes(name).is_some(),
+            _ => false,
+        }
+}
+
+/// Writes the `when` branch that reads `variant` of the internally tagged enum
+/// `name`, whose payload `format` is `()` or a chain of newtype structs over
+/// `()` (see [`internal_unit_payload`]). The branch checks that the object of
+/// the tag holds nothing else. Then the payload's serializer reads `null` as
+/// `()`, through each newtype struct in the chain.
+///
+/// The names are qualified, because the module does not import them. The
+/// branch uses only the runtime calls of 0.23.0, so the code also builds with
+/// a runtime that 0.23.0 generated.
+fn write_internal_unit_decode(
+    w: &mut dyn IndentWrite,
+    name: &str,
+    variant: &Named<VariantFormat>,
+    kotlin: &str,
+    format: &Format,
+    names: &Names,
+) -> io::Result<()> {
+    write!(w, "{} -> ", string_literal(&variant.name))?;
+    indent::block(w, |w| {
+        write!(
+            w,
+            "if ((content as? kotlinx.serialization.json.JsonObject)?.isEmpty() != true) "
+        )?;
+        indent::block(w, |w| {
+            writeln!(
+                w,
+                "throw kotlinx.serialization.SerializationException({})",
+                string_literal(&format!(
+                    "{name}.{} holds (): its object must hold only the tag",
+                    variant.name
+                ))
+            )
+        })?;
+        writeln!(
+            w,
+            "{kotlin}({})",
+            decode(format, "kotlinx.serialization.json.JsonNull", names)
+        )
+    })
+}
+
 /// `decode(serializer, element)`: the value of `format` the JSON `element`
 /// holds.
 fn decode(format: &Format, element: &str, names: &Names) -> String {
@@ -912,6 +966,11 @@ fn write_enum(
                     let kotlin = kotlin_name(&variant.name);
                     match &variant.value {
                         VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
+                        VariantFormat::NewType(format)
+                            if internal_unit_payload(tagging, format, names) =>
+                        {
+                            write_internal_unit_decode(w, name, variant, &kotlin, format, names)?;
+                        }
                         VariantFormat::NewType(format) => {
                             let payload = match external_unit_payload(tagging, format, names) {
                                 Some(true) => "unitVariantInTag(payload(content))",
