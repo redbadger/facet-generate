@@ -1222,3 +1222,198 @@ fn test_that_a_project_reference_with_special_characters_builds() {
 
     dotnet_build_with(root.join("Orders"), &["-warnaserror:MSB9008"]);
 }
+
+/// The mark that [`put_separator`] replaces in the docs of
+/// [`docs_with_separator_build`].
+const SEPARATOR_MARK: char = '~';
+
+/// Puts the lines of a doc in a fenced code block if `fenced` is true.
+fn fence(lines: Vec<String>, fenced: bool) -> Vec<String> {
+    if fenced {
+        std::iter::once("```".to_string())
+            .chain(lines)
+            .chain(std::iter::once("```".to_string()))
+            .collect()
+    } else {
+        lines
+    }
+}
+
+/// Replaces each [`SEPARATOR_MARK`] in the docs of `registry` with
+/// `separator`, and returns the number of docs that it changed. If `fenced`
+/// is true, it also puts each doc that it changed in a fenced code block.
+fn put_separator(registry: &mut Registry, separator: &str, fenced: bool) -> usize {
+    use fg::reflection::format::{ContainerFormat, Doc, Format, Named, VariantFormat};
+
+    fn replace(doc: &mut Doc, separator: &str, fenced: bool) -> usize {
+        if !doc
+            .comments()
+            .iter()
+            .any(|line| line.contains(SEPARATOR_MARK))
+        {
+            return 0;
+        }
+        let lines = doc
+            .comments()
+            .iter()
+            .map(|line| line.replace(SEPARATOR_MARK, separator))
+            .collect();
+        let mut changed = Doc::new();
+        for line in fence(lines, fenced) {
+            changed.push(line);
+        }
+        *doc = changed;
+        1
+    }
+
+    fn replace_fields(fields: &mut [Named<Format>], separator: &str, fenced: bool) -> usize {
+        fields
+            .iter_mut()
+            .map(|field| replace(&mut field.doc, separator, fenced))
+            .sum()
+    }
+
+    let mut count = 0;
+    for container in registry.values_mut() {
+        count += match container {
+            ContainerFormat::UnitStruct(doc)
+            | ContainerFormat::NewTypeStruct(_, doc)
+            | ContainerFormat::TupleStruct(_, doc) => replace(doc, separator, fenced),
+            ContainerFormat::Struct(fields, doc) => {
+                replace(doc, separator, fenced) + replace_fields(fields, separator, fenced)
+            }
+            ContainerFormat::Enum(variants, _, doc) => {
+                let mut count = replace(doc, separator, fenced);
+                for variant in variants.values_mut() {
+                    count += replace(&mut variant.doc, separator, fenced);
+                    if let VariantFormat::Struct(fields) = &mut variant.value {
+                        count += replace_fields(fields, separator, fenced);
+                    }
+                }
+                count
+            }
+        };
+    }
+    count
+}
+
+/// A plugin that writes a doc with a separator through
+/// [`csharp::write_doc`], as a plugin hook can do. If `fenced` is true, the
+/// doc is a fenced code block.
+#[derive(Debug)]
+struct SeparatorDocPlugin {
+    separator: &'static str,
+    fenced: bool,
+}
+
+impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for SeparatorDocPlugin {
+    fn module_footer(
+        &self,
+        w: &mut dyn fg::generation::indent::IndentWrite,
+        _config: &fg::generation::CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        let separator = self.separator;
+        let lines = vec![
+            format!("{separator}A doc that a plugin writes,"),
+            format!("with a separator{separator}in it."),
+        ];
+        writeln!(w)?;
+        csharp::write_doc(w, &fence(lines, self.fenced))?;
+        writeln!(w, "public static class PluginDoc {{ }}")
+    }
+}
+
+/// Builds code whose docs hold `separator`, in each place where the C#
+/// generator writes a doc. If `fenced` is true, each of these docs is a
+/// fenced code block.
+fn docs_with_separator_build(separator: &'static str, fenced: bool) {
+    /// A struct~with a separator.
+    #[derive(Facet)]
+    struct Documented {
+        /// A field~with a separator.
+        field: String,
+        shape: Shape,
+        mark: Mark,
+    }
+
+    /// An enum~with a separator.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Shape {
+        Unit,
+        /// A variant~with a separator.
+        Circle(f64),
+        Square {
+            /// A parameter on one line~with a separator.
+            side: f64,
+        },
+        Rectangle {
+            /// A parameter on two lines,
+            /// with a separator~in it.
+            width: f64,
+            height: f64,
+        },
+        Other {
+            /// A property that hides a variant,~with a separator.
+            unit: bool,
+        },
+    }
+
+    /// An enum of unit variants~with a separator.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mark {
+        /// A unit variant~with a separator.
+        First,
+        Second,
+    }
+
+    let mut registry = reflect!(Documented).unwrap();
+    assert_eq!(put_separator(&mut registry, separator, fenced), 9);
+
+    let dir = tempdir().unwrap();
+    csharp::Installer::new("Example", &dir)
+        .plugin(SeparatorDocPlugin { separator, fenced })
+        .generate(&registry)
+        .unwrap();
+    dotnet_build(&dir);
+}
+
+/// C# ends a `///` comment at LINE SEPARATOR (U+2028), as at a new line. Thus
+/// the generator must not write this character in a doc (#296).
+#[test]
+fn test_that_csharp_docs_with_a_line_separator_compile() {
+    docs_with_separator_build("\u{2028}", false);
+}
+
+/// C# ends a `///` comment at PARAGRAPH SEPARATOR (U+2029), as at a new
+/// line. Thus the generator must not write this character in a doc (#296).
+#[test]
+fn test_that_csharp_docs_with_a_paragraph_separator_compile() {
+    docs_with_separator_build("\u{2029}", false);
+}
+
+/// C# ends a `///` comment at NEXT LINE (U+0085), as at a new line. Thus the
+/// generator must not write this character in a doc (#296).
+#[test]
+fn test_that_csharp_docs_with_a_next_line_character_compile() {
+    docs_with_separator_build("\u{85}", false);
+}
+
+/// C# ends a `///` comment at a carriage return (CR) that has no line feed
+/// after it. Thus the generator must not write this character in a doc
+/// (#296).
+#[test]
+fn test_that_csharp_docs_with_a_carriage_return_compile() {
+    docs_with_separator_build("\r", false);
+}
+
+/// The generator writes each line of a paragraph on its own `///` line, but
+/// it writes a line of a fenced code block as it is. Thus a line feed (LF)
+/// in a line of a code block must not end the `///` comment (#296).
+#[test]
+fn test_that_csharp_docs_with_a_line_feed_in_a_code_block_compile() {
+    docs_with_separator_build("\n", true);
+}
