@@ -2208,7 +2208,6 @@ fn test_typescript_json_runtime_internal_tagging_writes_unit_payloads() {
 /// internally tagged enum that holds `()`, directly or in a chain of newtype
 /// structs (#447).
 #[test]
-#[ignore = "#447"]
 fn test_typescript_json_runtime_internal_tagging_reads_unit_payloads() {
     use common::internal_unit_payloads::value;
 
