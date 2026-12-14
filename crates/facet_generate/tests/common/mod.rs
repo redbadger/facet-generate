@@ -2617,3 +2617,84 @@ pub mod plugin_formats {
         ]
     }
 }
+
+/// Puts a line terminator in the docs of a registry, to show that each
+/// generator writes a doc with a line terminator as code that builds.
+pub mod doc_separator {
+    use facet_generate::{
+        Registry,
+        reflection::format::{ContainerFormat, Doc, Format, Named, VariantFormat},
+    };
+
+    /// The mark that [`put_separator`] replaces in the docs of a registry. A
+    /// test writes it in the Rust docs of its types.
+    pub const SEPARATOR_MARK: char = '~';
+
+    /// Puts the lines of a doc in a fenced code block if `fenced` is true.
+    pub fn fence(lines: Vec<String>, fenced: bool) -> Vec<String> {
+        if fenced {
+            std::iter::once("```".to_string())
+                .chain(lines)
+                .chain(std::iter::once("```".to_string()))
+                .collect()
+        } else {
+            lines
+        }
+    }
+
+    /// Replaces each [`SEPARATOR_MARK`] in the docs of `registry` with
+    /// `separator`, and returns the number of docs that it changed. If `fenced`
+    /// is true, it also puts each doc that it changed in a fenced code block.
+    pub fn put_separator(registry: &mut Registry, separator: &str, fenced: bool) -> usize {
+        fn replace(doc: &mut Doc, separator: &str, fenced: bool) -> usize {
+            if !doc
+                .comments()
+                .iter()
+                .any(|line| line.contains(SEPARATOR_MARK))
+            {
+                return 0;
+            }
+            let lines = doc
+                .comments()
+                .iter()
+                .map(|line| line.replace(SEPARATOR_MARK, separator))
+                .collect();
+            let mut changed = Doc::new();
+            for line in fence(lines, fenced) {
+                changed.push(line);
+            }
+            *doc = changed;
+            1
+        }
+
+        fn replace_fields(fields: &mut [Named<Format>], separator: &str, fenced: bool) -> usize {
+            fields
+                .iter_mut()
+                .map(|field| replace(&mut field.doc, separator, fenced))
+                .sum()
+        }
+
+        let mut count = 0;
+        for container in registry.values_mut() {
+            count += match container {
+                ContainerFormat::UnitStruct(doc)
+                | ContainerFormat::NewTypeStruct(_, doc)
+                | ContainerFormat::TupleStruct(_, doc) => replace(doc, separator, fenced),
+                ContainerFormat::Struct(fields, doc) => {
+                    replace(doc, separator, fenced) + replace_fields(fields, separator, fenced)
+                }
+                ContainerFormat::Enum(variants, _, doc) => {
+                    let mut count = replace(doc, separator, fenced);
+                    for variant in variants.values_mut() {
+                        count += replace(&mut variant.doc, separator, fenced);
+                        if let VariantFormat::Struct(fields) = &mut variant.value {
+                            count += replace_fields(fields, separator, fenced);
+                        }
+                    }
+                    count
+                }
+            };
+        }
+        count
+    }
+}
