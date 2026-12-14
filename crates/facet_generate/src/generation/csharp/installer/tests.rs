@@ -1769,7 +1769,6 @@ fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
 /// field of a type of the module, so it does not use `JsonHelpers.Tuple` for
 /// a declared tuple. C# can declare a tuple of any length.
 #[test]
-#[ignore = "the JSON tuple check reads the declared formats"]
 fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_accepted_with_json() {
     #[derive(Facet)]
     struct App {

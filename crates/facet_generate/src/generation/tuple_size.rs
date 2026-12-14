@@ -2,15 +2,15 @@
 
 use std::io::Result;
 
+#[cfg(feature = "kotlin")]
+use crate::generation::CodeGeneratorConfig;
 use crate::{
     Registry,
-    generation::{CodeGeneratorConfig, collision::TypeName, invalid},
+    generation::{collision::TypeName, invalid},
     reflection::format::{Format, FormatHolder},
 };
 
-/// Reject a module that holds a tuple of more than `max` elements. The module has the types of
-/// `registry` and the formats that the plugins declare in `config` (see
-/// [`declared_formats`](CodeGeneratorConfig::declared_formats)).
+/// Reject a registry that holds a tuple of more than `max` elements.
 ///
 /// Run this check before anything is written, so that a registry that fails produces no
 /// output. A tuple struct or a tuple variant can have any number of fields, because the
@@ -18,12 +18,10 @@ use crate::{
 ///
 /// # Errors
 ///
-/// Returns [`ErrorKind::InvalidInput`] that names the first type that holds such a tuple. If no
-/// type holds one, the error names the first plugin that declares one, and the module. The
+/// Returns [`ErrorKind::InvalidInput`] that names the first type that holds such a tuple. The
 /// message starts with `language`, and `limit` tells the reader what stops at `max` elements.
 pub(crate) fn check_tuple_sizes(
     registry: &Registry,
-    config: &CodeGeneratorConfig,
     language: &str,
     max: usize,
     limit: &str,
@@ -38,6 +36,26 @@ pub(crate) fn check_tuple_sizes(
             )));
         }
     }
+    Ok(())
+}
+
+/// Reject a module when a plugin declares that the module uses a tuple of more than `max`
+/// elements (see [`declared_formats`](CodeGeneratorConfig::declared_formats)).
+///
+/// Run this check after [`check_tuple_sizes`] and before anything is written.
+///
+/// # Errors
+///
+/// Returns [`ErrorKind::InvalidInput`] that names the first plugin that declares such a tuple,
+/// and the module. The message starts with `language`, and `limit` tells the reader what stops
+/// at `max` elements.
+#[cfg(feature = "kotlin")]
+pub(crate) fn check_declared_tuple_sizes(
+    config: &CodeGeneratorConfig,
+    language: &str,
+    max: usize,
+    limit: &str,
+) -> Result<()> {
     for declared in config.declared_formats() {
         let longest = longest_tuple(&declared.format);
         if longest > max {

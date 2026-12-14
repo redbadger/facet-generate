@@ -687,13 +687,11 @@ pub(crate) const MAX_TUPLE_LEN: usize = 12;
 /// naming the first type that holds such a tuple. If no type holds one, the
 /// error names the first plugin that declares one, and the module.
 pub(crate) fn check_tuple_sizes(registry: &Registry, config: &CodeGeneratorConfig) -> Result<()> {
-    crate::generation::tuple_size::check_tuple_sizes(
-        registry,
-        config,
-        "Kotlin",
-        MAX_TUPLE_LEN,
-        &format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`"),
-    )
+    use crate::generation::tuple_size;
+
+    let limit = format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`");
+    tuple_size::check_tuple_sizes(registry, "Kotlin", MAX_TUPLE_LEN, &limit)?;
+    tuple_size::check_declared_tuple_sizes(config, "Kotlin", MAX_TUPLE_LEN, &limit)
 }
 
 /// Reject a registry in which two variants of one enum, or two fields of one

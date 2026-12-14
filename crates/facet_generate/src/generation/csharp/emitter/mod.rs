@@ -937,7 +937,7 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 }
 
 /// Reject a registry that holds a tuple too long for the JSON converters, if one of `plugins` is
-/// the JSON plugin. The check also reads the formats that the plugins declare in `config`.
+/// the JSON plugin.
 ///
 /// The JSON converter of a tuple uses `JsonHelpers.Tuple`, which stops at
 /// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
@@ -945,16 +945,18 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// have any number of elements. A plugin is the JSON plugin if its
 /// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonHelpers` class.
 ///
+/// The check does not read the formats that the plugins declare. The JSON plugin writes a
+/// converter only for each field of a type of the module, so it does not use
+/// `JsonHelpers.Tuple` for a declared tuple.
+///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput) that names the
-/// first type that holds such a tuple. If no type holds one, the error names the first plugin
-/// that declares one, and the module.
+/// first type that holds such a tuple.
 pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
-    config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
 ) -> Result<()> {
     use crate::generation::json::csharp::{JSON_HELPERS, MAX_TUPLE_LEN};
@@ -970,7 +972,6 @@ pub(crate) fn check_json_tuple_sizes(
     }
     crate::generation::tuple_size::check_tuple_sizes(
         registry,
-        config,
         "C#",
         MAX_TUPLE_LEN,
         &format!(

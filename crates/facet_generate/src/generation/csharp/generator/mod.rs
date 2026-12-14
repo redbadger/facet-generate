@@ -178,8 +178,10 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// name of a class that a plugin declares in the namespace (see
     /// [`check_plugin_declarations`](naming::check_plugin_declarations)).
     ///
-    /// The checks read the registry in registry spelling. The check for
-    /// reserved names also reads the formats that the plugins declare.
+    /// The checks read the registry in registry spelling. The checks for
+    /// reserved names and for `Option<Option<T>>` also read the formats that
+    /// the plugins declare. The check of the tuples for the JSON plugin does
+    /// not, because the JSON plugin writes no converter for a declared format.
     ///
     /// # Errors
     ///
@@ -193,7 +195,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         )?;
         check_nested_options(plan.original, &plan.config)?;
         check_member_names(plan.original)?;
-        check_json_tuple_sizes(plan.original, &plan.config, &self.plugins)?;
+        check_json_tuple_sizes(plan.original, &self.plugins)?;
         naming::check_plugin_declarations(plan.original, &plan.config, &self.plugins)
     }
 
