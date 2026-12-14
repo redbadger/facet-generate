@@ -5,7 +5,11 @@
 
 pub mod common;
 
-use crate::common::{SwiftSerdeData, Tree, get_swift_registry};
+use crate::common::{
+    SwiftSerdeData, Tree,
+    doc_separator::{fence, put_separator},
+    get_swift_registry,
+};
 
 use facet::Facet;
 use facet_generate as fg;
@@ -1469,4 +1473,117 @@ fn test_that_an_app_can_import_a_namespace_module_of_the_product() {
         .status()
         .unwrap();
     assert!(status.success());
+}
+
+/// A plugin that writes a doc with a separator through [`swift::write_doc`],
+/// as a plugin hook can do. If `fenced` is true, the doc is a fenced code
+/// block.
+///
+/// [`swift::write_doc`]: facet_generate::generation::swift::write_doc
+#[derive(Debug)]
+struct SeparatorDocPlugin {
+    separator: &'static str,
+    fenced: bool,
+}
+
+impl EmitterPlugin<SwiftLang> for SeparatorDocPlugin {
+    fn module_footer(
+        &self,
+        w: &mut dyn facet_generate::generation::indent::IndentWrite,
+        _config: &CodeGeneratorConfig,
+    ) -> std::io::Result<()> {
+        let separator = self.separator;
+        let lines = vec![
+            format!("{separator}A doc that a plugin writes,"),
+            format!("with a separator{separator}in it."),
+        ];
+        writeln!(w)?;
+        facet_generate::generation::swift::write_doc(w, &fence(lines, self.fenced))?;
+        writeln!(w, "public enum PluginDoc {{}}")
+    }
+}
+
+/// Builds code whose docs hold `separator`, in each place where the Swift
+/// generator writes a doc. If `fenced` is true, each of these docs is a
+/// fenced code block.
+fn docs_with_separator_build(separator: &'static str, fenced: bool) {
+    /// A struct~with a separator.
+    #[derive(Facet)]
+    struct Documented {
+        /// A field~with a separator.
+        field: String,
+        shape: Shape,
+        mark: Mark,
+    }
+
+    /// An enum~with a separator.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Shape {
+        Unit,
+        /// A variant~with a separator.
+        Circle(f64),
+        Square {
+            /// A parameter on one line~with a separator.
+            side: f64,
+        },
+        /// A variant with parameters~and a separator.
+        Rectangle {
+            /// A parameter on two lines,
+            /// with a separator~in it.
+            width: f64,
+            height: f64,
+        },
+    }
+
+    /// An enum of unit variants~with a separator.
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Mark {
+        /// A unit variant~with a separator.
+        First,
+        Second,
+    }
+
+    let mut registry = reflect!(Documented).unwrap();
+    assert_eq!(put_separator(&mut registry, separator, fenced), 9);
+
+    assert_installed_package_compiles(&registry, SeparatorDocPlugin { separator, fenced });
+}
+
+/// Swift ends a `///` comment at a carriage return (CR), as at a line feed.
+/// Thus the generator must not write this character in a doc (#444).
+#[test]
+#[ignore = "#444"]
+fn test_that_swift_docs_with_a_carriage_return_compile() {
+    docs_with_separator_build("\r", false);
+}
+
+/// The generator writes each line of a paragraph on its own `///` line, but
+/// it writes a line of a fenced code block as it is. Thus a line feed (LF)
+/// in a line of a code block must not end the `///` comment (#444).
+#[test]
+#[ignore = "#444"]
+fn test_that_swift_docs_with_a_line_feed_in_a_code_block_compile() {
+    docs_with_separator_build("\n", true);
+}
+
+/// A CR LF in a line of a fenced code block must not end the `///` comment
+/// (#444).
+#[test]
+#[ignore = "#444"]
+fn test_that_swift_docs_with_a_crlf_in_a_code_block_compile() {
+    docs_with_separator_build("\r\n", true);
+}
+
+/// Swift does not end a `///` comment at NEXT LINE (U+0085), LINE SEPARATOR
+/// (U+2028) or PARAGRAPH SEPARATOR (U+2029). Thus a doc with these characters
+/// builds.
+#[test]
+fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
+    for separator in ["\u{85}", "\u{2028}", "\u{2029}"] {
+        docs_with_separator_build(separator, false);
+    }
 }

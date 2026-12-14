@@ -136,6 +136,51 @@ mod tests {
         );
     }
 
+    /// Swift ends a `///` comment at each of its line terminators: a carriage
+    /// return (CR), a line feed (LF) and CR LF (#444). Thus the writer starts
+    /// a new `///` line at each line terminator, also in a fenced code block
+    /// and in a `- Parameters:` list. CR LF starts one new line, not two.
+    #[test]
+    #[ignore = "#444"]
+    fn doc_starts_a_new_line_at_each_line_terminator() {
+        for terminator in ["\r", "\n", "\r\n"] {
+            let summary = format!("{terminator}One{terminator}two.");
+            assert_eq!(
+                doc(&[summary.as_str()]),
+                "    /// One\n    /// two.\n",
+                "terminator {terminator:?}"
+            );
+            let param = format!("One{terminator}two.");
+            assert_eq!(
+                doc(&["```", param.as_str(), "```"]),
+                "    /// ```\n    /// One\n    /// two.\n    /// ```\n",
+                "terminator {terminator:?}"
+            );
+            let mut out = Vec::new();
+            write_parameters(&mut out, &[("a", std::slice::from_ref(&param))], false).unwrap();
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                "/// - Parameters:\n///   - a: One\n///     two.\n",
+                "terminator {terminator:?}"
+            );
+        }
+    }
+
+    /// Swift does not end a `///` comment at NEXT LINE (U+0085), LINE
+    /// SEPARATOR (U+2028) or PARAGRAPH SEPARATOR (U+2029). Thus the writer
+    /// keeps these characters in the line.
+    #[test]
+    fn doc_keeps_other_unicode_line_breaks_in_the_line() {
+        for separator in ["\u{85}", "\u{2028}", "\u{2029}"] {
+            let line = format!("One{separator}two.");
+            assert_eq!(
+                doc(&[line.as_str()]),
+                format!("    /// {line}\n"),
+                "separator {separator:?}"
+            );
+        }
+    }
+
     #[test]
     fn doc_rewrites_links() {
         assert_eq!(
