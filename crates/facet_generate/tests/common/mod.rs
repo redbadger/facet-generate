@@ -2556,6 +2556,48 @@ pub mod internal_payloads {
     }
 }
 
+/// An internally tagged enum whose newtype variants hold `()`, directly and in a
+/// newtype struct (#369). `serde_json` writes each variant as the tag alone, and
+/// reads only the tag alone.
+///
+/// A Swift enum that holds `()` is not `Equatable`, so this enum is not part of
+/// [`internal_payloads`].
+pub mod internal_unit_payloads {
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "type")]
+    #[serde(tag = "type")]
+    pub enum Tagged {
+        Bare(()),
+        Wrapped(NewTypeOverUnit),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewTypeOverUnit(pub ());
+
+    /// Returns the Rust value for the case `name`. A program in another
+    /// language builds the same value under the same name.
+    pub fn value(name: &str) -> Tagged {
+        match name {
+            "Bare" => Tagged::Bare(()),
+            "Wrapped" => Tagged::Wrapped(NewTypeOverUnit(())),
+            _ => panic!("no case {name}"),
+        }
+    }
+
+    /// For each case, JSON that has a field in addition to the tag.
+    /// `serde_json` does not read it.
+    pub const fn extra_field_inputs() -> [(&'static str, &'static str); 2] {
+        [
+            ("Bare", r#"{"type":"Bare","x":1}"#),
+            ("Wrapped", r#"{"type":"Wrapped","x":1}"#),
+        ]
+    }
+}
+
 /// A module whose own types use almost no formats, and the formats that a
 /// plugin uses in that module all the same (#425). The plugin declares the
 /// formats with `referenced_formats`.

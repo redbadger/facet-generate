@@ -2350,3 +2350,146 @@ fn test_swift_json_runtime_internal_tagging_round_trips_newtype_over_map_payload
     payloads.check_round_trip("NewTypeOverMap");
     payloads.check_round_trip("NewTypeOverIntMap");
 }
+
+/// Generates Swift for [`common::internal_unit_payloads::Tagged`], and runs a
+/// program that writes each case, reads the JSON that `serde_json` writes for
+/// it, and reads the JSON with a field in addition to the tag. Returns the
+/// lines that the program printed: `ENC:NAME:…`, `DEC:NAME:…` and
+/// `EXTRA:NAME:…`.
+///
+/// The Swift enum is not `Equatable`, so the program compares the case of a
+/// value that it reads, and prints `EQUAL` if the case is correct.
+fn run_swift_internal_unit_payloads() -> Vec<String> {
+    use common::internal_unit_payloads::{Tagged, extra_field_inputs, value};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Tagged).unwrap())
+        .unwrap();
+
+    let literal = |json: &str| serde_json::to_string(json).unwrap();
+    let mut inputs = String::new();
+    for (name, extra) in extra_field_inputs() {
+        let reference = serde_json::to_string(&value(name)).unwrap();
+        writeln!(
+            inputs,
+            "    ({}, {}, {}),",
+            literal(name),
+            literal(&reference),
+            literal(extra)
+        )
+        .unwrap();
+    }
+
+    run_swift_main(
+        dir.path(),
+        &format!(
+            r#"
+import Foundation
+import Serde
+import Example
+
+let values: [String: Tagged] = [
+    "Bare": .bare(()),
+    "Wrapped": .wrapped(NewTypeOverUnit(value: ())),
+]
+func same(_ name: String, _ value: Tagged) -> Bool {{
+    switch (name, value) {{
+    case ("Bare", .bare), ("Wrapped", .wrapped): return true
+    default: return false
+    }}
+}}
+func read(_ name: String, _ json: String) -> String {{
+    do {{
+        let value = try Tagged.jsonDeserialize(input: Array(json.utf8))
+        return same(name, value) ? "EQUAL" : "DIFFERENT \(value)"
+    }} catch {{
+        return "THROWS \(error)"
+    }}
+}}
+let cases: [(String, String, String)] = [
+{inputs}]
+for (name, reference, extra) in cases {{
+    do {{
+        print("JSON:ENC:\(name):" + String(decoding: try values[name]!.jsonSerialize(), as: UTF8.self))
+    }} catch {{
+        print("JSON:ENC:\(name):THROWS \(error)")
+    }}
+    print("JSON:DEC:\(name):" + read(name, reference))
+    print("JSON:EXTRA:\(name):" + read(name, extra))
+}}
+"#
+        ),
+    )
+}
+
+/// The line that starts `KIND:NAME:` in `outputs`, without that prefix.
+fn output_line<'a>(outputs: &'a [String], kind: &str, name: &str) -> &'a str {
+    let prefix = format!("{kind}:{name}:");
+    outputs
+        .iter()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .unwrap_or_else(|| panic!("Swift printed no {prefix}\n{outputs:?}"))
+}
+
+/// In an internally tagged enum, `serde_json` writes a newtype variant that
+/// holds `()`, directly or in a newtype struct, as the tag alone:
+/// `{"type":"Bare"}`. Swift writes the same JSON (#369).
+#[test]
+#[ignore = "#369"]
+fn test_swift_json_runtime_internal_tagging_writes_unit_payloads() {
+    use common::internal_unit_payloads::{Tagged, value};
+
+    let outputs = run_swift_internal_unit_payloads();
+    let mut failures = Vec::new();
+    for name in ["Bare", "Wrapped"] {
+        let encoded = output_line(&outputs, "ENC", name);
+        let expected = serde_json::to_value(value(name)).unwrap();
+        let same = serde_json::from_str::<Tagged>(encoded).is_ok_and(|v| v == value(name))
+            && serde_json::from_str::<serde_json::Value>(encoded).is_ok_and(|v| v == expected);
+        if !same {
+            failures.push(format!(
+                "{name}: Swift wrote {encoded}, expected {expected}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Swift reads the JSON that `serde_json` writes for a newtype variant of an
+/// internally tagged enum that holds `()`, directly or in a newtype struct
+/// (#369).
+#[test]
+#[ignore = "#369"]
+fn test_swift_json_runtime_internal_tagging_reads_unit_payloads() {
+    use common::internal_unit_payloads::value;
+
+    let outputs = run_swift_internal_unit_payloads();
+    let mut failures = Vec::new();
+    for name in ["Bare", "Wrapped"] {
+        let reference = serde_json::to_string(&value(name)).unwrap();
+        let read = output_line(&outputs, "DEC", name);
+        if read != "EQUAL" {
+            failures.push(format!("{name}: Swift read {reference} as {read}"));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// `serde_json` does not read a newtype variant that holds `()` from an object
+/// that has a field in addition to the tag. Swift does not read it either.
+#[test]
+fn test_swift_json_runtime_internal_tagging_rejects_unit_payloads_with_other_fields() {
+    use common::internal_unit_payloads::{Tagged, extra_field_inputs};
+
+    let outputs = run_swift_internal_unit_payloads();
+    for (name, extra) in extra_field_inputs() {
+        assert!(serde_json::from_str::<Tagged>(extra).is_err(), "{name}");
+        let read = output_line(&outputs, "EXTRA", name);
+        assert!(
+            read.starts_with("THROWS"),
+            "{name}: Swift read {extra}: {read}"
+        );
+    }
+}
