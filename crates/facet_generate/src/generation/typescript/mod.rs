@@ -40,14 +40,35 @@ pub(crate) mod naming;
 
 use crate::generation::{ExternalPackage, PackageLocation, config::package_url_path};
 
-/// The npm name of `package`, which is its key in `package.json`.
+/// Returns the npm name of `package`, which is its key in the
+/// `dependencies` of `package.json`.
 ///
 /// For a [`PackageLocation::Path`] package, the name is its `for_namespace`.
 /// For a [`PackageLocation::Url`] package, the name is the last segment of the
 /// URL, or the last two segments for a scoped `@scope/name` package. Before
 /// it splits the URL, this function removes a `?` query, a `#` fragment,
 /// trailing slashes and a `.git` suffix.
-pub(crate) fn package_name(package: &ExternalPackage) -> String {
+///
+/// The [`Installer`] writes this name in `package.json`. A plugin can use it
+/// to refer to the same package.
+///
+/// **Rust**
+///
+/// ```
+/// use facet_generate::generation::{ExternalPackage, PackageLocation, typescript};
+///
+/// let package = ExternalPackage {
+///     for_namespace: "geometry".to_string(),
+///     location: PackageLocation::Url(
+///         "https://registry.npmjs.org/@example/geometry.git".to_string(),
+///     ),
+///     module_name: None,
+///     version: Some("^1.0.0".to_string()),
+/// };
+/// assert_eq!(typescript::package_name(&package), "@example/geometry");
+/// ```
+#[must_use]
+pub fn package_name(package: &ExternalPackage) -> String {
     match &package.location {
         PackageLocation::Path(_) => package.for_namespace.clone(),
         PackageLocation::Url(url) => {
@@ -64,14 +85,32 @@ pub(crate) fn package_name(package: &ExternalPackage) -> String {
     }
 }
 
-/// The path from which the generated code imports `package`.
+/// Returns the path from which the generated code imports `package`.
 ///
 /// The path starts with the [`package_name`]. For a [`PackageLocation::Path`]
 /// package with a [`module_name`](ExternalPackage::module_name), the path
 /// then has `/` and the `module_name`. A [`PackageLocation::Url`] package
 /// does not use its `module_name`, because C# reads the same field as the
 /// `NuGet` package ID of a `Url` package.
-pub(crate) fn import_path(package: &ExternalPackage) -> String {
+///
+/// The emitter writes this path in the `import` of the namespace of
+/// `package`. A plugin can use it to import from the same package.
+///
+/// **Rust**
+///
+/// ```
+/// use facet_generate::generation::{ExternalPackage, PackageLocation, typescript};
+///
+/// let package = ExternalPackage {
+///     for_namespace: "geometry".to_string(),
+///     location: PackageLocation::Path("../geometry".to_string()),
+///     module_name: Some("shapes".to_string()),
+///     version: None,
+/// };
+/// assert_eq!(typescript::import_path(&package), "geometry/shapes");
+/// ```
+#[must_use]
+pub fn import_path(package: &ExternalPackage) -> String {
     let name = package_name(package);
     match (&package.location, &package.module_name) {
         (PackageLocation::Path(_), Some(module_name)) => format!("{name}/{module_name}"),

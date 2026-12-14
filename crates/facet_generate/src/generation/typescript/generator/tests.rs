@@ -1015,3 +1015,39 @@ fn module_footer_default_changes_nothing() {
         render_output(&config, vec![], &registry),
     );
 }
+
+/// `typescript::import_path` gives the path in the `import` that the emitter
+/// writes for an external package (#302).
+#[test]
+fn import_path_is_the_path_in_the_output() {
+    use crate::generation::typescript::import_path;
+
+    let url = ExternalPackage {
+        for_namespace: "geometry".to_string(),
+        location: PackageLocation::Url(
+            "https://registry.npmjs.org/@example/geometry-types.git".to_string(),
+        ),
+        module_name: Some("Example.Geometry".to_string()),
+        version: Some("^1.0.0".to_string()),
+    };
+    let path = ExternalPackage {
+        for_namespace: "geometry".to_string(),
+        location: PackageLocation::Path("../geometry".to_string()),
+        module_name: Some("shapes".to_string()),
+        version: None,
+    };
+    assert_eq!(import_path(&url), "@example/geometry-types");
+    assert_eq!(import_path(&path), "geometry/shapes");
+
+    for package in [url, path] {
+        let external_packages = BTreeMap::from([("geometry".to_string(), package.clone())]);
+        let config = create_test_config_with_external_packages("root", external_packages);
+        let registry = registry_with_struct_field(Format::TypeName(QualifiedTypeName::namespaced(
+            "geometry".to_string(),
+            "Point".to_string(),
+        )));
+        let output = render_output(&config, vec![], &registry);
+        let import = format!(r#"import * as Geometry from "{}";"#, import_path(&package));
+        assert!(output.contains(&import), "{output}");
+    }
+}
