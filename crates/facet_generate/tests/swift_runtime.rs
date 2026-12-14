@@ -2393,10 +2393,11 @@ import Example
 let values: [String: Tagged] = [
     "Bare": .bare(()),
     "Wrapped": .wrapped(NewTypeOverUnit(value: ())),
+    "Nested": .nested(NewTypeOverNewTypeOverUnit(value: NewTypeOverUnit(value: ()))),
 ]
 func same(_ name: String, _ value: Tagged) -> Bool {{
     switch (name, value) {{
-    case ("Bare", .bare), ("Wrapped", .wrapped): return true
+    case ("Bare", .bare), ("Wrapped", .wrapped), ("Nested", .nested): return true
     default: return false
     }}
 }}
@@ -2434,16 +2435,15 @@ fn output_line<'a>(outputs: &'a [String], kind: &str, name: &str) -> &'a str {
 }
 
 /// In an internally tagged enum, `serde_json` writes a newtype variant that
-/// holds `()`, directly or in a newtype struct, as the tag alone:
+/// holds `()`, directly or in a chain of newtype structs, as the tag alone:
 /// `{"type":"Bare"}`. Swift writes the same JSON (#369).
 #[test]
-#[ignore = "#369"]
 fn test_swift_json_runtime_internal_tagging_writes_unit_payloads() {
     use common::internal_unit_payloads::{Tagged, value};
 
     let outputs = run_swift_internal_unit_payloads();
     let mut failures = Vec::new();
-    for name in ["Bare", "Wrapped"] {
+    for name in ["Bare", "Wrapped", "Nested"] {
         let encoded = output_line(&outputs, "ENC", name);
         let expected = serde_json::to_value(value(name)).unwrap();
         let same = serde_json::from_str::<Tagged>(encoded).is_ok_and(|v| v == value(name))
@@ -2458,16 +2458,15 @@ fn test_swift_json_runtime_internal_tagging_writes_unit_payloads() {
 }
 
 /// Swift reads the JSON that `serde_json` writes for a newtype variant of an
-/// internally tagged enum that holds `()`, directly or in a newtype struct
-/// (#369).
+/// internally tagged enum that holds `()`, directly or in a chain of newtype
+/// structs (#369).
 #[test]
-#[ignore = "#369"]
 fn test_swift_json_runtime_internal_tagging_reads_unit_payloads() {
     use common::internal_unit_payloads::value;
 
     let outputs = run_swift_internal_unit_payloads();
     let mut failures = Vec::new();
-    for name in ["Bare", "Wrapped"] {
+    for name in ["Bare", "Wrapped", "Nested"] {
         let reference = serde_json::to_string(&value(name)).unwrap();
         let read = output_line(&outputs, "DEC", name);
         if read != "EQUAL" {

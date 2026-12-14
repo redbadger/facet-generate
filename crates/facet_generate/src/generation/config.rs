@@ -181,6 +181,12 @@ pub struct CodeGeneratorConfig {
     /// Filled and keyed like [`unit_variant_enums`](Self::unit_variant_enums).
     /// Ask it with [`external_unit_variants`](Self::external_unit_variants).
     external_unit_variants: BTreeMap<QualifiedTypeName, ExternalUnitVariants>,
+    /// Every newtype struct in the registry that wraps `()`, directly or
+    /// through a chain of newtype structs, with the number of newtype structs
+    /// in the chain. Filled and keyed like
+    /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
+    /// [`unit_newtypes`](Self::unit_newtypes).
+    unit_newtypes: BTreeMap<QualifiedTypeName, usize>,
 }
 
 /// The unit variants of an externally tagged enum, which a type either is or
@@ -316,6 +322,7 @@ impl CodeGeneratorConfig {
             non_object_types: BTreeSet::new(),
             nullable_newtypes: BTreeSet::new(),
             external_unit_variants: BTreeMap::new(),
+            unit_newtypes: BTreeMap::new(),
             indent: IndentConfig::Space(4),
         }
     }
@@ -744,6 +751,9 @@ impl CodeGeneratorConfig {
             if let Some(variants) = external_unit_variants(registry, format, 0) {
                 self.external_unit_variants.insert(name.clone(), variants);
             }
+            if let Some(newtypes) = unit_newtypes(registry, format, 0) {
+                self.unit_newtypes.insert(name.clone(), newtypes);
+            }
         }
     }
 
@@ -775,6 +785,11 @@ impl CodeGeneratorConfig {
             .iter()
             .map(|(name, variants)| (requalify(self, name), variants.clone()))
             .collect();
+        let mut unit_newtypes: BTreeMap<_, _> = self
+            .unit_newtypes
+            .iter()
+            .map(|(name, newtypes)| (requalify(self, name), *newtypes))
+            .collect();
 
         for (raw, format) in local {
             let name = requalify(self, raw);
@@ -791,6 +806,10 @@ impl CodeGeneratorConfig {
             if let Some(variants) = self.external_unit_variants.get(raw) {
                 unit_variants.insert(name.clone(), variants.clone());
             }
+            unit_newtypes.remove(&name);
+            if let Some(newtypes) = self.unit_newtypes.get(raw) {
+                unit_newtypes.insert(name.clone(), *newtypes);
+            }
             if let ContainerFormat::Enum(..) = format {
                 if is_unit_only(format) {
                     unit_enums.insert(name.clone());
@@ -806,6 +825,7 @@ impl CodeGeneratorConfig {
         self.non_object_types = non_objects;
         self.nullable_newtypes = nullable_newtypes;
         self.external_unit_variants = unit_variants;
+        self.unit_newtypes = unit_newtypes;
     }
 
     /// Every enum type, in whichever module of the registry it lives, in the
@@ -937,6 +957,18 @@ impl CodeGeneratorConfig {
         name: &QualifiedTypeName,
     ) -> Option<&ExternalUnitVariants> {
         self.external_unit_variants.get(name)
+    }
+
+    /// The number of newtype structs in the chain from the newtype struct
+    /// `name` to the `()` at its end, in the spelling the emitter sees, as with
+    /// [`is_enum`](Self::is_enum). `None` if `name` is not a newtype struct
+    /// that wraps `()` directly or through a chain of newtype structs.
+    ///
+    /// `serde_json` writes such a value as `null`, but as nothing in the
+    /// object of an internally tagged enum.
+    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
+    pub(crate) fn unit_newtypes(&self, name: &QualifiedTypeName) -> Option<usize> {
+        self.unit_newtypes.get(name).copied()
     }
 
     /// Whether the module's registry uses `feature` (see
@@ -1087,6 +1119,23 @@ fn external_unit_variants(
                 newtypes: variants.newtypes + 1,
                 ..variants
             })
+        }
+        _ => None,
+    }
+}
+
+/// The number of newtype structs in the chain from the container `format` to
+/// `()`, if `format` is a newtype struct that wraps `()` directly or through a
+/// chain of newtype structs. `depth` stops a chain of newtype structs that
+/// refers to itself.
+fn unit_newtypes(registry: &Registry, format: &ContainerFormat, depth: usize) -> Option<usize> {
+    let ContainerFormat::NewTypeStruct(inner, _) = format else {
+        return None;
+    };
+    match inner.as_ref() {
+        Format::Unit => Some(1),
+        Format::TypeName(name) if depth < registry.len() => {
+            Some(unit_newtypes(registry, registry.get(name)?, depth + 1)? + 1)
         }
         _ => None,
     }
