@@ -26,6 +26,12 @@ use crate::generation::{doc_comment, indent::IndentWrite};
 /// use Markdown.
 /// The function does not change code spans or fenced code blocks.
 ///
+/// C# ends a `///` comment at each of its line terminators. Thus the function
+/// starts a new `///` line at each line terminator in a line, also in a fenced
+/// code block. The line terminators are a carriage return (CR), a line feed
+/// (LF), CR LF, NEXT LINE (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH
+/// SEPARATOR (U+2029).
+///
 /// # Errors
 ///
 /// Returns an error if a write to `w` fails.
@@ -46,20 +52,24 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
     comments: &[S],
     params: &[(&str, &[String])],
 ) -> Result<()> {
-    let summary = doc_comment::lines(comments, doc_comment::Links::Text);
+    let summary = doc_comment::lines(&split_lines(comments), doc_comment::Links::Text);
     if !summary.is_empty() {
         writeln!(w, "/// <summary>")?;
         write_xml_lines(w, &summary)?;
         writeln!(w, "/// </summary>")?;
     }
 
+    let params: Vec<(&str, Vec<String>)> = params
+        .iter()
+        .map(|(name, comments)| (*name, split_lines(comments)))
+        .collect();
     if params
         .iter()
         .all(|(_, comments)| doc_comment::is_blank(comments))
     {
         return Ok(());
     }
-    for (name, comments) in params {
+    for (name, comments) in &params {
         match doc_comment::lines(comments, doc_comment::Links::Text).as_slice() {
             [] => writeln!(w, r#"/// <param name="{name}"></param>"#)?,
             [line] => writeln!(
@@ -75,6 +85,27 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
         }
     }
     Ok(())
+}
+
+/// The characters at which C# ends a line, other than CR LF.
+const LINE_TERMINATORS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
+
+/// Splits each line of `comments` at each C# line terminator, with CR LF as
+/// one terminator. A terminator at the end of a line is trailing whitespace,
+/// which [`doc_comment::lines`] trims. Thus the function trims it first, so
+/// that it does not add a blank line.
+fn split_lines<S: AsRef<str>>(comments: &[S]) -> Vec<String> {
+    comments
+        .iter()
+        .flat_map(|line| {
+            line.as_ref()
+                .trim_end()
+                .replace("\r\n", "\n")
+                .split(LINE_TERMINATORS)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn write_xml_lines<W: Write + ?Sized>(w: &mut W, lines: &[String]) -> Result<()> {
@@ -179,7 +210,6 @@ mod tests {
     /// writer starts a new `///` line at each line terminator, also in a fenced
     /// code block. CR LF starts one new line, not two.
     #[test]
-    #[ignore = "#296"]
     fn doc_starts_a_new_line_at_each_line_terminator() {
         for terminator in ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
             let summary = format!("{terminator}One{terminator}two.");
@@ -197,6 +227,20 @@ mod tests {
             assert_eq!(
                 doc(&["```", param.as_str(), "```"]),
                 "    /// <summary>\n    /// ```\n    /// One\n    /// two.\n    /// ```\n    /// </summary>\n",
+                "terminator {terminator:?}"
+            );
+        }
+    }
+
+    /// A line terminator at the end of a line is trailing whitespace. Thus it
+    /// does not add a blank line, and the output does not change.
+    #[test]
+    fn doc_trims_a_line_terminator_at_the_end_of_a_line() {
+        for terminator in ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let first = format!("One{terminator}");
+            assert_eq!(
+                doc(&[first.as_str(), "two."]),
+                "    /// <summary>\n    /// One\n    /// two.\n    /// </summary>\n",
                 "terminator {terminator:?}"
             );
         }
