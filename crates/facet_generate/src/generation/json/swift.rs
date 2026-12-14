@@ -1416,13 +1416,25 @@ fn write_unknown_tag(
 }
 
 /// Whether a newtype variant's payload can share an internally tagged object
-/// with the tag: Rust accepts only a payload written as an object. The config
-/// tells which named types are written as objects.
+/// with the tag: Rust accepts only a payload written as an object, or `()`,
+/// which it writes as nothing in the object. The config tells which named
+/// types are written as objects.
 fn is_object_like(format: &Format, names: &Names) -> bool {
     match format {
-        Format::Map { .. } => true,
+        Format::Map { .. } | Format::Unit => true,
         Format::TypeName(name) => names.config.is_written_as_object(name),
         _ => false,
+    }
+}
+
+/// The number of newtype structs in the chain from `format` to `()`: 0 for
+/// `()` itself. `None` if `format` is not `()` or a newtype struct that wraps
+/// `()` directly or through a chain of newtype structs.
+fn unit_newtypes(format: &Format, names: &Names) -> Option<usize> {
+    match format {
+        Format::Unit => Some(0),
+        Format::TypeName(name) => names.config.unit_newtypes(name),
+        _ => None,
     }
 }
 
@@ -1490,6 +1502,31 @@ fn write_internal_variant_decode(
 ) -> io::Result<()> {
     match &variant.value {
         VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
+        // Rust writes `()`, and a newtype struct over `()`, as nothing in the
+        // object, and reads it only from an object that holds the tag alone.
+        VariantFormat::NewType(format) if unit_newtypes(format, names).is_some() => {
+            let newtypes = unit_newtypes(format, names).unwrap_or_default();
+            write!(w, "guard tagContainer.allKeys.count == 1 else ")?;
+            indent::block(w, |w| {
+                writeln!(
+                    w,
+                    "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
+                    names.decoding_error,
+                    string_literal(&format!(
+                        "{name}.{} holds (): its object must hold only the tag",
+                        variant.name
+                    )),
+                )
+            })?;
+            write_construct(w, variant, |w, _, _| {
+                write!(
+                    w,
+                    "{}(){}",
+                    ".init(value: ".repeat(newtypes),
+                    ")".repeat(newtypes)
+                )
+            })
+        }
         // The tag is not an entry of a map payload.
         VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
             write_construct(w, variant, |w, _, format| {
@@ -1583,6 +1620,10 @@ fn write_internal_payload_encode(
     format: &Format,
     names: &Names,
 ) -> io::Result<()> {
+    // Rust writes `()` as nothing in the object.
+    if matches!(format, Format::Unit) {
+        return Ok(());
+    }
     let units = match format {
         Format::TypeName(name) => names.config.external_unit_variants(name),
         _ => None,

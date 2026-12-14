@@ -70,6 +70,7 @@ fn single_namespace() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
@@ -248,6 +249,7 @@ fn root_namespace_with_two_child_namespaces() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
@@ -335,6 +337,7 @@ fn root_namespace_with_two_child_namespaces() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
@@ -429,6 +432,7 @@ fn root_namespace_with_two_child_namespaces() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
@@ -544,6 +548,7 @@ fn same_namespace_with_external_dependency_bug_regression() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
@@ -631,6 +636,7 @@ fn same_namespace_with_external_dependency_bug_regression() {
                 non_object_types: {},
                 nullable_newtypes: {},
                 external_unit_variants: {},
+                unit_newtypes: {},
             },
         ): {
             QualifiedTypeName {
