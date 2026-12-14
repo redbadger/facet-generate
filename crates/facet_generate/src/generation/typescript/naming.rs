@@ -211,27 +211,70 @@ pub(crate) fn scope_names<'a>(
     })
 }
 
+/// Reject a type of `registry` whose name an attached plugin imports into the
+/// module of `config`.
+///
+/// A class or an exported type cannot have the name of an import (TS2440,
+/// TS2395). The names are those that the [`imports`](EmitterPlugin::imports)
+/// of `plugins` bind (see [`scope_names`]). So the name of a plugin that is not
+/// attached is not reserved. As in the check of
+/// [`FORBIDDEN_TYPES`], the verbatim registry name is compared first, and then
+/// its `UpperCamelCase` form.
+///
+/// The names that a plugin declares with
+/// [`module_declarations`](EmitterPlugin::module_declarations) and
+/// [`module_helpers`](EmitterPlugin::module_helpers) are values. An exported
+/// type can have the name of a value, so this check does not read them.
+/// [`check_module_values`] compares them with the classes.
+///
+/// Run before anything is written, so a failing registry produces no output.
+///
+/// # Errors
+///
+/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
+/// naming the first type, in registry order, whose name a plugin imports.
+pub(crate) fn check_plugin_imports(
+    registry: &Registry,
+    config: &CodeGeneratorConfig,
+    plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+) -> io::Result<()> {
+    let imports: Vec<String> = plugins
+        .iter()
+        .flat_map(|plugin| plugin.imports(config))
+        .collect();
+    let imported: Vec<String> = scope_names(&imports.join("\n"), "")
+        .map(|(name, _)| name)
+        .collect();
+    for type_name in registry.keys() {
+        let name = &type_name.name;
+        let cased = type_case(name);
+        let Some(import) = imported
+            .iter()
+            .find(|import| *import == name)
+            .or_else(|| imported.iter().find(|import| **import == cased))
+        else {
+            continue;
+        };
+        return Err(invalid(format!(
+            "TypeScript: type `{name}` collides with the `{import}` import used by the \
+             generated code; rename it with #[facet(rename = \"...\")]"
+        )));
+    }
+    Ok(())
+}
+
 /// Type names the generated module already uses for something else, with the
 /// clause that names what each collides with. Sorted by name.
 ///
 /// Both the verbatim registry name and its `UpperCamelCase` form are checked,
 /// because the emitter upper-camel-cases type references.
+///
+/// The table holds only the names that the emitter itself declares. The names
+/// that a plugin imports come from the plugin (see [`check_plugin_imports`]).
 pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
-    (
-        "BinaryDeserializer",
-        "the runtime type `BinaryDeserializer`",
-    ),
-    ("BinarySerializer", "the runtime type `BinarySerializer`"),
-    (
-        "BincodeDeserializer",
-        "the runtime type `BincodeDeserializer`",
-    ),
-    ("BincodeSerializer", "the runtime type `BincodeSerializer`"),
-    ("Deserializer", "the `Deserializer` import"),
     ("ListTuple", "the module-level `ListTuple<T>` alias"),
     ("Optional", "the module-level `Optional<T>` alias"),
     ("Seq", "the module-level `Seq<T>` alias"),
-    ("Serializer", "the `Serializer` import"),
     ("Tuple", "the module-level `Tuple<T>` alias"),
     ("Uuid", "the module-level `Uuid` alias"),
     ("bool", "the TypeScript type alias `bool`"),

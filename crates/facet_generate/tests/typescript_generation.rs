@@ -766,7 +766,6 @@ fn test_that_typescript_code_with_an_enum_with_only_skipped_variants_type_checks
 /// `BincodeDeserializer`, so these names also type-check with the Bincode
 /// plugin.
 #[test]
-#[ignore = "#431"]
 fn test_that_typescript_code_with_names_of_plugins_that_are_not_attached_type_checks() {
     #[derive(Facet)]
     struct Serializer {

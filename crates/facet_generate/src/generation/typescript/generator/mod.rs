@@ -125,7 +125,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Fails if the module of `plan` has a name that the generated code
     /// cannot use, or two values at module scope with one name. The values
     /// include the names that this generator's plugins declare (see
-    /// [`check_module_values`](naming::check_module_values)).
+    /// [`check_module_values`](naming::check_module_values)). A type cannot
+    /// have the name of an import of a plugin (see
+    /// [`check_plugin_imports`](naming::check_plugin_imports)).
     ///
     /// The checks read the registry in registry spelling. The check for
     /// reserved names also gets the formats that the plugins declare. They
@@ -143,6 +145,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
             plan.config.declared_formats(),
             &naming::RULES,
         )?;
+        naming::check_plugin_imports(plan.original, &plan.config, &self.plugins)?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
         naming::check_module_values(plan.original, &plan.config, &self.plugins)
     }
