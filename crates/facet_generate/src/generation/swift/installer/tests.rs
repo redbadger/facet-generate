@@ -2302,3 +2302,58 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
         "{declared}"
     );
 }
+
+/// A map key or set element that a plugin declares is checked for `Hashable`,
+/// as a field of that format is. No type holds the format, so the error names
+/// the plugin and the module.
+#[test]
+#[ignore = "check_hashable does not read the declared formats"]
+fn a_plugin_s_referenced_non_hashable_map_key_or_set_element_is_rejected() {
+    #[derive(Facet)]
+    struct App {
+        flag: bool,
+    }
+
+    for (format, what) in [
+        (
+            Format::Set(Box::new(Format::Tuple(vec![Format::U8, Format::U8]))),
+            "a set whose element type",
+        ),
+        (
+            Format::Map {
+                key: Box::new(Format::Unit),
+                value: Box::new(Format::U32),
+            },
+            "a map whose key type",
+        ),
+    ] {
+        let plugin = FormatsPlugin {
+            formats: vec![format],
+        };
+        let name = format!("{plugin:?}");
+        let install_dir = tempfile::tempdir().unwrap();
+        let error = Installer::new("Example", install_dir.path())
+            .plugin(BincodePlugin)
+            .plugin(plugin)
+            .generate(&reflect!(App).unwrap())
+            .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Swift: plugin {name} declares that module `Example` uses {what} is not \
+                 Hashable; native tuples, `()`, and types that contain them are not Hashable"
+            )
+        );
+        assert_nothing_written(install_dir.path());
+    }
+
+    // A set of a plain value is fine.
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(BincodePlugin)
+        .plugin(FormatsPlugin {
+            formats: vec![Format::Set(Box::new(Format::U32))],
+        })
+        .generate(&reflect!(App).unwrap())
+        .unwrap();
+}
