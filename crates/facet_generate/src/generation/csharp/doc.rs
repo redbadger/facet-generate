@@ -173,6 +173,35 @@ mod tests {
         insta::assert_snapshot!(doc_with_params(&[""], &[("One", &["Text."])]), @r#"/// <param name="One">Text.</param>"#);
     }
 
+    /// C# ends a `///` comment at each of its line terminators: a carriage
+    /// return (CR), a line feed (LF), CR LF, NEXT LINE (U+0085), LINE
+    /// SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029) (#296). Thus the
+    /// writer starts a new `///` line at each line terminator, also in a fenced
+    /// code block. CR LF starts one new line, not two.
+    #[test]
+    #[ignore = "#296"]
+    fn doc_starts_a_new_line_at_each_line_terminator() {
+        for terminator in ["\r", "\n", "\r\n", "\u{85}", "\u{2028}", "\u{2029}"] {
+            let summary = format!("{terminator}One{terminator}two.");
+            assert_eq!(
+                doc(&[summary.as_str()]),
+                "    /// <summary>\n    /// One\n    /// two.\n    /// </summary>\n",
+                "terminator {terminator:?}"
+            );
+            let param = format!("One{terminator}two.");
+            assert_eq!(
+                doc_with_params(&[], &[("A", &[param.as_str()])]),
+                "/// <param name=\"A\">\n/// One\n/// two.\n/// </param>\n",
+                "terminator {terminator:?}"
+            );
+            assert_eq!(
+                doc(&["```", param.as_str(), "```"]),
+                "    /// <summary>\n    /// ```\n    /// One\n    /// two.\n    /// ```\n    /// </summary>\n",
+                "terminator {terminator:?}"
+            );
+        }
+    }
+
     #[test]
     fn doc_rewrites_links() {
         assert_eq!(
