@@ -2307,7 +2307,6 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
 /// as a field of that format is. No type holds the format, so the error names
 /// the plugin and the module.
 #[test]
-#[ignore = "check_hashable does not read the declared formats"]
 fn a_plugin_s_referenced_non_hashable_map_key_or_set_element_is_rejected() {
     #[derive(Facet)]
     struct App {

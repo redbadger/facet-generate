@@ -201,8 +201,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// Fails if the module of `plan` has a name that the generated code
     /// cannot use, or a map key or set element that is not `Hashable`.
     ///
-    /// The checks read the registry in registry spelling. The check for
-    /// reserved names also reads the formats that the plugins declare.
+    /// The checks read the registry in registry spelling. The checks for
+    /// reserved names and for `Hashable` also read the formats that the
+    /// plugins declare.
     ///
     /// # Errors
     ///
@@ -214,7 +215,7 @@ impl<'a> SwiftCodeGenerator<'a> {
             plan.config.declared_formats(),
             &naming::RULES,
         )?;
-        check_hashable(plan.original, &plan.conformance)?;
+        check_hashable(plan.original, &plan.conformance, &plan.config)?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)
     }
 

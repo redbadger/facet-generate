@@ -551,8 +551,8 @@ generator then treats each format as if a type of the module had a field of that
 The checks of the generator also read each format as the format of a field of the module. So
 the items that the format adds take part in the checks for two names that are the same. If the
 target language cannot declare a format, generation fails with an error that names the plugin
-and the module. Examples are a Kotlin tuple with more elements than the serde runtime has, and
-a C# `Option<Option<T>>`.
+and the module. Examples are a Kotlin tuple with more elements than the serde runtime has, a C#
+`Option<Option<T>>`, and a Swift set whose element type is not `Hashable`.
 
 Return each format in registry spelling, as `format_of` gives it. Each type name in a format is
 a reference that the module makes, with the same rules as a name from `referenced_types`. So the

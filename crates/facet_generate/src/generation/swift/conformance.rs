@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, io};
 
 use crate::{
     Registry,
-    generation::{ExternalPackages, collision::TypeName, invalid},
+    generation::{CodeGeneratorConfig, ExternalPackages, collision::TypeName, invalid},
     reflection::format::{
         ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName, VariantFormat,
     },
@@ -74,41 +74,65 @@ impl Conformance {
     }
 }
 
-/// Fails when a type in `registry` holds a map whose key type, or a set whose
-/// element type, does not conform to `Hashable`, which Swift requires.
+/// Fails when the module holds a map whose key type, or a set whose element
+/// type, does not conform to `Hashable`, which Swift requires. The module has
+/// the types of `registry` and the formats that the plugins declare in
+/// `config` (see [`declared_formats`](CodeGeneratorConfig::declared_formats)).
 ///
 /// The installer and the generator call this function before they write
-/// anything, so a registry that fails produces no output (#238). `registry`
-/// and `conformance` use the registry spelling. The emitter does the same
-/// check as it writes each type, as a backstop.
+/// anything, so a registry that fails produces no output (#238). `registry`,
+/// `conformance` and the declared formats use the registry spelling. The
+/// emitter does the same check as it writes each type, as a backstop.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`] naming the first type that holds
-/// such a map or set.
-pub(crate) fn check_hashable(registry: &Registry, conformance: &Conformance) -> io::Result<()> {
+/// such a map or set. If no type holds one, the error names the first plugin
+/// that declares one, and the module.
+pub(crate) fn check_hashable(
+    registry: &Registry,
+    conformance: &Conformance,
+    config: &CodeGeneratorConfig,
+) -> io::Result<()> {
     let hashable = |name: &QualifiedTypeName| {
         !conformance.decided.contains(name) || conformance.hashable.contains(name)
     };
     for (name, container) in registry {
-        let mut what = None;
-        container.visit(&mut |format| match format {
-            Format::Map { key, .. } if !is_hashable(key, &hashable) => {
-                what.get_or_insert("a map whose key type");
-            }
-            Format::Set(element) if !is_hashable(element, &hashable) => {
-                what.get_or_insert("a set whose element type");
-            }
-            _ => {}
-        });
-        if let Some(what) = what {
+        if let Some(what) = non_hashable(container, &hashable) {
             return Err(invalid(format!(
                 "Swift: {type_name} holds {what} is not Hashable; {NOT_HASHABLE}",
                 type_name = TypeName(name),
             )));
         }
     }
+    for declared in config.declared_formats() {
+        if let Some(what) = non_hashable(&declared.format, &hashable) {
+            return Err(invalid(format!(
+                "Swift: plugin {plugin} declares that module `{module}` uses {what} is not \
+                 Hashable; {NOT_HASHABLE}",
+                plugin = declared.plugin,
+                module = config.module_name(),
+            )));
+        }
+    }
     Ok(())
+}
+
+/// The first map or set in `holder` whose key type or element type is not
+/// `Hashable`, as the start of the sentence that the error gives, or `None`
+/// if `holder` holds no such map or set.
+fn non_hashable(holder: &impl FormatHolder, hashable: Conforms) -> Option<&'static str> {
+    let mut what = None;
+    holder.visit(&mut |format| match format {
+        Format::Map { key, .. } if !is_hashable(key, hashable) => {
+            what.get_or_insert("a map whose key type");
+        }
+        Format::Set(element) if !is_hashable(element, hashable) => {
+            what.get_or_insert("a set whose element type");
+        }
+        _ => {}
+    });
+    what
 }
 
 /// The largest subset of `decided` whose every type satisfies `holds`, given

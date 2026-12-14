@@ -838,7 +838,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// cannot declare a format, generation fails with an
     /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
     /// plugin and the module. Examples are a Kotlin tuple with more elements
-    /// than the serde runtime has, and a C# `Option<Option<T>>`.
+    /// than the serde runtime has, a C# `Option<Option<T>>`, and a Swift set
+    /// whose element type is not `Hashable`.
     ///
     /// Return each format in **registry spelling**, as
     /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
