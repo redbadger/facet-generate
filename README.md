@@ -772,9 +772,13 @@ the import inside that enum alone. So `crux_kv`'s `Value::Bytes(Vec<u8>)` is
 accepted, while an enum with both a `Bytes` variant and a `#[facet(bytes)]` field is not.
 `Serializer` and the other names every generated type mentions are always rejected.
 
+### Opaque fields with a proxy
+
+Use `#[facet(opaque, proxy = T)]` to generate a field as `T` when its Rust type does not implement `Facet`. Choose a proxy that matches the field's Serde representation. The attribute does not change how Serde serializes the field. On a non-opaque field, `#[facet(proxy = T)]` leaves the generated type unchanged.
+
 ### Skipping struct fields or enum variants
 
-You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. Add `opaque` to a skipped field (`#[facet(skip, opaque)]`) if its type does not implement `Facet`. An opaque field that is not skipped is an error, because serde writes the field. Reflection does not read a skipped variant, so an opaque field in a skipped variant needs no `skip` of its own, as in the example below.
+You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. Add `opaque` to a skipped field (`#[facet(skip, opaque)]`) if its type does not implement `Facet`. Reflection does not read a skipped variant, so an opaque field in a skipped variant needs no `skip` of its own, as in the example below.
 
 ```rust
 #[derive(Facet)]

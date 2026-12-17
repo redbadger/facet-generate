@@ -329,14 +329,14 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   registry, so the keys of the variants can have gaps. For Bincode, the variants after a skipped
   variant have two indexes (see the
   [Bincode limits](crate::guide::serialization#limits)).
-- **`#[facet(opaque)]`.** facet does not reflect the type of an opaque field, so the type does
-  not need to implement `Facet`. Reflection can't generate an opaque field, but serde writes it.
-  So an opaque field must also be skipped: write `#[facet(skip, opaque)]` and `#[serde(skip)]`.
-  Reflection does not look at the type of a skipped field. A field is also opaque if its type,
-  or a type in it, has `#[facet(opaque)]`. An opaque field without `skip` is an error (see
-  below). Reflection does not read a skipped variant, so an opaque field in a skipped variant
-  needs no `skip` of its own. The one field of a newtype struct cannot be opaque, because serde
-  always writes that field, also with `skip`. Reflection rejects such a struct (see below).
+- **`#[facet(opaque)]`.** The field type need not implement `Facet`. If Serde writes the field,
+  use `#[facet(opaque, proxy = T)]` where `T` implements `Facet` and matches the serialized field.
+  Facet requires conversions from a reference to the field into `T` and from `T` back into the field type.
+  Reflection registers `T` automatically, including through transparent wrappers. A proxy on a
+  non-opaque field leaves its generated type unchanged. A Facet proxy does not change how Serde
+  writes the field. An opaque field cannot also use `#[facet(fg::bytes)]`, even with a proxy.
+  To omit the field, use `#[facet(skip, opaque)]` and `#[serde(skip)]`. Fields in skipped variants
+  need no `skip` of their own. Serde always writes the sole field of a newtype struct.
 - **`#[facet(fg::namespace = "...")]` on a type.** The type goes in that namespace, which is
   generated as a separate module. `#[facet(fg::namespace)]` puts the type in ROOT. A type without
   the attribute takes the namespace of the type or field that holds it. A type that
@@ -371,7 +371,7 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   `chrono::DateTime<Utc>`. It also includes `std::rc::Weak<T>` and `std::sync::Weak<T>`, because
   serde writes a `Weak<T>` as an `Option<T>`, not as a `T`. Mark the field `#[facet(skip)]` to leave it out:
   `` field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because `Duration` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change its type ``.
-- An opaque field that is not skipped, in a struct or in a variant
+- An opaque field without a proxy or `skip` in a struct or variant
   ([`OpaqueFieldNotSkipped`](crate::error::Error::OpaqueFieldNotSkipped)). serde writes the field,
   so the generated type can't leave it out:
   `` field `0` of `Event::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque ``.
@@ -381,7 +381,7 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 - An enum marked `#[facet(untagged)]`, whether it is added itself or reached through a field
   ([`UntaggedEnum`](crate::error::Error::UntaggedEnum)):
   ``enum `Value` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation``.
-- A newtype struct whose one field is `#[facet(opaque)]`, whether it is added itself or reached
+- A newtype struct whose one field is opaque without a proxy, whether added directly or reached
   through a field ([`ReflectionError`](crate::error::Error::ReflectionError)). serde always
   writes the field of a newtype struct, so no generated type can agree with Rust:
   `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` ``.
