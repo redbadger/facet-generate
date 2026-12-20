@@ -79,6 +79,36 @@ fn rust_path(shape: &Shape) -> String {
         .map_or_else(|| shape.to_string(), |path| format!("{path}::{shape}"))
 }
 
+/// The [`Error::TwoNamespaces`] for `shape`, generated as `type_name` in namespaces `a` and `b`.
+///
+/// The two namespaces are sorted, so the error does not depend on the order of the reaches.
+fn two_namespaces(shape: &Shape, type_name: String, a: Namespace, b: Namespace) -> Error {
+    let mut namespaces = [a, b];
+    namespaces.sort();
+    let [first, second] = namespaces;
+    Error::TwoNamespaces {
+        type_name,
+        rust_path: rust_path(shape),
+        first: first.to_string(),
+        second: second.to_string(),
+    }
+}
+
+/// The name of `shape`, a container with the name `own` from [`get_name`], when it has a pin to
+/// `pin`.
+///
+/// A pin acts as the type's own namespace, so a `type_tag` keeps its ROOT name.
+fn pinned_name(shape: &Shape, own: QualifiedTypeName, pin: &Namespace) -> QualifiedTypeName {
+    if shape.type_tag.is_some() {
+        own
+    } else {
+        QualifiedTypeName {
+            namespace: pin.clone(),
+            name: own.name,
+        }
+    }
+}
+
 /// Whether `shape` is `PhantomData<T>`, for any `T`.
 ///
 /// facet gives `PhantomData` as a unit struct, but serde writes it as a unit, as it writes `()`
@@ -223,6 +253,9 @@ pub struct RegistryBuilder {
     /// namespace of the field, of the container or of the transparent wrapper being walked. If
     /// the stack is empty, the namespace is ROOT.
     namespace_stack: Vec<Namespace>,
+    /// The namespace that [`Self::pin_type_in`] gave each type. The key is the id of the type as
+    /// generated (see [`generated_shape`]).
+    pins: HashMap<ConstTypeId, Namespace>,
 }
 
 impl RegistryBuilder {
@@ -332,6 +365,140 @@ impl RegistryBuilder {
         Ok(self)
     }
 
+    /// Pins the home namespace of each struct or enum that `T` holds to `namespace`, but does not
+    /// add a type to the registry.
+    ///
+    /// The pin applies to the types that a field of type `T` refers to. These are the types that
+    /// `#[facet(fg::namespace = "...")]` on such a field puts in its namespace. If `T` is a struct
+    /// or an enum, the pin applies to `T`. Otherwise, the pin goes through `Option`, collections,
+    /// maps (keys and values), arrays, tuples, pointers such as `Box` and `Arc`, and transparent
+    /// wrappers, at any depth. So `pin_type_in::<Vec<Option<(A, B)>>>` pins `A` and `B`. The pin
+    /// does not go into the fields of a struct or an enum.
+    ///
+    /// A pin has the same effect on a type as a `#[facet(fg::namespace = "...")]` on the type.
+    /// Use it for a type that you cannot annotate. An unannotated pinned type goes in `namespace`
+    /// from every field that holds it, including a field of a type in ROOT and a field with its
+    /// own `fg::namespace`. The unannotated types that it reaches go in `namespace` too. A pin also
+    /// wins over the namespace that [`add_type`](Self::add_type) and
+    /// [`add_type_in`](Self::add_type_in) give, and over the `fg::namespace` of a transparent
+    /// wrapper that holds the type.
+    ///
+    /// Pin a type before you add a type that reaches it. If a type has its own `fg::namespace`, a
+    /// pin to the same namespace is accepted and records nothing. A pin to a different namespace
+    /// is an error. The `fg::namespace` of a transparent wrapper in `T` counts as the own
+    /// `fg::namespace` of the type that it wraps. A pin on a generic type applies to that one set
+    /// of type arguments.
+    ///
+    /// The call checks each type before it records a pin. So if the call fails, it records
+    /// nothing.
+    ///
+    /// `namespace` can be a [`Namespace`], a `&str` or a `String`. A string gives
+    /// [`Namespace::Named`].
+    ///
+    /// **Rust**
+    /// ```rust
+    /// use facet::Facet;
+    /// use facet_generate::reflection::{
+    ///     RegistryBuilder,
+    ///     format::{Format, QualifiedTypeName},
+    /// };
+    ///
+    /// #[derive(Facet)]
+    /// struct Account {
+    ///     id: u32,
+    /// }
+    ///
+    /// #[derive(Facet)]
+    /// struct Model {
+    ///     account: Account,
+    /// }
+    ///
+    /// let builder = RegistryBuilder::new()
+    ///     .pin_type_in::<Account>("account")?
+    ///     .add_type::<Model>()?;
+    /// let account = QualifiedTypeName::namespaced("account".to_string(), "Account".to_string());
+    /// assert_eq!(builder.format_of::<Account>()?, Format::TypeName(account));
+    /// # Ok::<(), facet_generate::error::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    /// * [`Error::TwoNamespaces`] if a type that `T` holds has its own `fg::namespace` with a
+    ///   different namespace, already has a pin to a different namespace, or was already reached
+    ///   in a different namespace.
+    /// * [`Error::NothingToPin`] if `T` doesn't hold a struct or an enum at all, such as `()`,
+    ///   `u32`, `String` or `Vec<u8>`.
+    /// * [`Error::InvalidNamespaceIdentifier`] if `namespace` is a named namespace with a name that
+    ///   is not a valid identifier. The rule is the same as for `#[facet(fg::namespace = "...")]`,
+    ///   and an empty name is not valid.
+    /// * The errors of [`format_of`](Self::format_of) for a type that can't be reflected, and the
+    ///   errors of [`add_type`](Self::add_type) for malformed attributes.
+    pub fn pin_type_in<'a, T: Facet<'a>>(
+        mut self,
+        namespace: impl Into<Namespace>,
+    ) -> Result<Self, Error> {
+        let namespace = namespace.into();
+        if let Namespace::Named(name) = &namespace {
+            check_namespace_identifier(name, &T::SHAPE)?;
+        }
+        // Check each struct or enum that `T` holds before any pin is recorded, so that a call
+        // that fails records nothing. The walk is the one that names the types of a field.
+        let mut targets = vec![];
+        let mut holds_a_type = false;
+        reference_format(T::SHAPE, None, &mut |shape, wrapper| {
+            holds_a_type = true;
+            let own = get_name(shape)?;
+            // The namespace that `T` gives the type by attributes: the type's own
+            // `fg::namespace`, else that of the innermost wrapper in `T` that has one. A pin can
+            // only agree with it, and then records nothing.
+            if let Some(fixed) = extract_namespace_from_shape(shape)?.or_else(|| wrapper.cloned()) {
+                if fixed != namespace {
+                    return Err(two_namespaces(shape, own.name, fixed, namespace.clone()));
+                }
+                return Ok(own);
+            }
+            if let Some(pin) = self.pins.get(&shape.id)
+                && *pin != namespace
+            {
+                return Err(two_namespaces(
+                    shape,
+                    own.name,
+                    pin.clone(),
+                    namespace.clone(),
+                ));
+            }
+            // An earlier reach of the type gave its fields the namespace of its name. So the pin
+            // must give that name and that namespace.
+            let name = pinned_name(shape, own, &namespace);
+            if let Some(home) = self.names.get(&shape.id)
+                && (*home != name || home.namespace != namespace)
+            {
+                let second = if home.namespace == namespace {
+                    name.namespace.clone()
+                } else {
+                    namespace.clone()
+                };
+                return Err(two_namespaces(
+                    shape,
+                    name.name,
+                    home.namespace.clone(),
+                    second,
+                ));
+            }
+            targets.push(shape.id);
+            Ok(name)
+        })
+        .map_err(Error::from)?;
+        if !holds_a_type {
+            return Err(Error::NothingToPin {
+                type_name: T::SHAPE.to_string(),
+            });
+        }
+        for id in targets {
+            self.pins.insert(id, namespace.clone());
+        }
+        Ok(self)
+    }
+
     /// The [`Format`] that a struct field of type `T` would be given.
     ///
     /// This is the reflection-level answer to "how do I refer to `T` from
@@ -353,9 +520,10 @@ impl RegistryBuilder {
     /// [`add_type_in`](Self::add_type_in) first. Then each container has the
     /// name and the namespace that the registry gives it, including a
     /// namespace that it takes from the type or field that holds it. A container that
-    /// this builder has not reached is named from its own attributes and from
-    /// the `fg::namespace` of a transparent wrapper around it. If it has
-    /// neither, it is in ROOT.
+    /// this builder has not reached is named from its own attributes, its pin
+    /// from [`pin_type_in`](Self::pin_type_in) and the `fg::namespace` of a
+    /// transparent wrapper around it, in that order. If it has none of them,
+    /// it is in ROOT.
     ///
     /// Field-level attributes have no analogue here — `format_of::<Vec<u8>>()`
     /// is `Seq(U8)`, not `Bytes`, because `#[facet(fg::bytes)]` is a property
@@ -385,23 +553,15 @@ impl RegistryBuilder {
     /// Read-only counterpart of [`Self::reference_to`], used by [`format_of`](Self::format_of).
     ///
     /// A container that the builder reached has the name in [`Self::names`]. Any other container
-    /// has the name from its own attributes, in the namespace of a transparent wrapper around it
-    /// if it has no namespace of its own, else in ROOT.
+    /// has the name that [`Self::candidate`] gives it, with the namespace of a transparent wrapper
+    /// around it as the inherited namespace, else ROOT.
     fn format_of_shape(&self, shape: &Shape) -> Result<Format, Error> {
         reference_format(shape, None, &mut |shape, wrapper| {
             if let Some(name) = self.names.get(&generated_shape(shape).id) {
                 return Ok(name.clone());
             }
-            let name = get_name(shape)?;
-            match wrapper {
-                Some(namespace) if extract_namespace_from_shape(shape)?.is_none() => {
-                    Ok(QualifiedTypeName {
-                        namespace: namespace.clone(),
-                        name: name.name,
-                    })
-                }
-                _ => Ok(name),
-            }
+            let inherited = wrapper.cloned().unwrap_or(Namespace::Root);
+            Ok(self.candidate(shape, inherited)?.0)
         })
         .map_err(Error::from)
     }
@@ -411,52 +571,63 @@ impl RegistryBuilder {
     /// The name of `shape` in its home namespace, and the namespace for the fields of `shape`.
     ///
     /// Each type has one home namespace. The candidate is the type's own `fg::namespace` (ROOT
-    /// for `#[facet(fg::namespace)]`). If the type has none, the candidate is the top of
+    /// for `#[facet(fg::namespace)]`). If the type has none, the candidate is its pin from
+    /// [`Self::pin_type_in`]. If the type has neither, the candidate is the top of
     /// [`Self::namespace_stack`], else ROOT. The first reach of the type records the name in
     /// [`Self::names`]. Each later reach must give the same name. So the home does not depend on
     /// the order of `add_type`.
     ///
-    /// A `type_tag` names the type in ROOT, also if the type has its own namespace. The fields of
-    /// the type still take the type's own namespace.
+    /// A `type_tag` names the type in ROOT, also if the type has its own namespace or a pin. The
+    /// fields of the type still take that namespace.
     ///
     /// # Errors
     /// [`Error::TwoNamespaces`] if an earlier reach gave the type a different namespace.
     fn home_name(&mut self, shape: &Shape) -> Result<(QualifiedTypeName, Namespace), Error> {
-        let own = get_name(shape)?;
-        let (name, fields_namespace) = if let Some(namespace) = extract_namespace_from_shape(shape)?
-        {
-            (own, namespace)
-        } else {
-            let namespace = self
-                .namespace_stack
-                .last()
-                .cloned()
-                .unwrap_or(Namespace::Root);
-            let name = QualifiedTypeName {
-                namespace: namespace.clone(),
-                name: own.name,
-            };
-            (name, namespace)
-        };
+        let inherited = self
+            .namespace_stack
+            .last()
+            .cloned()
+            .unwrap_or(Namespace::Root);
+        let (name, fields_namespace) = self.candidate(shape, inherited)?;
         let shape = generated_shape(shape);
         match self.names.entry(shape.id) {
             Entry::Occupied(home) if *home.get() == name => {}
             Entry::Occupied(home) => {
-                let mut namespaces = [home.get().namespace.clone(), name.namespace];
-                namespaces.sort();
-                let [first, second] = namespaces;
-                return Err(Error::TwoNamespaces {
-                    type_name: name.name,
-                    rust_path: rust_path(shape),
-                    first: first.to_string(),
-                    second: second.to_string(),
-                });
+                return Err(two_namespaces(
+                    shape,
+                    name.name,
+                    home.get().namespace.clone(),
+                    name.namespace,
+                ));
             }
             Entry::Vacant(home) => {
                 home.insert(name.clone());
             }
         }
         Ok((name, fields_namespace))
+    }
+
+    /// The name that a reach of `shape` gives it, and the namespace for the fields of `shape`.
+    ///
+    /// The namespace is the type's own `fg::namespace`, else its pin, else `inherited`. A
+    /// `type_tag` names the type in ROOT if the type has its own namespace or a pin.
+    fn candidate(
+        &self,
+        shape: &Shape,
+        inherited: Namespace,
+    ) -> Result<(QualifiedTypeName, Namespace), Error> {
+        let own = get_name(shape)?;
+        if let Some(namespace) = extract_namespace_from_shape(shape)? {
+            return Ok((own, namespace));
+        }
+        if let Some(pin) = self.pins.get(&generated_shape(shape).id) {
+            return Ok((pinned_name(shape, own, pin), pin.clone()));
+        }
+        let name = QualifiedTypeName {
+            namespace: inherited.clone(),
+            name: own.name,
+        };
+        Ok((name, inherited))
     }
 
     /// Claims a generated name for a Rust type.

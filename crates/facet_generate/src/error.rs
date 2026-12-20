@@ -86,7 +86,7 @@ pub enum Error {
     /// fixed order (ROOT first, then by name), so the error does not depend on the order of
     /// `add_type`.
     #[error(
-        r#"`{rust_path}` generates as "{type_name}" in two namespaces, "{first}" and "{second}". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        r#"`{rust_path}` generates as "{type_name}" in two namespaces, "{first}" and "{second}". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#
     )]
     TwoNamespaces {
         type_name: String,
@@ -107,6 +107,19 @@ pub enum Error {
         "the field of the transparent wrapper `{wrapper}` has `#[facet(fg::namespace)]`, which the field of a transparent wrapper can't have. Put the attribute on the wrapper, or on a field that holds the wrapper"
     )]
     NamespaceOnTransparentField { wrapper: String },
+    /// A call to `RegistryBuilder::pin_type_in` for a type that doesn't hold a struct or an enum
+    /// at all. Examples are `()`, `u32`, `String`, `Vec<u8>`, `Option<u32>`, `PhantomData<T>` and
+    /// a transparent wrapper that is bytes. Such a type has no namespace, so a pin of it has
+    /// nothing to change.
+    ///
+    /// `pin_type_in` returns this error only in this case. It takes the builder by value, so the
+    /// builder is not available after the error. A caller that pins a type of unknown shape can
+    /// check first: `RegistryBuilder::format_of` gives such a type a format that has no
+    /// `Format::TypeName` in it.
+    #[error(
+        "`{type_name}` doesn't hold a struct or an enum, so `pin_type_in` has nothing to put in a namespace"
+    )]
+    NothingToPin { type_name: String },
     #[error(
         r#"two types generate as "{name}" in namespace "{namespace}": `{existing}` and `{new}`. Rename one with `#[facet(rename = "...")]` or give it its own namespace with `#[facet(fg::namespace = "...")]`"#
     )]
