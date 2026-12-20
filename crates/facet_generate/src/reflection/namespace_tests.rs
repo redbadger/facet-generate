@@ -1475,7 +1475,7 @@ fn no_namespace_pollution() {
 
     insta::assert_snapshot!(
         err,
-        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "alpha" and "beta". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "alpha" and "beta". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#
     );
 }
 
@@ -1913,7 +1913,7 @@ fn explicit_none_namespace() {
 
     let err = reflect!(WrapperType).unwrap_err();
 
-    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "wrapper". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
+    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "wrapper". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#);
 }
 
 // Tests the difference between `namespace = None` (clears context) and `namespace = "None"` (creates "None" namespace)
@@ -1973,7 +1973,7 @@ fn field_level_explicit_none_namespace() {
 
     let err = reflect!(Container).unwrap_err();
 
-    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "container". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
+    insta::assert_snapshot!(err, @r#"`facet_generate::reflection::namespace_tests::SimpleType` generates as "SimpleType" in two namespaces, "ROOT" and "container". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#);
 }
 
 #[test]
@@ -2138,7 +2138,7 @@ fn ambiguous_namespace_inheritance_should_error() {
 
     insta::assert_snapshot!(
         err,
-        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#
     );
 }
 
@@ -2246,7 +2246,7 @@ fn ambiguous_namespace_inheritance_through_transparent_wrapper_should_error() {
 
     insta::assert_snapshot!(
         err,
-        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#
     );
 }
 
@@ -2602,7 +2602,7 @@ fn same_type_with_different_field_level_overrides() {
 
     insta::assert_snapshot!(
         err,
-        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#
+        @r#"`facet_generate::reflection::namespace_tests::SharedType` generates as "SharedType" in two namespaces, "namespace_a" and "namespace_b". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#
     );
 }
 
@@ -3070,6 +3070,8 @@ fn field_namespace_is_parsed_in_every_position() {
 // does not depend on the order of `add_type`, and a type that is reached in two namespaces is an
 // error.
 mod one_home {
+    use std::collections::HashMap;
+
     use facet::Facet;
 
     use crate as fg;
@@ -3078,7 +3080,7 @@ mod one_home {
         error::Error,
         reflection::{
             RegistryBuilder,
-            format::{Format, Namespace, QualifiedTypeName},
+            format::{ContainerFormat, Format, Namespace, QualifiedTypeName},
         },
     };
 
@@ -3124,7 +3126,7 @@ mod one_home {
                 second: "api".to_string(),
             }
         );
-        insta::assert_snapshot!(child_first, @r#"`facet_generate::reflection::namespace_tests::one_home::Child` generates as "Kid" in two namespaces, "ROOT" and "api". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it"#);
+        insta::assert_snapshot!(child_first, @r#"`facet_generate::reflection::namespace_tests::one_home::Child` generates as "Kid" in two namespaces, "ROOT" and "api". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type"#);
     }
 
     /// An unannotated type that is reached from ROOT and from a namespace is an error, in each
@@ -3626,6 +3628,693 @@ mod one_home {
                 ["ROOT::Child", "ROOT::RootHolder", "api::ApiHolder"]
             );
         }
+    }
+
+    /// The case of Crux: a pin puts an unannotated type in a namespace, also when an unannotated
+    /// field of a type in ROOT holds it. The types that the pinned type reaches follow it. The
+    /// order of `add_type` after the pin has no effect.
+    #[test]
+    fn a_pin_wins_over_a_reach_from_an_unannotated_field_in_root_in_either_order() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct Account {
+            child: Child,
+        }
+
+        #[derive(Facet)]
+        struct Model {
+            account: Account,
+        }
+
+        let model_first = RegistryBuilder::new()
+            .pin_type_in::<Account>("account")
+            .unwrap()
+            .add_type::<Model>()
+            .unwrap()
+            .add_type_in::<Account>("account")
+            .unwrap()
+            .build()
+            .unwrap();
+        let account_first = RegistryBuilder::new()
+            .pin_type_in::<Account>("account")
+            .unwrap()
+            .add_type_in::<Account>("account")
+            .unwrap()
+            .add_type::<Model>()
+            .unwrap()
+            .build()
+            .unwrap();
+        // `add_type` reaches the pinned type from ROOT, and the pin still wins.
+        let add_type = RegistryBuilder::new()
+            .pin_type_in::<Account>("account")
+            .unwrap()
+            .add_type::<Account>()
+            .unwrap()
+            .add_type::<Model>()
+            .unwrap()
+            .build()
+            .unwrap();
+        for registry in [&model_first, &account_first, &add_type] {
+            assert_eq!(
+                keys(registry),
+                ["ROOT::Model", "account::Account", "account::Child"]
+            );
+        }
+        let Some(ContainerFormat::Struct(fields, _)) =
+            model_first.get(&QualifiedTypeName::root("Model".to_string()))
+        else {
+            panic!("Model is not a struct");
+        };
+        assert_eq!(
+            fields[0].value,
+            Format::TypeName(QualifiedTypeName::namespaced(
+                "account".to_string(),
+                "Account".to_string()
+            ))
+        );
+    }
+
+    /// A pin wins over the `fg::namespace` of a field that holds the type, as the type's own
+    /// namespace does.
+    #[test]
+    fn a_pin_wins_over_a_field_namespace() {
+        #[derive(Facet)]
+        struct Account {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct Holder {
+            #[facet(fg::namespace = "other")]
+            account: Account,
+        }
+
+        let registry = RegistryBuilder::new()
+            .pin_type_in::<Account>("account")
+            .unwrap()
+            .add_type::<Holder>()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Holder", "account::Account"]);
+    }
+
+    /// A pin wins over the `fg::namespace` of a transparent wrapper that holds the type. A pin on
+    /// a transparent wrapper with no `fg::namespace` pins the type that it wraps.
+    #[test]
+    fn a_pin_applies_to_the_type_that_a_transparent_wrapper_wraps() {
+        #[derive(Facet)]
+        struct Leaf {
+            id: u32,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent, fg::namespace = "wrappers")]
+        struct Wrapper(Leaf);
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Plain(Leaf);
+
+        #[derive(Facet)]
+        struct Holder {
+            w: Wrapper,
+            p: Plain,
+            l: Leaf,
+        }
+
+        let pinned_leaf = RegistryBuilder::new()
+            .pin_type_in::<Leaf>("leaves")
+            .unwrap()
+            .add_type::<Holder>()
+            .unwrap()
+            .build()
+            .unwrap();
+        let pinned_plain = RegistryBuilder::new()
+            .pin_type_in::<Plain>("leaves")
+            .unwrap()
+            .add_type::<Holder>()
+            .unwrap()
+            .build()
+            .unwrap();
+        for registry in [&pinned_leaf, &pinned_plain] {
+            assert_eq!(keys(registry), ["ROOT::Holder", "leaves::Leaf"]);
+        }
+    }
+
+    /// The `fg::namespace` of a transparent wrapper counts as the own namespace of the wrapper.
+    /// A pin on the wrapper to the same namespace is accepted and records nothing. A pin to a
+    /// different namespace is an error.
+    #[test]
+    fn a_pin_on_a_wrapper_with_its_own_namespace_must_agree_with_it() {
+        #[derive(Facet)]
+        struct Leaf {
+            id: u32,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent, fg::namespace = "wrappers")]
+        struct Wrapper(Leaf);
+
+        #[derive(Facet)]
+        struct Holder {
+            w: Wrapper,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<Wrapper>("wrappers")
+            .unwrap();
+        assert!(builder.pins.is_empty());
+        let registry = builder.add_type::<Holder>().unwrap().build().unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Holder", "wrappers::Leaf"]);
+
+        let err = RegistryBuilder::new()
+            .pin_type_in::<Wrapper>("leaves")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::TwoNamespaces {
+                type_name: "Leaf".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Leaf"
+                    .to_string(),
+                first: "leaves".to_string(),
+                second: "wrappers".to_string(),
+            }
+        );
+    }
+
+    /// A pin on a transparent wrapper with no `fg::namespace` must agree with the own namespace
+    /// of the type that it wraps.
+    #[test]
+    fn a_pin_on_a_plain_wrapper_must_agree_with_the_namespace_of_the_wrapped_type() {
+        #[derive(Facet)]
+        #[facet(fg::namespace = "own")]
+        struct Leaf {
+            id: u32,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Plain(Leaf);
+
+        let builder = RegistryBuilder::new().pin_type_in::<Plain>("own").unwrap();
+        assert!(builder.pins.is_empty());
+
+        let err = RegistryBuilder::new()
+            .pin_type_in::<Plain>("other")
+            .unwrap_err();
+        assert!(matches!(err, Error::TwoNamespaces { .. }), "{err:?}");
+    }
+
+    /// A pin on a type with its own `fg::namespace` is accepted if the namespaces agree, and
+    /// records nothing. If they differ, the pin is an error. The result is the same in each order
+    /// of the pin and `add_type`.
+    #[test]
+    fn a_pin_on_a_type_with_its_own_namespace_must_agree_in_either_order() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "own")]
+        struct Annotated {
+            c: Child,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<Annotated>("own")
+            .unwrap();
+        assert!(builder.pins.is_empty());
+        let pin_first = builder.add_type::<Annotated>().unwrap().build().unwrap();
+        let pin_last = RegistryBuilder::new()
+            .add_type::<Annotated>()
+            .unwrap()
+            .pin_type_in::<Annotated>("own")
+            .unwrap()
+            .build()
+            .unwrap();
+        for registry in [&pin_first, &pin_last] {
+            assert_eq!(keys(registry), ["own::Annotated", "own::Child"]);
+        }
+
+        let pin_first = RegistryBuilder::new()
+            .pin_type_in::<Annotated>("pinned")
+            .unwrap_err();
+        let pin_last = RegistryBuilder::new()
+            .add_type::<Annotated>()
+            .unwrap()
+            .pin_type_in::<Annotated>("pinned")
+            .unwrap_err();
+        assert_eq!(pin_first, pin_last);
+        assert_eq!(
+            pin_first,
+            Error::TwoNamespaces {
+                type_name: "Annotated".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Annotated"
+                    .to_string(),
+                first: "own".to_string(),
+                second: "pinned".to_string(),
+            }
+        );
+    }
+
+    /// The bare `#[facet(fg::namespace)]` puts a type in ROOT. A pin to ROOT agrees with it, and
+    /// a pin to a named namespace is an error.
+    #[test]
+    fn a_pin_on_a_type_in_root_by_its_own_attribute_must_be_root() {
+        #[derive(Facet)]
+        #[facet(fg::namespace)]
+        struct Rooted {
+            a: u8,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<Rooted>(Namespace::Root)
+            .unwrap();
+        assert!(builder.pins.is_empty());
+
+        let err = RegistryBuilder::new()
+            .pin_type_in::<Rooted>("api")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::TwoNamespaces {
+                type_name: "Rooted".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Rooted"
+                    .to_string(),
+                first: "ROOT".to_string(),
+                second: "api".to_string(),
+            }
+        );
+    }
+
+    /// A pin goes through `Option`, collections, maps, tuples, pointers and transparent wrappers
+    /// to each struct or enum that the type holds, at any depth. The fields of a pinned type
+    /// follow it.
+    #[test]
+    fn a_pin_goes_through_structure_to_each_struct_or_enum_that_the_type_holds() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct A {
+            c: Child,
+        }
+
+        #[derive(Facet, PartialEq, Eq, Hash)]
+        struct B {
+            b: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct List(Vec<A>);
+
+        /// The registry keys after a pin of `S` in `p` and an `add_type` of `S`.
+        fn pinned<'a, S: Facet<'a>>() -> Vec<String> {
+            let registry = RegistryBuilder::new()
+                .pin_type_in::<S>("p")
+                .unwrap()
+                .add_type::<S>()
+                .unwrap()
+                .build()
+                .unwrap();
+            keys(&registry)
+        }
+
+        let a = ["p::A", "p::Child"];
+        let a_and_b = ["p::A", "p::B", "p::Child"];
+        assert_eq!(pinned::<Option<A>>(), a);
+        assert_eq!(pinned::<Vec<A>>(), a);
+        assert_eq!(pinned::<Box<A>>(), a);
+        assert_eq!(pinned::<[A; 2]>(), a);
+        assert_eq!(pinned::<std::sync::Arc<A>>(), a);
+        assert_eq!(pinned::<List>(), a);
+        assert_eq!(pinned::<(A, B)>(), a_and_b);
+        assert_eq!(pinned::<HashMap<B, A>>(), a_and_b);
+        assert_eq!(pinned::<Vec<Option<(A, Box<B>)>>>(), a_and_b);
+    }
+
+    /// A pin of a type puts the same types in the namespace as `fg::namespace` on a field of
+    /// that type does.
+    #[test]
+    fn a_pin_reaches_the_same_types_as_a_field_namespace() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct A {
+            c: Child,
+        }
+
+        #[derive(Facet, PartialEq, Eq, Hash)]
+        struct B {
+            b: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct List(Vec<A>);
+
+        #[derive(Facet)]
+        struct WithField<S> {
+            #[facet(fg::namespace = "p")]
+            f: S,
+        }
+
+        #[derive(Facet)]
+        struct Plain<S> {
+            f: S,
+        }
+
+        /// The keys in `p`, with a pin of `S` and with `fg::namespace` on a field of type `S`.
+        fn both<'a, S: Facet<'a>>() -> (Vec<String>, Vec<String>) {
+            let in_p = |registry: Registry| {
+                keys(&registry)
+                    .into_iter()
+                    .filter(|key| key.starts_with("p::"))
+                    .collect::<Vec<_>>()
+            };
+            let pinned = RegistryBuilder::new()
+                .pin_type_in::<S>("p")
+                .unwrap()
+                .add_type::<Plain<S>>()
+                .unwrap()
+                .build()
+                .unwrap();
+            let field = RegistryBuilder::new()
+                .add_type::<WithField<S>>()
+                .unwrap()
+                .build()
+                .unwrap();
+            (in_p(pinned), in_p(field))
+        }
+
+        for (pinned, field) in [
+            both::<A>(),
+            both::<Option<A>>(),
+            both::<Box<A>>(),
+            both::<List>(),
+            both::<HashMap<B, A>>(),
+            both::<Vec<Option<(A, Box<B>)>>>(),
+        ] {
+            assert_ne!(pinned, Vec::<String>::new());
+            assert_eq!(pinned, field);
+        }
+    }
+
+    /// Each type that a pin reaches follows the rules for its own `fg::namespace`. A type whose
+    /// namespace agrees with the pin is accepted and gets no pin. A type whose namespace differs
+    /// is an error.
+    #[test]
+    fn each_type_that_a_pin_reaches_must_agree_with_its_own_namespace() {
+        #[derive(Facet)]
+        struct Plain {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(fg::namespace = "own")]
+        struct Annotated {
+            a: u8,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<(Plain, Annotated)>("own")
+            .unwrap();
+        assert_eq!(builder.pins.len(), 1);
+        let registry = builder
+            .add_type::<(Plain, Annotated)>()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["own::Annotated", "own::Plain"]);
+
+        let err = RegistryBuilder::new()
+            .pin_type_in::<Vec<(Plain, Annotated)>>("p")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::TwoNamespaces {
+                type_name: "Annotated".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Annotated"
+                    .to_string(),
+                first: "own".to_string(),
+                second: "p".to_string(),
+            }
+        );
+    }
+
+    /// `format_of` names the types that a pin reaches in the pinned namespace before any
+    /// `add_type` reaches them.
+    #[test]
+    fn format_of_a_pinned_collection_names_the_type_that_it_holds_in_the_pin() {
+        #[derive(Facet)]
+        struct Item {
+            a: u8,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<Vec<Item>>("p")
+            .unwrap();
+        assert_eq!(
+            builder.format_of::<Vec<Item>>().unwrap(),
+            Format::Seq(Box::new(Format::TypeName(QualifiedTypeName::namespaced(
+                "p".to_string(),
+                "Item".to_string()
+            ))))
+        );
+    }
+
+    /// A pin on a type that doesn't hold a struct or an enum is an error.
+    #[test]
+    fn a_pin_on_a_type_that_holds_no_struct_or_enum_is_an_error() {
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Id(u32);
+
+        #[derive(Facet)]
+        #[facet(transparent)]
+        struct Blob(#[facet(fg::bytes)] Vec<u8>);
+
+        /// The `type_name` of the error for a pin on `T`.
+        fn rejected<'a, T: Facet<'a>>() -> String {
+            match RegistryBuilder::new().pin_type_in::<T>("api").unwrap_err() {
+                Error::NothingToPin { type_name } => type_name,
+                err => panic!("{err:?}"),
+            }
+        }
+
+        assert_eq!(
+            [
+                rejected::<u32>(),
+                rejected::<String>(),
+                rejected::<Option<u32>>(),
+                rejected::<Vec<u8>>(),
+                rejected::<Box<String>>(),
+                rejected::<(u8, bool)>(),
+                rejected::<()>(),
+                rejected::<std::marker::PhantomData<Id>>(),
+                rejected::<Id>(),
+                rejected::<Blob>(),
+            ],
+            [
+                "u32",
+                "String",
+                "Option<u32>",
+                "Vec<u8>",
+                "Box<String>",
+                "(u8, bool)",
+                "()",
+                "PhantomData",
+                "Id",
+                "Blob",
+            ]
+        );
+        let err = RegistryBuilder::new()
+            .pin_type_in::<Option<u32>>("api")
+            .unwrap_err();
+        insta::assert_snapshot!(err, @"`Option<u32>` doesn't hold a struct or an enum, so `pin_type_in` has nothing to put in a namespace");
+    }
+
+    /// A pin acts as the type's own namespace for a `type_tag` too. The tag names the type in
+    /// ROOT, and the fields of the type take the pinned namespace.
+    #[test]
+    fn a_type_tag_ignores_a_pin_but_its_fields_take_it() {
+        #[derive(Facet)]
+        struct Child {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(type_tag = "Tagged")]
+        struct Original {
+            child: Child,
+        }
+
+        let registry = RegistryBuilder::new()
+            .pin_type_in::<Original>("pinned")
+            .unwrap()
+            .add_type_in::<Original>("api")
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Tagged", "pinned::Child"]);
+
+        // A reach from ROOT before the pin gave the type the same name, but put its fields in
+        // ROOT. So the pin is an error.
+        let err = RegistryBuilder::new()
+            .add_type::<Original>()
+            .unwrap()
+            .pin_type_in::<Original>("pinned")
+            .unwrap_err();
+        assert!(matches!(err, Error::TwoNamespaces { .. }), "{err:?}");
+    }
+
+    /// A pin after a reach in a different namespace is an error. A pin after a reach in the same
+    /// namespace is not.
+    #[test]
+    fn a_pin_after_a_reach_in_another_namespace_is_an_error() {
+        #[derive(Facet)]
+        struct Account {
+            a: u8,
+        }
+
+        #[derive(Facet)]
+        struct Model {
+            account: Account,
+        }
+
+        let err = RegistryBuilder::new()
+            .add_type::<Model>()
+            .unwrap()
+            .pin_type_in::<Account>("account")
+            .unwrap_err();
+        assert_eq!(
+            err,
+            Error::TwoNamespaces {
+                type_name: "Account".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Account"
+                    .to_string(),
+                first: "ROOT".to_string(),
+                second: "account".to_string(),
+            }
+        );
+
+        let registry = RegistryBuilder::new()
+            .add_type_in::<Account>("account")
+            .unwrap()
+            .pin_type_in::<Account>("account")
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["account::Account"]);
+    }
+
+    /// Two pins of one type to different namespaces are an error, in each order. Two pins to the
+    /// same namespace are not.
+    #[test]
+    fn two_pins_to_different_namespaces_are_an_error_in_either_order() {
+        #[derive(Facet)]
+        struct Account {
+            a: u8,
+        }
+
+        let a_first = RegistryBuilder::new()
+            .pin_type_in::<Account>("a")
+            .unwrap()
+            .pin_type_in::<Account>("b")
+            .unwrap_err();
+        let b_first = RegistryBuilder::new()
+            .pin_type_in::<Account>("b")
+            .unwrap()
+            .pin_type_in::<Account>("a")
+            .unwrap_err();
+        assert_eq!(a_first, b_first);
+        assert_eq!(
+            a_first,
+            Error::TwoNamespaces {
+                type_name: "Account".to_string(),
+                rust_path: "facet_generate::reflection::namespace_tests::one_home::Account"
+                    .to_string(),
+                first: "a".to_string(),
+                second: "b".to_string(),
+            }
+        );
+
+        let registry = RegistryBuilder::new()
+            .pin_type_in::<Account>("a")
+            .unwrap()
+            .pin_type_in::<Account>("a")
+            .unwrap()
+            .add_type::<Account>()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["a::Account"]);
+    }
+
+    /// `format_of` names a pinned type in the pinned namespace before any `add_type` reaches it.
+    #[test]
+    fn format_of_a_pinned_type_is_the_pinned_namespace_before_it_is_added() {
+        #[derive(Facet)]
+        struct Account {
+            a: u8,
+        }
+
+        let builder = RegistryBuilder::new()
+            .pin_type_in::<Account>("account")
+            .unwrap();
+        assert_eq!(
+            builder.format_of::<Option<Account>>().unwrap(),
+            Format::Option(Box::new(Format::TypeName(QualifiedTypeName::namespaced(
+                "account".to_string(),
+                "Account".to_string()
+            ))))
+        );
+        assert!(builder.build().unwrap().is_empty());
+    }
+
+    /// `pin_type_in` uses the same rule for a namespace name as `fg::namespace`.
+    #[test]
+    fn pin_type_in_with_an_invalid_namespace_name_is_an_error() {
+        #[derive(Facet)]
+        struct Account {
+            a: u8,
+        }
+
+        for name in ["my-api", "1api", "api.v1", ""] {
+            let err = RegistryBuilder::new()
+                .pin_type_in::<Account>(name)
+                .unwrap_err();
+            assert_eq!(
+                err,
+                Error::InvalidNamespaceIdentifier {
+                    type_name: "Account".to_string(),
+                    value: name.to_string(),
+                },
+                "{name:?}"
+            );
+        }
+
+        // ROOT is a valid pin.
+        let registry = RegistryBuilder::new()
+            .pin_type_in::<Account>(Namespace::Root)
+            .unwrap()
+            .add_type_in::<Account>("api")
+            .unwrap()
+            .build()
+            .unwrap();
+        assert_eq!(keys(&registry), ["ROOT::Account"]);
     }
 }
 
