@@ -279,3 +279,21 @@ fn rejects_a_root_package_named_like_an_external_namespace() {
         expected
     );
 }
+
+/// Both variants become the class `Effect_` (#303).
+#[test]
+fn rejects_two_variants_that_become_one_class() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Effect {
+        Effect(u32),
+        Effect_(String),
+    }
+
+    assert_eq!(
+        rejection("com.x", &reflect!(Effect).unwrap()),
+        "Kotlin: variants `Effect` and `Effect_` of `Effect` would both become `Effect_`; rename \
+         one of them with #[facet(rename = \"...\")]"
+    );
+}

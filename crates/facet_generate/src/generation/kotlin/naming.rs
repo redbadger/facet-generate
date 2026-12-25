@@ -321,6 +321,20 @@ pub(crate) fn class_identifier(variant: &str) -> String {
     RULES.escape(&sanitize_identifier(variant)).into_owned()
 }
 
+/// The Kotlin name of the nested class for the variant `variant` of the
+/// `sealed interface` `enum_name`: [`class_identifier`], with a trailing
+/// underscore if the variant is named like its enum. Inside the interface, a
+/// class with the interface's name hides it, so the class could not implement
+/// it.
+pub(crate) fn nested_class_identifier(enum_name: &str, variant: &str) -> String {
+    let class = sanitize_identifier(variant);
+    if class == type_case(enum_name) {
+        format!("{class}_")
+    } else {
+        class_identifier(variant)
+    }
+}
+
 /// The Kotlin name of the constant for the variant `variant` of an
 /// `enum class`: `variant` with each character that an identifier cannot hold
 /// replaced (see [`sanitize_identifier`]), in upper case.
@@ -345,11 +359,11 @@ fn member_identifier(_owner: Owner<'_>, member: &str) -> String {
 /// An enum whose variants are all unit variants is an `enum class`, and each
 /// variant is a constant. Any other enum is a `sealed interface`, and each
 /// variant is a nested class.
-fn variant_identifier(_enum_name: &str, variant: &str, all_unit: bool) -> String {
+fn variant_identifier(enum_name: &str, variant: &str, all_unit: bool) -> String {
     if all_unit {
         constant_identifier(variant)
     } else {
-        class_identifier(variant)
+        nested_class_identifier(enum_name, variant)
     }
 }
 

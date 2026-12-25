@@ -53,7 +53,7 @@ use crate::generation::{
     indent::{self, IndentWrite},
     kotlin::{
         Kotlin, enum_constant_name, field_name, naming, render_type, serde_runtime_files,
-        string_literal, variant_class_name,
+        string_literal,
     },
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -901,7 +901,7 @@ fn write_enum(
         if unit_enum {
             enum_constant_name(variant)
         } else {
-            variant_class_name(variant)
+            naming::RULES.variant_identifier(name, variant, false)
         }
     };
 

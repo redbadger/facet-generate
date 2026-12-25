@@ -16,9 +16,7 @@ use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     indent::{self, IndentWrite, IndentedWriter},
-    kotlin::{
-        Kotlin, enum_constant_name, field_name, naming, serde_runtime_files, variant_class_name,
-    },
+    kotlin::{Kotlin, enum_constant_name, field_name, naming, serde_runtime_files},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -754,7 +752,7 @@ fn write_sealed_interface_body<W: IndentWrite>(
             write!(w, "return when (index) ")?;
             indent::block(w, |w| {
                 for (_, read, variant) in wire_indexes(variants) {
-                    let vname = variant_class_name(&variant.name);
+                    let vname = naming::RULES.variant_identifier(name, &variant.name, false);
                     writeln!(w, "{read} -> {vname}.deserialize(deserializer)")?;
                 }
                 writeln!(

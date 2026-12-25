@@ -1465,6 +1465,64 @@ impl EmitterPlugin<Kotlin> for VariantInfoProbe {
     }
 }
 
+/// A data enum's variant named like the enum becomes a class with a trailing
+/// underscore, because a class with the interface's name would hide the
+/// `sealed interface` that it implements (#303). A unit enum's constant is in
+/// upper case, so it does not change.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Effect {
+        Effect(u32),
+        Other(String),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Signal {
+        Signal,
+        Level(u8),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Color {
+        Color,
+        Red,
+    }
+
+    let actual = emit!(Effect, Signal, Color as Kotlin).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    enum class Color {
+        COLOR,
+        RED;
+    }
+
+    sealed interface Effect {
+        data class Effect_(
+            val value: UInt,
+        ) : Effect
+
+        data class Other(
+            val value: String,
+        ) : Effect
+    }
+
+    sealed interface Signal {
+        data object Signal_: Signal
+
+        data class Level(
+            val value: UByte,
+        ) : Signal
+    }
+    ");
+}
+
 /// The `VariantInfo` of each variant has the variant's own format, and the
 /// fields as the `data class` declares them (#322).
 #[test]

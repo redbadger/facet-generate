@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **An opaque field can have a proxy.** Reflection now generates a field with `#[facet(opaque, proxy = T)]` as `T`, and registers the types that `T` holds. Use it for a field that serde writes, but whose type does not implement `Facet`. Before, reflection ignored the proxy, so such a field was an error. The proxy works in each field position, also on the one field of a newtype struct or of a transparent wrapper. `T` must implement `Facet` and match what serde writes, because serde ignores the proxy. A proxy on a field without `opaque` has no effect, and neither does a proxy on a struct or an enum. The errors for an opaque field, `Error::OpaqueFieldNotSkipped` and the `Error::ReflectionError` for a newtype struct, now name this fix. Related to [#406](https://github.com/redbadger/facet-generate/issues/406) [#457](https://github.com/redbadger/facet-generate/pull/457)
 
+### 🐛 Bug Fixes
+
+- **Kotlin: a variant named like its enum compiles when the enum has data.** In `enum Effect { Effect(u32), Other(String) }`, the variant `Effect` became a class named `Effect` inside the `sealed interface Effect`, and `kotlinc` rejected it. The class now gets a trailing underscore, so it is `Effect.Effect_`, as in C#. The bincode and JSON code use the new name. The bincode variant index and the JSON tag (`"Effect"`) do not change. An enum whose variants are all unit variants does not change. Two variants that become the same class, such as `Effect` and `Effect_` in `enum Effect`, are rejected before anything is written. A plugin can get the name from the new `kotlin::nested_variant_class_name`. The output for every other enum does not change [#303](https://github.com/redbadger/facet-generate/issues/303)
+
 ## [0.23.2] - 2026-12-20
 
 ### 🚀 Features
