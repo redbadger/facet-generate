@@ -193,6 +193,11 @@ jobs:
       - name: Setup Additional Languages for codegen tests (swift)
         if: matrix.suite == 'swift'
         uses: SwiftyLab/setup-swift@v1.14.2
+        with:
+          # An exact version, because `swift build` from 6.4.4 crashes in some
+          # runs ("Program crashed: Bad pointer dereference" in
+          # `swift-package`). Dependabot does not update this version.
+          swift-version: "6.4.3"
 
       - name: Install nextest
         uses: taiki-e/install-action@nextest
