@@ -116,7 +116,7 @@ jobs:
       # Each Linux job sets up only the toolchain that its suite needs.
       # Windows does not run the C#, Swift or Kotlin toolchain tests (see the
       # `test` recipe in the justfile), so it skips the setup for them.
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         if: matrix.suite == 'csharp'
         with:
           dotnet-version: "10.0.x"
