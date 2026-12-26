@@ -622,9 +622,25 @@ impl crate::generation::plugin::Requalify for Kotlin {
 /// cannot hold becomes `_`, a leading digit gets a `_` in front, and a Kotlin
 /// hard keyword is escaped with backticks: a variant renamed `"on-hold"` is
 /// the class `on_hold`, while its wire name stays `on-hold`.
+///
+/// This function does not know the enum, so it does not add the underscore that
+/// a variant named like its enum gets. Use [`nested_variant_class_name`] if the
+/// variant can have the name of its enum.
 #[must_use]
 pub fn variant_class_name(variant_name: &str) -> String {
     naming::class_identifier(variant_name)
+}
+
+/// The name of the nested `data class` / `data object` for the variant
+/// `variant_name` of the `sealed interface` `enum_name`, where both are the
+/// names in the registry.
+///
+/// It is [`variant_class_name`] of the variant, except that a variant named like
+/// its enum gets a trailing underscore: `enum Effect { Effect(u32) }` declares
+/// the class `Effect.Effect_`. The wire name does not change.
+#[must_use]
+pub fn nested_variant_class_name(enum_name: &str, variant_name: &str) -> String {
+    naming::nested_class_identifier(enum_name, variant_name)
 }
 
 /// The name of the constant the emitter generates for a variant of an

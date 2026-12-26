@@ -303,6 +303,25 @@ fn test_that_kotlin_code_with_one_element_tuples_compiles() {
     }
 }
 
+/// The class of a variant named like its enum takes a trailing underscore.
+/// Without it, `kotlinc` rejects the class, because it hides the sealed
+/// interface that it implements (#303).
+#[test]
+fn test_that_kotlin_code_with_a_variant_named_like_its_enum_compiles() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Effect {
+        Effect(u32),
+        Other(String),
+    }
+
+    let registry = reflect!(Effect).unwrap();
+    for encoding in [Encoding::Plain, Encoding::Bincode, Encoding::Json] {
+        assert_generated_code_compiles(&registry, encoding);
+    }
+}
+
 /// A plugin whose companion file imports `Bytes` at the top of its contents,
 /// as the module does.
 #[derive(Debug)]

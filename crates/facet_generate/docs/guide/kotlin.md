@@ -324,6 +324,15 @@ variants are upper-cased: `DarkRed` becomes `DARKRED`. With `JsonPlugin`,
 `@SerialName` keeps the Rust name on the wire for both
 (`@SerialName("hex_code") val hexCode`, `@SerialName("DarkRed") DARKRED`).
 
+When an enum has data, a variant named like the enum gets a trailing
+underscore, because inside the `sealed interface` a class with the interface's
+name would hide it. The variant `Effect` of
+`enum Effect { Effect(u32), Other(String) }` is the class `Effect.Effect_`. The
+wire name and the bincode variant index do not change. An enum whose variants
+are all unit variants keeps the constant, for example `Color.COLOR`. Two
+variants that become the same class, such as `Effect` and `Effect_` in
+`enum Effect`, are rejected before anything is written.
+
 A variant or field renamed to a name that is not a Kotlin identifier, such as
 `#[facet(rename = "on-hold")]` or `"2nd"`, is rewritten: each character an
 identifier cannot hold becomes `_`, and a leading digit gets a `_` in front.
@@ -352,6 +361,7 @@ generated code writes the builtin fully qualified: `kotlin.collections.Set<T>`,
 [Plugins](crate::guide::plugins) that write Kotlin should name things the same way, through
 [`kotlin::field_name`](crate::generation::kotlin::field_name),
 [`kotlin::variant_class_name`](crate::generation::kotlin::variant_class_name),
+[`kotlin::nested_variant_class_name`](crate::generation::kotlin::nested_variant_class_name),
 [`kotlin::enum_constant_name`](crate::generation::kotlin::enum_constant_name)
 and [`kotlin::escape_identifier`](crate::generation::kotlin::escape_identifier).
 

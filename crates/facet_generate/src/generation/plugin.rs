@@ -307,7 +307,7 @@ pub struct VariantInfo<'a> {
     /// class of a `sealed interface`, it is the class name, with each
     /// character that an identifier cannot hold replaced and a hard keyword
     /// in backticks, for example `` `in` `` (see
-    /// [`variant_class_name`](super::kotlin::variant_class_name)).
+    /// [`nested_variant_class_name`](super::kotlin::nested_variant_class_name)).
     pub identifier: &'a str,
 
     /// The variant index that the generated code writes: the position of the

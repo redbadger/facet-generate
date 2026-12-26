@@ -1642,3 +1642,49 @@ fn one_element_tuples_are_one_element_arrays() {
     }
     "#);
 }
+
+/// The class of a variant named like its enum has a trailing underscore, and
+/// the serializer uses that name (#303). The JSON tag does not change.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Effect {
+        Effect(u32),
+        Other(String),
+    }
+
+    let actual = emit!(Effect as Kotlin with JsonPlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    @Serializable(with = Effect.JsonSerializer::class)
+    sealed interface Effect {
+        data class Effect_(
+            val value: UInt,
+        ) : Effect
+
+        data class Other(
+            val value: String,
+        ) : Effect
+
+        object JsonSerializer : JsonElementSerializer<Effect>(
+            "Effect",
+            toJson = { value ->
+                when (value) {
+                    is Effect_ -> variant("Effect", encode(UInt.serializer(), value.value))
+                    is Other -> variant("Other", encode(String.serializer(), value.value))
+                }
+            },
+            fromJson = { element ->
+                val (tag, content) = variant(element)
+                when (tag) {
+                    "Effect" -> Effect_(decode(UInt.serializer(), payload(content)))
+                    "Other" -> Other(decode(String.serializer(), payload(content)))
+                    else -> unknownVariant(tag)
+                }
+            },
+        )
+    }
+    "#);
+}

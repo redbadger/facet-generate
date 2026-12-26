@@ -3927,3 +3927,95 @@ fn sealed_interface_with_variant_names_that_need_escapes() {
     }
     "#);
 }
+
+/// The class of a variant named like its enum has a trailing underscore, and
+/// `deserialize` uses that name (#303). The variant index does not change.
+#[test]
+fn variants_named_like_their_data_enum_take_an_underscore() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[allow(unused)]
+    enum Effect {
+        Effect(u32),
+        Other(String),
+    }
+
+    let actual = emit!(Effect as Kotlin with BincodePlugin).unwrap();
+    insta::assert_snapshot!(actual, @r#"
+
+    sealed interface Effect {
+        fun serialize(serializer: Serializer)
+
+        fun bincodeSerialize(): ByteArray {
+            val serializer = BincodeSerializer()
+            serialize(serializer)
+            return serializer.get_bytes()
+        }
+
+        data class Effect_(
+            val value: UInt,
+        ) : Effect {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(0)
+                serializer.serialize_u32(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Effect_ {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_u32()
+                    deserializer.decrease_container_depth()
+                    return Effect_(value)
+                }
+            }
+        }
+
+        data class Other(
+            val value: String,
+        ) : Effect {
+            override fun serialize(serializer: Serializer) {
+                serializer.increase_container_depth()
+                serializer.serialize_variant_index(1)
+                serializer.serialize_str(value)
+                serializer.decrease_container_depth()
+            }
+
+            companion object {
+                fun deserialize(deserializer: Deserializer): Other {
+                    deserializer.increase_container_depth()
+                    val value = deserializer.deserialize_str()
+                    deserializer.decrease_container_depth()
+                    return Other(value)
+                }
+            }
+        }
+
+        companion object {
+            @Throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): Effect {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    0 -> Effect_.deserialize(deserializer)
+                    1 -> Other.deserialize(deserializer)
+                    else -> throw DeserializationError("Unknown variant index for Effect: $index")
+                }
+            }
+
+            @Throws(DeserializationError::class)
+            fun bincodeDeserialize(input: ByteArray?): Effect {
+                if (input == null) {
+                    throw DeserializationError("Cannot deserialize null array")
+                }
+                val deserializer = BincodeDeserializer(input)
+                val value = deserialize(deserializer)
+                if (deserializer.get_buffer_offset() < input.size) {
+                    throw DeserializationError("Some input bytes were not read")
+                }
+                return value
+            }
+        }
+    }
+    "#);
+}
