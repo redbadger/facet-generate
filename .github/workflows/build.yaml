@@ -192,7 +192,7 @@ jobs:
 
       - name: Setup Additional Languages for codegen tests (swift)
         if: matrix.suite == 'swift'
-        uses: SwiftyLab/setup-swift@latest
+        uses: SwiftyLab/setup-swift@v1.14.2
 
       - name: Install nextest
         uses: taiki-e/install-action@nextest
