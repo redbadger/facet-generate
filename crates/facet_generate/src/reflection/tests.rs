@@ -1706,6 +1706,288 @@ fn enum_with_struct_variant() {
 }
 
 #[test]
+fn only_opaque_fields_use_their_proxy() {
+    #[derive(serde::Serialize)]
+    struct Hidden(u32);
+
+    #[derive(Facet, serde::Serialize)]
+    struct Id(u32);
+
+    impl From<&Hidden> for Id {
+        fn from(value: &Hidden) -> Self {
+            Self(value.0)
+        }
+    }
+
+    impl From<Id> for Hidden {
+        fn from(id: Id) -> Self {
+            Self(id.0)
+        }
+    }
+
+    impl From<&Id> for String {
+        fn from(id: &Id) -> Self {
+            id.0.to_string()
+        }
+    }
+
+    impl TryFrom<String> for Id {
+        type Error = std::num::ParseIntError;
+
+        fn try_from(value: String) -> Result<Self, Self::Error> {
+            value.parse().map(Self)
+        }
+    }
+
+    #[derive(Facet, serde::Serialize)]
+    #[facet(transparent)]
+    struct Wrapped(#[facet(opaque, proxy = Id)] Hidden);
+
+    #[derive(Facet, serde::Serialize)]
+    struct Message(
+        #[facet(opaque, proxy = Id)] Hidden,
+        #[facet(proxy = String)] Id,
+        Option<Vec<Wrapped>>,
+    );
+
+    #[derive(Facet, serde::Serialize)]
+    #[facet(rename = "Message")]
+    struct Wire(Id, Id, Option<Vec<Id>>);
+
+    assert_eq!(
+        reflect!(Option<Vec<Wrapped>>).unwrap(),
+        reflect!(Id).unwrap()
+    );
+    assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+
+    let message = Message(Hidden(7), Id(15), Some(vec![Wrapped(Hidden(42))]));
+    let wire = Wire(Id(7), Id(15), Some(vec![Id(42)]));
+    assert_eq!(
+        serde_json::to_value(&message).unwrap(),
+        serde_json::to_value(&wire).unwrap()
+    );
+    assert_eq!(
+        bincode::serialize(&message).unwrap(),
+        bincode::serialize(&wire).unwrap()
+    );
+}
+
+#[test]
+fn opaque_array_proxy_cannot_be_marked_as_bytes() {
+    use crate as fg;
+
+    struct Hidden([u8; 3]);
+
+    impl From<&Hidden> for [u8; 3] {
+        fn from(value: &Hidden) -> Self {
+            value.0
+        }
+    }
+
+    impl From<[u8; 3]> for Hidden {
+        fn from(value: [u8; 3]) -> Self {
+            Self(value)
+        }
+    }
+
+    #[derive(Facet)]
+    struct Packet(#[facet(opaque, proxy = [u8; 3], fg::bytes)] Hidden);
+
+    assert!(matches!(
+        reflect!(Packet),
+        Err(Error::InvalidBytesField { .. })
+    ));
+}
+
+/// A field with `#[facet(opaque, proxy = T)]` gives the same registry as a field of type `T`, in
+/// each field position.
+mod opaque_field_with_a_proxy {
+    use super::*;
+    use crate as fg;
+
+    struct Hidden(u32);
+
+    #[derive(Facet)]
+    struct Id(u32);
+
+    impl From<&Hidden> for Id {
+        fn from(hidden: &Hidden) -> Self {
+            Self(hidden.0)
+        }
+    }
+
+    impl From<Id> for Hidden {
+        fn from(id: Id) -> Self {
+            Self(id.0)
+        }
+    }
+
+    #[test]
+    fn on_a_named_field() {
+        #[derive(Facet)]
+        struct Message {
+            #[facet(opaque, proxy = Id)]
+            id: Hidden,
+            count: u8,
+        }
+
+        #[derive(Facet)]
+        #[facet(rename = "Message")]
+        struct Wire {
+            id: Id,
+            count: u8,
+        }
+
+        assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+    }
+
+    #[test]
+    fn on_the_field_of_a_newtype_struct() {
+        #[derive(Facet)]
+        struct Message(#[facet(opaque, proxy = Id)] Hidden);
+
+        #[derive(Facet)]
+        #[facet(rename = "Message")]
+        struct Wire(Id);
+
+        assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+    }
+
+    #[test]
+    fn on_the_fields_of_enum_variants() {
+        #[derive(Facet)]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Message {
+            NewType(#[facet(opaque, proxy = Id)] Hidden),
+            Struct {
+                #[facet(opaque, proxy = Id)]
+                id: Hidden,
+            },
+            Tuple(u8, #[facet(opaque, proxy = Id)] Hidden),
+        }
+
+        #[derive(Facet)]
+        #[facet(rename = "Message")]
+        #[repr(C)]
+        #[allow(dead_code)]
+        enum Wire {
+            NewType(Id),
+            Struct { id: Id },
+            Tuple(u8, Id),
+        }
+
+        assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+    }
+
+    /// Reflection registers a type that only the proxy holds, here `Id`.
+    #[test]
+    fn that_is_a_collection() {
+        struct HiddenIds(Option<Vec<Id>>);
+
+        impl From<&HiddenIds> for Option<Vec<Id>> {
+            fn from(hidden: &HiddenIds) -> Self {
+                let ids = hidden.0.as_ref()?;
+                Some(ids.iter().map(|id| Id(id.0)).collect())
+            }
+        }
+
+        impl From<Option<Vec<Id>>> for HiddenIds {
+            fn from(ids: Option<Vec<Id>>) -> Self {
+                Self(ids)
+            }
+        }
+
+        #[derive(Facet)]
+        struct Message {
+            #[facet(opaque, proxy = Option<Vec<Id>>)]
+            ids: HiddenIds,
+        }
+
+        #[derive(Facet)]
+        #[facet(rename = "Message")]
+        struct Wire {
+            ids: Option<Vec<Id>>,
+        }
+
+        assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+    }
+
+    /// `fg::namespace` on the field applies to the proxy.
+    #[test]
+    fn with_a_namespace() {
+        #[derive(Facet)]
+        struct Message {
+            #[facet(opaque, proxy = Id, fg::namespace = "ids")]
+            id: Hidden,
+        }
+
+        insta::assert_yaml_snapshot!(reflect!(Message).unwrap(), @"
+        ? namespace: ROOT
+          name: Message
+        : STRUCT:
+            - - id:
+                  - TYPENAME:
+                      namespace:
+                        NAMED: ids
+                      name: Id
+                  - []
+            - []
+        ? namespace:
+            NAMED: ids
+          name: Id
+        : NEWTYPESTRUCT:
+            - U32
+            - []
+        ");
+    }
+
+    /// A field that is opaque only because of its type needs `opaque` as well as `proxy`.
+    #[test]
+    fn of_an_opaque_type() {
+        #[derive(Facet)]
+        #[facet(opaque)]
+        struct OpaqueId(u32);
+
+        impl From<&OpaqueId> for u32 {
+            fn from(id: &OpaqueId) -> Self {
+                id.0
+            }
+        }
+
+        impl From<u32> for OpaqueId {
+            fn from(id: u32) -> Self {
+                Self(id)
+            }
+        }
+
+        #[derive(Facet)]
+        struct ProxyAlone {
+            #[facet(proxy = u32)]
+            id: OpaqueId,
+        }
+
+        #[derive(Facet)]
+        struct Message {
+            #[facet(opaque, proxy = u32)]
+            id: OpaqueId,
+        }
+
+        #[derive(Facet)]
+        #[facet(rename = "Message")]
+        struct Wire {
+            id: u32,
+        }
+
+        assert!(matches!(
+            reflect!(ProxyAlone),
+            Err(Error::OpaqueFieldNotSkipped { .. })
+        ));
+        assert_eq!(reflect!(Message).unwrap(), reflect!(Wire).unwrap());
+    }
+}
+
+#[test]
 fn struct_with_only_opaque() {
     struct WithoutFacet;
     #[derive(Facet)]
@@ -2123,11 +2405,11 @@ fn newtype_struct_with_opaque_field_is_an_error() {
     }
 
     let err = RegistryBuilder::new().add_type::<Op>().unwrap_err();
-    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Mark the field `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
 
     // The error is the same if the struct is reached through a field.
     let err = RegistryBuilder::new().add_type::<Holder>().unwrap_err();
-    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
+    insta::assert_snapshot!(err, @"problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Mark the field `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`");
 }
 
 /// A tuple struct in which every field is skipped stays an empty `TupleStruct`, on purpose. serde
@@ -5231,7 +5513,7 @@ mod opaque_field {
             hidden: WithoutFacet,
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     #[test]
@@ -5239,7 +5521,7 @@ mod opaque_field {
         #[derive(Facet)]
         struct Holder(u8, #[facet(opaque)] WithoutFacet);
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     #[test]
@@ -5255,7 +5537,7 @@ mod opaque_field {
             },
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     #[test]
@@ -5267,7 +5549,7 @@ mod opaque_field {
             V(u8, #[facet(opaque)] WithoutFacet),
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `1` of `Holder::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     /// The case of #317: the variant became a unit variant, but serde writes the payload.
@@ -5281,7 +5563,7 @@ mod opaque_field {
             Done,
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `0` of `Holder::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `0` of `Holder::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     /// A field whose type has its own `#[facet(opaque)]` is opaque too, with no attribute on the
@@ -5293,7 +5575,7 @@ mod opaque_field {
             hidden: OpaqueType,
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `hidden` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     /// A field whose type holds an opaque type, at any depth, is opaque too. serde writes the
@@ -5325,10 +5607,10 @@ mod opaque_field {
             V((u8, OpaqueType)),
         }
 
-        insta::assert_snapshot!(error_of::<InOption>(), @"field `hidden` of `InOption` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
-        insta::assert_snapshot!(error_of::<InVec>(), @"field `1` of `InVec` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
-        insta::assert_snapshot!(error_of::<InMap>(), @"field `hidden` of `InMap::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
-        insta::assert_snapshot!(error_of::<InTuple>(), @"field `0` of `InTuple::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InOption>(), @"field `hidden` of `InOption` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InVec>(), @"field `1` of `InVec` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InMap>(), @"field `hidden` of `InMap::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<InTuple>(), @"field `0` of `InTuple::V` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     /// A transparent wrapper is replaced by the type it wraps. So a field that holds a wrapper
@@ -5344,7 +5626,7 @@ mod opaque_field {
             wrapped: Wrapper,
         }
 
-        insta::assert_snapshot!(error_of::<Holder>(), @"field `wrapped` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque");
+        insta::assert_snapshot!(error_of::<Holder>(), @"field `wrapped` of `Holder` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque");
     }
 
     /// The field of a newtype struct that holds an opaque type gives the error of #307, as an

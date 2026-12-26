@@ -773,9 +773,39 @@ the import inside that enum alone. So `crux_kv`'s `Value::Bytes(Vec<u8>)` is
 accepted, while an enum with both a `Bytes` variant and a `#[facet(bytes)]` field is not.
 `Serializer` and the other names every generated type mentions are always rejected.
 
+### Opaque fields with a proxy
+
+The type of an opaque field does not need to implement `Facet`. Use `#[facet(opaque, proxy = T)]` to generate such a field as `T`:
+
+```rust
+#[derive(Serialize)]
+pub struct UserId(u64); // does not implement `Facet`
+
+#[derive(Facet, Serialize)]
+pub struct Session {
+    #[facet(opaque, proxy = u64)]
+    pub user: UserId,
+}
+
+// facet requires both conversions.
+impl From<&UserId> for u64 {
+    fn from(id: &UserId) -> Self {
+        id.0
+    }
+}
+
+impl From<u64> for UserId {
+    fn from(id: u64) -> Self {
+        Self(id)
+    }
+}
+```
+
+`Session.user` is generated as if its type were `u64`. The proxy must implement `Facet` and match what serde writes for the field, because serde ignores the proxy. A proxy on a field without `opaque` has no effect. If the type of the field is from another crate, the proxy must be a type of your own crate, such as `struct Id(u64)`. Rust does not let you implement a conversion between two types that are both from other crates.
+
 ### Skipping struct fields or enum variants
 
-You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. Add `opaque` to a skipped field (`#[facet(skip, opaque)]`) if its type does not implement `Facet`. An opaque field that is not skipped is an error, because serde writes the field. Reflection does not read a skipped variant, so an opaque field in a skipped variant needs no `skip` of its own, as in the example below.
+You can annotate fields or variants with `#[facet(skip)]` to prevent them from being emitted in the generated code. Add `opaque` to a skipped field (`#[facet(skip, opaque)]`) if its type does not implement `Facet`. An opaque field with neither `skip` nor a proxy is an error, because serde writes the field. Reflection does not read a skipped variant, so an opaque field in a skipped variant needs no `skip` of its own, as in the example below.
 
 ```rust
 #[derive(Facet)]
