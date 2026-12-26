@@ -31,12 +31,14 @@ pub enum Error {
     /// or if its type, or a type within it, has `#[facet(opaque)]`. Reflection can't see the type
     /// of an opaque field, but serde writes the field. So the generated type can't agree with
     /// Rust. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on
-    /// both sides.
+    /// both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T`
+    /// implements `Facet` and matches what serde writes. The field itself needs both `opaque` and
+    /// `proxy`, also if it is opaque only because of its type.
     ///
     /// The one field of a newtype struct is the exception: `skip` has no effect there, so an
     /// opaque field there is a [`ReflectionError`](Self::ReflectionError) with a different fix.
     #[error(
-        "field `{field}` of `{container}` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque"
+        "field `{field}` of `{container}` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque"
     )]
     OpaqueFieldNotSkipped { container: String, field: String },
     /// A field with `#[facet(fg::bytes)]` whose type can't be bytes. The attribute applies to

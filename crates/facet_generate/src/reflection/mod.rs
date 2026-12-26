@@ -185,8 +185,10 @@ impl FieldPosition {
 /// `#[facet(opaque)]`.
 const OPAQUE_NEWTYPE_FIELD: &str = "the one field of the newtype struct is `#[facet(opaque)]`, \
     so the struct has no type to generate. serde always writes the field of a newtype struct, so \
-    the generated type can't leave it out. Change the field to a type that can be generated. Or, \
-    to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]`";
+    the generated type can't leave it out. Mark the field `#[facet(opaque, proxy = T)]` to \
+    generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or change the \
+    field to a type that can be generated. Or, to keep the struct out of the registry, mark each \
+    field that holds it `#[facet(skip)]`";
 
 /// The type a shape is generated as.
 ///
@@ -844,7 +846,7 @@ impl RegistryBuilder {
     /// The format of `field`, a field of `owner` at `position`, once the containers it reaches
     /// are registered.
     ///
-    /// An unskipped opaque field without a proxy is an error. Serde writes it, but reflection can't
+    /// An unskipped opaque field without a proxy is an error. serde writes it, but reflection can't
     /// see its type. At [`FieldPosition::NewTypeStruct`], where `skip` has no effect, the result
     /// is `None`, and the caller reports the error of a newtype struct.
     ///

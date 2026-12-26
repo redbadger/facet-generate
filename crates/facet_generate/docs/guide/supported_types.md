@@ -329,14 +329,19 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   registry, so the keys of the variants can have gaps. For Bincode, the variants after a skipped
   variant have two indexes (see the
   [Bincode limits](crate::guide::serialization#limits)).
-- **`#[facet(opaque)]`.** The field type need not implement `Facet`. If Serde writes the field,
-  use `#[facet(opaque, proxy = T)]` where `T` implements `Facet` and matches the serialized field.
-  Facet requires conversions from a reference to the field into `T` and from `T` back into the field type.
-  Reflection registers `T` automatically, including through transparent wrappers. A proxy on a
-  non-opaque field leaves its generated type unchanged. A Facet proxy does not change how Serde
-  writes the field. An opaque field cannot also use `#[facet(fg::bytes)]`, even with a proxy.
-  To omit the field, use `#[facet(skip, opaque)]` and `#[serde(skip)]`. Fields in skipped variants
-  need no `skip` of their own. Serde always writes the sole field of a newtype struct.
+- **`#[facet(opaque)]`.** facet does not reflect the type of an opaque field, so the type does
+  not need to implement `Facet`. A field is also opaque if its type, or a type in it, has
+  `#[facet(opaque)]`. An opaque field needs a proxy or `skip`, because serde writes it. Without
+  either, it is an error (see below). `#[facet(opaque, proxy = T)]` generates the field as `T`,
+  also through transparent wrappers. `T` must implement `Facet` and match what serde writes,
+  because serde ignores the proxy. facet also requires a conversion from a reference to the field
+  into `T`, and one from `T` into the field type. If the field type is from another crate, `T`
+  must be a type of your own crate, because Rust does not let you implement the conversions
+  otherwise. A proxy has no effect on a field without its own `#[facet(opaque)]`. An opaque
+  field can't have `#[facet(fg::bytes)]`, even with a proxy. To leave the field out, write
+  `#[facet(skip, opaque)]` and `#[serde(skip)]`. An opaque field in a skipped variant needs
+  neither a proxy nor `skip`. On the one field of a newtype struct, `skip` has no effect. So an
+  opaque field there needs a proxy, or reflection rejects the struct.
 - **`#[facet(fg::namespace = "...")]` on a type.** The type goes in that namespace, which is
   generated as a separate module. `#[facet(fg::namespace)]` puts the type in ROOT. A type without
   the attribute takes the namespace of the type or field that holds it. A type that
@@ -377,20 +382,20 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   `chrono::DateTime<Utc>`. It also includes `std::rc::Weak<T>` and `std::sync::Weak<T>`, because
   serde writes a `Weak<T>` as an `Option<T>`, not as a `T`. Mark the field `#[facet(skip)]` to leave it out:
   `` field `after` of `Timeout` has type `Option<Duration>`, which can't be generated because `Duration` is not supported. Mark the field `#[facet(skip)]` to leave it out, or change its type ``.
-- An opaque field without a proxy or `skip` in a struct or variant
+- An opaque field with neither `skip` nor a proxy, in a struct or in a variant
   ([`OpaqueFieldNotSkipped`](crate::error::Error::OpaqueFieldNotSkipped)). serde writes the field,
   so the generated type can't leave it out:
-  `` field `0` of `Event::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]`, or give it a type that is not opaque ``.
+  `` field `0` of `Event::Loaded` is opaque (`#[facet(opaque)]`) but not `#[facet(skip)]`. serde writes the field unless it has `#[serde(skip)]`, so the generated type can't leave it out. Mark the field `#[facet(skip, opaque)]` and `#[serde(skip)]` to leave it out on both sides. Or mark it `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or give it a type that is not opaque ``.
 - A field with `#[facet(fg::bytes)]` whose type can't be bytes
   ([`InvalidBytesField`](crate::error::Error::InvalidBytesField)):
   `` field `n` of `Packet` has `#[facet(fg::bytes)]`, but its type `u32` can't be bytes. The attribute applies to `Vec<u8>`, `&[u8]`, `[u8; N]`, `Bytes` and an `Option` of one of them. A transparent wrapper whose field has `fg::bytes` is bytes without the attribute. Remove the attribute or change the type of the field ``.
 - An enum marked `#[facet(untagged)]`, whether it is added itself or reached through a field
   ([`UntaggedEnum`](crate::error::Error::UntaggedEnum)):
   ``enum `Value` is `#[facet(untagged)]`, which is not supported. Use an externally, internally (`#[facet(tag = "...")]`) or adjacently (`#[facet(tag = "...", content = "...")]`) tagged representation``.
-- A newtype struct whose one field is opaque without a proxy, whether added directly or reached
+- A newtype struct whose one field is opaque without a proxy, whether it is added itself or reached
   through a field ([`ReflectionError`](crate::error::Error::ReflectionError)). serde always
   writes the field of a newtype struct, so no generated type can agree with Rust:
-  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` ``.
+  `` problem reflecting type 'ROOT::Op': the one field of the newtype struct is `#[facet(opaque)]`, so the struct has no type to generate. serde always writes the field of a newtype struct, so the generated type can't leave it out. Mark the field `#[facet(opaque, proxy = T)]` to generate it as `T`, where `T` implements `Facet` and matches what serde writes. Or change the field to a type that can be generated. Or, to keep the struct out of the registry, mark each field that holds it `#[facet(skip)]` ``.
 
 - A generic type used with two sets of type arguments
   ([`UnsupportedGenericType`](crate::error::Error::UnsupportedGenericType)). The error names the

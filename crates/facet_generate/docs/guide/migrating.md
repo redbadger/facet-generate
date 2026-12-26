@@ -232,6 +232,9 @@ rule also applies to a field whose type, or a type in it, has `#[facet(opaque)]`
 a newtype struct is different, because `skip` has no effect there. For that field, reflection
 gives a `ReflectionError`. Give the field a type that is not opaque.
 
+Later 0.23 releases also accept `#[facet(opaque, proxy = T)]`, which generates the field as `T`.
+Use a proxy for a field that serde must write, and for the field of a newtype struct.
+
 **Rust** (before)
 ```rust,ignore
 #[derive(Facet, Serialize)]

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### 🚀 Features
+
+- **An opaque field can have a proxy.** Reflection now generates a field with `#[facet(opaque, proxy = T)]` as `T`, and registers the types that `T` holds. Use it for a field that serde writes, but whose type does not implement `Facet`. Before, reflection ignored the proxy, so such a field was an error. The proxy works in each field position, also on the one field of a newtype struct or of a transparent wrapper. `T` must implement `Facet` and match what serde writes, because serde ignores the proxy. A proxy on a field without `opaque` has no effect, and neither does a proxy on a struct or an enum. The errors for an opaque field, `Error::OpaqueFieldNotSkipped` and the `Error::ReflectionError` for a newtype struct, now name this fix. Related to [#406](https://github.com/redbadger/facet-generate/issues/406) [#457](https://github.com/redbadger/facet-generate/pull/457)
+
 ## [0.23.2] - 2026-12-20
 
 ### 🚀 Features
