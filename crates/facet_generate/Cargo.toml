@@ -6,8 +6,11 @@ authors.workspace = true
 repository.workspace = true
 license.workspace = true
 keywords.workspace = true
+categories = ["development-tools::ffi"]
 edition.workspace = true
 rust-version.workspace = true
+# The tests and their expected output are not needed to build the crate.
+exclude = ["/tests/", "/src/tests/", "/src/generation/tests/"]
 
 [lints]
 workspace = true
