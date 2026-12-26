@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.2] - 2026-12-20
+
+### 🚀 Features
+
+- **`RegistryBuilder::pin_type_in` puts a type in a namespace without an attribute.** A pin has the same effect as `#[facet(fg::namespace = "...")]` on the type, so it wins over the namespace of each field or transparent wrapper that holds the type. Use it for a type that you cannot annotate, for example a type from another crate that one of your ROOT types holds in a field. A pin of a type such as `Vec<T>` or `Option<(A, B)>` applies to each struct or enum that it holds, as a field-level `fg::namespace` does. A pin to a different namespace than the type's own `fg::namespace` is `Error::TwoNamespaces`. So are a pin after a reach in a different namespace and two pins of one type to different namespaces. A pin on a type that doesn't hold a struct or an enum at all, such as `u32` or `Option<u32>`, is the new `Error::NothingToPin`. `format_of` names a pinned type in its pinned namespace before the builder reaches it [#456](https://github.com/redbadger/facet-generate/pull/456)
+
 ## [0.23.1] - 2026-12-14
 
 ### 🚀 Features

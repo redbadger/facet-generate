@@ -342,8 +342,14 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   the attribute takes the namespace of the type or field that holds it. A type that
   [`add_type`](crate::reflection::RegistryBuilder::add_type) adds is held by ROOT.
   [`add_type_in`](crate::reflection::RegistryBuilder::add_type_in) adds a type in the namespace
-  that you give. Each type has one namespace. If two holders give one type two namespaces,
-  reflection rejects the type (see below). ROOT counts as a namespace here.
+  that you give.
+  [`pin_type_in`](crate::reflection::RegistryBuilder::pin_type_in) gives a type a namespace
+  without the attribute, and the pin acts as the attribute does. A pin of a type such as
+  `Vec<T>` or `Option<(A, B)>` applies to each struct or enum that it holds, as a field-level
+  `fg::namespace` does. A pin to a type with its own `fg::namespace` must give the same
+  namespace. Each type has one namespace. If two holders give
+  one type two namespaces, reflection rejects the type (see below). ROOT counts as a namespace
+  here.
 - **`#[facet(fg::namespace = "...")]` on a field.** The types that the field refers to go in
   that namespace, not in the namespace of the container. The attribute applies on each kind of
   field: a field of a struct or a tuple struct, the field of a newtype struct, a field of a struct
@@ -395,7 +401,12 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 - One type that is reached in two namespaces
   ([`TwoNamespaces`](crate::error::Error::TwoNamespaces)). The error is the same in each order of
   `add_type`:
-  `` `app::Row` generates as "Row" in two namespaces, "ROOT" and "a". A type can be in only one namespace. Give the type its own namespace with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it ``.
+  `` `app::Row` generates as "Row" in two namespaces, "ROOT" and "a". A type can be in only one namespace. If the type has no namespace of its own, give it one with `#[facet(fg::namespace = "...")]`, or put it in ROOT with `#[facet(fg::namespace)]`. Or put the same `#[facet(fg::namespace = "...")]` on each field that holds it. For a type that you cannot annotate, call `RegistryBuilder::pin_type_in` before you add a type that reaches it. A pin must agree with the type's own `fg::namespace` and with each other pin of the type ``.
+- A pin with [`pin_type_in`](crate::reflection::RegistryBuilder::pin_type_in) on a type that
+  doesn't hold a struct or an enum at all, such as `u32` or `Option<u32>`
+  ([`NothingToPin`](crate::error::Error::NothingToPin)). A caller that pins a type of unknown
+  shape can ignore this error:
+  `` `Option<u32>` doesn't hold a struct or an enum, so `pin_type_in` has nothing to put in a namespace ``.
 - `fg::namespace` on a variant
   ([`NamespaceOnVariant`](crate::error::Error::NamespaceOnVariant)). Put the attribute on a field
   of the variant, or on the type that the field refers to:
