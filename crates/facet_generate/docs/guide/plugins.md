@@ -138,6 +138,18 @@ Use `writeln!` on it. To write a `{ }` block or an indented body, use the functi
 the indentation after it. Each level of indentation is four spaces in each language, and you
 can't change it.
 
+The emitter treats the output of `type_body` and `type_body_preamble` in the same way in each
+language:
+
+- If the last line does not end with a newline, the emitter adds one.
+- If the output has only whitespace, the emitter ignores it.
+- Every other line is kept as it is. This includes a line that has only spaces, because it can
+  be in a multi-line string literal.
+- If the hook returns an error, the emitter returns the same error and does not write any part
+  of the type.
+
+In the annotation hooks, an empty string is ignored.
+
 ### Module hooks
 
 [`imports`](crate::generation::plugin::EmitterPlugin::imports) returns the imports to merge into
@@ -229,7 +241,9 @@ plugins that said yes. A plugin for Kotlin or C# that writes into structs theref
 ([#239](https://github.com/redbadger/facet-generate/issues/239)).
 The C# emitter also asks `has_type_body` for the `abstract record` of an enum with data, but
 only to set the spacing. It calls `type_body` on every plugin there. If a plugin returns `true`
-and the enum has variants, the emitter writes a blank line before the output of that plugin.
+and the enum has variants, the emitter writes a blank line before the output of that plugin. It
+does the same in a class that has fields. If a plugin's output has only whitespace, the emitter
+doesn't write a blank line for it.
 
 [`type_body_preamble`](crate::generation::plugin::EmitterPlugin::type_body_preamble) writes at the
 start of a Kotlin `sealed interface`, before the variant classes — the Bincode plugin declares
