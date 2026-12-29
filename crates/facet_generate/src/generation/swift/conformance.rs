@@ -17,7 +17,8 @@ use crate::{
     Registry,
     generation::{CodeGeneratorConfig, ExternalPackages, collision::TypeName, invalid},
     reflection::format::{
-        ContainerFormat, Format, FormatHolder, Namespace, QualifiedTypeName, VariantFormat,
+        ContainerFormat, EnumFormat, Format, FormatHolder, Namespace, QualifiedTypeName,
+        VariantFormat,
     },
 };
 
@@ -175,7 +176,7 @@ fn fields(container: &ContainerFormat) -> Vec<&Format> {
 
 fn container_is_hashable(container: &ContainerFormat, hashable: Conforms) -> bool {
     match container {
-        ContainerFormat::Enum(variants, _, _) => {
+        ContainerFormat::Enum(EnumFormat { variants, .. }) => {
             variants_are_hashable(variants.values().map(|v| &v.value), hashable)
         }
         _ => fields_are_hashable(fields(container), hashable),
@@ -184,7 +185,7 @@ fn container_is_hashable(container: &ContainerFormat, hashable: Conforms) -> boo
 
 fn container_is_equatable(container: &ContainerFormat, equatable: Conforms) -> bool {
     match container {
-        ContainerFormat::Enum(variants, _, _) => {
+        ContainerFormat::Enum(EnumFormat { variants, .. }) => {
             variants_are_equatable(variants.values().map(|v| &v.value), equatable)
         }
         _ => fields_are_equatable(fields(container), equatable),

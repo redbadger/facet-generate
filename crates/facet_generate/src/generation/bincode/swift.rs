@@ -37,7 +37,7 @@ use crate::generation::{
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     swift::{Swift, case_format, code, naming},
 };
-use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
+use crate::reflection::format::{ContainerFormat, EnumFormat, Format, Named, VariantFormat};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
@@ -329,7 +329,8 @@ impl EmitterPlugin<Swift> for BincodePlugin {
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         let name = &code::type_name(ctx.name());
-        let body = if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
+        let body = if let ContainerFormat::Enum(EnumFormat { variants, .. }) = ctx.container.format
+        {
             enum_body(name, variants, ctx.config)
         } else {
             struct_body(name, &ctx.fields(), ctx.config)

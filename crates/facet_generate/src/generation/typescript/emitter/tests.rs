@@ -1599,7 +1599,12 @@ pub(super) fn emit_renamed<'a, T: Facet<'a>>(
 
     let mut registry = crate::reflect!(T).unwrap();
     for format in registry.values_mut() {
-        if let ContainerFormat::Enum(named, tagging, _) = format {
+        if let ContainerFormat::Enum(EnumFormat {
+            variants: named,
+            tagging,
+            ..
+        }) = format
+        {
             for (variant, name) in named.values_mut().zip(variants) {
                 variant.name = (*name).to_string();
             }

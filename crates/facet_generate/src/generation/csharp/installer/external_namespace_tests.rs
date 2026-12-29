@@ -198,18 +198,20 @@ fn mapped_types_cannot_bind_to_builtin_plugin_helpers(
     #[case] codec: RuntimeCodec,
 ) {
     use crate::generation::json::JsonPlugin;
-    use crate::reflection::format::{ContainerFormat, Doc, EnumTagging, Named, VariantFormat};
+    use crate::reflection::format::{
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Named, VariantFormat,
+    };
 
     let mut registry = collision_registry(None, "Local", external);
     let local = match field {
         Some(field) => {
             ContainerFormat::Struct(vec![Named::new(&field, "value".to_string())], Doc::new())
         }
-        None => ContainerFormat::Enum(
-            BTreeMap::from([(0, Named::new(&VariantFormat::Unit, "Value".to_string()))]),
-            EnumTagging::External,
-            Doc::new(),
-        ),
+        None => ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(0, Named::new(&VariantFormat::Unit, "Value".to_string()))]),
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     };
     registry.insert(QualifiedTypeName::root("Local".to_string()), local);
     let dir = tempfile::tempdir().unwrap();
@@ -289,16 +291,18 @@ impl EmitterPlugin<CSharp> for EnumConditionalHelper {
 
 #[test]
 fn declaration_metadata_uses_the_emission_enum_config() {
-    use crate::reflection::format::{ContainerFormat, Doc, EnumTagging, Named, VariantFormat};
+    use crate::reflection::format::{
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Named, VariantFormat,
+    };
 
     let mut registry = collision_registry(None, "Local", "CustomHelper");
     registry.insert(
         QualifiedTypeName::root("Local".to_string()),
-        ContainerFormat::Enum(
-            BTreeMap::from([(0, Named::new(&VariantFormat::Unit, "Value".to_string()))]),
-            EnumTagging::External,
-            Doc::new(),
-        ),
+        ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(0, Named::new(&VariantFormat::Unit, "Value".to_string()))]),
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
     let dir = tempfile::tempdir().unwrap();
     let error = external_geometry(dir.path(), "Example.App")

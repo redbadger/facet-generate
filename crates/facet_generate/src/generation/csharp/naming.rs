@@ -652,7 +652,7 @@ pub(crate) fn builtin<'a>(name: &'a str, config: &CodeGeneratorConfig) -> Cow<'a
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reflection::format::{ContainerFormat, Doc, EnumTagging};
+    use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging};
 
     #[test]
     fn lookup_tables_are_sorted_for_binary_search() {
@@ -784,11 +784,19 @@ mod tests {
             (kit("hash_set"), unit()),
             (
                 kit("Data"),
-                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants,
+                    tagging: EnumTagging::External,
+                    doc: Doc::new(),
+                }),
             ),
             (
                 kit("Units"),
-                ContainerFormat::Enum(units, EnumTagging::External, Doc::new()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants: units,
+                    tagging: EnumTagging::External,
+                    doc: Doc::new(),
+                }),
             ),
         ]);
         let mut registry = module.clone();

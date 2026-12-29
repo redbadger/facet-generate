@@ -40,7 +40,9 @@ use crate::generation::{
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
-use crate::reflection::format::{ContainerFormat, Format, Named, QualifiedTypeName, VariantFormat};
+use crate::reflection::format::{
+    ContainerFormat, EnumFormat, Format, Named, QualifiedTypeName, VariantFormat,
+};
 
 // ---------------------------------------------------------------------------
 // Feature helper snippets
@@ -274,7 +276,11 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// - Non-unit enum → abstract `Serialize`, per-variant helpers, static `Deserialize`
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format {
+        if let ContainerFormat::Enum(EnumFormat {
+            variants: variants_map,
+            ..
+        }) = ctx.container.format
+        {
             if Shape::of_container(ctx.container.format).all_unit() {
                 return Ok(());
             }
@@ -300,7 +306,10 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 
     /// Emits the `{EnumName}Bincode` static helper class after all-unit enum declarations.
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(variants_map, _, _) = ctx.container.format
+        if let ContainerFormat::Enum(EnumFormat {
+            variants: variants_map,
+            ..
+        }) = ctx.container.format
             && Shape::of_container(ctx.container.format).all_unit()
         {
             writeln!(w)?;

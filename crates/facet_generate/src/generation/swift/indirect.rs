@@ -159,7 +159,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::reflection::format::{Doc, EnumTagging, Named, VariantFormat};
+    use crate::reflection::format::{Doc, EnumFormat, EnumTagging, Named, VariantFormat};
 
     fn root(name: &str) -> QualifiedTypeName {
         QualifiedTypeName::root(name.to_string())
@@ -281,11 +281,11 @@ mod tests {
             ),
             (
                 e.clone(),
-                ContainerFormat::Enum(
-                    BTreeMap::from([(0, variant)]),
-                    EnumTagging::External,
-                    Doc::new(),
-                ),
+                ContainerFormat::Enum(EnumFormat {
+                    variants: BTreeMap::from([(0, variant)]),
+                    tagging: EnumTagging::External,
+                    doc: Doc::new(),
+                }),
             ),
         ]);
         assert_eq!(marked(&registry), Vec::<String>::new());

@@ -72,7 +72,8 @@ use crate::{
         shape::{Shape, container_doc},
     },
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName,
+        VariantFormat,
     },
 };
 
@@ -255,9 +256,9 @@ impl Emitter<TypeScript> for Container<'_> {
         let doc = container_doc(format);
         let ctx = EmitContext::top_level(self, &lang.config);
         let declaration = match format {
-            ContainerFormat::Enum(variants, tagging, _) => {
-                enum_(name, variants, tagging, doc, lang)
-            }
+            ContainerFormat::Enum(EnumFormat {
+                variants, tagging, ..
+            }) => enum_(name, variants, tagging, doc, lang),
             _ => class(
                 name,
                 &Shape::of_container(format).members(),

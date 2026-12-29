@@ -21,7 +21,7 @@ use std::sync::Arc;
 use crate::{
     generation::{CodeGeneratorConfig, bincode::BincodePlugin, plugin::EmitterPlugin},
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
         VariantFormat,
     },
 };
@@ -271,7 +271,11 @@ fn test_enum_with_hashable_variants_implements_hashable_and_equatable() {
 
     registry.insert(
         QualifiedTypeName::root("MyEnum".to_string()),
-        ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
 
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
@@ -336,7 +340,11 @@ fn test_with_enum_and_struct_variant_implements_hashable_and_equatable() {
 
     registry.insert(
         QualifiedTypeName::root("MyEnum".to_string()),
-        ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
 
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
@@ -388,7 +396,11 @@ fn test_type_cycle_is_hashable_and_equatable() {
 
     registry.insert(
         QualifiedTypeName::root("MyEnum".to_string()),
-        ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
 
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);

@@ -13,7 +13,8 @@ use crate::{
     reflection::{
         RegistryBuilder,
         format::{
-            ContainerFormat, Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
+            ContainerFormat, Doc, EnumFormat, Format, FormatHolder, Named, QualifiedTypeName,
+            VariantFormat,
         },
     },
 };
@@ -35,7 +36,7 @@ fn for_each_format(registry: &Registry, mut f: impl FnMut(&QualifiedTypeName, St
                     f(container_name, field.name.clone(), &field.value);
                 }
             }
-            ContainerFormat::Enum(variants, _, _) => {
+            ContainerFormat::Enum(EnumFormat { variants, .. }) => {
                 for variant in variants.values() {
                     match &variant.value {
                         VariantFormat::Unit => {}
@@ -449,8 +450,8 @@ fn a_dangling_reference_in_an_enum_payload_is_located_by_its_variant() {
     let mut builder = RegistryBuilder::new();
     builder.insert_container(
         QualifiedTypeName::root("Event".to_string()),
-        ContainerFormat::Enum(
-            BTreeMap::from([(
+        ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(
                 0,
                 Named {
                     name: "Moved".to_string(),
@@ -464,9 +465,9 @@ fn a_dangling_reference_in_an_enum_payload_is_located_by_its_variant() {
                     }]),
                 },
             )]),
-            crate::reflection::format::EnumTagging::External,
-            Doc::default(),
-        ),
+            tagging: crate::reflection::format::EnumTagging::External,
+            doc: Doc::default(),
+        }),
     );
 
     let err = builder.build().unwrap_err();
@@ -694,8 +695,8 @@ fn a_phantom_data_field_or_payload_is_a_unit() {
             ),
             (
                 root("Event"),
-                ContainerFormat::Enum(
-                    BTreeMap::from([
+                ContainerFormat::Enum(EnumFormat {
+                    variants: BTreeMap::from([
                         (
                             0,
                             field("NewType", VariantFormat::NewType(Box::new(Format::Unit)))
@@ -715,9 +716,9 @@ fn a_phantom_data_field_or_payload_is_a_unit() {
                             ),
                         ),
                     ]),
-                    crate::reflection::format::EnumTagging::External,
-                    Doc::default(),
-                ),
+                    tagging: crate::reflection::format::EnumTagging::External,
+                    doc: Doc::default()
+                }),
             ),
         ]),
     );
@@ -1065,7 +1066,7 @@ fn a_skipped_field_of_an_unsupported_type_is_left_out() {
         ContainerFormat::TupleStruct(vec![Format::U8], Doc::default()),
     );
 
-    let ContainerFormat::Enum(variants, _, _) =
+    let ContainerFormat::Enum(EnumFormat { variants, .. }) =
         &registry[&QualifiedTypeName::root("Event".to_string())]
     else {
         panic!("not an enum");
@@ -1179,7 +1180,7 @@ fn a_chain_of_transparent_wrappers_is_the_type_it_wraps() {
     let registry = reflect!(Event, Holder).unwrap();
     let leaf = || Format::TypeName(QualifiedTypeName::root("Leaf".to_string()));
 
-    let ContainerFormat::Enum(variants, _, _) =
+    let ContainerFormat::Enum(EnumFormat { variants, .. }) =
         &registry[&QualifiedTypeName::root("Event".to_string())]
     else {
         panic!("not an enum");

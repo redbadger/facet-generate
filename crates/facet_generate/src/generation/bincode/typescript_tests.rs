@@ -8,7 +8,7 @@ use crate::generation::{
     indent::{IndentConfig, IndentedWriter},
     plugin::EmitContext,
 };
-use crate::reflection::format::{ContainerFormat, Doc, EnumTagging, QualifiedTypeName};
+use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging, QualifiedTypeName};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())
@@ -165,7 +165,11 @@ fn type_body_enum_emits_nothing() {
     variants.insert(1u32, Named::new(&VariantFormat::Unit, "Beta".to_string()));
 
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,

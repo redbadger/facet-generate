@@ -3702,26 +3702,28 @@ fn tree_struct_with_mutual_recursion() {
             namespace: Root,
             name: "Test",
         }: Enum(
-            {
-                0: Named {
-                    name: "TreeWithMutualRecursion",
-                    doc: Doc(
-                        [],
-                    ),
-                    value: NewType(
-                        TypeName(
-                            QualifiedTypeName {
-                                namespace: Root,
-                                name: "Tree",
-                            },
+            EnumFormat {
+                variants: {
+                    0: Named {
+                        name: "TreeWithMutualRecursion",
+                        doc: Doc(
+                            [],
                         ),
-                    ),
+                        value: NewType(
+                            TypeName(
+                                QualifiedTypeName {
+                                    namespace: Root,
+                                    name: "Tree",
+                                },
+                            ),
+                        ),
+                    },
                 },
+                tagging: External,
+                doc: Doc(
+                    [],
+                ),
             },
-            External,
-            Doc(
-                [],
-            ),
         ),
         QualifiedTypeName {
             namespace: Root,
@@ -3805,26 +3807,28 @@ fn tree_enum_with_mutual_recursion() {
             namespace: Root,
             name: "Tree",
         }: Enum(
-            {
-                0: Named {
-                    name: "Value",
-                    doc: Doc(
-                        [],
-                    ),
-                    value: NewType(
-                        TypeName(
-                            QualifiedTypeName {
-                                namespace: Root,
-                                name: "Test",
-                            },
+            EnumFormat {
+                variants: {
+                    0: Named {
+                        name: "Value",
+                        doc: Doc(
+                            [],
                         ),
-                    ),
+                        value: NewType(
+                            TypeName(
+                                QualifiedTypeName {
+                                    namespace: Root,
+                                    name: "Test",
+                                },
+                            ),
+                        ),
+                    },
                 },
+                tagging: External,
+                doc: Doc(
+                    [],
+                ),
             },
-            External,
-            Doc(
-                [],
-            ),
         ),
     }
     "#);
@@ -5695,7 +5699,7 @@ mod opaque_field {
             NewType(#[facet(skip, opaque)] WithoutFacet),
         }
 
-        let ContainerFormat::Enum(variants, _, _) = root::<Holder>("Holder") else {
+        let ContainerFormat::Enum(EnumFormat { variants, .. }) = root::<Holder>("Holder") else {
             panic!("not an enum");
         };
         let VariantFormat::Struct(fields) = &variants[&0].value else {
@@ -5739,7 +5743,7 @@ mod opaque_field {
             Pair(u8, #[facet(opaque)] OpaqueType),
         }
 
-        let ContainerFormat::Enum(variants, _, _) = root::<Event>("Event") else {
+        let ContainerFormat::Enum(EnumFormat { variants, .. }) = root::<Event>("Event") else {
             panic!("not an enum");
         };
         assert_eq!(variants.keys().copied().collect::<Vec<_>>(), [0]);

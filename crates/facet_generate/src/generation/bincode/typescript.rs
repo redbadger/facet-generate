@@ -33,7 +33,9 @@ use crate::generation::{
     shape::Shape,
     typescript::{TypeScript, code, naming, param_name, tag_field_name},
 };
-use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
+use crate::reflection::format::{
+    ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
+};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
@@ -366,7 +368,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if matches!(ctx.container.format, ContainerFormat::Enum(_, _, _)) {
+        if matches!(ctx.container.format, ContainerFormat::Enum(_)) {
             // Enums are union types; serialize/deserialize are emitted via after_type
             return Ok(());
         }
@@ -382,7 +384,10 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
     }
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
+        if let ContainerFormat::Enum(EnumFormat {
+            variants, tagging, ..
+        }) = ctx.container.format
+        {
             enum_functions(ctx.name(), variants, tagging, ctx.config).write(w)?;
         }
         Ok(())

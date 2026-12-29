@@ -38,8 +38,8 @@ use crate::{
     Registry,
     generation::indent::IndentConfig,
     reflection::format::{
-        ContainerFormat, EnumTagging, Format, FormatHolder, Namespace, QualifiedTypeName,
-        VariantFormat,
+        ContainerFormat, EnumFormat, EnumTagging, Format, FormatHolder, Namespace,
+        QualifiedTypeName, VariantFormat,
     },
 };
 
@@ -605,7 +605,7 @@ impl CodeGeneratorConfig {
 
             self.declared_type_names.insert(&name.name);
 
-            if let ContainerFormat::Enum(variants, _, _) = format
+            if let ContainerFormat::Enum(EnumFormat { variants, .. }) = format
                 && !is_unit_only(format)
             {
                 // A data-carrying enum is emitted as a nested class or
@@ -1162,7 +1162,11 @@ fn external_unit_variants(
     depth: usize,
 ) -> Option<ExternalUnitVariants> {
     match format {
-        ContainerFormat::Enum(variants, EnumTagging::External, _) => {
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            ..
+        }) => {
             let names: Vec<String> = variants
                 .values()
                 .filter(|variant| matches!(variant.value, VariantFormat::Unit))
@@ -1351,7 +1355,11 @@ mod tests {
             0u32,
             Named::new(&VariantFormat::Unit, "UnitOnly".to_string()),
         );
-        let unit_enum = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+        let unit_enum = ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::default(),
+        });
 
         let mut variants = BTreeMap::new();
         variants.insert(0u32, Named::new(&VariantFormat::Unit, "Err".to_string()));
@@ -1362,7 +1370,11 @@ mod tests {
                 "Ok".to_string(),
             ),
         );
-        let data_enum = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+        let data_enum = ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::default(),
+        });
 
         let mut registry = Registry::new();
         registry.insert(
@@ -1446,7 +1458,11 @@ mod tests {
     fn unit_enum() -> ContainerFormat {
         let mut variants = BTreeMap::new();
         variants.insert(0u32, Named::new(&VariantFormat::Unit, "On".to_string()));
-        ContainerFormat::Enum(variants, EnumTagging::External, Doc::default())
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::default(),
+        })
     }
 
     #[test]
@@ -1607,7 +1623,11 @@ mod tests {
                 ),
             );
             variants.insert(2u32, Named::new(&VariantFormat::Unit, "Other".to_string()));
-            ContainerFormat::Enum(variants, tagging, Doc::default())
+            ContainerFormat::Enum(EnumFormat {
+                variants,
+                tagging,
+                doc: Doc::default(),
+            })
         };
         let mut data_only = BTreeMap::new();
         data_only.insert(
@@ -1628,7 +1648,11 @@ mod tests {
             ),
             (
                 name("DataOnly"),
-                ContainerFormat::Enum(data_only, EnumTagging::External, Doc::default()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants: data_only,
+                    tagging: EnumTagging::External,
+                    doc: Doc::default(),
+                }),
             ),
         ]);
         let mut config = CodeGeneratorConfig::new("test".to_string());
@@ -1668,11 +1692,19 @@ mod tests {
         let registry = Registry::from([
             (
                 name("AllUnit"),
-                ContainerFormat::Enum(all_unit, EnumTagging::External, Doc::default()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants: all_unit,
+                    tagging: EnumTagging::External,
+                    doc: Doc::default(),
+                }),
             ),
             (
                 name("External"),
-                ContainerFormat::Enum(mixed, EnumTagging::External, Doc::default()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants: mixed,
+                    tagging: EnumTagging::External,
+                    doc: Doc::default(),
+                }),
             ),
             (name("OverAllUnit"), newtype("AllUnit")),
             (name("OverExternal"), newtype("External")),

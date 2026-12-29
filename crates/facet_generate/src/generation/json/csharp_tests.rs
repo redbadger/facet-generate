@@ -4,7 +4,7 @@
 use super::*;
 use crate::generation::{CodeGeneratorConfig, Container, plugin::EmitContext};
 use crate::reflection::format::{
-    ContainerFormat, Doc, EnumTagging, Format, Named, QualifiedTypeName,
+    ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName,
 };
 
 /// C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, so a
@@ -47,7 +47,11 @@ fn type_annotations_unit_enum() {
     variants.insert(1u32, Named::new(&VariantFormat::Unit, "Beta".to_string()));
 
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,
@@ -82,7 +86,11 @@ fn type_annotations_data_enum_names_its_converter() {
     );
 
     let name = QualifiedTypeName::root("Result".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,
@@ -185,7 +193,11 @@ fn has_type_body_false_for_unit_enum() {
     variants.insert(0u32, Named::new(&VariantFormat::Unit, "A".to_string()));
 
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,

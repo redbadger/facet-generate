@@ -2994,7 +2994,7 @@ Console.WriteLine("Data enum with a snake case name roundtrips: PASSED");
 #[test]
 #[allow(clippy::unsafe_derive_deserialize)]
 fn test_csharp_json_runtime_on_wire_names_with_line_and_paragraph_separators() {
-    use facet_generate::reflection::format::{ContainerFormat, QualifiedTypeName};
+    use facet_generate::reflection::format::{ContainerFormat, EnumFormat, QualifiedTypeName};
 
     #[derive(Facet, Serialize, serde::Deserialize, Debug, PartialEq)]
     #[repr(C)]
@@ -3018,7 +3018,7 @@ fn test_csharp_json_runtime_on_wire_names_with_line_and_paragraph_separators() {
         panic!("expected the struct `Text`");
     };
     fields[0].name = "a\u{2028}b".to_string();
-    let Some(ContainerFormat::Enum(variants, _, _)) =
+    let Some(ContainerFormat::Enum(EnumFormat { variants, .. })) =
         registry.get_mut(&QualifiedTypeName::root("Mark".to_string()))
     else {
         panic!("expected the enum `Mark`");
