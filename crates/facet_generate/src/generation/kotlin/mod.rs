@@ -24,6 +24,9 @@
 //!    registry by namespace into per-module files, and generates a
 //!    `build.gradle.kts` manifest.
 
+// Hidden for the same reason as `generation::code`: the API is not stable yet.
+#[doc(hidden)]
+pub mod code;
 mod doc;
 mod emitter;
 mod generator;

@@ -32,6 +32,9 @@ pub use emitter::{
 pub use generator::TypeScriptCodeGenerator;
 pub use installer::Installer;
 
+// Hidden for the same reason as `generation::code`: the API is not stable yet.
+#[doc(hidden)]
+pub mod code;
 mod doc;
 mod emitter;
 mod generator;

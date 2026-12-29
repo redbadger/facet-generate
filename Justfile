@@ -115,6 +115,7 @@ dev: fix check build test-review
 docs:
     @echo '{{ style("command") }}docs:{{ NORMAL }}'
     cargo rustdoc --all-features -p facet-generate-attrs -- -D warnings
+    cargo rustdoc --all-features -p facet-generate-macros -- -D warnings
     cargo rustdoc --all-features -p facet_generate -- -D warnings
 
 # CI pipeline: check, build, test (matches .github/workflows/build.yaml)
