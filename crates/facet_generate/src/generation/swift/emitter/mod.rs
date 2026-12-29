@@ -10,10 +10,8 @@
 //! |---|---|
 //! | [`Module`] | `import` statements, feature helpers |
 //! | [`Container`] | `public struct` or `indirect public enum` |
-//! | [`Named<Format>`](Named) | `public var` property / `case` declaration |
 //! | [`Format`] | Inline type expression (`Int32`, `[String]`, `Set<T>`, …) |
 //! | [`Doc`] | `///` doc comments, written by [`write_doc`](crate::generation::swift::write_doc); the docs of a struct variant's fields go in a `- Parameters:` list on its case |
-//! | `(Named<VariantFormat>, Usage)` | An enum case declaration |
 //!
 //! # Swift type mapping
 //!
@@ -53,8 +51,7 @@
 //! is not `Hashable`. The installer and the generator check this before they
 //! write anything, and the emitter checks it again as it writes each type.
 
-#![allow(clippy::too_many_lines)]
-use super::naming::builtin;
+use super::{code, naming::builtin};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -70,11 +67,13 @@ use crate::generation::{CodeGeneratorConfig, Feature};
 use crate::{
     Registry,
     generation::{
-        Container, Emitter, doc_comment,
-        indent::{self, IndentWrite},
+        Container, Emitter,
+        code::{Code, code},
+        doc_comment,
+        indent::IndentWrite,
         invalid,
         module::Module,
-        plugin::{EmitContext, EmitterPlugin},
+        plugin::{self, EmitContext, EmitterPlugin},
         shape::{Shape, container_doc},
         swift::{
             conformance::{self, Conformance, NOT_HASHABLE},
@@ -208,19 +207,6 @@ impl Swift {
 }
 
 // ---------------------------------------------------------------------------
-// Usage — field / case rendering context
-// ---------------------------------------------------------------------------
-
-enum Usage {
-    Field,
-    /// Like `Field` but prefixed with `@Indirect` for recursive struct fields
-    /// that would otherwise create an infinite-size value type.
-    IndirectField,
-    Parameter,
-    Assignment,
-}
-
-// ---------------------------------------------------------------------------
 // Equatable helpers
 // ---------------------------------------------------------------------------
 
@@ -301,13 +287,11 @@ impl Emitter<Swift> for Container<'_> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
         let Container { format, .. } = self;
         let doc = container_doc(format);
-        match Shape::of_container(format) {
-            Shape::Enum(variants) => enum_(w, self, variants, doc, lang)?,
-            shape => {
-                let members = shape.members();
-                struct_(w, self, &members.iter().collect::<Vec<_>>(), doc, lang)?;
-            }
-        }
+        let declaration = match Shape::of_container(format) {
+            Shape::Enum(variants) => enum_(self, variants, doc, lang)?,
+            shape => struct_(self, &shape.members(), doc, lang)?,
+        };
+        declaration.write(w)?;
 
         // Plugin after-type hook — fires once per top-level type, after its
         // closing brace. Never called for individual enum cases.
@@ -345,17 +329,34 @@ impl Emitter<Swift> for Container<'_> {
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
     // Only the generator decides which types conform to `Hashable`, so each
     // named type counts as one that does.
-    let is_hashable_type = |_: &QualifiedTypeName| true;
+    type_text(format, config, &|_| true).expect("Swift type expression is not renderable")
+}
+
+/// As [`render_type`], but an error if `format` needs a type to be `Hashable`
+/// and `lang` knows that it is not.
+///
+/// # Errors
+///
+/// Returns an error if Swift cannot express `format`.
+fn type_expression(format: &Format, lang: &Swift) -> Result<String> {
+    type_text(format, &lang.config, &|name| lang.is_hashable_type(name))
+}
+
+/// The text that [`write_type`] writes.
+fn type_text(
+    format: &Format,
+    config: &CodeGeneratorConfig,
+    is_hashable_type: conformance::Conforms,
+) -> Result<String> {
     let mut buf = Vec::new();
     {
         let mut w = crate::generation::indent::IndentedWriter::new(
             &mut buf,
             crate::generation::indent::IndentConfig::Space(0),
         );
-        write_type(&mut w, format, config, &is_hashable_type)
-            .expect("Swift type expression is not renderable");
+        write_type(&mut w, format, config, is_hashable_type)?;
     }
-    String::from_utf8(buf).expect("type expression should be valid UTF-8")
+    Ok(String::from_utf8(buf).expect("type expression should be valid UTF-8"))
 }
 
 /// The spelling the emitter gives a reference to `name`, a type name in
@@ -591,102 +592,79 @@ fn write_type<W: IndentWrite>(
 }
 
 // ---------------------------------------------------------------------------
-// Named<Format> emitter — field / parameter / argument / assignment
+// Fields and variants
 // ---------------------------------------------------------------------------
 
-impl Emitter<Swift> for (&Named<Format>, Usage) {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        let (Named { name, doc, value }, usage) = self;
-        let name = &field_name(name);
+/// A `public var` property declaration, with `@Indirect` if the property needs
+/// the wrapper to give a recursive struct a finite size.
+fn property(field: &Named<Format>, is_indirect: bool, lang: &Swift) -> Result<Code> {
+    let doc = code::doc(field.doc.comments());
+    let wrapper = is_indirect.then(|| Code::raw("@Indirect "));
+    let name = code::field_name(&field.name);
+    let ty = Code::raw(type_expression(&field.value, lang)?);
 
-        match usage {
-            Usage::Field => {
-                doc.write(w, lang)?;
-                write!(w, "public var {name}: ")?;
-                value.write(w, lang)?;
-                writeln!(w)
-            }
-            Usage::IndirectField => {
-                doc.write(w, lang)?;
-                write!(w, "@Indirect public var {name}: ")?;
-                value.write(w, lang)?;
-                writeln!(w)
-            }
-            Usage::Parameter => {
-                write!(w, "{name}: ")?;
-                value.write(w, lang)
-            }
-            Usage::Assignment => writeln!(w, "self.{name} = {name}"),
-        }
-    }
+    Ok(code! {
+        $doc
+        $(wrapper)public var $name: $ty
+    })
 }
 
-// ---------------------------------------------------------------------------
-// Named<VariantFormat> emitter — case declarations only
-// ---------------------------------------------------------------------------
+/// The `name: Type` of each field, for the parameters of an initializer or the
+/// associated values of a case.
+fn parameters(fields: &[Named<Format>], lang: &Swift) -> Result<Vec<Code>> {
+    fields
+        .iter()
+        .map(|field| {
+            let name = code::field_name(&field.name);
+            let ty = Code::raw(type_expression(&field.value, lang)?);
+            Ok(code! { $name: $ty })
+        })
+        .collect()
+}
 
-impl Emitter<Swift> for (&Named<VariantFormat>, Usage) {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        let (
-            Named {
-                name,
-                doc,
-                value: format,
-            },
-            usage,
-        ) = self;
-        let name = case_name(name);
+/// The `case` declaration of a variant. The docs of a struct variant's fields
+/// go in a `- Parameters:` list.
+fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code> {
+    let doc = code::doc(variant.doc.comments());
+    let parameter_docs = parameter_docs(variant)?;
+    let name = code::case_name(&variant.name);
+    let values = match &variant.value {
+        VariantFormat::Unit => vec![],
+        VariantFormat::NewType(format) => vec![Code::raw(type_expression(format, lang)?)],
+        VariantFormat::Tuple(formats) => formats
+            .iter()
+            .map(|format| type_expression(format, lang).map(Code::raw))
+            .collect::<Result<_>>()?,
+        VariantFormat::Struct(fields) => parameters(fields, lang)?,
+    };
+    // Swift rejects a case with an empty list of associated values.
+    let values = code! { $(values ", ") }.with_prefix("(").with_suffix(")");
 
-        doc.write(w, lang)?;
-        if let VariantFormat::Struct(fields) = format {
-            let names: Vec<String> = fields
-                .iter()
-                .map(|f| f.name.to_lower_camel_case())
-                .collect();
-            let params: Vec<(&str, &[String])> = names
-                .iter()
-                .zip(fields)
-                .map(|(name, field)| (name.as_str(), field.doc.comments()))
-                .collect();
-            let separate = !doc_comment::is_blank(doc.comments());
-            super::doc::write_parameters(w, &params, separate)?;
-        }
+    Ok(code! {
+        $doc
+        $parameter_docs
+        case $name$values
+    })
+}
 
-        match usage {
-            Usage::IndirectField => {
-                unreachable!("@Indirect is only used for struct fields, not enum variants")
-            }
-            Usage::Field => match case_format(format) {
-                VariantFormat::Unit => writeln!(w, "case {name}"),
-                VariantFormat::NewType(format) => {
-                    write!(w, "case {name}(")?;
-                    format.write(w, lang)?;
-                    writeln!(w, ")")
-                }
-                VariantFormat::Tuple(formats) => {
-                    write!(w, "case {name}(")?;
-                    for (i, format) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        format.write(w, lang)?;
-                    }
-                    writeln!(w, ")")
-                }
-                VariantFormat::Struct(nameds) => {
-                    write!(w, "case {name}(")?;
-                    for (i, format) in nameds.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        (format, Usage::Parameter).write(w, lang)?;
-                    }
-                    writeln!(w, ")")
-                }
-            },
-            Usage::Parameter | Usage::Assignment => Ok(()),
-        }
-    }
+/// The `- Parameters:` list of a struct variant, or an empty value for another
+/// variant or if no field has a doc.
+fn parameter_docs(variant: &Named<VariantFormat>) -> Result<Code> {
+    let VariantFormat::Struct(fields) = &variant.value else {
+        return Ok(Code::default());
+    };
+    let names: Vec<String> = fields
+        .iter()
+        .map(|field| field.name.to_lower_camel_case())
+        .collect();
+    let params: Vec<(&str, &[String])> = names
+        .iter()
+        .zip(fields)
+        .map(|(name, field)| (name.as_str(), field.doc.comments()))
+        .collect();
+    let separate = !doc_comment::is_blank(variant.doc.comments());
+
+    Code::from_writer(|w| super::doc::write_parameters(w, &params, separate))
 }
 
 // ---------------------------------------------------------------------------
@@ -706,17 +684,12 @@ impl Emitter<Swift> for Doc {
 /// Emit a `public struct` with optional `Hashable` / `Equatable` conformance,
 /// a memberwise initializer, and (via plugins) `serialize` / `deserialize`
 /// methods.
-fn struct_<W: IndentWrite>(
-    w: &mut W,
+fn struct_(
     container: &Container<'_>,
-    fields: &[&Named<Format>],
+    fields: &[Named<Format>],
     doc: &Doc,
     lang: &Swift,
-) -> Result<()> {
-    let name = &container.name.name;
-
-    doc.write(w, lang)?;
-
+) -> Result<Code> {
     let has_plugins = !lang.plugins().is_empty();
     let all_hashable = conformance::fields_are_hashable(fields.iter().map(|f| &f.value), &|name| {
         lang.is_hashable_type(name)
@@ -737,83 +710,59 @@ fn struct_<W: IndentWrite>(
     let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
-    if has_plugins && !implements.is_empty() {
-        write!(w, "public struct {name}: {} ", implements.join(", "))?;
-    } else {
-        write!(w, "public struct {name} ")?;
-    }
+    let doc = code::doc(doc.comments());
+    let name = Code::raw(&container.name.name);
+    let conformances = conformance_list(implements, lang);
+    let properties = fields
+        .iter()
+        .map(|field| property(field, has_plugins && ctx.is_indirect(&field.name), lang))
+        .collect::<Result<Vec<_>>>()?;
+    // A blank line comes after the properties, if there are any.
+    let properties = code! { $properties }.with_suffix("\n");
+    let parameters = parameters(fields, lang)?;
+    let assignments: Vec<Code> = fields
+        .iter()
+        .map(|field| {
+            let name = code::field_name(&field.name);
+            code! { self.$name = $name }
+        })
+        .collect();
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
+    // A manual `==`, for when Swift can't synthesize one (because one or more
+    // fields are native tuples) but each field can still be compared with
+    // Swift's built-in tuple `==` operator.
+    let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
+        .then(|| struct_eq(&name, fields).with_prefix("\n"));
 
-    indent::block(w, |w| {
-        for field in fields {
-            let usage = if has_plugins && ctx.is_indirect(&field.name) {
-                Usage::IndirectField
-            } else {
-                Usage::Field
-            };
-            (*field, usage).write(w, lang)?;
-        }
-
-        if !fields.is_empty() {
-            writeln!(w)?;
-        }
-
-        write!(w, "public init(")?;
-        for (i, field) in fields.iter().enumerate() {
-            if i > 0 {
-                write!(w, ", ")?;
+    Ok(code! {
+        $doc
+        public struct $name$conformances {
+            $properties
+            public init($(parameters ", ")) {
+                $assignments
             }
-            (*field, Usage::Parameter).write(w, lang)?;
+            $body
+            $equality
         }
-        write!(w, ") ")?;
-        indent::block(w, |w| {
-            for field in fields {
-                (*field, Usage::Assignment).write(w, lang)?;
-            }
-            Ok(())
-        })?;
-
-        // Plugin type bodies (serialize / deserialize methods).
-        for plugin in lang.plugins() {
-            plugin.type_body(w, &ctx)?;
-        }
-
-        // Emit manual Equatable implementation when auto-synthesis is blocked
-        // (because one or more fields are native tuples) but == can still be
-        // written field-by-field using Swift's built-in tuple == operator.
-        if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
-            write_struct_eq(w, name, fields)?;
-        }
-
-        Ok(())
     })
 }
 
-fn write_struct_eq<W: IndentWrite>(w: &mut W, name: &str, fields: &[&Named<Format>]) -> Result<()> {
-    writeln!(w)?;
-    write!(
-        w,
-        "public static func == (lhs: {name}, rhs: {name}) -> Bool "
-    )?;
-    indent::block(w, |w| {
-        if fields.is_empty() {
-            writeln!(w, "return true")?;
-        } else {
-            write!(w, "return ")?;
-            // Each `&&` line is one level in from `return`.
-            indent::indent(w, |w| {
-                for (i, field) in fields.iter().enumerate() {
-                    let fname = field_name(&field.name);
-                    if i > 0 {
-                        writeln!(w)?;
-                        write!(w, "&& ")?;
-                    }
-                    write!(w, "lhs.{fname} == rhs.{fname}")?;
-                }
-                writeln!(w)
-            })?;
+/// The `==` of a struct, which compares each field. Each `&&` line is one level
+/// in from `return`.
+fn struct_eq(name: &Code, fields: &[Named<Format>]) -> Code {
+    let mut comparisons = fields.iter().map(|field| {
+        let name = code::field_name(&field.name);
+        code! { lhs.$name == rhs.$name }
+    });
+    let first = comparisons.next().unwrap_or_else(|| code! { true });
+    let others: Vec<Code> = comparisons.map(|c| c.with_prefix("&& ")).collect();
+
+    code! {
+        public static func == (lhs: $name, rhs: $name) -> Bool {
+            return $first
+                $others
         }
-        Ok(())
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -823,17 +772,12 @@ fn write_struct_eq<W: IndentWrite>(w: &mut W, name: &str, fields: &[&Named<Forma
 /// Emit an `indirect public enum` with optional `Hashable` / `Equatable`
 /// conformance, case declarations, and (via plugins) `serialize` /
 /// `deserialize` methods.
-fn enum_<W: IndentWrite>(
-    w: &mut W,
+fn enum_(
     container: &Container<'_>,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &Swift,
-) -> Result<()> {
-    let name = &container.name.name;
-
-    doc.write(w, lang)?;
-
+) -> Result<Code> {
     let has_plugins = !lang.plugins().is_empty();
     let hashable = |name: &QualifiedTypeName| lang.is_hashable_type(name);
     let equatable = |name: &QualifiedTypeName| lang.is_equatable_type(name);
@@ -856,111 +800,79 @@ fn enum_<W: IndentWrite>(
     let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
-    if has_plugins && !implements.is_empty() {
-        write!(w, "indirect public enum {name}: {} ", implements.join(", "))?;
-    } else {
-        write!(w, "indirect public enum {name} ")?;
-    }
+    let doc = code::doc(doc.comments());
+    let name = Code::raw(&container.name.name);
+    let conformances = conformance_list(implements, lang);
+    let cases = variants
+        .values()
+        .map(|variant| enum_case(variant, lang))
+        .collect::<Result<Vec<_>>>()?;
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
+    // A manual `==`, for when Swift can't synthesize one.
+    let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
+        .then(|| enum_eq(&name, variants).with_prefix("\n"));
 
-    indent::block(w, |w| {
-        for variant in variants.values() {
-            (variant, Usage::Field).write(w, lang)?;
+    Ok(code! {
+        $doc
+        indirect public enum $name$conformances {
+            $cases
+            $body
+            $equality
         }
-
-        // Plugin type bodies (serialize / deserialize methods).
-        for plugin in lang.plugins() {
-            plugin.type_body(w, &ctx)?;
-        }
-
-        // Emit manual Equatable implementation when auto-synthesis is blocked.
-        if has_plugins && !all_hashable && !all_equatable_auto && all_can_eq {
-            write_enum_eq(w, name, &variants.values().collect::<Vec<_>>())?;
-        }
-
-        Ok(())
     })
 }
 
-fn write_enum_eq<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    variants: &[&Named<VariantFormat>],
-) -> Result<()> {
-    writeln!(w)?;
-    write!(
-        w,
-        "public static func == (lhs: {name}, rhs: {name}) -> Bool "
-    )?;
-    indent::block(w, |w| {
-        write!(w, "switch (lhs, rhs) ")?;
-        indent::switch(w, |w| {
-            for variant in variants {
-                let variant_name = case_name(&variant.name);
-                match case_format(&variant.value) {
-                    VariantFormat::Unit => {
-                        writeln!(w, "case (.{variant_name}, .{variant_name}): return true")?;
-                    }
-                    VariantFormat::NewType(_) => {
-                        writeln!(
-                            w,
-                            "case (.{variant_name}(let l), .{variant_name}(let r)): return l == r"
-                        )?;
-                    }
-                    VariantFormat::Tuple(formats) => {
-                        write!(w, "case (.{variant_name}(")?;
-                        for (i, _) in formats.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            write!(w, "let l{i}")?;
-                        }
-                        write!(w, "), .{variant_name}(")?;
-                        for (i, _) in formats.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            write!(w, "let r{i}")?;
-                        }
-                        write!(w, ")): return ")?;
-                        for (i, _) in formats.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, " && ")?;
-                            }
-                            write!(w, "l{i} == r{i}")?;
-                        }
-                        writeln!(w)?;
-                    }
-                    VariantFormat::Struct(nameds) => {
-                        write!(w, "case (.{variant_name}(")?;
-                        for (i, n) in nameds.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            let fname = field_name(&n.name);
-                            write!(w, "{fname}: let l{i}")?;
-                        }
-                        write!(w, "), .{variant_name}(")?;
-                        for (i, n) in nameds.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            let fname = field_name(&n.name);
-                            write!(w, "{fname}: let r{i}")?;
-                        }
-                        write!(w, ")): return ")?;
-                        for (i, _) in nameds.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, " && ")?;
-                            }
-                            write!(w, "l{i} == r{i}")?;
-                        }
-                        writeln!(w)?;
-                    }
+/// The `==` of an enum, which compares the associated values of equal cases.
+fn enum_eq(name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
+    let cases: Vec<Code> = variants
+        .values()
+        .map(|variant| {
+            let name = code::case_name(&variant.name);
+            match case_format(&variant.value) {
+                VariantFormat::Unit => code! {
+                    case (.$name, .$name): return true
+                },
+                VariantFormat::NewType(_) => code! {
+                    case (.$name(let l), .$name(let r)): return l == r
+                },
+                VariantFormat::Tuple(formats) => {
+                    members_eq(&name, &vec![Code::default(); formats.len()])
+                }
+                VariantFormat::Struct(fields) => {
+                    let labels: Vec<Code> = fields
+                        .iter()
+                        .map(|field| code::field_name(&field.name).with_suffix(": "))
+                        .collect();
+                    members_eq(&name, &labels)
                 }
             }
-            writeln!(w, "default: return false")
         })
-    })
+        .collect();
+
+    code! {
+        public static func == (lhs: $name, rhs: $name) -> Bool {
+            switch (lhs, rhs) {
+            $cases
+            default: return false
+            }
+        }
+    }
+}
+
+/// The arm of [`enum_eq`] for a case with one associated value for each of
+/// `labels`. A label is empty, or it ends with `: `.
+fn members_eq(name: &Code, labels: &[Code]) -> Code {
+    let (mut left, mut right, mut comparisons) = (vec![], vec![], vec![]);
+    for (i, label) in labels.iter().enumerate() {
+        let i = Code::raw(i.to_string());
+        left.push(code! { $(label)let l$i });
+        right.push(code! { $(label)let r$i });
+        comparisons.push(code! { l$i == r$i });
+    }
+
+    code! {
+        case (.$name($(left ", ")), .$name($(right ", "))): return $(comparisons " && ")
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -985,9 +897,21 @@ fn with_plugin_conformances<'a>(
     implements
 }
 
+/// The `: A, B` after the name of a type, or an empty value if there are no
+/// plugins or no conformances.
+fn conformance_list(implements: Vec<Cow<'_, str>>, lang: &Swift) -> Code {
+    if lang.plugins().is_empty() {
+        return Code::default();
+    }
+    let implements: Vec<Code> = implements.into_iter().map(Code::raw).collect();
+    code! { $(implements ", ") }.with_prefix(": ")
+}
+
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bincode;
+#[cfg(test)]
+mod tests_hooks;
 #[cfg(test)]
 mod tests_json;

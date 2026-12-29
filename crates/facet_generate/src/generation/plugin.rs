@@ -84,7 +84,7 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
-#[cfg(feature = "kotlin")]
+#[cfg(any(feature = "kotlin", feature = "swift"))]
 use super::code::{Code, code};
 #[cfg(any(
     feature = "swift",
@@ -1392,7 +1392,7 @@ where
 /// # Errors
 ///
 /// Returns the first error of a hook.
-#[cfg(feature = "kotlin")]
+#[cfg(any(feature = "kotlin", feature = "swift"))]
 pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> io::Result<Code>
 where
     F: Fn(&dyn EmitterPlugin<L>, &mut dyn IndentWrite) -> io::Result<()>,
