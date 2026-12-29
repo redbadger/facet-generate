@@ -84,7 +84,7 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
-#[cfg(any(feature = "kotlin", feature = "swift"))]
+#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
 use super::code::{Code, code};
 #[cfg(any(
     feature = "swift",
@@ -1392,7 +1392,7 @@ where
 /// # Errors
 ///
 /// Returns the first error of a hook.
-#[cfg(any(feature = "kotlin", feature = "swift"))]
+#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
 pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> io::Result<Code>
 where
     F: Fn(&dyn EmitterPlugin<L>, &mut dyn IndentWrite) -> io::Result<()>,
@@ -1409,7 +1409,7 @@ where
 
 /// The [`type_annotations`](EmitterPlugin::type_annotations) of every plugin
 /// for the type `ctx` describes. A hole puts each one on its own line.
-#[cfg(feature = "kotlin")]
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
 pub(crate) fn type_annotations<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     ctx: &EmitContext,

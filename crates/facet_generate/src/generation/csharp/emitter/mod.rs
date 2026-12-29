@@ -71,10 +71,13 @@
 //! var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
 //! ```
 
-use super::naming::{
-    self, builtin, format_qualified_type_name, global_name, namespace_name, variant_properties,
+use super::{
+    code,
+    naming::{
+        self, builtin, format_qualified_type_name, global_name, namespace_name, variant_properties,
+    },
 };
-use std::{borrow::Cow, io::Result, sync::Arc};
+use std::{borrow::Cow, collections::BTreeMap, io::Result, slice, sync::Arc};
 
 use crate::Registry;
 
@@ -83,11 +86,12 @@ use heck::ToUpperCamelCase;
 use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter,
+        code::{Code, code},
         collision::TypeName,
-        indent::{self, IndentWrite},
+        indent::IndentWrite,
         invalid,
         module::Module,
-        plugin::{EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
+        plugin::{self, EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat},
@@ -208,84 +212,66 @@ impl Emitter<CSharp> for Container<'_> {
 
         let shape = Shape::of_container(format);
         let doc = container_doc(format);
-        match shape {
+        let ctx = EmitContext::top_level(self, &lang.config);
+        let declaration = match shape {
+            Shape::Enum(variants) if shape.all_unit() => enum_(name, variants, doc, lang, &ctx),
             Shape::Enum(variants) => {
-                if shape.all_unit() {
-                    write_enum(w, self, name, variants, doc, lang)
-                } else {
-                    let variant_list: Vec<_> = variants.values().cloned().collect();
-                    write_variant_record_hierarchy(w, self, name, &variant_list, doc, lang)
-                }
+                let variants: Vec<_> = variants.values().collect();
+                variant_record_hierarchy(name, &variants, doc, lang, &ctx)?
             }
-            Shape::Unit | Shape::Struct([]) => write_sealed_record(w, self, name, doc, lang),
+            Shape::Unit | Shape::Struct([]) => sealed_record(name, doc, lang, &ctx)?,
             Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
-                write_class(w, self, name, &shape.members(), doc, lang)
+                class(name, &shape.members(), doc, lang, &ctx)?
             }
+        };
+        declaration.write(w)?;
+
+        // Plugin after-type hook — fires once per top-level type, after its
+        // closing brace.
+        for plugin in lang.plugins() {
+            plugin.after_type(w, &ctx)?;
         }
+
+        Ok(())
     }
 }
 
 /// Writes a field as an `[ObservableProperty]` partial property, after its doc
 /// comment, without plugin annotations.
 ///
-/// The generator does not call this impl. `write_class` writes each field with
-/// `write_field`, which also writes the field annotations of each plugin and
-/// gives the property its name in the class.
+/// The generator does not call this impl. `class` also gives `property` the
+/// field annotations of each plugin and the name of the property in the class.
 impl Emitter<CSharp> for Named<Format> {
     /// Write a field as a property, without plugin annotations.
     ///
     /// This impl does not know the class of the field, so the property name
     /// is the field name in `UpperCamelCase`, with no trailing underscore.
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
-        self.doc.write(w, lang)?;
-        write_property(w, &self.value, &self.name.to_upper_camel_case(), lang)
+        property(self, &self.name.to_upper_camel_case(), vec![], lang).write(w)
     }
 }
 
-/// Write a single field as a property, including plugin-provided annotations
-/// (e.g. `[JsonPropertyName]`).
-fn write_field<W: IndentWrite>(
-    w: &mut W,
-    field: &Named<Format>,
-    ctx: &EmitContext<'_>,
-    lang: &CSharp,
-) -> Result<()> {
-    field.doc.write(w, lang)?;
-    for annotation in collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx)) {
-        writeln!(w, "{annotation}")?;
-    }
-    write_property(
-        w,
-        &field.value,
-        &naming::property_name(ctx.name(), &field.name),
-        lang,
-    )
-}
-
-/// Writes `[ObservableProperty]` and the partial property `property` of the
-/// type `format`. The MVVM toolkit writes the implementation of the property.
+/// `[ObservableProperty]` and the partial property `name` of `field`, after
+/// its doc and `annotations`, which each go on their own line. The MVVM toolkit
+/// writes the implementation of the property.
 ///
-/// The property is `required`, unless `format` is an `Option`. Thus code that
+/// The property is `required`, unless its type is an `Option`. Thus code that
 /// makes an instance must set each property that is not optional in an object
 /// initializer, and the compiler knows that the property is not `null`
 /// (redbadger/facet-generate#386).
-fn write_property<W: IndentWrite>(
-    w: &mut W,
-    format: &Format,
-    property: &str,
-    lang: &CSharp,
-) -> Result<()> {
-    let required = if matches!(format, Format::Option(_)) {
-        ""
-    } else {
-        "required "
-    };
-    writeln!(w, "[ObservableProperty]")?;
-    writeln!(
-        w,
-        "public {required}partial {} {property} {{ get; set; }}",
-        csharp_type(format, &lang.config)
-    )
+fn property(field: &Named<Format>, name: &str, annotations: Vec<String>, lang: &CSharp) -> Code {
+    let doc = code::doc(field.doc.comments());
+    let annotations: Vec<Code> = annotations.into_iter().map(Code::raw).collect();
+    let required = (!matches!(field.value, Format::Option(_))).then(|| Code::raw("required "));
+    let ty = Code::raw(csharp_type(&field.value, &lang.config));
+    let name = Code::raw(name);
+
+    code! {
+        $doc
+        $annotations
+        [ObservableProperty]
+        public $(required)partial $ty $name { get; set; }
+    }
 }
 
 impl Emitter<CSharp> for Doc {
@@ -294,203 +280,109 @@ impl Emitter<CSharp> for Doc {
     }
 }
 
-fn write_sealed_record<W: IndentWrite>(
-    w: &mut W,
-    container: &Container<'_>,
-    name: &str,
-    doc: &Doc,
-    lang: &CSharp,
-) -> Result<()> {
-    doc.write(w, lang)?;
-
-    let record_name = name.to_upper_camel_case();
-    let ctx = EmitContext::top_level(container, &lang.config);
-    write_type_annotations(w, &ctx, lang)?;
-
-    let conformances = collect_from_plugins(lang.plugins(), |p| p.type_conformances(&ctx));
-    let conforms = if conformances.is_empty() {
-        String::new()
-    } else {
-        format!(" : {}", conformances.join(", "))
+/// Emits a C# `sealed record`, for a type with no members.
+fn sealed_record(name: &str, doc: &Doc, lang: &CSharp, ctx: &EmitContext) -> Result<Code> {
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    let name = code::type_name(name);
+    let conformances = conformance_list(lang, ctx).with_prefix(" : ");
+    let declaration = code! {
+        $doc
+        $annotations
+        public sealed record $name$conformances
     };
 
-    if !any_plugin(lang.plugins(), |p| p.has_type_body(&ctx)) {
-        writeln!(w, "public sealed record {record_name}{conforms};")?;
-        return write_after_type(w, &ctx, lang);
+    if !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+        return Ok(code! { $declaration; });
     }
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
-    write!(w, "public sealed record {record_name}{conforms} ")?;
-    indent::block(w, |w| {
-        for plugin in lang.plugins() {
-            plugin.type_body(w, &ctx)?;
+    Ok(code! {
+        $declaration {
+            $body
         }
-        Ok(())
-    })?;
-
-    write_after_type(w, &ctx, lang)
+    })
 }
 
-/// Write the plugin type annotations (e.g. `[JsonConverter(…)]`) for a
-/// top-level type, each on its own line.
-fn write_type_annotations<W: IndentWrite>(
-    w: &mut W,
-    ctx: &EmitContext<'_>,
-    lang: &CSharp,
-) -> Result<()> {
-    for annotation in collect_from_plugins(lang.plugins(), |p| p.type_annotations(ctx)) {
-        writeln!(w, "{annotation}")?;
-    }
-    Ok(())
-}
-
-/// Run the plugin `after_type` hook for a top-level type, at the indentation
-/// level of the type declaration itself.
-fn write_after_type<W: IndentWrite>(w: &mut W, ctx: &EmitContext<'_>, lang: &CSharp) -> Result<()> {
-    for plugin in lang.plugins() {
-        plugin.after_type(w, ctx)?;
-    }
-    Ok(())
-}
-
-fn write_class<W: IndentWrite>(
-    w: &mut W,
-    container: &Container<'_>,
+/// Emits a C# `partial class` with a property for each of `fields`.
+fn class(
     name: &str,
     fields: &[Named<Format>],
     doc: &Doc,
     lang: &CSharp,
-) -> Result<()> {
-    doc.write(w, lang)?;
-
-    let class_name = name.to_upper_camel_case();
-    let ctx = EmitContext::top_level(container, &lang.config);
-    write_type_annotations(w, &ctx, lang)?;
-
-    let conformances = collect_from_plugins(lang.plugins(), |p| p.type_conformances(&ctx));
-    let conforms = if conformances.is_empty() {
-        String::new()
-    } else {
-        format!(", {}", conformances.join(", "))
+    ctx: &EmitContext,
+) -> Result<Code> {
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    let class_name = code::type_name(name);
+    let conformances = conformance_list(lang, ctx).with_prefix(", ");
+    let declaration = code! {
+        $doc
+        $annotations
+        public partial class $class_name : ObservableObject$conformances
     };
 
-    write!(
-        w,
-        "public partial class {class_name} : ObservableObject{conforms} "
-    )?;
-
-    let has_plugin_body = any_plugin(lang.plugins(), |p| p.has_type_body(&ctx));
-
-    if fields.is_empty() && !has_plugin_body {
-        writeln!(w, "{{}}")?;
-        return write_after_type(w, &ctx, lang);
+    if fields.is_empty() && !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+        return Ok(code! { $declaration {} });
     }
+    let properties: Vec<Code> = fields
+        .iter()
+        .map(|field| {
+            let name = naming::property_name(ctx.name(), &field.name);
+            let annotations =
+                collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx));
+            property(field, &name, annotations, lang)
+        })
+        .collect();
+    let bodies = lang
+        .plugins()
+        .iter()
+        .filter(|plugin| plugin.has_type_body(ctx))
+        .map(|plugin| type_body(plugin, ctx, !fields.is_empty()))
+        .collect::<Result<Vec<_>>>()?;
 
-    indent::block(w, |w| {
-        for field in fields {
-            write_field(w, field, &ctx, lang)?;
+    Ok(code! {
+        $declaration {
+            $properties
+            $bodies
         }
-
-        for plugin in lang.plugins() {
-            if plugin.has_type_body(&ctx) {
-                if !fields.is_empty() {
-                    writeln!(w)?;
-                }
-                plugin.type_body(w, &ctx)?;
-            }
-        }
-        Ok(())
-    })?;
-
-    write_after_type(w, &ctx, lang)
+    })
 }
 
-fn write_enum<W: IndentWrite>(
-    w: &mut W,
-    container: &Container<'_>,
+/// Emits a C# `enum`, for an enum with only unit variants.
+fn enum_(
     name: &str,
-    variants: &std::collections::BTreeMap<u32, Named<VariantFormat>>,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &CSharp,
-) -> Result<()> {
-    let enum_name = name.to_upper_camel_case();
-    let ctx = EmitContext::top_level(container, &lang.config);
-
-    doc.write(w, lang)?;
-    write_type_annotations(w, &ctx, lang)?;
-
-    write!(w, "public enum {enum_name} ")?;
-    indent::block(w, |w| {
-        let len = variants.len();
-        for (index, variant) in variants.values().enumerate() {
-            variant.doc.write(w, lang)?;
-            write!(
-                w,
-                "{}",
-                naming::RULES.variant_identifier(name, &variant.name, true)
-            )?;
-            if index + 1 < len {
-                writeln!(w, ",")?;
-            } else {
-                writeln!(w)?;
+    ctx: &EmitContext,
+) -> Code {
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    let enum_name = code::type_name(name);
+    let members: Vec<Code> = variants
+        .values()
+        .map(|variant| {
+            let doc = code::doc(variant.doc.comments());
+            let name = Code::raw(naming::RULES.variant_identifier(name, &variant.name, true));
+            code! {
+                $doc
+                $name
             }
-        }
-        Ok(())
-    })?;
+        })
+        .collect();
 
-    // After-type content from plugins (e.g. {EnumName}Bincode static class).
-    write_after_type(w, &ctx, lang)
+    code! {
+        $doc
+        $annotations
+        public enum $enum_name {
+            $(members ",\n")
+        }
+    }
 }
 
-fn write_variant_record_hierarchy<W: IndentWrite>(
-    w: &mut W,
-    container: &Container<'_>,
-    name: &str,
-    variants: &[Named<VariantFormat>],
-    doc: &Doc,
-    lang: &CSharp,
-) -> Result<()> {
-    let base_name = name.to_upper_camel_case();
-    let ctx = EmitContext::top_level(container, &lang.config);
-
-    doc.write(w, lang)?;
-    write_type_annotations(w, &ctx, lang)?;
-
-    // Type conformances from plugins (e.g. IBincodeSerializable, IBincodeDeserializable<T>).
-    let conformances = collect_from_plugins(lang.plugins(), |p| p.type_conformances(&ctx));
-    let conforms = if conformances.is_empty() {
-        String::new()
-    } else {
-        format!(" : {}", conformances.join(", "))
-    };
-
-    // `partial` is required when bincode is active — variant partial records must
-    // re-open the primary record declaration to add the Serialize override.
-    let partial = if conformances.is_empty() {
-        ""
-    } else {
-        " partial"
-    };
-
-    write!(w, "public abstract record {base_name}{conforms} ")?;
-    indent::block(w, |w| {
-        write_variant_records(w, name, variants, partial, lang)?;
-
-        // Plugin type bodies (JSON helpers or Bincode abstract method +
-        // partial record overrides), after a blank line.
-        for plugin in lang.plugins() {
-            if plugin.has_type_body(&ctx) && !variants.is_empty() {
-                writeln!(w)?;
-            }
-            plugin.type_body(w, &ctx)?;
-        }
-        Ok(())
-    })?;
-
-    write_after_type(w, &ctx, lang)
-}
-
-/// Write the `sealed record` declaration for each variant of an
-/// `abstract record` hierarchy.
+/// Emits a C# `abstract record` that holds a `sealed record` for each variant,
+/// for an enum with a variant that has data.
 ///
 /// Every variant record is a nested type of the base record, so inside the
 /// hierarchy a variant's name hides a type of the same name
@@ -501,99 +393,146 @@ fn write_variant_record_hierarchy<W: IndentWrite>(
 /// renamed, by [`variant_record_name`](naming::variant_record_name), and a
 /// property named like its own record is renamed, by [`variant_properties`].
 /// None of these changes a record that doesn't clash.
-fn write_variant_records<W: IndentWrite>(
-    w: &mut W,
+fn variant_record_hierarchy(
     name: &str,
-    variants: &[Named<VariantFormat>],
-    partial: &str,
+    variants: &[&Named<VariantFormat>],
+    doc: &Doc,
     lang: &CSharp,
-) -> Result<()> {
-    let base_name = name.to_upper_camel_case();
+    ctx: &EmitContext,
+) -> Result<Code> {
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    let base = code::type_name(name);
+    // For example `IBincodeSerializable`, `IBincodeDeserializable<T>`.
+    let conformances = conformance_list(lang, ctx).with_prefix(" : ");
+    // A plugin that adds an interface opens each variant record again, to add
+    // its overrides, so the record must be `partial`.
+    let partial = !conformances.as_str().is_empty();
     let nested: Vec<String> = variants
         .iter()
         .map(|variant| naming::RULES.variant_identifier(name, &variant.name, false))
         .collect();
-    let render = |format: &Format| csharp_type_in(format, &lang.config, &nested);
+    let records = variants
+        .iter()
+        .zip(&nested)
+        .map(|(variant, record)| variant_record(variant, record, name, &nested, partial, lang))
+        .collect::<Result<Vec<_>>>()?;
+    let bodies = lang
+        .plugins()
+        .iter()
+        .map(|plugin| {
+            let separate = plugin.has_type_body(ctx) && !variants.is_empty();
+            type_body(plugin, ctx, separate)
+        })
+        .collect::<Result<Vec<_>>>()?;
 
-    for (index, (variant, variant_name)) in variants.iter().zip(&nested).enumerate() {
-        if index > 0 {
-            writeln!(w)?;
+    Ok(code! {
+        $doc
+        $annotations
+        public abstract record $base$conformances {
+            $(records "\n\n")
+            $bodies
         }
-        let formats = variant_properties(name, variant);
-        let properties: Vec<(String, String)> = formats
-            .iter()
-            .map(|(name, format)| (render(format), name.clone()))
-            .collect();
-        // Only the fields of a struct variant have docs. A positional
-        // parameter takes its doc from a `<param>` element on the record.
-        let params: Vec<(&str, &[String])> = match &variant.value {
-            VariantFormat::Struct(fields) => properties
-                .iter()
-                .zip(fields)
-                .map(|((_, name), field)| (name.as_str(), field.doc.comments()))
-                .collect(),
-            _ => vec![],
-        };
-        super::doc::write_doc_with_params(w, variant.doc.comments(), &params)?;
-        let parameters = properties
-            .iter()
-            .map(|(ty, name)| format!("{ty} {name}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        write!(
-            w,
-            "public sealed{partial} record {variant_name}({parameters}) : {base_name}"
-        )?;
-
-        let hiding: Vec<_> = properties
-            .iter()
-            .filter(|(_, name)| nested.contains(name))
-            .collect();
-        let deep = formats
-            .iter()
-            .any(|(_, format)| needs_deep_equality(format));
-        if hiding.is_empty() && !deep {
-            writeln!(w, ";")?;
-        } else {
-            write!(w, " ")?;
-            indent::block(w, |w| {
-                for (ty, name) in &hiding {
-                    // An explicit property does not take the doc of its `<param>`.
-                    if let Some((_, comments)) = params.iter().find(|(param, _)| param == name) {
-                        super::doc::write_doc(w, comments)?;
-                    }
-                    writeln!(w, "public new {ty} {name} {{ get; init; }} = {name};")?;
-                }
-                if deep {
-                    if !hiding.is_empty() {
-                        writeln!(w)?;
-                    }
-                    // A property hides a name in an expression, and a nested
-                    // record hides it in an expression and in a type.
-                    let hidden: Vec<String> = nested
-                        .iter()
-                        .chain(properties.iter().map(|(_, name)| name))
-                        .cloned()
-                        .collect();
-                    let members: Vec<_> = properties
-                        .iter()
-                        .zip(&formats)
-                        .map(|((ty, name), (_, format))| (ty.as_str(), name.as_str(), *format))
-                        .collect();
-                    write_deep_equality(w, variant_name, &members, &hidden, &lang.config)?;
-                }
-                Ok(())
-            })?;
-        }
-    }
-
-    Ok(())
+    })
 }
 
-/// Write `Equals` and `GetHashCode` for the variant record `record`, whose
-/// positional properties are `members` (C# type, name and format), when one
-/// of them needs a comparer from `StructuralEquality` (see
-/// [`needs_deep_equality`]).
+/// A positional property of a variant record.
+struct Property<'a> {
+    ty: Code,
+    name: Code,
+    format: &'a Format,
+}
+
+/// The `sealed record` of a variant of the enum `enum_name`. Its name is
+/// `record`, which is one of `nested`, the names of all the variant records.
+fn variant_record(
+    variant: &Named<VariantFormat>,
+    record: &str,
+    enum_name: &str,
+    nested: &[String],
+    partial: bool,
+    lang: &CSharp,
+) -> Result<Code> {
+    let properties: Vec<Property> = variant_properties(enum_name, variant)
+        .into_iter()
+        .map(|(name, format)| Property {
+            ty: Code::raw(csharp_type_in(format, &lang.config, nested)),
+            name: Code::raw(name),
+            format,
+        })
+        .collect();
+    // Only the fields of a struct variant have docs. A positional
+    // parameter takes its doc from a `<param>` element on the record.
+    let param_docs: Vec<(&str, &[String])> = match &variant.value {
+        VariantFormat::Struct(fields) => properties
+            .iter()
+            .zip(fields)
+            .map(|(property, field)| (property.name.as_str(), field.doc.comments()))
+            .collect(),
+        _ => vec![],
+    };
+
+    let doc = Code::from_writer(|w| {
+        super::doc::write_doc_with_params(w, variant.doc.comments(), &param_docs)
+    })?;
+    let partial = partial.then(|| Code::raw("partial "));
+    let name = Code::raw(record);
+    let parameters: Vec<Code> = properties
+        .iter()
+        .map(|Property { ty, name, .. }| code! { $ty $name })
+        .collect();
+    let base = code::type_name(enum_name);
+    let declaration = code! {
+        $doc
+        public sealed $(partial)record $name($(parameters ", ")) : $base
+    };
+
+    let hiding: Vec<Code> = properties
+        .iter()
+        .filter(|property| nested.iter().any(|name| name == property.name.as_str()))
+        .map(|Property { ty, name, .. }| {
+            // An explicit property does not take the doc of its `<param>`.
+            let doc = param_docs
+                .iter()
+                .find(|(param, _)| *param == name.as_str())
+                .map(|(_, comments)| code::doc(comments));
+            code! {
+                $doc
+                public new $ty $name { get; init; } = $name;
+            }
+        })
+        .collect();
+    let deep = properties.iter().any(|p| needs_deep_equality(p.format));
+    if hiding.is_empty() && !deep {
+        return Ok(code! { $declaration; });
+    }
+    let equality = deep.then(|| {
+        // A property hides a name in an expression, and a nested
+        // record hides it in an expression and in a type.
+        let hidden: Vec<String> = nested
+            .iter()
+            .cloned()
+            .chain(properties.iter().map(|p| p.name.as_str().to_string()))
+            .collect();
+        let equality = deep_equality(&name, &properties, &hidden, &lang.config);
+        if hiding.is_empty() {
+            equality
+        } else {
+            equality.with_prefix("\n")
+        }
+    });
+
+    Ok(code! {
+        $declaration {
+            $hiding
+            $equality
+        }
+    })
+}
+
+/// `Equals` and `GetHashCode` for the variant record `record`, whose
+/// positional properties are `properties`, when one of them needs a comparer
+/// from `StructuralEquality` (see [`needs_deep_equality`]).
 ///
 /// The `Equals(R?)` that C# generates for a record compares each property with
 /// `EqualityComparer<T>.Default`, so it compares a `byte[]`, a collection or
@@ -608,65 +547,72 @@ fn write_variant_records<W: IndentWrite>(
 /// `Equals(Base?)`, `Equals(object?)` and `==` that C# generates call it.
 /// `base.Equals` compares the `EqualityContract` and any member of the base
 /// record.
-fn write_deep_equality<W: IndentWrite>(
-    w: &mut W,
-    record: &str,
-    members: &[(&str, &str, &Format)],
+fn deep_equality(
+    record: &Code,
+    properties: &[Property],
     hidden: &[String],
     config: &CodeGeneratorConfig,
-) -> Result<()> {
-    const EQUALITY_COMPARER: &str = "global::System.Collections.Generic.EqualityComparer";
-    const COMPARER: &str = "global::System.Collections.Generic.IEqualityComparer";
-
-    // The comparer of each member that needs one, by the index of the member.
-    let comparers: Vec<Option<String>> = members
-        .iter()
-        .enumerate()
-        .map(|(index, (_, _, format))| {
-            needs_deep_equality(format).then(|| unused_name(&format!("_comparer{index}"), hidden))
-        })
-        .collect();
-
-    for ((ty, _, format), comparer) in members.iter().zip(&comparers) {
-        if let Some(comparer) = comparer {
-            writeln!(
-                w,
-                "private static readonly {COMPARER}<{ty}> {comparer} = {};",
-                render_comparer(format, config, hidden)
-            )?;
+) -> Code {
+    let (mut comparers, mut comparisons, mut hashes) = (vec![], vec![], vec![]);
+    for (index, Property { ty, name, format }) in properties.iter().enumerate() {
+        if needs_deep_equality(format) {
+            let comparer = Code::raw(unused_name(&format!("_comparer{index}"), hidden));
+            let value = Code::raw(render_comparer(format, config, hidden));
+            comparers.push(code! {
+                private static readonly global::System.Collections.Generic.IEqualityComparer<$ty> $comparer = $value;
+            });
+            comparisons.push(code! {
+                && $comparer.Equals($name, other.$name)
+            });
+            hashes.push(code! { hash.Add($name, $comparer); });
+        } else {
+            comparisons.push(code! {
+                && global::System.Collections.Generic.EqualityComparer<$ty>.Default.Equals($name, other.$name)
+            });
+            hashes.push(code! { hash.Add($name); });
         }
     }
-    writeln!(w)?;
 
-    writeln!(w, "public bool Equals({record}? other) =>")?;
-    indent::indent(w, |w| {
-        writeln!(w, "other is not null")?;
-        write!(w, "&& base.Equals(other)")?;
-        for ((ty, name, _), comparer) in members.iter().zip(&comparers) {
-            writeln!(w)?;
-            match comparer {
-                Some(comparer) => write!(w, "&& {comparer}.Equals({name}, other.{name})")?,
-                None => write!(
-                    w,
-                    "&& {EQUALITY_COMPARER}<{ty}>.Default.Equals({name}, other.{name})"
-                )?,
-            }
+    code! {
+        $comparers
+
+        public bool Equals($record? other) =>
+            other is not null
+            && base.Equals(other)
+            $comparisons;
+
+        public override int GetHashCode() {
+            var hash = new global::System.HashCode();
+            hash.Add(base.GetHashCode());
+            $hashes
+            return hash.ToHashCode();
         }
-        writeln!(w, ";")
+    }
+}
+
+/// The interfaces that the plugins add to a type, with `, ` between them.
+fn conformance_list(lang: &CSharp, ctx: &EmitContext) -> Code {
+    let conformances: Vec<Code> =
+        collect_from_plugins(lang.plugins(), |p| p.type_conformances(ctx))
+            .into_iter()
+            .map(Code::raw)
+            .collect();
+    code! { $(conformances ", ") }
+}
+
+/// The `type_body` of one plugin, after a blank line if `separate` is true.
+fn type_body(
+    plugin: &Arc<dyn EmitterPlugin<CSharp>>,
+    ctx: &EmitContext,
+    separate: bool,
+) -> Result<Code> {
+    let body = plugin::hook_output(slice::from_ref(plugin), |plugin, w| {
+        plugin.type_body(w, ctx)
     })?;
-    writeln!(w)?;
-
-    write!(w, "public override int GetHashCode() ")?;
-    indent::block(w, |w| {
-        writeln!(w, "var hash = new global::System.HashCode();")?;
-        writeln!(w, "hash.Add(base.GetHashCode());")?;
-        for ((_, name, _), comparer) in members.iter().zip(&comparers) {
-            match comparer {
-                Some(comparer) => writeln!(w, "hash.Add({name}, {comparer});")?,
-                None => writeln!(w, "hash.Add({name});")?,
-            }
-        }
-        writeln!(w, "return hash.ToHashCode();")
+    Ok(if separate {
+        body.with_prefix("\n")
+    } else {
+        body
     })
 }
 
@@ -1171,5 +1117,7 @@ fn csharp_type_in(format: &Format, config: &CodeGeneratorConfig, nested: &[Strin
 mod tests;
 #[cfg(test)]
 mod tests_bincode;
+#[cfg(test)]
+mod tests_hooks;
 #[cfg(test)]
 mod tests_json;
