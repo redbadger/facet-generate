@@ -24,6 +24,9 @@
 //!    namespace into per-module files, and generates a `Package.swift` manifest
 //!    with SPM targets.
 
+// Hidden for the same reason as `generation::code`: the API is not stable yet.
+#[doc(hidden)]
+pub mod code;
 mod conformance;
 mod doc;
 pub(crate) mod emitter;

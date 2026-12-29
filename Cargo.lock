@@ -296,6 +296,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "facet-generate-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "facet-macro-parse"
 version = "0.46.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -351,6 +360,7 @@ dependencies = [
  "expect-test",
  "facet",
  "facet-generate-attrs",
+ "facet-generate-macros",
  "heck",
  "ignore",
  "include_dir",

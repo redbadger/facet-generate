@@ -157,6 +157,9 @@
 //! with other tools, the Rust types it supports in each language, a page per target language,
 //! the serialization formats, and writing your own plugin.
 
+// `code!` expands to `::facet_generate` paths, and this crate uses it too.
+extern crate self as facet_generate;
+
 // Re-export attribute macros from facet-generate-attrs.
 // This allows users to write e.g. `#[facet(facet_generate::bytes)]`
 // or `use facet_generate as fg; #[facet(fg::bytes)]`
