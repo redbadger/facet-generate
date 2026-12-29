@@ -1,14 +1,18 @@
 //! Reads a block of bare code: `code! { fun $name() }`.
 //!
 //! The text comes from the source and not from the tokens, because tokens do
-//! not have comments or whitespace. The tokens only show where the holes are.
+//! not have comments or whitespace. The tokens only show where the `$name` holes
+//! are. A comment has `«name»` holes, which are found in the text.
 
 use std::ops::Range;
 
-use proc_macro2::{Delimiter, LineColumn, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, LineColumn, Span, TokenStream, TokenTree};
 use syn::{Error, LitStr, Result};
 
-use crate::parse::{self, Hole, Line};
+use crate::{
+    parse::{self, Hole, Line},
+    path_tokens,
+};
 
 /// The source text of a `code!` invocation, from its path to its closing
 /// bracket.
@@ -96,28 +100,52 @@ pub fn parse(
         source,
         dollars: Vec::new(),
         literals: Vec::new(),
+        docs: Vec::new(),
     };
     if finder.visit(tokens.clone()).is_none() {
         return Ok(None);
     }
     let Finder {
-        dollars, literals, ..
+        dollars,
+        literals,
+        docs,
+        ..
     } = finder;
 
-    let mut holes = Vec::new();
-    let mut paths = Vec::new();
+    // Rust can't read a `«` or a `»` in code. So if one is not in a literal, it
+    // is in a comment. The separator of a `$` hole is also a literal.
+    let mut skipped = literals.clone();
+    skipped.extend(dollars.iter().filter_map(Dollar::range));
+    let mut holes: Vec<_> = parse::find_holes(source, &skipped)
+        .map_err(|message| Error::new(Span::call_site(), message))?
+        .into_iter()
+        .map(|hole| {
+            // Only a doc comment has a token, and so a span.
+            let span = docs
+                .iter()
+                .find(|(doc, _)| doc.contains(&hole.range.start))
+                .map_or_else(Span::call_site, |(_, span)| *span);
+            let path = path_tokens(&hole.path, span);
+            (hole, path)
+        })
+        .collect();
+    let in_comments: Vec<_> = holes.iter().map(|(hole, _)| hole.range.clone()).collect();
+
     let mut end = 0;
     for (index, _) in source.match_indices('$') {
-        if index < end || literals.iter().any(|literal| literal.contains(&index)) {
+        if index < end
+            || literals
+                .iter()
+                .chain(&in_comments)
+                .any(|range| range.contains(&index))
+        {
             continue;
         }
         let Some(dollar) = dollars.iter().find(|dollar| dollar.index == index) else {
             // The lexer skips a comment, so there is no token for this `$`.
             let next = source[index + 1..].chars().next();
             if next.is_some_and(|c| c == '(' || c == '_' || c.is_alphabetic()) {
-                let message = "a `$name` in a comment is not a hole. Insert the comment with a \
-                               hole, or write the block as a string, which can have `«name»` in a \
-                               comment";
+                let message = "a `$name` in a comment is not a hole. Write it as `«name»`";
                 let message = parse::at_line(source, index, message);
                 return Err(Error::new(Span::call_site(), message));
             }
@@ -137,13 +165,17 @@ pub fn parse(
             .and_then(|text| text.strip_suffix(')'))
             .unwrap_or_else(|| &written[1..]);
         let (path, separator) = parse::parse_hole(text, written).map_err(error)?;
-        holes.push(Hole {
-            range: index..end,
-            path,
-            separator,
-        });
-        paths.push(hole.path.clone());
+        holes.push((
+            Hole {
+                range: index..end,
+                path,
+                separator,
+            },
+            hole.path.clone(),
+        ));
     }
+    holes.sort_by_key(|(hole, _)| hole.range.start);
+    let (holes, paths) = holes.into_iter().unzip();
 
     let lines =
         parse::layout(source, holes).map_err(|message| Error::new(Span::call_site(), message))?;
@@ -156,13 +188,20 @@ struct Dollar {
     hole: Option<DollarHole>,
 }
 
+impl Dollar {
+    /// The bytes of the hole, if there is one.
+    fn range(&self) -> Option<Range<usize>> {
+        self.hole.as_ref().map(|hole| self.index..hole.end)
+    }
+}
+
 struct DollarHole {
     end: usize,
     span: Span,
     path: TokenStream,
 }
 
-/// Finds the `$` tokens and the literals in `source`.
+/// Finds the `$` tokens, the literals and the doc comments in `source`.
 struct Finder<'a> {
     invocation: &'a Invocation,
     /// The offset of `source` in the text of `invocation`.
@@ -170,6 +209,7 @@ struct Finder<'a> {
     source: &'a str,
     dollars: Vec<Dollar>,
     literals: Vec<Range<usize>>,
+    docs: Vec<(Range<usize>, Span)>,
 }
 
 impl Finder<'_> {
@@ -186,9 +226,13 @@ impl Finder<'_> {
                 TokenTree::Literal(literal) => {
                     let start = self.index(literal.span().start())?;
                     let text = literal.to_string();
-                    // The literal of a doc comment is not in the source.
                     if self.source.get(start..)?.starts_with(&text) {
                         self.literals.push(start..start + text.len());
+                    } else {
+                        // The literal of a doc comment is not in the source, and
+                        // its span is that of the comment.
+                        let end = self.index(literal.span().end())?;
+                        self.docs.push((start..end, literal.span()));
                     }
                 }
                 TokenTree::Punct(punct) if punct.as_char() == '$' => {
@@ -234,14 +278,21 @@ fn hole_path(token: &TokenTree) -> Option<(Span, TokenStream)> {
     Some((token.span(), path))
 }
 
-/// The path of each hole in `tokens`, without its place in the text.
+/// The path of each hole in `tokens`, without its place in the text. The holes
+/// of a comment that is not a doc comment are not in the tokens.
 pub fn paths(tokens: TokenStream) -> Vec<TokenStream> {
     let mut paths = Vec::new();
     let mut after_dollar = false;
     for token in tokens {
         match (after_dollar.then(|| hole_path(&token)).flatten(), &token) {
             (Some((_, path)), _) => paths.push(path),
-            (None, TokenTree::Group(group)) => paths.extend(self::paths(group.stream())),
+            (None, TokenTree::Group(group)) => match doc_text(group) {
+                Some((text, span)) => {
+                    let holes = parse::find_holes(&text, &[]).unwrap_or_default();
+                    paths.extend(holes.iter().map(|hole| path_tokens(&hole.path, span)));
+                }
+                None => paths.extend(self::paths(group.stream())),
+            },
             _ => {}
         }
         after_dollar = matches!(&token, TokenTree::Punct(punct) if punct.as_char() == '$');
@@ -249,12 +300,31 @@ pub fn paths(tokens: TokenStream) -> Vec<TokenStream> {
     paths
 }
 
-/// The text of each token, without the spaces and comments between them.
+/// The text of a doc comment, if `group` is the `[doc = "text"]` that Rust makes
+/// from it.
+fn doc_text(group: &Group) -> Option<(String, Span)> {
+    let tokens: Vec<_> = group.stream().into_iter().collect();
+    let [TokenTree::Ident(name), TokenTree::Punct(_), literal] = &tokens[..] else {
+        return None;
+    };
+    if name != "doc" {
+        return None;
+    }
+    let text = syn::parse2::<LitStr>(literal.clone().into()).ok()?;
+    Some((text.value(), text.span()))
+}
+
+/// The text of each token, without the spaces and comments between them. For a
+/// doc comment, it is the value of the literal, because an outer macro such as
+/// `vec!` changes the literal to a raw string.
 fn leaves(tokens: TokenStream) -> Vec<String> {
     tokens
         .into_iter()
         .flat_map(|token| match token {
             TokenTree::Group(group) => {
+                if let Some((text, _)) = doc_text(&group) {
+                    return vec![text];
+                }
                 let mut leaves = vec![format!("open {:?}", group.delimiter())];
                 leaves.extend(self::leaves(group.stream()));
                 leaves.push("close".to_string());
@@ -344,11 +414,11 @@ mod tests {
 
     #[test]
     fn text_is_the_source() {
-        let file = "let é = code! {  \n\n    // é $ 5  // «x»\n    /** Doc é. */\n    \
+        let file = "let é = code! {  \n\n    // é $ 5  // x\n    /** Doc é. */\n    \
                     fun  é$name( )  =  \"é\" ,$name   \n\n     * x\n        /* a\n  b */\n    }";
         assert_eq!(
             text(file),
-            "\n  // é $ 5  // «x»\n  /** Doc é. */\n  fun  é<name>( )  =  \"é\" ,<name>   \
+            "\n  // é $ 5  // x\n  /** Doc é. */\n  fun  é<name>( )  =  \"é\" ,<name>   \
              \n\n   * x\n      /* a\nb */"
         );
     }
@@ -370,7 +440,52 @@ mod tests {
     }
 
     #[test]
-    fn a_hole_in_a_comment_is_an_error() {
+    fn a_comment_has_holes() {
+        for (body, expected) in [
+            ("// é «a»", "// é <a>"),
+            ("/* «a.b»«c» */ $d", "/* <a.b><c> */ <d>"),
+            ("$a /** «b» */ $c // «d»", "<a> /** <b> */ <c> // <d>"),
+            (
+                "/**\n     * «a»\n     */\n    f($b)",
+                "/**\n * <a>\n */\nf(<b>)",
+            ),
+            ("/// «a»\n    /// b", "/// <a>\n/// b"),
+            (r#"// «args ", $x"»"#, "// <args|, $x>"),
+        ] {
+            let file = format!("code! {{\n    {body}\n}}");
+            assert_eq!(text(&file), expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_string_literal_does_not_have_holes() {
+        for (body, expected) in [
+            (r#"f("«a»", '»')"#, r#"f("«a»", '»')"#),
+            (r##"r#"«"# /* «a» */"##, r##"r#"«"# /* <a> */"##),
+            (r#"$(args "«") // «a»"#, "<args|«> // <a>"),
+        ] {
+            assert_eq!(text(&format!("code! {{ {body}\n}}")), expected, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_hole_with_an_error_in_a_comment_is_an_error() {
+        for (body, expected) in [
+            ("\na\n// «b\n", "line 2 of the block: a `«` without a `»`"),
+            ("\n/* b» */\n", "line 1 of the block: a `»` without a `«`"),
+            ("\n/** «» */\n", "line 1 of the block: an empty hole"),
+            (
+                "\n/// «a()»\n",
+                "line 1 of the block: `«a()»` is not a variable or a field path such as \
+                 `field.name`",
+            ),
+        ] {
+            assert_eq!(error(&format!("code! {{{body}}}")), expected);
+        }
+    }
+
+    #[test]
+    fn a_dollar_and_a_name_in_a_comment_is_an_error() {
         for (body, line) in [
             ("\n// $name\n", 1),
             ("\na\n/* $(name) */\n", 2),
@@ -417,13 +532,30 @@ mod tests {
         }
     }
 
+    /// An outer macro, such as `vec!`, gives a doc comment as a raw string.
+    #[test]
+    fn a_doc_comment_can_be_a_raw_string() {
+        let invocation = Invocation {
+            text: "code! { /** a \"b\" */ }".to_string(),
+            start: LineColumn { line: 1, column: 0 },
+        };
+        let tokens = |text: &str| text.parse::<TokenStream>().unwrap();
+        let source = tokens(r#"#[doc = " a \"b\" "]"#);
+        let raw = tokens(r##"#[doc = r#" a "b" "#]"##);
+        assert_eq!(leaves(source), leaves(raw));
+        let other = tokens(r#"#[doc = r" b "]"#);
+        assert!(parse(&invocation, &other).unwrap().is_none());
+    }
+
     #[test]
     fn paths_do_not_need_the_source() {
-        let tokens = r#"a $b { $(c.d ", ") } "$e" $"f""#.parse().unwrap();
+        let tokens = r#"a $b { $(c.d ", ") } "$e" $"f" /** «g» «h.i» */ "«j»""#
+            .parse()
+            .unwrap();
         let paths: Vec<_> = paths(tokens)
             .iter()
             .map(|path| path.to_string().replace(' ', ""))
             .collect();
-        assert_eq!(paths, ["b", "c.d"]);
+        assert_eq!(paths, ["b", "c.d", "g", "h.i"]);
     }
 }

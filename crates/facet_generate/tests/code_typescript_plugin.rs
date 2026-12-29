@@ -82,16 +82,16 @@ fn sink() -> Code {
 }
 
 fn handler(effect: &Effect, config: &CodeGeneratorConfig) -> Code {
-    let doc = code::doc(&[
-        &format!("Handles every effect `{}` can carry.", effect.name),
-        "",
-        "`EffectDispatcher` resolves each request for you, so there is no",
-        "`resolve` to call at the wrong time or with the wrong bytes.",
-    ]);
+    let name = Code::raw(effect.name);
     let methods: Vec<Code> = effect.variants.iter().map(|v| method(v, config)).collect();
 
     code! {
-        $doc
+        /**
+         * Handles every effect `«name»` can carry.
+         *
+         * `EffectDispatcher` resolves each request for you, so there is no
+         * `resolve` to call at the wrong time or with the wrong bytes.
+         */
         export interface EffectHandler {
             $methods
         }
@@ -124,15 +124,12 @@ fn method(variant: &Variant, config: &CodeGeneratorConfig) -> Code {
             }
         }
         Shape::Render => {
-            let doc = code::doc(&[
-                &format!(
-                    "`Core` handles `{}` itself, so this is optional; implement it",
-                    variant.name
-                ),
-                "only if you drive `EffectDispatcher` yourself.",
-            ]);
+            let name = Code::raw(variant.name);
             code! {
-                $doc
+                /**
+                 * `Core` handles `«name»` itself, so this is optional; implement it
+                 * only if you drive `EffectDispatcher` yourself.
+                 */
                 $method?(operation: $operation): void;
             }
         }

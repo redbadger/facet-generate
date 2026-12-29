@@ -33,7 +33,7 @@ pub struct Hole {
 
 /// Parses a block with `«name»` holes.
 pub fn parse(source: &str) -> Result<Vec<Line>, String> {
-    layout(source, find_holes(source)?)
+    layout(source, find_holes(source, &[])?)
 }
 
 /// Splits `source` into lines, and puts `holes`, which are in order, into
@@ -107,12 +107,16 @@ fn leading_whitespace(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
-/// Finds the `«name»` holes.
-fn find_holes(source: &str) -> Result<Vec<Hole>, String> {
+/// Finds the `«name»` holes that do not start in one of the `skipped` ranges.
+pub fn find_holes(source: &str, skipped: &[Range<usize>]) -> Result<Vec<Hole>, String> {
     let mut holes = Vec::new();
     let mut position = 0;
     while let Some(index) = source[position..].find(['«', '»']) {
         let start = position + index;
+        if let Some(range) = skipped.iter().find(|range| range.contains(&start)) {
+            position = range.end;
+            continue;
+        }
         let error = |message: &str| at_line(source, start, message);
         let hole = source[start..]
             .strip_prefix('«')

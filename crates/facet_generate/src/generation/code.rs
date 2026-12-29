@@ -75,12 +75,37 @@ use std::{borrow::Cow, io};
 ///
 /// # Holes
 ///
-/// | In bare code | In a string | Inserts |
+/// | In bare code | In a comment or a string | Inserts |
 /// |---|---|---|
 /// | `$name` | `«name»` | the variable `name` |
 /// | `$(name)Foo` | `«name»Foo` | the variable `name`, before other text |
 /// | `$(field.name)` | `«field.name»` | a field |
 /// | `$(args ", ")` | `«args ", "»` | the items of a list, with a separator between them |
+///
+/// Bare code has two forms of hole. Use `$name` in code, and `«name»` in a
+/// comment, which Rust does not read. A comment can be a doc comment or another
+/// comment:
+///
+/// **Rust**
+///
+/// ```
+/// use facet_generate::generation::code::{Code, code};
+///
+/// let name = Code::raw("Circle");
+/// let class = code! {
+///     /** Makes a `«name»`. */
+///     class $(name)Factory {}
+/// };
+/// assert_eq!(
+///     class.as_str(),
+///     "/** Makes a `Circle`. */\nclass CircleFactory {}",
+/// );
+/// ```
+///
+/// In a comment, insert only text that can't end the comment, such as the name
+/// of a type. The other lines of a value do not get the `*` or the `//` of the
+/// comment. For the docs of a user's type, use the `doc` function in the `code`
+/// module of the language.
 ///
 /// A hole borrows its variable. The variable must be a [`Code`], or an
 /// `Option`, `Vec` or slice of `Code` (see [`Insert`]). With a separator, it
@@ -95,8 +120,9 @@ use std::{borrow::Cow, io};
 /// If a line has only holes and whitespace, and all of its holes are empty, the
 /// line is removed.
 ///
-/// In bare code, a `$` before other text, as in `$"{x}"`, is text. A `$name`
-/// in a string literal is also text, because Kotlin has such strings.
+/// In bare code, a `$` before other text, as in `$"{x}"`, is text. A `$name` or
+/// a `«name»` in a string literal is also text. Kotlin has strings with `$name`,
+/// and a value in a string literal must be escaped.
 ///
 /// # The string form
 ///
@@ -108,7 +134,6 @@ use std::{borrow::Cow, io};
 /// - a bracket without its pair
 /// - a space at the start or at the end. For an optional part, use
 ///   [`Code::with_prefix`] or [`Code::with_suffix`] instead.
-/// - a comment with a hole in it
 /// - a string literal alone
 /// - a block in a `macro_rules!` macro that has a `$x` of that macro in it
 ///
@@ -116,8 +141,7 @@ use std::{borrow::Cow, io};
 ///
 /// These are errors: a tab in the indentation, a `«` or a `»` without its
 /// pair, an empty hole, and a hole that is not a variable or a field path. A
-/// `$name` in a comment is an error, because it is not a hole and the output
-/// would have it as it is. A string in a hole is also an error, because the
+/// `$name` in a comment is an error, because the hole there is `«name»`. A string in a hole is also an error, because the
 /// macro can't know if the string is escaped.
 #[doc(inline)]
 pub use facet_generate_macros::code;

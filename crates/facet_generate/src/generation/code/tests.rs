@@ -340,3 +340,34 @@ fn from_writer_returns_an_error() {
     assert_eq!(error.to_string(), "no");
     assert!(Code::from_writer(|w| w.write_all(&[0xff])).is_err());
 }
+
+#[test]
+fn a_comment_has_holes() {
+    let (name, rest) = (Code::raw("Circle"), Code::raw("a\nb"));
+    let block = code! {
+        /** Makes a `«name»`. */
+        class $(name)Factory {
+            // «name», not $5
+            /* «rest» */
+        }
+    };
+    assert_eq!(
+        block.as_str(),
+        "/** Makes a `Circle`. */\nclass CircleFactory {\n    // Circle, not $5\n    /* a\n    b */\n}"
+    );
+}
+
+/// `assert_eq!` changes the tokens of a doc comment.
+#[test]
+fn a_doc_comment_can_be_in_another_macro() {
+    let name = Code::raw("Circle");
+    assert_eq!(
+        code! {
+            /** A "«name»". */
+            /// «name» \ b
+            a
+        }
+        .as_str(),
+        "/** A \"Circle\". */\n/// Circle \\ b\na"
+    );
+}
