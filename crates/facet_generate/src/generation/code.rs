@@ -52,7 +52,7 @@
 //! - For the output of code that needs a writer, use [`Code::from_writer`].
 //! - For other text that is already valid code, use [`Code::raw`].
 
-use std::{io, mem};
+use std::{borrow::Cow, io};
 
 /// Makes a [`Code`] value from bare code, or from the text of one string
 /// literal.
@@ -258,12 +258,18 @@ impl Code {
     #[doc(hidden)]
     #[must_use]
     pub fn from_lines(lines: &[(&str, &[Part<'_>])]) -> Self {
-        let mut text = Vec::new();
+        let mut text = String::new();
+        let mut is_first = true;
         for (indent, parts) in lines {
             if is_removed(parts) {
                 continue;
             }
-            let mut line = Line::default();
+            if !is_first {
+                text.push('\n');
+            }
+            is_first = false;
+
+            let mut line = Line::start(&mut text, indent);
             for part in *parts {
                 let (value, is_hole) = match part {
                     Part::Text(text) => (*text, false),
@@ -271,37 +277,49 @@ impl Code {
                 };
                 for (index, value) in value.split('\n').enumerate() {
                     if index > 0 {
-                        text.push(mem::take(&mut line).indented(indent));
+                        line.end(&mut text);
+                        text.push('\n');
+                        line = Line::start(&mut text, indent);
                     }
-                    line.text.push_str(value);
+                    text.push_str(value);
                     line.has_value |= is_hole && !value.is_empty();
                 }
             }
-            text.push(line.indented(indent));
+            line.end(&mut text);
         }
-        Self {
-            text: text.join("\n"),
-        }
+        Self { text }
     }
 }
 
-/// A line of a block, without the indentation of the block.
-#[derive(Default)]
+/// The line at the end of the text of a block that is not complete.
 struct Line {
-    text: String,
-    /// Whether some of the text is from a hole.
+    /// Where the line starts, before its indentation.
+    start: usize,
+    /// Where the line starts, after its indentation.
+    content: usize,
+    /// Whether some of the line is from a hole.
     has_value: bool,
 }
 
 impl Line {
-    /// The line with `indent` before it. A line that has only whitespace from
-    /// the source of the block is blank, but whitespace from a hole is kept.
-    fn indented(self, indent: &str) -> String {
-        let Self { text, has_value } = self;
-        if text.is_empty() || (!has_value && text.trim().is_empty()) {
-            String::new()
-        } else {
-            format!("{indent}{text}")
+    /// Starts a line with `indent`.
+    fn start(text: &mut String, indent: &str) -> Self {
+        let start = text.len();
+        text.push_str(indent);
+        Self {
+            start,
+            content: text.len(),
+            has_value: false,
+        }
+    }
+
+    /// Removes the whitespace of a blank line. A line that has only whitespace
+    /// from the source of the block is blank, but whitespace from a hole is
+    /// kept.
+    fn end(&self, text: &mut String) {
+        let content = &text[self.content..];
+        if content.is_empty() || (!self.has_value && content.trim().is_empty()) {
+            text.truncate(self.start);
         }
     }
 }
@@ -321,7 +339,7 @@ fn write_line<W: IndentWrite + ?Sized>(w: &mut W, line: &str) -> io::Result<()> 
 #[derive(Debug)]
 pub enum Part<'a> {
     Text(&'a str),
-    Hole(Code),
+    Hole(Cow<'a, Code>),
 }
 
 /// Returns `true` if a line has a hole, all its holes are empty, and its other
@@ -349,7 +367,7 @@ fn is_removed(parts: &[Part<'_>]) -> bool {
 )]
 pub trait Insert {
     /// Returns the code to insert.
-    fn to_code(&self) -> Code;
+    fn to_code(&self) -> Cow<'_, Code>;
 }
 
 /// A list that a `«name ", "»` hole of [`code!`] can insert.
@@ -360,63 +378,68 @@ pub trait Insert {
 pub trait InsertList {
     /// Returns the items with `separator` between them. An item that is empty
     /// is still an item.
-    fn joined(&self, separator: &str) -> Code;
+    fn joined(&self, separator: &str) -> Cow<'_, Code>;
 }
 
 impl Insert for Code {
-    fn to_code(&self) -> Code {
-        self.clone()
+    fn to_code(&self) -> Cow<'_, Code> {
+        Cow::Borrowed(self)
     }
 }
 
 impl<T: Insert + ?Sized> Insert for &T {
-    fn to_code(&self) -> Code {
+    fn to_code(&self) -> Cow<'_, Code> {
         (**self).to_code()
     }
 }
 
 impl<T: Insert> Insert for Option<T> {
-    fn to_code(&self) -> Code {
-        self.as_ref().map(Insert::to_code).unwrap_or_default()
+    fn to_code(&self) -> Cow<'_, Code> {
+        self.as_ref()
+            .map_or_else(|| Cow::Owned(Code::default()), Insert::to_code)
     }
 }
 
 impl<T: Insert> Insert for [T] {
-    fn to_code(&self) -> Code {
+    fn to_code(&self) -> Cow<'_, Code> {
         let items = self.iter().map(Insert::to_code);
-        join(items.filter(|item| !item.text.is_empty()), "\n")
+        Cow::Owned(join(items.filter(|item| !item.text.is_empty()), "\n"))
     }
 }
 
 impl<T: Insert> Insert for Vec<T> {
-    fn to_code(&self) -> Code {
+    fn to_code(&self) -> Cow<'_, Code> {
         self.as_slice().to_code()
     }
 }
 
 impl<T: InsertList + ?Sized> InsertList for &T {
-    fn joined(&self, separator: &str) -> Code {
+    fn joined(&self, separator: &str) -> Cow<'_, Code> {
         (**self).joined(separator)
     }
 }
 
 impl<T: Insert> InsertList for [T] {
-    fn joined(&self, separator: &str) -> Code {
-        join(self.iter().map(Insert::to_code), separator)
+    fn joined(&self, separator: &str) -> Cow<'_, Code> {
+        Cow::Owned(join(self.iter().map(Insert::to_code), separator))
     }
 }
 
 impl<T: Insert> InsertList for Vec<T> {
-    fn joined(&self, separator: &str) -> Code {
+    fn joined(&self, separator: &str) -> Cow<'_, Code> {
         self.as_slice().joined(separator)
     }
 }
 
-fn join(items: impl Iterator<Item = Code>, separator: &str) -> Code {
-    let items: Vec<_> = items.map(|item| item.text).collect();
-    Code {
-        text: items.join(separator),
+fn join<'a>(items: impl Iterator<Item = Cow<'a, Code>>, separator: &str) -> Code {
+    let mut text = String::new();
+    for (index, item) in items.enumerate() {
+        if index > 0 {
+            text.push_str(separator);
+        }
+        text.push_str(item.as_str());
     }
+    Code { text }
 }
 
 #[cfg(test)]
