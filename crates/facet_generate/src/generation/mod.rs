@@ -33,7 +33,7 @@ pub mod module;
 
 pub mod plugin;
 
-#[cfg(all(test, feature = "kotlin"))]
+#[cfg(all(test, any(feature = "kotlin", feature = "swift")))]
 mod hook_probe;
 
 pub mod bincode;
