@@ -57,15 +57,19 @@ use std::{
     sync::Arc,
 };
 
-use super::naming::{self, builtin};
+use super::{
+    code,
+    naming::{self, builtin},
+};
 use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter, Feature,
-        indent::{self, IndentWrite},
+        code::{Code, code},
+        indent::IndentWrite,
         module::Module,
         naming::qualify_helper,
-        plugin::{EmitContext, EmitterPlugin, VariantInfo},
+        plugin::{self, EmitContext, EmitterPlugin, VariantInfo, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
@@ -322,24 +326,19 @@ impl Emitter<Kotlin> for Container<'_> {
             format,
             ..
         } = self;
+        // The Rust type name or its rename, which nothing escapes.
+        let name = &Code::raw(name);
         let shape = Shape::of_container(format);
         let doc = container_doc(format);
-        match shape {
-            Shape::Enum(variants) => {
-                if shape.all_unit() {
-                    enum_class(w, name, variants, doc, lang, self)?;
-                } else {
-                    let variant_list: Vec<_> = variants.values().cloned().collect();
-                    sealed_interface(w, name, &variant_list, doc, lang, self)?;
-                }
+        let declaration = match shape {
+            Shape::Enum(variants) if shape.all_unit() => {
+                enum_class(name, variants, doc, lang, self)?
             }
-            _ if shape.is_empty() => {
-                data_object(w, name, Site::TopLevel(self), doc, lang)?;
-            }
-            _ => {
-                data_class(w, name, Site::TopLevel(self), &shape.members(), doc, lang)?;
-            }
-        }
+            Shape::Enum(variants) => sealed_interface(name, variants, doc, lang, self)?,
+            _ if shape.is_empty() => data_object(name, Site::TopLevel(self), doc, lang)?,
+            _ => data_class(name, Site::TopLevel(self), &shape.members(), doc, lang)?,
+        };
+        declaration.write(w)?;
 
         // Plugin after-type hook — fires once per top-level type, after its
         // closing brace. `data_class` / `data_object` deliberately do not call
@@ -356,34 +355,23 @@ impl Emitter<Kotlin> for Container<'_> {
 
 impl Emitter<Kotlin> for Named<Format> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        write_property(w, self, &[], lang)
+        property(self, vec![], lang).write(w)
     }
 }
 
-/// Writes a `val` property declaration, preceded on its line by `annotations`.
-fn write_property<W: IndentWrite>(
-    w: &mut W,
-    field: &Named<Format>,
-    annotations: &[String],
-    lang: &Kotlin,
-) -> Result<()> {
-    field.doc.write(w, lang)?;
+/// A `val` property declaration, preceded on its line by `annotations`.
+fn property(field: &Named<Format>, annotations: Vec<String>, lang: &Kotlin) -> Code {
+    let doc = code::doc(field.doc.comments());
+    let annotations = inline_annotations(annotations);
+    let name = code::field_name(&field.name);
+    let ty = Code::raw(render_type(&field.value, &lang.config));
+    // Only a top-level `Option` has a default.
+    let default = matches!(field.value, Format::Option(_)).then(|| Code::raw(" = null"));
 
-    for annotation in annotations {
-        write!(w, "{annotation} ")?;
+    code! {
+        $doc
+        $(annotations)val $name: $ty$default,
     }
-
-    let name = &field_name(&field.name);
-    write!(w, "val {name}: ")?;
-
-    field.value.write(w, lang)?;
-
-    // Add = null default only for top-level Option types
-    if matches!(field.value, Format::Option(_)) {
-        write!(w, " = null")?;
-    }
-
-    writeln!(w, ",")
 }
 
 impl Emitter<Kotlin> for Doc {
@@ -414,80 +402,94 @@ pub enum VariantContext<'a> {
 
 impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        let (
-            Named {
-                name,
-                doc,
-                value: format,
-            },
-            context,
-        ) = self;
-
-        match (&format, context) {
-            (
-                VariantFormat::Unit,
-                VariantContext::EnumClass {
-                    container,
-                    position,
-                },
-            ) => {
-                doc.write(w, lang)?;
-                let name_upper = enum_constant_name(name);
-                let ctx = EmitContext::for_variant(
-                    container,
-                    &lang.config,
-                    VariantInfo {
-                        name,
-                        identifier: &name_upper,
-                        index: *position,
-                        format,
-                        fields: &[],
-                        parent_name: &container.name.name,
-                    },
-                );
-                let prefix_parts: Vec<String> = lang
-                    .plugins()
-                    .iter()
-                    .flat_map(|p| p.enum_variant_annotations(&ctx))
-                    .collect();
-                if prefix_parts.is_empty() {
-                    write!(w, "{name_upper}")?;
-                } else {
-                    let prefix = prefix_parts.join(" ");
-                    write!(w, "{prefix} {name_upper}")?;
-                }
+        let (variant, context) = *self;
+        match *context {
+            // The caller ends the line, with a `,` or a `;`.
+            VariantContext::EnumClass {
+                container,
+                position,
+            } => {
+                let constant = enum_constant(variant, container, position, lang);
+                write!(w, "{}", constant.as_str())
             }
-            (VariantFormat::NewType(_format), VariantContext::EnumClass { .. }) => {
-                unreachable!("NewType variants are not supported in enum classes")
-            }
-            (VariantFormat::Tuple(_formats), VariantContext::EnumClass { .. }) => {
-                unreachable!("Tuple variants are not supported in enum classes")
-            }
-            (VariantFormat::Struct(_fields), VariantContext::EnumClass { .. }) => {
-                unreachable!("Struct variants are not supported in enum classes")
-            }
-            (_, VariantContext::SealedInterface { container, index }) => {
-                // A variant with no members, such as a tuple variant whose
-                // fields are all skipped, is a `data object`, as a unit
-                // variant is: a `data class` needs a parameter.
-                let identifier =
-                    &naming::RULES.variant_identifier(&container.name.name, name, false);
-                let site = Site::Variant {
-                    container,
-                    name,
-                    index: *index,
-                    format,
-                };
-                let shape = Shape::of_variant(format);
-                if shape.is_empty() {
-                    data_object(w, identifier, site, doc, lang)?;
-                } else {
-                    data_class(w, identifier, site, &shape.members(), doc, lang)?;
-                }
+            VariantContext::SealedInterface { container, index } => {
+                sealed_variant(variant, container, index, lang)?.write(w)
             }
         }
+    }
+}
 
-        Ok(())
+/// A constant of an `enum class`, without the `,` or `;` that ends it.
+fn enum_constant(
+    variant: &Named<VariantFormat>,
+    container: &Container,
+    position: usize,
+    lang: &Kotlin,
+) -> Code {
+    let Named {
+        name,
+        doc,
+        value: format,
+    } = variant;
+    assert!(
+        matches!(format, VariantFormat::Unit),
+        "an enum class has only unit variants"
+    );
+    let identifier = &enum_constant_name(name);
+    let ctx = EmitContext::for_variant(
+        container,
+        &lang.config,
+        VariantInfo {
+            name,
+            identifier,
+            index: position,
+            format,
+            fields: &[],
+            parent_name: &container.name.name,
+        },
+    );
+
+    let doc = code::doc(doc.comments());
+    let annotations = inline_annotations(collect_from_plugins(lang.plugins(), |p| {
+        p.enum_variant_annotations(&ctx)
+    }));
+    let name = Code::raw(identifier);
+
+    code! {
+        $doc
+        $annotations$name
+    }
+}
+
+/// The `data class` or `data object` of a variant of a `sealed interface`.
+fn sealed_variant(
+    variant: &Named<VariantFormat>,
+    container: &Container,
+    index: usize,
+    lang: &Kotlin,
+) -> Result<Code> {
+    let Named {
+        name,
+        doc,
+        value: format,
+    } = variant;
+    let identifier =
+        &Code::raw(naming::RULES.variant_identifier(&container.name.name, name, false));
+    let site = Site::Variant {
+        container,
+        name,
+        index,
+        format,
+    };
+
+    // A variant with no members, such as a tuple variant whose fields are all
+    // skipped, is a `data object`, as a unit variant is: a `data class` needs
+    // a parameter.
+    let shape = Shape::of_variant(format);
+    if shape.is_empty() {
+        data_object(identifier, site, doc, lang)
+    } else {
+        data_class(identifier, site, &shape.members(), doc, lang)
     }
 }
 
@@ -841,13 +843,13 @@ enum Site<'a> {
     },
 }
 
-impl<'a> Site<'a> {
+impl Site<'_> {
     /// The name of the `sealed interface` that the variant implements, or
     /// `None` at the top level.
-    fn interface(self) -> Option<&'a str> {
+    fn interface(self) -> Option<Code> {
         match self {
             Self::TopLevel(_) => None,
-            Self::Variant { container, .. } => Some(&container.name.name),
+            Self::Variant { container, .. } => Some(Code::raw(&container.name.name)),
         }
     }
 
@@ -890,25 +892,18 @@ impl<'a> Site<'a> {
 /// A variant object implements its `sealed interface`. Encoding-specific body
 /// code (e.g. serialize / deserialize methods) is delegated to plugins via the
 /// `type_body` hook.
-fn data_object<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    site: Site,
-    doc: &Doc,
-    lang: &Kotlin,
-) -> Result<()> {
-    doc.write(w, lang)?;
+fn data_object(name: &Code, site: Site, doc: &Doc, lang: &Kotlin) -> Result<Code> {
+    let doc = code::doc(doc.comments());
+    let implements = site.interface().map(|name| name.with_prefix(": "));
 
-    site.with_context(name, &[], lang, |ctx| {
-        write_plugin_annotations(w, lang, ctx)?;
-
-        write!(w, "data object {name}")?;
-
-        if let Some(interface) = site.interface() {
-            write!(w, ": {interface}")?;
-        }
-
-        write_plugin_body(w, lang, ctx)
+    site.with_context(name.as_str(), &[], lang, |ctx| {
+        let annotations = plugin::type_annotations(lang.plugins(), ctx);
+        let declaration = code! {
+            $doc
+            $annotations
+            data object $name$implements
+        };
+        with_plugin_body(declaration, lang, ctx)
     })
 }
 
@@ -919,40 +914,34 @@ fn data_object<W: IndentWrite>(
 /// code (e.g. serialize / deserialize methods) is delegated to plugins via the
 /// `type_body` hook, and annotations on each property to the
 /// `field_annotations` hook.
-fn data_class<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
+fn data_class(
+    name: &Code,
     site: Site,
     fields: &[Named<Format>],
     doc: &Doc,
     lang: &Kotlin,
-) -> Result<()> {
-    doc.write(w, lang)?;
+) -> Result<Code> {
+    let doc = code::doc(doc.comments());
+    let implements = site.interface().map(|name| name.with_prefix(" : "));
 
-    site.with_context(name, fields, lang, |ctx| {
-        write_plugin_annotations(w, lang, ctx)?;
-
-        writeln!(w, "data class {name}(")?;
-
-        indent::indent(w, |w| {
-            for field in fields {
-                let annotations: Vec<String> = lang
-                    .plugins()
-                    .iter()
-                    .flat_map(|p| p.field_annotations(field, ctx))
-                    .collect();
-                write_property(w, field, &annotations, lang)?;
-            }
-            Ok(())
-        })?;
-
-        write!(w, ")")?;
-
-        if let Some(interface) = site.interface() {
-            write!(w, " : {interface}")?;
-        }
-
-        write_plugin_body(w, lang, ctx)
+    site.with_context(name.as_str(), fields, lang, |ctx| {
+        let annotations = plugin::type_annotations(lang.plugins(), ctx);
+        let properties: Vec<Code> = fields
+            .iter()
+            .map(|field| {
+                let annotations =
+                    collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx));
+                property(field, annotations, lang)
+            })
+            .collect();
+        let declaration = code! {
+            $doc
+            $annotations
+            data class $name(
+                $properties
+            )$implements
+        };
+        with_plugin_body(declaration, lang, ctx)
     })
 }
 
@@ -960,44 +949,33 @@ fn data_class<W: IndentWrite>(
 ///
 /// Encoding-specific annotations (e.g. `@SerialName` for JSON) are handled
 /// by the variant emitter; type-body code is delegated to plugins.
-fn enum_class<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
+fn enum_class(
+    name: &Code,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &Kotlin,
     container: &Container,
-) -> Result<()> {
-    doc.write(w, lang)?;
+) -> Result<Code> {
+    let ctx = &EmitContext::top_level(container, &lang.config);
 
-    write_plugin_annotations(w, lang, &EmitContext::top_level(container, &lang.config))?;
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    // The keys can have gaps (a skipped variant keeps its index), so a
+    // constant has its position and not its key.
+    let constants: Vec<Code> = variants
+        .values()
+        .enumerate()
+        .map(|(position, variant)| enum_constant(variant, container, position, lang))
+        .collect();
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
-    write!(w, "enum class {name} ")?;
-    indent::block(w, |w| {
-        // The keys can have gaps (a skipped variant keeps its index), so the
-        // position decides where a comma goes.
-        for (position, variant) in variants.values().enumerate() {
-            if position > 0 {
-                writeln!(w, ",")?;
-            }
-
-            (
-                variant,
-                &VariantContext::EnumClass {
-                    container,
-                    position,
-                },
-            )
-                .write(w, lang)?;
+    Ok(code! {
+        $doc
+        $annotations
+        enum class $name {
+            $(constants ",\n");
+            $body
         }
-        writeln!(w, ";")?;
-
-        // Plugin type body (e.g. JSON serialName accessor)
-        let ctx = EmitContext::top_level(container, &lang.config);
-        for plugin in lang.plugins() {
-            plugin.type_body(w, &ctx)?;
-        }
-        Ok(())
     })
 }
 
@@ -1007,79 +985,69 @@ fn enum_class<W: IndentWrite>(
 /// Each variant becomes a nested `data class` or `data object` that
 /// implements the interface. Encoding-specific body code (preamble and
 /// companion objects) is delegated to plugins.
-fn sealed_interface<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    variants: &[Named<VariantFormat>],
+fn sealed_interface(
+    name: &Code,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &Kotlin,
     container: &Container,
-) -> Result<()> {
-    doc.write(w, lang)?;
+) -> Result<Code> {
+    let ctx = &EmitContext::top_level(container, &lang.config);
 
-    write_plugin_annotations(w, lang, &EmitContext::top_level(container, &lang.config))?;
+    let doc = code::doc(doc.comments());
+    let annotations = plugin::type_annotations(lang.plugins(), ctx);
+    let preamble = plugin::hook_output(lang.plugins(), |plugin, w| {
+        plugin.type_body_preamble(w, ctx)
+    })?;
+    let variants = variants
+        .values()
+        .enumerate()
+        .map(|(index, variant)| sealed_variant(variant, container, index, lang))
+        .collect::<Result<Vec<_>>>()?;
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
-    write!(w, "sealed interface {name} ")?;
-    indent::block(w, |w| {
-        let ctx = EmitContext::top_level(container, &lang.config);
-
-        // Plugin type body preamble (before variants)
-        for plugin in lang.plugins() {
-            plugin.type_body_preamble(w, &ctx)?;
+    Ok(code! {
+        $doc
+        $annotations
+        sealed interface $name {
+            $preamble
+            $(variants "\n\n")
+            $body
         }
-
-        for (index, variant) in variants.iter().enumerate() {
-            if index > 0 {
-                writeln!(w)?;
-            }
-            let ctx = VariantContext::SealedInterface { container, index };
-            (variant, &ctx).write(w, lang)?;
-        }
-
-        // Plugin type body (after variants)
-        for plugin in lang.plugins() {
-            plugin.type_body(w, &ctx)?;
-        }
-        Ok(())
     })
 }
 
-/// Run plugin type-body hooks, opening a `{ }` block if any plugin needs one.
-/// If no plugin needs a body, emits a plain newline instead.
-fn write_plugin_body<W: IndentWrite>(w: &mut W, lang: &Kotlin, ctx: &EmitContext) -> Result<()> {
-    let needs_body = lang.plugins().iter().any(|p| p.has_type_body(ctx));
-    if needs_body {
-        write!(w, " ")?;
-        indent::block(w, |w| {
-            for plugin in lang.plugins() {
-                plugin.type_body(w, ctx)?;
-            }
-            Ok(())
-        })?;
-    } else {
-        writeln!(w)?;
+/// Adds a `{ }` block with the plugins' type bodies to `declaration`, if any
+/// plugin needs one.
+fn with_plugin_body(declaration: Code, lang: &Kotlin, ctx: &EmitContext) -> Result<Code> {
+    if !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+        return Ok(declaration);
     }
-    Ok(())
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
+
+    Ok(code! {
+        $declaration {
+            $body
+        }
+    })
 }
 
-/// Emits plugin type annotations (e.g. `@Serializable`, `@SerialName`), each
-/// on its own line, for the type `ctx` describes.
-fn write_plugin_annotations<W: IndentWrite>(
-    w: &mut W,
-    lang: &Kotlin,
-    ctx: &EmitContext,
-) -> Result<()> {
-    for plugin in lang.plugins() {
-        for annotation in plugin.type_annotations(ctx) {
-            writeln!(w, "{annotation}")?;
-        }
-    }
-    Ok(())
+/// Annotations for the start of a line, with a space after each one. An empty
+/// annotation is not written.
+fn inline_annotations(annotations: Vec<String>) -> Code {
+    let annotations: Vec<Code> = annotations
+        .into_iter()
+        .filter(|annotation| !annotation.is_empty())
+        .map(Code::raw)
+        .collect();
+    code! { $(annotations " ") }.with_suffix(" ")
 }
 
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_bincode;
+#[cfg(test)]
+mod tests_hooks;
 #[cfg(test)]
 mod tests_json;

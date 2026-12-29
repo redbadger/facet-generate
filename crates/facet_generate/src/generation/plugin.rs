@@ -84,6 +84,8 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "kotlin")]
+use super::code::{Code, code};
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
@@ -1204,7 +1206,7 @@ impl CompanionFile {
 /// the results into a single `Vec`.
 ///
 /// Avoids repetitive `iter().flat_map().collect()` at every call site.
-#[cfg(any(feature = "typescript", feature = "csharp"))]
+#[cfg(any(feature = "kotlin", feature = "typescript", feature = "csharp"))]
 pub(crate) fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
 where
     F: Fn(&dyn EmitterPlugin<L>) -> Vec<String>,
@@ -1375,10 +1377,45 @@ pub(crate) fn join_header(header: &str, body: &str) -> String {
 }
 
 /// Check whether *any* plugin in the list returns `true` for a predicate.
-#[cfg(feature = "csharp")]
+#[cfg(any(feature = "kotlin", feature = "csharp"))]
 pub(crate) fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
 where
     F: Fn(&dyn EmitterPlugin<L>) -> bool,
 {
     plugins.iter().any(|p| f(p.as_ref()))
+}
+
+/// The output of one hook of every plugin, in order, to insert in a
+/// [`code!`](super::code::code) block. The output of each plugin starts on a new
+/// line. An output that has only whitespace is ignored.
+///
+/// # Errors
+///
+/// Returns the first error of a hook.
+#[cfg(feature = "kotlin")]
+pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> io::Result<Code>
+where
+    F: Fn(&dyn EmitterPlugin<L>, &mut dyn IndentWrite) -> io::Result<()>,
+{
+    let mut outputs = Vec::new();
+    for plugin in plugins {
+        let output = Code::from_writer(|w| hook(plugin.as_ref(), w))?;
+        if !output.as_str().trim().is_empty() {
+            outputs.push(output);
+        }
+    }
+    Ok(code! { $outputs })
+}
+
+/// The [`type_annotations`](EmitterPlugin::type_annotations) of every plugin
+/// for the type `ctx` describes. A hole puts each one on its own line.
+#[cfg(feature = "kotlin")]
+pub(crate) fn type_annotations<L>(
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    ctx: &EmitContext,
+) -> Vec<Code> {
+    collect_from_plugins(plugins, |p| p.type_annotations(ctx))
+        .into_iter()
+        .map(Code::raw)
+        .collect()
 }
