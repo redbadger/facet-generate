@@ -33,6 +33,9 @@ pub mod module;
 
 pub mod plugin;
 
+#[cfg(all(test, feature = "kotlin"))]
+mod hook_probe;
+
 pub mod bincode;
 
 pub mod json;
