@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - **Kotlin, Swift and TypeScript: `render_type` does not clone the configuration.** `render_type` cloned the whole `CodeGeneratorConfig` on each call, and the configuration holds the name of every type in the registry. The JSON plugins and the TypeScript bincode plugin call it for the fields of each type, so the time grew with the square of the number of types. Now `render_type` borrows the configuration, as it already did in C#. This also applies to a plugin outside this crate that calls it. For 800 types with the JSON plugin, Kotlin took 90 ms and now takes 10 ms. The output does not change [#467](https://github.com/redbadger/facet-generate/issues/467)
 - **All languages: the installers write a generated module through a buffer.** Each installer wrote each short piece of a generated module to the file with a system call of its own. For a large module, this took much longer than the generation of the code. Now the installer collects the pieces in a buffer. For 1600 types with the JSON plugin, an install took 0.4 s to 1.2 s, and now takes 24 ms to 41 ms. The output does not change [#473](https://github.com/redbadger/facet-generate/issues/473)
 
+### ⚙️ Miscellaneous Tasks
+
+- **The emitters treat the output of a plugin hook in the same way in each language.** The code that `BincodePlugin` and `JsonPlugin` generate does not change. These changes apply only to the output of a custom plugin. If the output of `EmitterPlugin::type_body` or `type_body_preamble` does not end with a newline, the emitter adds one. If the output has only whitespace, the emitter ignores it. Before, it could leave blank lines at the end of a type. If `type_body` or `type_body_preamble` returns an error, the emitter does not write any part of the type. Before, it wrote the lines that came before the error. An empty string from `type_annotations`, `field_annotations` or `enum_variant_annotations` is ignored. Before, it left a blank line or a space
+
 ## [0.23.3] - 2026-12-28
 
 ### 🚀 Features

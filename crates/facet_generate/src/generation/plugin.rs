@@ -506,7 +506,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Annotations to emit immediately before a type declaration.
     ///
     /// Each string is written on its own line above the `data class` /
-    /// `struct` / `enum` / etc.
+    /// `struct` / `enum` / etc. An empty string is ignored.
     ///
     /// Only the Kotlin and C# emitters call this hook.
     ///
@@ -556,9 +556,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// emitter asks this hook for the `abstract record` only to set the
     /// spacing. If a plugin returns `true` and the enum has variants, the
     /// emitter writes a blank line before the `type_body` output of that
-    /// plugin. Swift and TypeScript never call `has_type_body`. They call
-    /// `type_body` for every `struct` and `enum` (Swift) and every `class`
-    /// (TypeScript).
+    /// plugin. If the output has only whitespace, the emitter doesn't write
+    /// the blank line. Swift and TypeScript never call `has_type_body`. They
+    /// call `type_body` for every `struct` and `enum` (Swift) and every
+    /// `class` (TypeScript).
     ///
     /// So a plugin that writes into a struct in Kotlin or C# must also
     /// return `true` here for that struct. If it does not, the emitter does
@@ -580,7 +581,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Only the Kotlin emitter calls this hook. It calls it for every
     /// `sealed interface`, and does not ask
-    /// [`has_type_body`](Self::has_type_body) first.
+    /// [`has_type_body`](Self::has_type_body) first. It treats the output as
+    /// it treats the output of [`type_body`](Self::type_body).
     ///
     /// # Errors
     ///
@@ -595,7 +597,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Use this for methods, companion objects, nested types, etc.
     ///
     /// The writer is already indented to the correct level inside the type
-    /// body.
+    /// body. If the last line does not end with a newline, the emitter adds
+    /// one. If the output has only whitespace, the emitter ignores it. Every
+    /// other line is kept as it is. This includes a line that has only spaces.
     ///
     /// The emitters do not call this hook the same way in each language. For
     /// a Kotlin `data class` or `data object`, and for a C# `partial class` or
@@ -607,7 +611,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Errors
     ///
-    /// Returns an error if writing the body code fails.
+    /// Returns an error if writing the body code fails. The emitter returns
+    /// the same error, and does not write any part of the type.
     fn type_body(&self, _w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
         Ok(())
     }
@@ -637,7 +642,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Annotations to emit before an individual field declaration.
     ///
     /// Called once per field in a struct or data class. The `ctx`
-    /// parameter provides context about the enclosing type.
+    /// parameter provides context about the enclosing type. An empty string
+    /// is ignored.
     ///
     /// Only the Kotlin and C# emitters call this hook. In C#, the emitter
     /// writes the annotations above a partial property, so an attribute that
@@ -663,7 +669,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// ```
     ///
     /// The returned strings are space-joined and written immediately before
-    /// the variant name, with a trailing space separator.
+    /// the variant name, with a trailing space separator. An empty string is
+    /// ignored.
     ///
     /// The `ctx` parameter is the context of the variant. Its
     /// [`variant`](EmitContext::variant) is always `Some`, and its
