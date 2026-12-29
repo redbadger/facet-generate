@@ -13,7 +13,6 @@
 //! | [`Named<Format>`](Named) | `public` property declaration |
 //! | [`Format`] | Inline type expression (`number`, `string`, `Array<T>`, …) |
 //! | [`Doc`] | `TSDoc` `/** ... */` comments, written by [`write_doc`](crate::generation::typescript::write_doc), with a variant's doc on the tag property of its union member and on its constructor function |
-//! | `(Named<VariantFormat>, …)` | One member of an enum's union, such as `{ kind: "Circle"; radius: float64 }` |
 //!
 //! # TypeScript type mapping
 //!
@@ -57,14 +56,19 @@ use std::{borrow::Cow, collections::BTreeMap, io::Result, sync::Arc};
 
 use heck::ToUpperCamelCase;
 
-use super::naming::{self, builtin};
+use super::{
+    code,
+    naming::{self, builtin},
+};
 use crate::{
     generation::{
-        CodeGeneratorConfig, Container, Emitter, doc_comment,
-        indent::{self, IndentConfig, IndentWrite, IndentedWriter},
+        CodeGeneratorConfig, Container, Emitter,
+        code::{Code, code},
+        doc_comment,
+        indent::{IndentConfig, IndentWrite, IndentedWriter},
         module::Module,
         naming::{Owner, qualify_helper},
-        plugin::{EmitContext, EmitterPlugin, collect_from_plugins},
+        plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
     reflection::format::{
@@ -244,25 +248,29 @@ impl Emitter<TypeScript> for Doc {
 impl Emitter<TypeScript> for Container<'_> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
         let Container {
-            name: qualified_name,
+            name: QualifiedTypeName { namespace: _, name },
             format,
-            ..
         } = self;
-        let name = &qualified_name.name;
 
-        if let ContainerFormat::Enum(variants, tagging, doc) = format {
-            // `output_enum_container` runs the after-type hook itself, after
-            // the union type, the constructors and the match helper.
-            return output_enum_container(w, self, name, variants, tagging, doc, lang);
-        }
-
-        let fields = Shape::of_container(format).members();
         let doc = container_doc(format);
-
         let ctx = EmitContext::top_level(self, &lang.config);
-        output_struct_or_variant(w, &ctx, name, &fields, doc, lang)?;
+        let declaration = match format {
+            ContainerFormat::Enum(variants, tagging, _) => {
+                enum_(name, variants, tagging, doc, lang)
+            }
+            _ => class(
+                name,
+                &Shape::of_container(format).members(),
+                doc,
+                lang,
+                &ctx,
+            )?,
+        };
+        // A blank line comes before each type.
+        declaration.with_prefix("\n").write(w)?;
 
-        // Plugin after-type hook — fires once per top-level type.
+        // Plugin after-type hook — fires once per top-level type, after all the
+        // declarations of the type.
         for plugin in lang.plugins() {
             plugin.after_type(w, &ctx)?;
         }
@@ -475,97 +483,77 @@ pub fn is_reserved_word(name: &str) -> bool {
     naming::RULES.is_reserved(name)
 }
 
-/// Render a type expression to a string (used for constructor argument types).
-fn quote_type(format: &Format, lang: &TypeScript) -> String {
-    render_type(format, &lang.config)
-}
-
-fn output_struct_or_variant<W: IndentWrite>(
-    w: &mut W,
-    ctx: &EmitContext<'_>,
+/// Emits a TypeScript `class` with a constructor that sets each of `fields`.
+///
+/// A field whose name is a reserved word, or no identifier at all, cannot be a
+/// parameter property: the parameter is a binding identifier. When any field
+/// needs renaming the whole class switches to the explicit style — every field
+/// declared, every parameter plain, every assignment written in the constructor
+/// body — so that declaration order and property-insertion order still match
+/// the registry. A class with no reserved field name keeps its parameter
+/// properties.
+fn class(
     name: &str,
     fields: &[Named<Format>],
     doc: &Doc,
     lang: &TypeScript,
-) -> Result<()> {
-    writeln!(w)?;
-    doc.write(w, lang)?;
-    write!(w, "export class {name} ")?;
-    indent::block(w, |w| {
-        // A field whose name is a reserved word, or no identifier at all, cannot
-        // be a parameter property: the parameter is a binding identifier. When
-        // any field needs renaming the
-        // whole class switches to the explicit style — every field declared, every
-        // parameter plain, every assignment written in the constructor body — so
-        // that declaration order and property-insertion order still match the
-        // registry. A class with no reserved field name keeps its parameter
-        // properties and is emitted exactly as before.
-        let binding = |field: &Named<Format>| {
-            naming::RULES.member_identifier(Owner::Container(name), &field.name)
-        };
-        let explicit = fields.iter().any(|f| binding(f) != f.name);
+    ctx: &EmitContext,
+) -> Result<Code> {
+    let binding = |field: &Named<Format>| {
+        naming::RULES.member_identifier(Owner::Container(name), &field.name)
+    };
+    let explicit = fields.iter().any(|f| binding(f) != f.name);
 
+    let (mut declarations, mut parameters, mut assignments) = (vec![], vec![], vec![]);
+    for field in fields {
+        let doc = code::doc(field.doc.comments());
+        let binding = Code::raw(binding(field));
+        let ty = Code::raw(render_type(&field.value, &lang.config));
         if explicit {
-            for field in fields {
-                field.doc.write(w, lang)?;
-                writeln!(
-                    w,
-                    "public {}: {};",
-                    naming::property_key(&field.name),
-                    quote_type(&field.value, lang)
-                )?;
-            }
-            writeln!(w)?;
-        }
-
-        let args: Vec<String> = fields
-            .iter()
-            .map(|f| {
-                let type_str = quote_type(&f.value, lang);
-                if explicit {
-                    format!("{}: {}", binding(f), type_str)
-                } else {
-                    format!("public {}: {}", f.name, type_str)
-                }
-            })
-            .collect();
-        // A doc on its own line before a parameter property documents the
-        // property. A doc on the same line as the property after another one
-        // does not, so a documented constructor puts each parameter on its own
-        // line.
-        let documented = !explicit && fields.iter().any(|f| has_doc(&f.doc));
-        if documented {
-            writeln!(w, "constructor (")?;
-            indent::indent(w, |w| {
-                for (field, arg) in fields.iter().zip(&args) {
-                    field.doc.write(w, lang)?;
-                    writeln!(w, "{arg},")?;
-                }
-                Ok(())
-            })?;
-            write!(w, ") ")?;
+            let key = code::property_key(&field.name);
+            let property = code::member(&code! { this }, &field.name);
+            declarations.push(code! {
+                $doc
+                public $key: $ty;
+            });
+            parameters.push(code! { $binding: $ty });
+            assignments.push(code! { $property = $binding; });
         } else {
-            write!(w, "constructor ({}) ", args.join(", "))?;
+            parameters.push(code! {
+                $doc
+                public $binding: $ty
+            });
         }
-        indent::block(w, |w| {
-            if explicit {
-                for field in fields {
-                    writeln!(
-                        w,
-                        "{} = {};",
-                        naming::member("this", &field.name),
-                        binding(field)
-                    )?;
-                }
+    }
+    // A blank line comes after the declarations, if there are any.
+    let declarations = code! { $declarations }.with_suffix("\n");
+    // A doc on its own line before a parameter property documents the
+    // property. A doc on the same line as the property after another one
+    // does not, so a documented constructor puts each parameter on its own
+    // line.
+    let documented = !explicit && fields.iter().any(|f| has_doc(&f.doc));
+    let constructor = if documented {
+        code! {
+            constructor (
+                $(parameters ",\n"),
+            )
+        }
+    } else {
+        code! { constructor ($(parameters ", ")) }
+    };
+    let doc = code::doc(doc.comments());
+    let name = Code::raw(name);
+    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
+
+    Ok(code! {
+        $doc
+        export class $name {
+            $declarations
+            $constructor {
+                $assignments
             }
-            Ok(())
-        })?;
-
-        for plugin in lang.plugins() {
-            plugin.type_body(w, ctx)?;
+            $body
         }
-
-        Ok(())
     })
 }
 
@@ -580,101 +568,90 @@ pub(crate) const fn tag_field_name(tagging: &EnumTagging) -> &str {
 }
 
 /// How the union members of an enum hold the tag and the content of a variant.
-struct Tagging<'a> {
+struct Tagging {
     /// The tag property as an object-literal key. See [`tag_field_name`].
-    tag_key: Cow<'a, str>,
+    tag_key: Code,
     /// The content property of an adjacently tagged enum, as an
     /// object-literal key.
-    content_key: Option<Cow<'a, str>>,
+    content_key: Option<Code>,
     /// True for an internally tagged enum, which puts the tag property in
     /// the object of the variant.
     is_internal: bool,
 }
 
-impl<'a> Tagging<'a> {
-    fn new(tagging: &'a EnumTagging) -> Self {
+impl Tagging {
+    fn new(tagging: &EnumTagging) -> Self {
         Self {
-            tag_key: naming::property_key(tag_field_name(tagging)),
+            tag_key: code::property_key(tag_field_name(tagging)),
             content_key: match tagging {
-                EnumTagging::Adjacent { content, .. } => Some(naming::property_key(content)),
+                EnumTagging::Adjacent { content, .. } => Some(code::property_key(content)),
                 _ => None,
             },
             is_internal: matches!(tagging, EnumTagging::Internal { .. }),
         }
     }
+
+    /// Whether the tag goes in the object that a newtype variant wraps, whose
+    /// type is `format`.
+    const fn is_in_object(&self, format: &Format) -> bool {
+        self.is_internal && matches!(format, Format::TypeName(_))
+    }
 }
 
-fn write_variant_type_expr<W: std::io::Write>(
-    w: &mut W,
-    variant_name: &str,
-    variant: &VariantFormat,
-    tagging: &Tagging<'_>,
+/// Emits the declarations of an enum: its union type, a constructor function
+/// for each variant, and its match function.
+fn enum_(
+    name: &str,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    tagging: &EnumTagging,
+    doc: &Doc,
     lang: &TypeScript,
-) -> Result<()> {
-    let Tagging {
-        tag_key,
-        content_key,
-        is_internal,
-    } = tagging;
-    let variant_name = naming::string_literal(variant_name);
-    match variant {
-        VariantFormat::Unit => {
-            write!(w, "{{ {tag_key}: {variant_name} }}")?;
-        }
-        VariantFormat::NewType(inner) => {
-            let type_str = quote_type(inner, lang);
-            if let Some(content) = content_key {
-                write!(w, "{{ {tag_key}: {variant_name}; {content}: {type_str} }}")?;
-            } else if *is_internal && matches!(inner.as_ref(), Format::TypeName(_)) {
-                write!(w, "{{ {tag_key}: {variant_name} }} & {type_str}")?;
-            } else {
-                write!(w, "{{ {tag_key}: {variant_name}; value: {type_str} }}")?;
-            }
-        }
-        VariantFormat::Tuple(formats) => {
-            if let Some(content) = content_key {
-                let types: Vec<String> = formats.iter().map(|f| quote_type(f, lang)).collect();
-                write!(
-                    w,
-                    "{{ {tag_key}: {variant_name}; {content}: [{}] }}",
-                    types.join(", ")
-                )?;
-            } else {
-                write!(w, "{{ {tag_key}: {variant_name}")?;
-                for (name, f) in Shape::Tuple(formats).member_refs() {
-                    write!(w, "; {name}: {}", quote_type(f, lang))?;
-                }
-                write!(w, " }}")?;
-            }
-        }
-        VariantFormat::Struct(fields) => {
-            if let Some(content) = content_key {
-                write!(w, "{{ {tag_key}: {variant_name}; {content}: {{")?;
-                for field in fields {
-                    write!(
-                        w,
-                        " {}: {};",
-                        naming::property_key(&field.name),
-                        quote_type(&field.value, lang)
-                    )?;
-                }
-                let space = if fields.is_empty() { "" } else { " " };
-                write!(w, "{space}}} }}")?;
-            } else {
-                write!(w, "{{ {tag_key}: {variant_name}")?;
-                for field in fields {
-                    write!(
-                        w,
-                        "; {}: {}",
-                        naming::property_key(&field.name),
-                        quote_type(&field.value, lang)
-                    )?;
-                }
-                write!(w, " }}")?;
-            }
-        }
+) -> Code {
+    let all_unit = Shape::Enum(variants).all_unit();
+    let tag_field = tag_field_name(tagging);
+    let tagging = Tagging::new(tagging);
+
+    let mut declarations = vec![union_type(name, variants, &tagging, doc, lang)];
+    declarations.extend(
+        variants
+            .values()
+            .map(|variant| variant_constructor(name, variant, &tagging, all_unit, lang)),
+    );
+    declarations.push(match_function(name, variants, tag_field));
+
+    code! { $(declarations "\n\n") }
+}
+
+/// The union type of an enum, with a member for each variant.
+fn union_type(
+    name: &str,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    tagging: &Tagging,
+    doc: &Doc,
+    lang: &TypeScript,
+) -> Code {
+    let doc = code::doc(doc.comments());
+    let name = Code::raw(name);
+    if variants.is_empty() {
+        // An enum with no variants left has no values (#383).
+        return code! {
+            $doc
+            export type $name = never;
+        };
     }
-    Ok(())
+    let members: Vec<Code> = variants
+        .values()
+        .map(|variant| {
+            let member = union_member(variant, tagging, lang);
+            code! { | $member }
+        })
+        .collect();
+
+    code! {
+        $doc
+        export type $name =
+            $members;
+    }
 }
 
 fn has_doc(doc: &Doc) -> bool {
@@ -687,281 +664,200 @@ fn variant_has_doc(variant: &Named<VariantFormat>) -> bool {
         || matches!(&variant.value, VariantFormat::Struct(fields) if fields.iter().any(|f| has_doc(&f.doc)))
 }
 
-/// Writes the union member of a variant that has a doc, or a field with a
-/// doc, with each property on its own line.
+/// The union member of a variant, such as `{ kind: "Circle"; radius: float64 }`.
 ///
-/// Editors show the doc of a property, but not a doc before a union member.
-/// So the doc of the variant goes on its tag property, and the doc of each
-/// field on the property of the field.
-fn write_documented_variant_type_expr<W: IndentWrite>(
-    w: &mut W,
-    variant: &Named<VariantFormat>,
-    tagging: &Tagging<'_>,
-    lang: &TypeScript,
-) -> Result<()> {
-    let Tagging {
-        tag_key,
-        content_key,
-        is_internal,
-    } = tagging;
+/// If the variant or a field of it has a doc, each property is on its own line.
+/// Editors show the doc of a property, but not a doc before a union member. So
+/// the doc of the variant goes on its tag property, and the doc of each field
+/// on the property of the field.
+fn union_member(variant: &Named<VariantFormat>, tagging: &Tagging, lang: &TypeScript) -> Code {
+    let documented = variant_has_doc(variant);
+    let ty = |format: &Format| Code::raw(render_type(format, &lang.config));
+    let field_property = |field: &Named<Format>| {
+        let doc = code::doc(field.doc.comments());
+        let key = code::property_key(&field.name);
+        let ty = ty(&field.value);
+        code! {
+            $doc
+            $key: $ty
+        }
+    };
+
+    let doc = code::doc(variant.doc.comments());
+    let tag_value = code::string_literal(&variant.name);
+    let mut properties = vec![code! {
+        $doc
+        $(tagging.tag_key): $tag_value
+    }];
     let mut intersection = None;
-    indent::expr_block(w, |w| {
-        variant.doc.write(w, lang)?;
-        writeln!(w, "{tag_key}: {};", naming::string_literal(&variant.name))?;
-        match &variant.value {
-            VariantFormat::Unit => {}
-            VariantFormat::NewType(inner) => {
-                let type_str = quote_type(inner, lang);
-                if let Some(content) = content_key {
-                    writeln!(w, "{content}: {type_str};")?;
-                } else if *is_internal && matches!(inner.as_ref(), Format::TypeName(_)) {
-                    intersection = Some(type_str);
-                } else {
-                    writeln!(w, "value: {type_str};")?;
-                }
-            }
-            VariantFormat::Tuple(formats) => {
-                if let Some(content) = content_key {
-                    let types: Vec<String> = formats.iter().map(|f| quote_type(f, lang)).collect();
-                    writeln!(w, "{content}: [{}];", types.join(", "))?;
-                } else {
-                    for (name, f) in Shape::Tuple(formats).member_refs() {
-                        writeln!(w, "{name}: {};", quote_type(f, lang))?;
-                    }
-                }
-            }
-            VariantFormat::Struct(fields) => {
-                let write_fields = |w: &mut dyn IndentWrite| -> Result<()> {
-                    for field in fields {
-                        super::write_doc(w, field.doc.comments())?;
-                        writeln!(
-                            w,
-                            "{}: {};",
-                            naming::property_key(&field.name),
-                            quote_type(&field.value, lang)
-                        )?;
-                    }
-                    Ok(())
-                };
-                if let Some(content) = content_key {
-                    write!(w, "{content}: ")?;
-                    indent::expr_block(w, |w| write_fields(w))?;
-                    writeln!(w, ";")?;
-                } else {
-                    write_fields(w)?;
-                }
+    match (&variant.value, &tagging.content_key) {
+        (VariantFormat::Unit, _) => {}
+        (VariantFormat::NewType(format), Some(content)) => {
+            let ty = ty(format);
+            properties.push(code! { $content: $ty });
+        }
+        (VariantFormat::NewType(format), None) if tagging.is_in_object(format) => {
+            intersection = Some(ty(format).with_prefix(" & "));
+        }
+        (VariantFormat::NewType(format), None) => {
+            let ty = ty(format);
+            properties.push(code! { value: $ty });
+        }
+        (VariantFormat::Tuple(formats), Some(content)) => {
+            let types: Vec<Code> = formats.iter().map(ty).collect();
+            properties.push(code! { $content: [$(types ", ")] });
+        }
+        (VariantFormat::Tuple(formats), None) => {
+            for (name, format) in Shape::Tuple(formats).member_refs() {
+                let (name, ty) = (Code::raw(name), ty(format));
+                properties.push(code! { $name: $ty });
             }
         }
-        Ok(())
-    })?;
-    if let Some(type_str) = intersection {
-        write!(w, " & {type_str}")?;
+        (VariantFormat::Struct(fields), Some(content)) => {
+            let fields: Vec<Code> = fields
+                .iter()
+                .map(|field| field_property(field).with_suffix(";"))
+                .collect();
+            properties.push(if documented {
+                code! {
+                    $content: {
+                        $fields
+                    }
+                }
+            } else {
+                let fields = code! { $(fields " ") }.with_prefix(" ").with_suffix(" ");
+                code! { $content: {$fields} }
+            });
+        }
+        (VariantFormat::Struct(fields), None) => {
+            properties.extend(fields.iter().map(field_property));
+        }
     }
-    Ok(())
+
+    if documented {
+        code! {
+            {
+                $(properties ";\n");
+            }$intersection
+        }
+    } else {
+        code! { { $(properties "; ") }$intersection }
+    }
 }
 
-fn write_variant_constructor<W: std::io::Write>(
-    w: &mut W,
+/// The function that makes a value of a variant, such as
+/// `export const shapeCircle = (radius: float64): Shape => ({ kind: "Circle", radius });`.
+fn variant_constructor(
     enum_name: &str,
-    variant_name: &str,
-    variant: &VariantFormat,
-    tagging: &Tagging<'_>,
+    variant: &Named<VariantFormat>,
+    tagging: &Tagging,
     all_unit: bool,
     lang: &TypeScript,
-) -> Result<()> {
-    let Tagging {
-        tag_key,
-        content_key,
-        is_internal,
-    } = tagging;
-    let tag_value = naming::string_literal(variant_name);
-    let fn_name = naming::RULES.variant_identifier(enum_name, variant_name, all_unit);
-    let binding = |field: &Named<Format>| {
-        naming::RULES.member_identifier(Owner::Variant(enum_name, variant_name), &field.name)
-    };
+) -> Code {
+    let Named {
+        name: variant_name,
+        doc,
+        value: format,
+    } = variant;
+    let ty = |format: &Format| Code::raw(render_type(format, &lang.config));
 
-    let (params_str, object_str) = match variant {
-        VariantFormat::Unit => (String::new(), format!("{{ {tag_key}: {tag_value} }}")),
-        VariantFormat::NewType(inner) => {
-            let type_str = quote_type(inner, lang);
-            let obj = if let Some(content) = content_key {
-                format!("{{ {tag_key}: {tag_value}, {content}: value }}")
-            } else if *is_internal && matches!(inner.as_ref(), Format::TypeName(_)) {
-                format!("{{ {tag_key}: {tag_value}, ...value }}")
+    let tag_value = code::string_literal(variant_name);
+    let mut parameters = vec![];
+    // The names of the parameters, as members of an object literal.
+    let mut names = vec![];
+    match format {
+        VariantFormat::Unit => {}
+        VariantFormat::NewType(format) => {
+            let ty = ty(format);
+            parameters.push(code! { value: $ty });
+            names.push(if tagging.is_in_object(format) {
+                code! { ...value }
             } else {
-                format!("{{ {tag_key}: {tag_value}, value }}")
-            };
-            (format!("value: {type_str}"), obj)
+                code! { value }
+            });
         }
         VariantFormat::Tuple(formats) => {
-            let members = Shape::Tuple(formats).member_refs();
-            let params: Vec<String> = members
-                .iter()
-                .map(|(name, f)| format!("{name}: {}", quote_type(f, lang)))
-                .collect();
-            let field_names: Vec<&str> = members.iter().map(|(name, _)| name.as_ref()).collect();
-            let obj = if let Some(content) = content_key {
-                format!(
-                    "{{ {tag_key}: {tag_value}, {content}: [{}] }}",
-                    field_names.join(", ")
-                )
-            } else {
-                tagged_object(tag_key, &tag_value, &field_names)
-            };
-            (params.join(", "), obj)
+            for (name, format) in Shape::Tuple(formats).member_refs() {
+                let (name, ty) = (Code::raw(name), ty(format));
+                parameters.push(code! { $name: $ty });
+                names.push(name);
+            }
         }
         VariantFormat::Struct(fields) => {
-            let params: Vec<String> = fields
-                .iter()
-                .map(|f| format!("{}: {}", binding(f), quote_type(&f.value, lang)))
-                .collect();
-            // Object-literal shorthand is illegal for a renamed binding, so
-            // those fields are written out in full (`default: default_`).
-            let field_names: Vec<String> = fields
-                .iter()
-                .map(|f| {
-                    let binding = binding(f);
-                    if binding == f.name {
-                        f.name.clone()
-                    } else {
-                        format!("{}: {binding}", naming::property_key(&f.name))
-                    }
-                })
-                .collect();
-            let obj = if let Some(content) = content_key {
-                let fields = if field_names.is_empty() {
-                    "{}".to_string()
+            for field in fields {
+                let owner = Owner::Variant(enum_name, variant_name);
+                let binding = naming::RULES.member_identifier(owner, &field.name);
+                // Object-literal shorthand is illegal for a renamed binding, so
+                // those fields are written out in full (`default: default_`).
+                let is_renamed = binding != field.name;
+                let (binding, ty) = (Code::raw(binding), ty(&field.value));
+                parameters.push(code! { $binding: $ty });
+                names.push(if is_renamed {
+                    let key = code::property_key(&field.name);
+                    code! { $key: $binding }
                 } else {
-                    format!("{{ {} }}", field_names.join(", "))
-                };
-                format!("{{ {tag_key}: {tag_value}, {content}: {fields} }}")
-            } else {
-                tagged_object(tag_key, &tag_value, &field_names)
-            };
-            (params.join(", "), obj)
+                    binding
+                });
+            }
         }
-    };
-
-    writeln!(
-        w,
-        "export const {fn_name} = ({params_str}): {enum_name} => ({object_str});"
-    )?;
-    Ok(())
-}
-
-/// The object literal `{ tag: "Variant", member, … }` of a variant whose
-/// members sit beside the tag. A variant with no members has only the tag.
-/// `tag_value` is the string literal of the tag.
-fn tagged_object(tag_key: &str, tag_value: &str, members: &[impl AsRef<str>]) -> String {
-    let mut object = format!("{{ {tag_key}: {tag_value}");
-    for member in members {
-        object.push_str(", ");
-        object.push_str(member.as_ref());
     }
-    object.push_str(" }");
-    object
+
+    let mut members = vec![code! { $(tagging.tag_key): $tag_value }];
+    match (format, &tagging.content_key) {
+        (VariantFormat::Unit, _) | (_, None) => members.extend(names),
+        (VariantFormat::NewType(_), Some(content)) => members.push(code! { $content: $names }),
+        (VariantFormat::Tuple(_), Some(content)) => {
+            members.push(code! { $content: [$(names ", ")] });
+        }
+        (VariantFormat::Struct(_), Some(content)) => {
+            let names = code! { $(names ", ") }.with_prefix(" ").with_suffix(" ");
+            members.push(code! { $content: {$names} });
+        }
+    }
+
+    let doc = code::doc(doc.comments());
+    let name = Code::raw(naming::RULES.variant_identifier(enum_name, variant_name, all_unit));
+    let enum_name = Code::raw(enum_name);
+
+    code! {
+        $doc
+        export const $name = ($(parameters ", ")): $enum_name => ({ $(members ", ") });
+    }
 }
 
-fn write_match_function<W: IndentWrite>(
-    w: &mut W,
+/// The function that calls one of `cases`, by the tag of `value`.
+fn match_function(
     name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tag_field: &str,
-) -> Result<()> {
-    let tag_key = naming::property_key(tag_field);
-    writeln!(w, "export function match{name}<R>(value: {name}, cases: {{")?;
-    indent::indent(w, |w| {
-        for variant in variants.values() {
-            let key = naming::property_key(&variant.name);
-            let vname = naming::string_literal(&variant.name);
-            writeln!(
-                w,
-                "{key}: (v: Extract<{name}, {{ {tag_key}: {vname} }}>) => R;"
-            )?;
-        }
-        Ok(())
-    })?;
-    writeln!(w, "}}): R {{")?;
-    indent::indent(w, |w| {
-        if variants.is_empty() {
-            // The type is `never`, so no value reaches this line, and it has
-            // no tag to read (#383).
-            return writeln!(w, "return value;");
-        }
-        writeln!(
-            w,
-            "return cases[{} as {name}[{}]](value as never);",
-            naming::member("value", tag_field),
-            naming::string_literal(tag_field),
-        )
-    })?;
-    writeln!(w, "}}")
-}
+) -> Code {
+    let name = Code::raw(name);
+    let tag_key = code::property_key(tag_field);
+    let cases: Vec<Code> = variants
+        .values()
+        .map(|variant| {
+            let key = code::property_key(&variant.name);
+            let tag_value = code::string_literal(&variant.name);
+            code! { $key: (v: Extract<$name, { $tag_key: $tag_value }>) => R; }
+        })
+        .collect();
+    let body = if variants.is_empty() {
+        // The type is `never`, so no value reaches this line, and it has
+        // no tag to read (#383).
+        code! { return value; }
+    } else {
+        let tag = code::member(&code! { value }, tag_field);
+        let tag_type = code::string_literal(tag_field);
+        code! { return cases[$tag as $name[$tag_type]](value as never); }
+    };
 
-fn output_enum_container<W: IndentWrite>(
-    w: &mut W,
-    container: &Container<'_>,
-    name: &str,
-    variants: &BTreeMap<u32, Named<VariantFormat>>,
-    tagging: &EnumTagging,
-    doc: &Doc,
-    lang: &TypeScript,
-) -> Result<()> {
-    let tag_field = tag_field_name(tagging);
-    let tagging = Tagging::new(tagging);
-
-    writeln!(w)?;
-    doc.write(w, lang)?;
-
-    // 1. Union type alias
-    write!(w, "export type {name} =")?;
-    if variants.is_empty() {
-        // An enum with no variants left has no values (#383).
-        write!(w, " never")?;
-    }
-    for variant in variants.values() {
-        writeln!(w)?;
-        if variant_has_doc(variant) {
-            indent::indent(w, |w| {
-                write!(w, "| ")?;
-                write_documented_variant_type_expr(w, variant, &tagging, lang)
-            })?;
-        } else {
-            indent::indent(w, |w| {
-                write!(w, "| ")?;
-                write_variant_type_expr(w, &variant.name, &variant.value, &tagging, lang)
-            })?;
+    code! {
+        export function match$(name)<R>(value: $name, cases: {
+            $cases
+        }): R {
+            $body
         }
     }
-    writeln!(w, ";")?;
-
-    // 2. Constructor helpers
-    let all_unit = Shape::Enum(variants).all_unit();
-    for variant in variants.values() {
-        writeln!(w)?;
-        variant.doc.write(w, lang)?;
-        write_variant_constructor(
-            w,
-            name,
-            &variant.name,
-            &variant.value,
-            &tagging,
-            all_unit,
-            lang,
-        )?;
-    }
-
-    // 3. Match function
-    writeln!(w)?;
-    write_match_function(w, name, variants, tag_field)?;
-
-    // 4. Plugin after_type hook (for standalone serialize/deserialize functions)
-    let ctx = EmitContext::top_level(container, &lang.config);
-    for plugin in lang.plugins() {
-        plugin.after_type(w, &ctx)?;
-    }
-
-    Ok(())
 }
 
 const TYPE_ALIASES: [(&str, &str); 22] = [
@@ -1011,5 +907,7 @@ fn format_type_aliases(input: &BTreeSet<String>) -> String {
 mod tests;
 #[cfg(test)]
 mod tests_bincode;
+#[cfg(test)]
+mod tests_hooks;
 #[cfg(test)]
 mod tests_json;
