@@ -1,6 +1,11 @@
 #[cfg(any(feature = "kotlin", feature = "csharp"))]
 use std::collections::BTreeMap;
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::BTreeSet,
+    fs::File,
+    io::{BufWriter, Write as _},
+    path::Path,
+};
 
 #[cfg(any(feature = "kotlin", feature = "csharp"))]
 use crate::{Registry, generation::module::Module, reflection::format::QualifiedTypeName};
@@ -86,6 +91,26 @@ pub(crate) fn nested_modules<'m>(
         .collect()
 }
 
+/// Creates the file at `path`, and gives `write` a buffered writer for it.
+///
+/// The emitters write short pieces of text, and without the buffer each piece
+/// is a system call. If `write` fails, the file keeps the text that `write`
+/// wrote before the error.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be created or written, and each error
+/// that `write` returns.
+pub(crate) fn write_file(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut writer = BufWriter::new(File::create(path)?);
+    write(&mut writer)?;
+    // A drop also flushes the buffer, but it ignores an error.
+    writer.flush()
+}
+
 /// Writes each of `files` into `install_dir` at its relative path, and
 /// returns the relative paths that it wrote, in order.
 ///
@@ -136,6 +161,47 @@ pub(crate) fn indent_lines(prefix: &str, text: &str) -> String {
         output.push('\n');
     }
     output
+}
+
+#[cfg(test)]
+mod write_file_tests {
+    use std::io::{Error, Write as _};
+
+    use super::write_file;
+
+    #[test]
+    fn writes_the_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("module.txt");
+        std::fs::write(&path, "the old contents of the file").unwrap();
+        write_file(&path, |w| {
+            write!(w, "one ")?;
+            writeln!(w, "two")
+        })
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one two\n");
+    }
+
+    #[test]
+    fn returns_an_error_and_keeps_the_text_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("module.txt");
+        let error = write_file(&path, |w| {
+            write!(w, "one")?;
+            Err(Error::other("no more"))
+        })
+        .unwrap_err();
+        assert_eq!(error.to_string(), "no more");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one");
+    }
+
+    #[test]
+    fn returns_an_error_if_the_directory_does_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing").join("module.txt");
+        let error = write_file(&path, |_| Ok(())).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
 }
 
 #[cfg(all(test, any(feature = "swift", feature = "csharp")))]

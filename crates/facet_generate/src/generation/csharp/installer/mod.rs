@@ -619,10 +619,9 @@ impl Installer {
             .unwrap_or_else(|| config.module_name())
             .to_upper_camel_case();
         let source_path = module_dir.join(format!("{file_name}.cs"));
-        let mut file = std::fs::File::create(source_path)?;
 
         let generator = self.generator(config);
-        generator.write_module(&mut file, plan)?;
+        install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
         // Companion files live in the module's namespace directory, beside its
         // own source file.

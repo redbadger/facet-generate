@@ -651,9 +651,7 @@ impl Installer {
         std::fs::create_dir_all(&dir_path)?;
         let source_path = dir_path.join(format!("{module_name}.swift"));
 
-        let mut file = std::fs::File::create(source_path)?;
-
-        generator.write_module(&mut file, plan)?;
+        install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
         // Companion files live beside the module's own source file, whether or
         // not the serde runtime is external.

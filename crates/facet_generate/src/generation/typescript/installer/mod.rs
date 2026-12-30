@@ -482,9 +482,8 @@ impl Installer {
     ) -> Result<(), GenerationError> {
         create_dir_all(&self.install_dir)?;
         let file_name = self.install_dir.join(format!("{module_name}.ts"));
-        let mut file = File::create(file_name)?;
-
-        self.generator(config).write_module(&mut file, plan)?;
+        let generator = self.generator(config);
+        install::write_file(&file_name, |w| generator.write_module(w, plan))?;
 
         Ok(())
     }
