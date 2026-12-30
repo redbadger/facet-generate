@@ -54,7 +54,7 @@
 //!   an escape.
 //! - For other text that is already valid code, use [`Code::raw`].
 
-use std::{borrow::Cow, io};
+use std::{borrow::Cow, io, mem};
 
 /// Makes a [`Code`] value from bare code, or from the text of one string
 /// literal.
@@ -120,7 +120,45 @@ use std::{borrow::Cow, io};
 /// spaces keeps them, because it can be in a string literal.
 ///
 /// If a line has only holes and whitespace, and all of its holes are empty, the
-/// line is removed.
+/// line is removed, and at most one blank line with it:
+///
+/// - the blank line above it, if the next line that stays is blank or has less
+///   indentation, or if there is no such line
+/// - if not, the blank line below it, if the line above has less indentation, or
+///   if there is no line above
+///
+/// So write an optional section with a blank line between it and each of its
+/// neighbours:
+///
+/// **Rust**
+///
+/// ```
+/// use facet_generate::generation::code::{Code, code};
+///
+/// let class = |fields: Option<Code>, constructor: Option<Code>| code! {
+///     class Core {
+///         $fields
+///
+///         $constructor
+///
+///         fun last() {}
+///     }
+/// };
+/// assert_eq!(
+///     class(None, Some(Code::raw("init {}"))),
+///     code! {
+///         class Core {
+///             init {}
+///
+///             fun last() {}
+///         }
+///     },
+/// );
+/// ```
+///
+/// A blank line stays if the lines that are then beside it are code at the same
+/// level, such as when an empty doc comment is removed between them. Only the
+/// lines of the block count: a blank line in an inserted value always stays.
 ///
 /// In bare code, a `$` before other text, as in `$"{x}"`, is text. A `$name` or
 /// a `«name»` in a string literal is also text. Kotlin has strings with `$name`,
@@ -303,10 +341,34 @@ impl Code {
             .sum();
         let mut text = String::with_capacity(size);
         let mut is_first = true;
+        let mut above = Above::Line {
+            indent: None,
+            skips_blank: false,
+        };
         for (indent, parts) in lines {
             if is_removed(parts) {
+                above.remove_section(indent.len());
                 continue;
             }
+            let is_blank = is_blank(parts);
+            if is_blank && above.take_skip() {
+                continue;
+            }
+            if let Some(blank) = above.unused_blank(is_blank, indent.len()) {
+                text.truncate(blank.start);
+                is_first = blank.is_first;
+            }
+            above = if is_blank {
+                Above::Blank(Blank {
+                    start: text.len(),
+                    is_first,
+                })
+            } else {
+                Above::Line {
+                    indent: Some(indent.len()),
+                    skips_blank: false,
+                }
+            };
             if !is_first {
                 text.push('\n');
             }
@@ -322,7 +384,77 @@ impl Code {
             }
             line.end(&mut text);
         }
+        // The end of the block closes each level.
+        if let Above::EmptySection { blank, .. } = above {
+            text.truncate(blank.start);
+        }
         Self { text }
+    }
+}
+
+/// A blank line of a block, not of a value in a hole.
+#[derive(Clone, Copy)]
+struct Blank {
+    /// Where the line starts, with the newline before it.
+    start: usize,
+    /// Whether it is the first line.
+    is_first: bool,
+}
+
+/// What is above the next line of a block that is not complete.
+enum Above {
+    /// The start of the block, or a line that is not blank.
+    Line {
+        /// The size of its indentation, or `None` at the start of the block.
+        indent: Option<usize>,
+        /// Whether a line is removed below it that starts a level, so that a
+        /// blank line which comes next is not necessary.
+        skips_blank: bool,
+    },
+    Blank(Blank),
+    /// One or more removed lines, below a blank line.
+    EmptySection {
+        blank: Blank,
+        /// The size of the largest indentation of the removed lines.
+        indent: usize,
+    },
+}
+
+impl Above {
+    /// Records that a line with the indentation `size` is removed.
+    fn remove_section(&mut self, size: usize) {
+        match self {
+            Self::Line {
+                indent,
+                skips_blank,
+            } => *skips_blank |= indent.is_none_or(|indent| indent < size),
+            Self::Blank(blank) => {
+                *self = Self::EmptySection {
+                    blank: *blank,
+                    indent: size,
+                }
+            }
+            Self::EmptySection { indent, .. } => *indent = size.max(*indent),
+        }
+    }
+
+    /// Returns whether to skip the blank line that comes next, and records that
+    /// it is skipped.
+    fn take_skip(&mut self) -> bool {
+        match self {
+            Self::Line { skips_blank, .. } => mem::take(skips_blank),
+            _ => false,
+        }
+    }
+
+    /// Returns the blank line above an empty section, if the next line makes it
+    /// unnecessary. `is_blank` and `size` are for the next line: whether it is
+    /// blank, and the size of its indentation.
+    const fn unused_blank(&self, is_blank: bool, size: usize) -> Option<Blank> {
+        match self {
+            Self::EmptySection { blank, indent } if is_blank || size < *indent => Some(*blank),
+            _ => None,
+        }
     }
 }
 
@@ -453,6 +585,13 @@ fn is_removed(parts: &[Part<'_>]) -> bool {
             Part::Text(text) => text.trim().is_empty(),
             Part::Hole(code) => code.text.is_empty(),
         })
+}
+
+/// Returns `true` if a line has no hole, and its text is whitespace.
+fn is_blank(parts: &[Part<'_>]) -> bool {
+    parts
+        .iter()
+        .all(|part| matches!(part, Part::Text(text) if text.trim().is_empty()))
 }
 
 /// A value that a `«name»` hole of [`code!`] can insert.

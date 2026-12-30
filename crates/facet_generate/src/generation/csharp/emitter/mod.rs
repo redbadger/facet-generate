@@ -514,17 +514,13 @@ fn variant_record(
             .cloned()
             .chain(properties.iter().map(|p| p.name.as_str().to_string()))
             .collect();
-        let equality = deep_equality(&name, &properties, &hidden, &lang.config);
-        if hiding.is_empty() {
-            equality
-        } else {
-            equality.with_prefix("\n")
-        }
+        deep_equality(&name, &properties, &hidden, &lang.config)
     });
 
     Ok(code! {
         $declaration {
             $hiding
+
             $equality
         }
     })
