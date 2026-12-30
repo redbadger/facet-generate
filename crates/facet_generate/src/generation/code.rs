@@ -146,7 +146,7 @@ use std::{borrow::Cow, io};
 #[doc(inline)]
 pub use facet_generate_macros::code;
 
-use super::indent::{self, IndentConfig, IndentWrite, IndentedWriter};
+use super::indent::{IndentConfig, IndentWrite, IndentedWriter};
 
 /// One level of indentation in the text of a [`Code`] value.
 const LEVEL: &str = "    ";
@@ -273,16 +273,28 @@ impl Code {
         if self.text.is_empty() {
             return Ok(());
         }
-        self.text
+        let mut level = 0;
+        let result = self
+            .text
             .split('\n')
-            .try_for_each(|line| write_line(w, line))
+            .try_for_each(|line| write_line(w, line, &mut level));
+        set_level(w, &mut level, 0);
+        result
     }
 
     /// Joins the lines of a block. Only the expansion of [`code!`] calls it.
     #[doc(hidden)]
     #[must_use]
     pub fn from_lines(lines: &[(&str, &[Part<'_>])]) -> Self {
-        let mut text = String::new();
+        // The size without the indentation of the other lines of each hole.
+        let size = lines
+            .iter()
+            .map(|(indent, parts)| {
+                let parts: usize = parts.iter().map(|part| part.as_str().len()).sum();
+                indent.len() + parts + 1
+            })
+            .sum();
+        let mut text = String::with_capacity(size);
         let mut is_first = true;
         for (indent, parts) in lines {
             if is_removed(parts) {
@@ -295,18 +307,10 @@ impl Code {
 
             let mut line = Line::start(&mut text, indent);
             for part in *parts {
-                let (value, is_hole) = match part {
-                    Part::Text(text) => (*text, false),
-                    Part::Hole(code) => (code.as_str(), true),
-                };
-                for (index, value) in value.split('\n').enumerate() {
-                    if index > 0 {
-                        line.end(&mut text);
-                        text.push('\n');
-                        line = Line::start(&mut text, indent);
-                    }
-                    text.push_str(value);
-                    line.has_value |= is_hole && !value.is_empty();
+                match part {
+                    // The macro splits the text of a block into lines.
+                    Part::Text(value) => text.push_str(value),
+                    Part::Hole(code) => line.insert(&mut text, indent, &code.text),
                 }
             }
             line.end(&mut text);
@@ -337,6 +341,41 @@ impl Line {
         }
     }
 
+    /// Adds the lines of `value`. Each line after the first gets `indent`, and
+    /// the last one becomes the line that is not complete.
+    fn insert(&mut self, text: &mut String, indent: &str, value: &str) {
+        let Some((first, rest)) = value.split_once('\n') else {
+            text.push_str(value);
+            self.has_value |= !value.is_empty();
+            return;
+        };
+        text.push_str(first);
+        self.has_value |= !first.is_empty();
+        self.end(text);
+        text.push('\n');
+
+        let last = if indent.is_empty() {
+            // No line changes, so copy them all at the same time.
+            let last = rest.rfind('\n').map_or(0, |newline| newline + 1);
+            text.push_str(&rest[..last]);
+            &rest[last..]
+        } else {
+            let mut rest = rest;
+            while let Some((line, others)) = rest.split_once('\n') {
+                if !line.is_empty() {
+                    text.push_str(indent);
+                    text.push_str(line);
+                }
+                text.push('\n');
+                rest = others;
+            }
+            rest
+        };
+        *self = Self::start(text, indent);
+        text.push_str(last);
+        self.has_value = !last.is_empty();
+    }
+
     /// Removes the whitespace of a blank line. A line that has only whitespace
     /// from the source of the block is blank, but whitespace from a hole is
     /// kept.
@@ -348,12 +387,36 @@ impl Line {
     }
 }
 
-fn write_line<W: IndentWrite + ?Sized>(w: &mut W, line: &str) -> io::Result<()> {
-    match line.strip_prefix(LEVEL) {
+/// Writes `line` with the level that its indentation gives. `level` is the
+/// number of levels that `w` has now, above its level at the start.
+fn write_line<W: IndentWrite + ?Sized>(
+    w: &mut W,
+    mut line: &str,
+    level: &mut usize,
+) -> io::Result<()> {
+    if !line.is_empty() {
+        let mut line_level = 0;
         // The writer does not indent an empty line. So in a line that has only
         // spaces, the last level stays text.
-        Some(rest) if !rest.is_empty() => indent::indent(w, |w| write_line(w, rest)),
-        _ => writeln!(w, "{line}"),
+        while let Some(rest) = line.strip_prefix(LEVEL).filter(|rest| !rest.is_empty()) {
+            line = rest;
+            line_level += 1;
+        }
+        set_level(w, level, line_level);
+        w.write_all(line.as_bytes())?;
+    }
+    w.write_all(b"\n")
+}
+
+/// Changes the level of `w` from `level` to `new_level`.
+fn set_level<W: IndentWrite + ?Sized>(w: &mut W, level: &mut usize, new_level: usize) {
+    while *level < new_level {
+        w.indent();
+        *level += 1;
+    }
+    while *level > new_level {
+        w.unindent();
+        *level -= 1;
     }
 }
 
@@ -364,6 +427,15 @@ fn write_line<W: IndentWrite + ?Sized>(w: &mut W, line: &str) -> io::Result<()> 
 pub enum Part<'a> {
     Text(&'a str),
     Hole(Cow<'a, Code>),
+}
+
+impl Part<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Part::Text(text) => text,
+            Part::Hole(code) => &code.text,
+        }
+    }
 }
 
 /// Returns `true` if a line has a hole, all its holes are empty, and its other
