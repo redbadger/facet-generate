@@ -30,11 +30,12 @@ use heck::{ToLowerCamelCase, ToUpperCamelCase};
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
+    code::{Code, code},
     csharp::{
-        CSharp, escape_identifier, naming, needs_deep_equality, render_comparer,
+        CSharp, code, escape_identifier, naming, needs_deep_equality, render_comparer,
         serde_runtime_files, unwrap_single,
     },
-    indent::{self, IndentWrite},
+    indent::IndentWrite,
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -282,7 +283,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .values()
                     .map(|v| (naming::variant_record_name(ctx.name(), &v.name), None)),
             );
-            write_record_bincode_helpers(w, ctx.name(), variants_map, &scope)
+            record_bincode_helpers(ctx.name(), variants_map, &scope)?.write(w)
         } else {
             let fields = ctx.fields();
             let properties = naming::struct_properties(ctx.name(), &fields);
@@ -292,13 +293,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .zip(&fields)
                     .map(|(property, f)| (property.clone(), Some(&f.value))),
             );
-            write_class_bincode_methods(
-                w,
-                &ctx.name().to_upper_camel_case(),
-                &fields,
-                &properties,
-                &scope,
-            )
+            class_bincode_methods(&code::type_name(ctx.name()), &fields, &properties, &scope)?
+                .write(w)
         }
     }
 
@@ -308,7 +304,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             && Shape::of_container(ctx.container.format).all_unit()
         {
             writeln!(w)?;
-            return write_enum_bincode_helpers(w, &ctx.name().to_upper_camel_case(), variants_map);
+            return enum_bincode_helpers(&code::type_name(ctx.name()), variants_map).write(w);
         }
         Ok(())
     }
@@ -449,325 +445,281 @@ impl<'a> Scope<'a> {
 // Main code-generation functions
 // ---------------------------------------------------------------------------
 
-/// Writes `Serialize`, `Deserialize`, `BincodeSerialize`, and `BincodeDeserialize`
-/// methods into the body of a `class` or `sealed record` type, whose
+/// The `Serialize`, `Deserialize`, `BincodeSerialize`, and `BincodeDeserialize`
+/// methods for the body of a `class` or `sealed record` type, whose
 /// `properties` are the C# names of `fields`.
-fn write_class_bincode_methods(
-    w: &mut dyn IndentWrite,
-    class_name: &str,
+fn class_bincode_methods(
+    class_name: &Code,
     fields: &[Named<Format>],
     properties: &[String],
     scope: &Scope<'_>,
-) -> io::Result<()> {
-    writeln!(w, "public void Serialize(ISerializer serializer)")?;
-    indent::block(w, |w| {
-        writeln!(w, "serializer.IncreaseContainerDepth();")?;
-        for (field, property) in fields.iter().zip(properties) {
-            write_serialize_statement(w, property, &field.value, scope)?;
-        }
-        writeln!(w, "serializer.DecreaseContainerDepth();")?;
-        Ok(())
+) -> io::Result<Code> {
+    let write_fields = Code::from_writer(|w| {
+        fields
+            .iter()
+            .zip(properties)
+            .try_for_each(|(field, property)| {
+                write_serialize_statement(w, property, &field.value, scope)
+            })
     })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {class_name} Deserialize(IDeserializer deserializer)"
-    )?;
-    indent::block(w, |w| {
-        writeln!(w, "deserializer.IncreaseContainerDepth();")?;
-        for field in fields {
-            let lower_camel_name = field.name.to_lower_camel_case();
-            let local_name = escape_identifier(&lower_camel_name);
-            write_deserialize_binding(w, &local_name, &field.value, scope)?;
-        }
-        writeln!(w, "deserializer.DecreaseContainerDepth();")?;
-        if fields.is_empty() {
-            writeln!(w, "return new {class_name}();")?;
-        } else {
-            write!(w, "return new {class_name} ")?;
-            indent::expr_block(w, |w| {
-                for (field, prop_name) in fields.iter().zip(properties) {
-                    let lower_camel_name = field.name.to_lower_camel_case();
-                    let local_name = escape_identifier(&lower_camel_name);
-                    writeln!(w, "{prop_name} = {local_name},")?;
-                }
-                Ok(())
-            })?;
-            writeln!(w, ";")?;
-        }
-        Ok(())
+    let locals: Vec<Code> = fields.iter().map(|f| local_name(&f.name)).collect();
+    let read_fields = Code::from_writer(|w| {
+        fields.iter().zip(&locals).try_for_each(|(field, local)| {
+            write_deserialize_binding(w, local.as_str(), &field.value, scope)
+        })
     })?;
+    let return_value = if fields.is_empty() {
+        code! { return new $class_name(); }
+    } else {
+        let assignments: Vec<Code> = properties
+            .iter()
+            .zip(&locals)
+            .map(|(property, local)| {
+                let property = Code::raw(property);
+                code! { $property = $local, }
+            })
+            .collect();
+        code! {
+            return new $class_name {
+                $assignments
+            };
+        }
+    };
+    let bincode_serialize = bincode_serialize();
+    let bincode_deserialize = bincode_deserialize(class_name);
 
-    write_bincode_wrappers(w, class_name, None)
+    Ok(code! {
+        public void Serialize(ISerializer serializer)
+        {
+            serializer.IncreaseContainerDepth();
+            $write_fields
+            serializer.DecreaseContainerDepth();
+        }
+
+        public static $class_name Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            $read_fields
+            deserializer.DecreaseContainerDepth();
+            $return_value
+        }
+
+        $bincode_serialize
+
+        $bincode_deserialize
+    })
 }
 
-/// Writes the bincode helpers for an `abstract record` type hierarchy:
+/// The bincode helpers for an `abstract record` type hierarchy:
 ///
 /// - `public abstract void Serialize(ISerializer serializer);`
-/// - Per-variant `private static Deserialize{Variant}` methods
-/// - Per-variant `public sealed partial record {Variant}` with `Serialize` override
+/// - The [`variant_bincode_helpers`] of each variant
 /// - `public static {Base} Deserialize(IDeserializer deserializer)` dispatch
 /// - `BincodeSerialize` / `BincodeDeserialize` wrappers
-fn write_record_bincode_helpers(
-    w: &mut dyn IndentWrite,
+fn record_bincode_helpers(
     enum_name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     scope: &Scope<'_>,
-) -> io::Result<()> {
+) -> io::Result<Code> {
     // The record is declared with this name. `enum_name` stays the Rust name,
     // because the `naming` functions take Rust names.
-    let base_name = enum_name.to_upper_camel_case();
-    writeln!(w, "public abstract void Serialize(ISerializer serializer);")?;
-    writeln!(w)?;
+    let base = code::type_name(enum_name);
+    let variant_helpers = wire_indexes(variants)
+        .map(|(write, _, variant)| variant_bincode_helpers(&base, enum_name, variant, write, scope))
+        .collect::<io::Result<Vec<_>>>()?;
+    let arms: Vec<Code> = wire_indexes(variants)
+        .map(|(_, read, variant)| {
+            let read = Code::raw(read.to_string());
+            let record = Code::raw(naming::variant_record_name(enum_name, &variant.name));
+            code! { $read => Deserialize$record(deserializer), }
+        })
+        .collect();
+    let unknown_index = unknown_index(&base);
+    let bincode_serialize = bincode_serialize();
+    let bincode_deserialize = bincode_deserialize(&base);
 
-    for (write, _, variant) in wire_indexes(variants) {
-        let variant_name = naming::variant_record_name(enum_name, &variant.name);
+    Ok(code! {
+        public abstract void Serialize(ISerializer serializer);
 
-        writeln!(
-            w,
-            "private static {base_name} Deserialize{variant_name}(IDeserializer deserializer)"
-        )?;
-        indent::block(w, |w| {
-            deserializer_variant_body(w, &variant_name, variant, scope)
-        })?;
-        writeln!(w)?;
+        $(variant_helpers "\n\n")
 
-        writeln!(w, "public sealed partial record {variant_name}")?;
-        indent::block(w, |w| {
-            writeln!(w, "public override void Serialize(ISerializer serializer)")?;
-            indent::block(w, |w| {
-                writeln!(w, "serializer.IncreaseContainerDepth();")?;
-                writeln!(w, "serializer.SerializeVariantIndex({write});")?;
-                serializer_variant_body_write(
-                    w,
-                    enum_name,
-                    variant,
-                    &variant_scope(scope, enum_name, variant),
-                )?;
-                writeln!(w, "serializer.DecreaseContainerDepth();")?;
-                Ok(())
-            })
-        })?;
-        writeln!(w)?;
-    }
+        public static $base Deserialize(IDeserializer deserializer)
+        {
+            deserializer.IncreaseContainerDepth();
+            var index = deserializer.DeserializeVariantIndex();
+            $base value = index switch
+            {
+                $arms
+                $unknown_index
+            };
+            deserializer.DecreaseContainerDepth();
+            return value;
+        }
 
-    writeln!(
-        w,
-        "public static {base_name} Deserialize(IDeserializer deserializer)"
-    )?;
-    indent::block(w, |w| {
-        writeln!(w, "deserializer.IncreaseContainerDepth();")?;
-        writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
-        writeln!(w, "{base_name} value = index switch")?;
-        indent::expr_block(w, |w| {
-            for (_, read, variant) in wire_indexes(variants) {
-                let variant_name = naming::variant_record_name(enum_name, &variant.name);
-                writeln!(w, "{read} => Deserialize{variant_name}(deserializer),")?;
-            }
-            writeln!(
-                w,
-                "_ => throw new DeserializationError(\"Unknown variant index for {base_name}: \" + index),"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, ";")?;
-        writeln!(w, "deserializer.DecreaseContainerDepth();")?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
+        $bincode_serialize
 
-    write_bincode_wrappers(w, &base_name, None)
+        $bincode_deserialize
+    })
 }
 
-/// Writes the static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
+/// The bincode helpers for one variant of the record `base`:
+///
+/// - The `private static Deserialize{Variant}` method, which `Deserialize` of
+///   the base record calls
+/// - The `sealed partial record {Variant}` with the `Serialize` override, which
+///   writes `index`
+fn variant_bincode_helpers(
+    base: &Code,
+    enum_name: &str,
+    variant: &Named<VariantFormat>,
+    index: usize,
+    scope: &Scope<'_>,
+) -> io::Result<Code> {
+    let record = Code::raw(naming::variant_record_name(enum_name, &variant.name));
+    let index = Code::raw(index.to_string());
+
+    // Each member is read into a local with the lower camel case name of the
+    // member, and the locals are passed to the record in order.
+    let shape = Shape::of_variant(&variant.value);
+    let members = shape.member_refs();
+    let locals: Vec<Code> = members.iter().map(|(name, _)| local_name(name)).collect();
+    let read_members = Code::from_writer(|w| {
+        members
+            .iter()
+            .zip(&locals)
+            .try_for_each(|((_, format), local)| {
+                write_deserialize_binding(w, local.as_str(), format, scope)
+            })
+    })?;
+
+    let properties = naming::variant_properties(enum_name, variant);
+    // Inside the record, its own properties are in scope too, on top of the
+    // members of the base record (the record of each variant).
+    let record_scope = scope.with_members(
+        properties
+            .iter()
+            .map(|(name, format)| (name.clone(), Some(*format))),
+    );
+    let write_properties = Code::from_writer(|w| {
+        properties.iter().try_for_each(|(name, format)| {
+            write_serialize_statement(w, name, format, &record_scope)
+        })
+    })?;
+
+    Ok(code! {
+        private static $base Deserialize$record(IDeserializer deserializer)
+        {
+            $read_members
+            return new $record($(locals ", "));
+        }
+
+        public sealed partial record $record
+        {
+            public override void Serialize(ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex($index);
+                $write_properties
+                serializer.DecreaseContainerDepth();
+            }
+        }
+    })
+}
+
+/// The static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
 ///
 /// Because plain C# `enum` types cannot implement interfaces, all bincode serialization
 /// logic is placed in a separate static class with `Serialize`, `Deserialize`,
 /// `BincodeSerialize`, and `BincodeDeserialize` static methods.
-fn write_enum_bincode_helpers(
-    w: &mut dyn IndentWrite,
-    enum_name: &str,
-    variants: &BTreeMap<u32, Named<VariantFormat>>,
-) -> io::Result<()> {
-    writeln!(w, "/// <summary>")?;
-    writeln!(
-        w,
-        "/// Bincode serialization helpers for <see cref=\"{enum_name}\"/>."
-    )?;
-    writeln!(w, "/// </summary>")?;
-    write!(w, "public static class {enum_name}Bincode ")?;
-    indent::block(w, |w| {
-        writeln!(
-            w,
-            "public static void Serialize({enum_name} value, ISerializer serializer)"
-        )?;
-        indent::block(w, |w| {
-            writeln!(w, "serializer.IncreaseContainerDepth();")?;
-            writeln!(w, "serializer.SerializeVariantIndex((uint)value);")?;
-            writeln!(w, "serializer.DecreaseContainerDepth();")?;
-            Ok(())
-        })?;
-
-        writeln!(w)?;
-        writeln!(
-            w,
-            "public static {enum_name} Deserialize(IDeserializer deserializer)"
-        )?;
-        indent::block(w, |w| {
-            writeln!(w, "deserializer.IncreaseContainerDepth();")?;
-            writeln!(w, "var index = deserializer.DeserializeVariantIndex();")?;
-            writeln!(w, "deserializer.DecreaseContainerDepth();")?;
-            writeln!(w, "return index switch")?;
-            indent::expr_block(w, |w| {
-                for (_, read, variant) in wire_indexes(variants) {
-                    writeln!(
-                        w,
-                        "{} => {}.{},",
-                        read,
-                        enum_name,
-                        variant.name.to_upper_camel_case()
-                    )?;
-                }
-                writeln!(
-                    w,
-                    "_ => throw new DeserializationError(\"Unknown variant index for {enum_name}: \" + index),"
-                )?;
-                Ok(())
-            })?;
-            writeln!(w, ";")?;
-            Ok(())
-        })?;
-
-        write_bincode_wrappers(w, enum_name, Some("value"))
-    })?;
-
-    Ok(())
-}
-
-/// Writes the `BincodeSerialize` and `BincodeDeserialize` wrappers of the
-/// type `type_name`, each after a blank line.
-///
-/// With `value_param` `None`, `BincodeSerialize` is an instance method. With a
-/// name, it is a static method that takes the value as that parameter. This is
-/// for the static helper class of a C-style enum.
-fn write_bincode_wrappers(
-    w: &mut dyn IndentWrite,
-    type_name: &str,
-    value_param: Option<&str>,
-) -> io::Result<()> {
-    writeln!(w)?;
-    if let Some(value) = value_param {
-        writeln!(
-            w,
-            "public static byte[] BincodeSerialize({type_name} {value})"
-        )?;
-    } else {
-        writeln!(w, "public byte[] BincodeSerialize()")?;
-    }
-    indent::block(w, |w| {
-        writeln!(w, "var serializer = new BincodeSerializer();")?;
-        if let Some(value) = value_param {
-            writeln!(w, "Serialize({value}, serializer);")?;
-        } else {
-            writeln!(w, "Serialize(serializer);")?;
-        }
-        writeln!(w, "return serializer.GetBytes();")?;
-        Ok(())
-    })?;
-
-    writeln!(w)?;
-    writeln!(
-        w,
-        "public static {type_name} BincodeDeserialize(byte[] input)"
-    )?;
-    indent::block(w, |w| {
-        writeln!(w, "if (input is null)")?;
-        indent::block(w, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Cannot deserialize null array\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "var deserializer = new BincodeDeserializer(input);")?;
-        writeln!(w, "var value = Deserialize(deserializer);")?;
-        writeln!(w, "if (deserializer.GetBufferOffset() < input.Length)")?;
-        indent::block(w, |w| {
-            writeln!(
-                w,
-                "throw new DeserializationError(\"Some input bytes were not read\");"
-            )?;
-            Ok(())
-        })?;
-        writeln!(w, "return value;")?;
-        Ok(())
-    })?;
-
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Variant body helpers
-// ---------------------------------------------------------------------------
-
-/// The scope inside a variant's nested record: its own properties, on top of
-/// the base record's members (every variant's record).
-fn variant_scope<'a>(
-    scope: &Scope<'a>,
-    enum_name: &str,
-    variant: &Named<VariantFormat>,
-) -> Scope<'a> {
-    let properties = naming::variant_properties(enum_name, variant)
-        .into_iter()
-        .map(|(name, format)| (name, Some(format)));
-    scope.with_members(properties)
-}
-
-/// Dispatches on the variant format to write the serialization body statements inside
-/// a variant's `Serialize` override (after `IncreaseContainerDepth` /
-/// `SerializeVariantIndex` have already been written).
-fn serializer_variant_body_write(
-    w: &mut dyn IndentWrite,
-    enum_name: &str,
-    variant: &Named<VariantFormat>,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
-    for (name, format) in naming::variant_properties(enum_name, variant) {
-        write_serialize_statement(w, &name, format, scope)?;
-    }
-    Ok(())
-}
-
-/// Dispatches on the variant format to write the full body of a
-/// `private static Deserialize{Variant}` method (including the `return` statement),
-/// where `record` is the C# name of the variant's record.
-fn deserializer_variant_body(
-    w: &mut dyn IndentWrite,
-    record: &str,
-    variant: &Named<VariantFormat>,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
-    let shape = Shape::of_variant(&variant.value);
-    // Each member is read into a local with the lower camel case name of the
-    // member, and the locals are passed to the record in order.
-    let locals: Vec<(String, &Format)> = shape
-        .member_refs()
-        .into_iter()
-        .map(|(member, format)| {
-            let local = escape_identifier(&member.to_lower_camel_case()).into_owned();
-            (local, format)
+fn enum_bincode_helpers(enum_name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
+    let arms: Vec<Code> = wire_indexes(variants)
+        .map(|(_, read, variant)| {
+            let read = Code::raw(read.to_string());
+            let member = Code::raw(variant.name.to_upper_camel_case());
+            code! { $read => $enum_name.$member, }
         })
         .collect();
-    for (local, format) in &locals {
-        write_deserialize_binding(w, local, format, scope)?;
+    let unknown_index = unknown_index(enum_name);
+    let bincode_deserialize = bincode_deserialize(enum_name);
+
+    code! {
+        /// <summary>
+        /// Bincode serialization helpers for <see cref="«enum_name»"/>.
+        /// </summary>
+        public static class $(enum_name)Bincode {
+            public static void Serialize($enum_name value, ISerializer serializer)
+            {
+                serializer.IncreaseContainerDepth();
+                serializer.SerializeVariantIndex((uint)value);
+                serializer.DecreaseContainerDepth();
+            }
+
+            public static $enum_name Deserialize(IDeserializer deserializer)
+            {
+                deserializer.IncreaseContainerDepth();
+                var index = deserializer.DeserializeVariantIndex();
+                deserializer.DecreaseContainerDepth();
+                return index switch
+                {
+                    $arms
+                    $unknown_index
+                };
+            }
+
+            public static byte[] BincodeSerialize($enum_name value)
+            {
+                var serializer = new BincodeSerializer();
+                Serialize(value, serializer);
+                return serializer.GetBytes();
+            }
+
+            $bincode_deserialize
+        }
     }
-    let args = locals
-        .iter()
-        .map(|(local, _)| local.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    writeln!(w, "return new {record}({args});")
+}
+
+/// The last arm of the `switch` that reads a variant index of the enum `name`.
+fn unknown_index(name: &Code) -> Code {
+    code!(r#"_ => throw new DeserializationError("Unknown variant index for «name»: " + index),"#)
+}
+
+/// The `BincodeSerialize` instance method, which wraps `Serialize`.
+fn bincode_serialize() -> Code {
+    code! {
+        public byte[] BincodeSerialize()
+        {
+            var serializer = new BincodeSerializer();
+            Serialize(serializer);
+            return serializer.GetBytes();
+        }
+    }
+}
+
+/// The static `BincodeDeserialize` method, which wraps the `Deserialize` that
+/// returns a `type_name`.
+fn bincode_deserialize(type_name: &Code) -> Code {
+    code! {
+        public static $type_name BincodeDeserialize(byte[] input)
+        {
+            if (input is null)
+            {
+                throw new DeserializationError("Cannot deserialize null array");
+            }
+            var deserializer = new BincodeDeserializer(input);
+            var value = Deserialize(deserializer);
+            if (deserializer.GetBufferOffset() < input.Length)
+            {
+                throw new DeserializationError("Some input bytes were not read");
+            }
+            return value;
+        }
+    }
+}
+
+/// The name of the local that a `Deserialize` method reads the member `name`
+/// into.
+fn local_name(name: &str) -> Code {
+    Code::raw(escape_identifier(&name.to_lower_camel_case()))
 }
 
 // ---------------------------------------------------------------------------
