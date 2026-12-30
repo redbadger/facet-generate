@@ -433,10 +433,9 @@ impl Installer {
             .to_pascal_case();
 
         let source_path = module_dir.join(format!("{file_name}.kt"));
-        let mut file = std::fs::File::create(source_path)?;
 
         let generator = self.generator(config);
-        generator.write_module(&mut file, plan)?;
+        install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
         // Companion files live in the module's package directory, beside its
         // own source file.
