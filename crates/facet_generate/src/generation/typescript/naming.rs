@@ -655,8 +655,15 @@ pub(crate) fn string_literal(value: &str) -> String {
 
 /// The property `name` as an object-literal key or a type member: bare when
 /// it is an identifier, and quoted otherwise (`"with-dash"`).
+///
+/// The key of `__proto__` is computed (`["__proto__"]`). In an object literal,
+/// `__proto__: value` sets the prototype of the object, with or without quotes,
+/// and does not make a property. A type member can have either form, so the
+/// computed key is correct in both places.
 pub(crate) fn property_key(name: &str) -> Cow<'_, str> {
-    if is_identifier(name) {
+    if name == "__proto__" {
+        Cow::Borrowed(r#"["__proto__"]"#)
+    } else if is_identifier(name) {
         Cow::Borrowed(name)
     } else {
         Cow::Owned(string_literal(name))
@@ -668,7 +675,7 @@ pub(crate) fn member(owner: &str, name: &str) -> String {
     if is_identifier(name) {
         format!("{owner}.{name}")
     } else {
-        format!("{owner}[{}]", property_key(name))
+        format!("{owner}[{}]", string_literal(name))
     }
 }
 
@@ -687,6 +694,19 @@ pub(crate) fn enum_function(prefix: &str, name: &QualifiedTypeName) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_property_has_a_key_that_makes_a_property() {
+        for (name, key, access) in [
+            ("a", "a", "value.a"),
+            ("default", "default", "value.default"),
+            ("with-dash", r#""with-dash""#, r#"value["with-dash"]"#),
+            ("__proto__", r#"["__proto__"]"#, "value.__proto__"),
+        ] {
+            assert_eq!(property_key(name), key);
+            assert_eq!(member("value", name), access);
+        }
+    }
 
     #[test]
     fn lookup_tables_are_sorted_for_binary_search() {

@@ -116,11 +116,11 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
 
 /// The key of an object-literal entry holding the JSON field `name`.
 ///
-/// Quoted, as it is a wire name; `__proto__` is computed, since the plain
-/// key would set the object's prototype instead.
+/// Quoted, as it is a wire name. The key of `__proto__` is computed, as in
+/// [`naming::property_key`].
 fn json_key(name: &str) -> String {
     if name == "__proto__" {
-        format!("[{}]", naming::string_literal(name))
+        naming::property_key(name).into_owned()
     } else {
         naming::string_literal(name)
     }

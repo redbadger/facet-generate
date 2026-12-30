@@ -2367,7 +2367,6 @@ checkHolder("built", built);
 /// A field, a tag and a content property named `__proto__` round-trip through
 /// JSON between `serde_json` and the generated TypeScript (#470).
 #[test]
-#[ignore = "#470"]
 fn test_typescript_json_runtime_proto_names_round_trip() {
     use proto_names::{CHECKS, Holder, Internal, internal, sample};
 
@@ -2434,7 +2433,6 @@ for (const values of [internal, builtInternal]) {{
 /// A field, a tag and a content property named `__proto__` round-trip through
 /// bincode between Rust and the generated TypeScript (#470).
 #[test]
-#[ignore = "#470"]
 fn test_typescript_runtime_bincode_proto_names_roundtrip() {
     use proto_names::{CHECKS, Holder, sample};
 

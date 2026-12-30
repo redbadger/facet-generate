@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.5] - unreleased
+
+### 🐛 Bug Fixes
+
+- **TypeScript: a property of an enum with the name `__proto__` keeps its value.** In an object literal, JavaScript reads `__proto__: value` as an instruction to set the prototype, and does not make a property. The generated code used this form for a tag or a content property with the name `__proto__`, and the JSON plugin also used it to read a field of an enum variant, so the value was lost. Now the key is `["__proto__"]`. The type declarations of an enum use the same key, and the type does not change. The output for every other name does not change [#470](https://github.com/redbadger/facet-generate/issues/470)
+
 ## [0.23.4] - 2026-12-30
 
 ### 🐛 Bug Fixes
