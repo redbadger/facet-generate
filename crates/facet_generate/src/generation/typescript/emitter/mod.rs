@@ -508,7 +508,7 @@ fn class(
     for field in fields {
         let doc = code::doc(field.doc.comments());
         let binding = Code::raw(binding(field));
-        let ty = Code::raw(render_type(&field.value, &lang.config));
+        let ty = code::render_type(&field.value, &lang.config);
         if explicit {
             let key = code::property_key(&field.name);
             let property = code::member(&code! { this }, &field.name);
@@ -672,7 +672,7 @@ fn variant_has_doc(variant: &Named<VariantFormat>) -> bool {
 /// on the property of the field.
 fn union_member(variant: &Named<VariantFormat>, tagging: &Tagging, lang: &TypeScript) -> Code {
     let documented = variant_has_doc(variant);
-    let ty = |format: &Format| Code::raw(render_type(format, &lang.config));
+    let ty = |format: &Format| code::render_type(format, &lang.config);
     let field_property = |field: &Named<Format>| {
         let doc = code::doc(field.doc.comments());
         let key = code::property_key(&field.name);
@@ -759,7 +759,7 @@ fn variant_constructor(
         doc,
         value: format,
     } = variant;
-    let ty = |format: &Format| Code::raw(render_type(format, &lang.config));
+    let ty = |format: &Format| code::render_type(format, &lang.config);
 
     let tag_value = code::string_literal(variant_name);
     let mut parameters = vec![];

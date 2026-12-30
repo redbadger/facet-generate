@@ -9,7 +9,10 @@
 
 use heck::ToLowerCamelCase as _;
 
-use crate::generation::code::Code;
+use crate::{
+    generation::{CodeGeneratorConfig, code::Code},
+    reflection::format::Format,
+};
 
 /// The Swift name of the type `name`, as the emitter declares it: `name` without
 /// a change. The emitter doesn't escape the name of a type, so this function
@@ -42,6 +45,28 @@ pub fn argument_label(name: &str) -> Code {
     Code::raw(name.to_lower_camel_case())
 }
 
+/// `identifier`, in backticks if it is a Swift keyword, from
+/// [`swift::escape_identifier`](super::escape_identifier).
+///
+/// Use it for a name that is already a valid identifier in the correct case.
+/// It doesn't replace a character that an identifier can't hold.
+#[must_use]
+pub fn escape_identifier(identifier: &str) -> Code {
+    Code::raw(super::escape_identifier(identifier))
+}
+
+/// The Swift type expression for `format`, from
+/// [`swift::render_type`](super::render_type). The type names in `format`
+/// must be in the emitter's spelling.
+///
+/// # Panics
+///
+/// Panics if Swift can't express `format`, as `swift::render_type` does.
+#[must_use]
+pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
+    Code::raw(super::render_type(format, config))
+}
+
 /// A `///` comment that holds `lines`, from
 /// [`swift::write_doc`](super::write_doc). It is empty if `lines` has no
 /// text, so a hole that is alone on its line then removes the line.
@@ -60,6 +85,19 @@ mod tests {
         let name = type_name("Event");
         let (label, field) = (argument_label("in"), field_name("in"));
         assert_eq!(code! { $name($label: $field) }.as_str(), "Event(in: `in`)");
+    }
+
+    #[test]
+    fn a_local_is_escaped_and_a_type_is_rendered() {
+        let local = escape_identifier("default");
+        let ty = render_type(
+            &Format::Option(Box::new(Format::Str)),
+            &CodeGeneratorConfig::new("test".to_string()),
+        );
+        assert_eq!(
+            code! { let $local: $ty = nil }.as_str(),
+            "let `default`: String? = nil"
+        );
     }
 
     #[test]

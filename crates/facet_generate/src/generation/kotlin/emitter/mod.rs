@@ -363,7 +363,7 @@ fn property(field: &Named<Format>, annotations: Vec<String>, lang: &Kotlin) -> C
     let doc = code::doc(field.doc.comments());
     let annotations = inline_annotations(annotations);
     let name = code::field_name(&field.name);
-    let ty = Code::raw(render_type(&field.value, &lang.config));
+    let ty = code::render_type(&field.value, &lang.config);
     // Only a top-level `Option` has a default.
     let default = matches!(field.value, Format::Option(_)).then(|| Code::raw(" = null"));
 

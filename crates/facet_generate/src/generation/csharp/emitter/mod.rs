@@ -263,7 +263,7 @@ fn property(field: &Named<Format>, name: &str, annotations: Vec<String>, lang: &
     let doc = code::doc(field.doc.comments());
     let annotations: Vec<Code> = annotations.into_iter().map(Code::raw).collect();
     let required = (!matches!(field.value, Format::Option(_))).then(|| Code::raw("required "));
-    let ty = Code::raw(csharp_type(&field.value, &lang.config));
+    let ty = code::render_type(&field.value, &lang.config);
     let name = Code::raw(name);
 
     code! {
