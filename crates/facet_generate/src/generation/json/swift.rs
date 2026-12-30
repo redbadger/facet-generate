@@ -138,8 +138,6 @@ impl EmitterPlugin<Swift> for JsonPlugin {
                 enum_(ctx.name(), variants, tagging, &names)
             }
         };
-        // A blank line comes after the coding members, if there are any.
-        let coding = coding.with_suffix("\n");
         let wrappers = wrappers(ctx.name(), &names);
 
         // The body starts with a blank line, which comes after the initializer
@@ -147,6 +145,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         code! {
 
             $coding
+
             $wrappers
         }
         .write(w)
@@ -1076,8 +1075,6 @@ fn enum_(
             keys.push(coding_keys(&variant_keys(variant), fields, names));
         }
     }
-    // A blank line comes after each enum of keys.
-    let keys = code! { $(keys "\n\n") }.with_suffix("\n");
     let coding = match tagging {
         EnumTagging::External => external_enum(name, &variants, names),
         EnumTagging::Internal { tag } => internal_enum(name, &variants, tag, names),
@@ -1087,7 +1084,8 @@ fn enum_(
     };
 
     code! {
-        $keys
+        $(keys "\n\n")
+
         $coding
     }
 }

@@ -485,8 +485,6 @@ impl<'a> Converter<'a> {
             let arguments = enum_arguments(self.name, tagging);
             statics.push(code! { private static readonly $json_enum _enum = new($arguments); });
         }
-        // A blank line comes after the fields, if there are any.
-        let statics = code! { $statics }.with_suffix("\n");
         let methods = match self.format {
             ContainerFormat::UnitStruct(_) => self.unit_struct_methods(),
             ContainerFormat::NewTypeStruct(..) => self.newtype_struct_methods(),
@@ -498,6 +496,7 @@ impl<'a> Converter<'a> {
         code! {
             public sealed class $class_name : $json_converter<$ty> {
                 $statics
+
                 public override bool HandleNull => true;
 
                 $methods
@@ -784,10 +783,9 @@ impl<'a> Converter<'a> {
             read_cases.push(self.read_variant(variant, tagging, first, unit_enum));
             first += variant_formats(&variant.value).len();
         }
-        // A unit variant can be a map key, which Rust writes as its name. A
-        // blank line comes after the methods.
+        // A unit variant can be a map key, which Rust writes as its name.
         let key_methods = (unit_enum && matches!(tagging, EnumTagging::External))
-            .then(|| self.unit_enum_key_methods(variants).with_suffix("\n"));
+            .then(|| self.unit_enum_key_methods(variants));
         let read = self.read_signature("Read");
         let write = self.write_signature("Write");
         let reader = self.reader();
@@ -810,6 +808,7 @@ impl<'a> Converter<'a> {
             }
 
             $key_methods
+
             private static $ty _readVariant(string variant, bool hasPayload, ref $reader reader, $options options)
             {
                 switch (variant)

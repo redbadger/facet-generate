@@ -525,8 +525,6 @@ fn class(
             });
         }
     }
-    // A blank line comes after the declarations, if there are any.
-    let declarations = code! { $declarations }.with_suffix("\n");
     // A doc on its own line before a parameter property documents the
     // property. A doc on the same line as the property after another one
     // does not, so a documented constructor puts each parameter on its own
@@ -549,6 +547,7 @@ fn class(
         $doc
         export class $name {
             $declarations
+
             $constructor {
                 $assignments
             }

@@ -717,8 +717,6 @@ fn struct_(
         .iter()
         .map(|field| property(field, has_plugins && ctx.is_indirect(&field.name), lang))
         .collect::<Result<Vec<_>>>()?;
-    // A blank line comes after the properties, if there are any.
-    let properties = code! { $properties }.with_suffix("\n");
     let parameters = parameters(fields, lang)?;
     let assignments: Vec<Code> = fields
         .iter()
@@ -738,6 +736,7 @@ fn struct_(
         $doc
         public struct $name$conformances {
             $properties
+
             public init($(parameters ", ")) {
                 $assignments
             }
