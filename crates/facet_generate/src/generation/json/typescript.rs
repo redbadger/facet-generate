@@ -734,7 +734,10 @@ impl Codec<'_> {
                     .member_refs()
                     .into_iter()
                     .enumerate()
-                    .map(|(i, (member, _))| Code::raw(format!("{member}: items[{i}]")))
+                    .map(|(i, (member, _))| {
+                        let member = Code::raw(member);
+                        code! { $member: items[$i] }
+                    })
                     .collect();
                 code! {
                     {

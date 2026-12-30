@@ -462,8 +462,7 @@ fn encode(format: &Format, expr: &Code, slot: Slot, depth: usize, names: &Names)
                     let element = if formats.len() == 1 {
                         expr.clone()
                     } else {
-                        let index = Code::raw(i.to_string());
-                        code! { $expr.$index }
+                        code! { $expr.$i }
                     };
                     encode(format, &element, Slot::Unkeyed(&nested), depth + 1, names)
                 })
@@ -609,7 +608,6 @@ fn decode(format: &Format, slot: Slot, depth: usize, names: &Names) -> Code {
             let length_check = length_check(&nested, false, &too_few, names);
             let element = decode(inner, Slot::Unkeyed(&nested), depth + 1, names);
             let end_check = end_check(&nested, &label, names);
-            let size = Code::raw(size.to_string());
             code! {
                 var $nested = try $container
                 var $result: $ty = []

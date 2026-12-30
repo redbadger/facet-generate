@@ -477,7 +477,6 @@ fn associated_values(format: &VariantFormat) -> Vec<(String, &Format)> {
 /// The case of the `switch` in `serialize` that writes `variant`.
 fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> Code {
     let name = code::case_name(&variant.name);
-    let index = Code::raw(index.to_string());
     let values = associated_values(&variant.value);
     let bindings: Vec<Code> = values
         .iter()
@@ -502,7 +501,6 @@ fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> Code {
 
 /// The case of the `switch` in `deserialize` that reads `variant`.
 fn deserialize_case(variant: &Named<VariantFormat>, index: u32) -> Code {
-    let index = Code::raw(index.to_string());
     let name = code::case_name(&variant.name);
     let values = associated_values(&variant.value);
     let read_values: Vec<Code> = values
@@ -647,10 +645,7 @@ fn serialize_statements(expr: &Code, format: &Format) -> Code {
             let write_elements: Vec<Code> = formats
                 .iter()
                 .enumerate()
-                .map(|(i, format)| {
-                    let index = Code::raw(i.to_string());
-                    serialize_statements(&code! { $expr.$index }, format)
-                })
+                .map(|(i, format)| serialize_statements(&code! { $expr.$i }, format))
                 .collect();
             code! { $write_elements }
         }
@@ -745,7 +740,6 @@ fn deserialize_expr(format: &Format) -> Code {
             }
         }
         Format::TupleArray { content, size } => {
-            let size = Code::raw(size.to_string());
             let read_item = deserialize_expr(content);
             code! {
                 try deserializeTupleArray(deserializer: deserializer, size: $size) { deserializer in
