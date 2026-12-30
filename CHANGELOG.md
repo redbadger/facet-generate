@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [0.23.4] - unreleased
 
+### 🐛 Bug Fixes
+
+- **The emitters treat the output of a plugin hook in the same way in each language.** The code that `BincodePlugin` and `JsonPlugin` generate does not change. These changes apply only to the output of a custom plugin. If the output of `EmitterPlugin::type_body` or `type_body_preamble` does not end with a newline, the emitter adds one. If the output has only whitespace, the emitter ignores it. Before, it could leave blank lines at the end of a type. If `type_body` or `type_body_preamble` returns an error, the emitter does not write any part of the type. Before, it wrote the lines that came before the error. Output of these two hooks that is not UTF-8 is now an error. An empty string from `type_annotations`, `field_annotations` or `enum_variant_annotations` is ignored. Before, it left a blank line or a space [#468](https://github.com/redbadger/facet-generate/pull/468)
+
 ### ⚡ Performance
 
 - **C#, Swift and TypeScript: a large module generates faster.** The generators of these languages compare the name of each builtin type that they write with the names of the types of the module. Each comparison read every type name, and C# and TypeScript also changed each one to `UpperCamelCase`. So the time grew with the square of the number of types. Now each comparison is a lookup in a set. The TypeScript check for two values with one name read every enum for each function of a plugin, and now it does a lookup too. For 800 types with the JSON plugin, C# took 3.3 s and now takes 18 ms. The output does not change [#469](https://github.com/redbadger/facet-generate/issues/469)
@@ -12,7 +16,7 @@ All notable changes to this project will be documented in this file.
 
 ### ⚙️ Miscellaneous Tasks
 
-- **The emitters treat the output of a plugin hook in the same way in each language.** The code that `BincodePlugin` and `JsonPlugin` generate does not change. These changes apply only to the output of a custom plugin. If the output of `EmitterPlugin::type_body` or `type_body_preamble` does not end with a newline, the emitter adds one. If the output has only whitespace, the emitter ignores it. Before, it could leave blank lines at the end of a type. If `type_body` or `type_body_preamble` returns an error, the emitter does not write any part of the type. Before, it wrote the lines that came before the error. An empty string from `type_annotations`, `field_annotations` or `enum_variant_annotations` is ignored. Before, it left a blank line or a space
+- **`facet_generate` depends on a new crate, `facet-generate-macros`.** The emitters use its macro to write the generated code. The crate is a part of `facet_generate` and has no stable API, so do not use it on its own [#468](https://github.com/redbadger/facet-generate/pull/468)
 
 ## [0.23.3] - 2026-12-28
 

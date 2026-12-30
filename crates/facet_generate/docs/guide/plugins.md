@@ -130,8 +130,9 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
   Use the identifier where the code names the class or the constant.
 
 The writer the body hooks receive is a `&mut dyn`
-[`IndentWrite`](crate::generation::indent::IndentWrite), already indented to the right level.
-Use `writeln!` on it. To write a `{ }` block or an indented body, use the functions in the
+[`IndentWrite`](crate::generation::indent::IndentWrite). Start at the left margin, because the
+emitter indents the whole output to the right level. Use `writeln!` on the writer. To write a
+`{ }` block or an indented body, use the functions in the
 [`indent`](crate::generation::indent) module, such as
 [`block`](crate::generation::indent::block) and
 [`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
@@ -143,10 +144,15 @@ language:
 
 - If the last line does not end with a newline, the emitter adds one.
 - If the output has only whitespace, the emitter ignores it.
-- Every other line is kept as it is. This includes a line that has only spaces, because it can
-  be in a multi-line string literal.
+- The emitter puts the indentation of the type body before every other line that is not empty,
+  and does not change the rest of the line. This includes a line that has only spaces, because
+  it can be in a multi-line string literal.
 - If the hook returns an error, the emitter returns the same error and does not write any part
-  of the type.
+  of the type. Output that is not UTF-8 is also an error.
+
+The hook always gets a writer with four spaces for each level, as the generators have. If you
+call an [`Emitter`](crate::generation::Emitter) with a writer that has another indentation,
+each four spaces at the start of a line become one level of that writer.
 
 In the annotation hooks, an empty string is ignored.
 

@@ -126,6 +126,11 @@ use std::{borrow::Cow, io};
 /// a `«name»` in a string literal is also text. Kotlin has strings with `$name`,
 /// and a value in a string literal must be escaped.
 ///
+/// # The name of this crate
+///
+/// The macro expands to paths that start with `::facet_generate`. So it doesn't
+/// work in a crate that gives this dependency another name in its `Cargo.toml`.
+///
 /// # The string form
 ///
 /// If the input is one string literal, its content is the text. Use this form
