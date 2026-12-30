@@ -399,3 +399,277 @@ fn zero_is_not_an_empty_hole() {
     };
     assert_eq!(block.text, "a\n0\nb");
 }
+
+/// An empty hole on its own line, below a blank line of the block.
+#[test]
+fn an_optional_section_has_a_blank_line_on_each_side() {
+    let class = |section: Option<Code>| {
+        code! {
+            class A {
+                fun first() {}
+
+                $section
+
+                fun last() {}
+            }
+        }
+    };
+    assert_eq!(
+        class(Some(code! { init {} })).text,
+        "class A {\n    fun first() {}\n\n    init {}\n\n    fun last() {}\n}"
+    );
+    assert_eq!(
+        class(None).text,
+        "class A {\n    fun first() {}\n\n    fun last() {}\n}"
+    );
+}
+
+#[test]
+fn an_empty_section_at_the_end_leaves_no_blank_line() {
+    let section = |section: Option<Code>| {
+        let inner = code! {
+            {
+                a
+
+                $section
+            }
+        };
+        let end = code! {
+            a
+
+            $section
+        };
+        [inner.text, end.text]
+    };
+    assert_eq!(section(None), ["{\n    a\n}", "a"]);
+    assert_eq!(
+        section(Some(code!("b"))),
+        ["{\n    a\n\n    b\n}", "a\n\nb"]
+    );
+}
+
+#[test]
+fn a_blank_line_stays_above_code_with_an_empty_doc() {
+    let doc = Code::default();
+    let block = code! {
+        a {
+            b
+
+            $doc
+            c
+        }
+
+        $doc
+        d {
+            e
+        }
+    };
+    assert_eq!(block.text, "a {\n    b\n\n    c\n}\n\nd {\n    e\n}");
+}
+
+#[test]
+fn empty_sections_that_are_together_leave_one_blank_line_or_none() {
+    let (one, two) = (Code::default(), Code::default());
+    let apart = code! {
+        a
+
+        $one
+
+        $two
+
+        b
+    };
+    let together = code! {
+        a
+
+        $one
+        $two
+
+        b
+    };
+    let at_the_end = code! {
+        {
+            a
+
+            $one
+
+            $two
+        }
+    };
+    assert_eq!(apart.text, "a\n\nb");
+    assert_eq!(together.text, "a\n\nb");
+    assert_eq!(at_the_end.text, "{\n    a\n}");
+}
+
+#[test]
+fn an_empty_section_below_a_blank_first_line_leaves_that_line() {
+    let section = |section: Option<Code>| {
+        code! {"
+
+            «section»
+
+            a
+        "}
+        .text
+    };
+    assert_eq!(section(None), "\na");
+    assert_eq!(section(Some(code!("b"))), "\nb\n\na");
+}
+
+/// A blank line of a value can be in a string literal or a doc comment.
+#[test]
+fn a_blank_line_of_a_value_stays() {
+    let empty = Code::default();
+    let value = Code::raw("a\n\nb\n\n");
+    assert_eq!(value.text, "a\n\nb\n");
+    let block = code! {
+        {
+            $value
+            $empty
+        }
+        $value
+        $empty
+
+        c
+    };
+    assert_eq!(block.text, "{\n    a\n\n    b\n\n}\na\n\nb\n\n\nc");
+    let blank = Code::raw("\n\n");
+    let block = code! {
+        a
+        $blank
+        $empty
+    };
+    assert_eq!(block.text, "a\n\n");
+}
+
+#[test]
+fn an_empty_list_is_an_empty_section() {
+    let list = |items: &[Code]| {
+        code! {
+            a
+
+            $(items "\n\n")
+
+            b
+        }
+        .text
+    };
+    assert_eq!(list(&[]), "a\n\nb");
+    assert_eq!(list(&[code!("x"), code!("y")]), "a\n\nx\n\ny\n\nb");
+}
+
+/// The form without a blank line above the hole.
+#[test]
+fn a_section_with_a_newline_as_its_prefix() {
+    let class = |section: Code| {
+        let section = section.with_prefix("\n");
+        code! {
+            {
+                a
+                $section
+
+                b
+                $section
+            }
+        }
+        .text
+    };
+    assert_eq!(class(Code::default()), "{\n    a\n\n    b\n}");
+    assert_eq!(class(code!("x")), "{\n    a\n\n    x\n\n    b\n\n    x\n}");
+}
+
+#[test]
+fn an_empty_section_at_the_start_leaves_no_blank_line() {
+    let sections = |a: Option<&str>, b: Option<&str>| {
+        let (a, b) = (a.map(Code::raw), b.map(Code::raw));
+        let above_code = code! {
+            {
+                $a
+
+                $b
+
+                c
+            }
+        };
+        let alone = code! {
+            {
+                $a
+
+                $b
+            }
+        };
+        let start = code! {
+            $a
+
+            $b
+
+            c
+        };
+        [above_code.text, alone.text, start.text]
+    };
+    let (a, b) = (Some("a"), Some("b"));
+    assert_eq!(
+        sections(a, b),
+        [
+            "{\n    a\n\n    b\n\n    c\n}",
+            "{\n    a\n\n    b\n}",
+            "a\n\nb\n\nc"
+        ]
+    );
+    assert_eq!(
+        sections(a, None),
+        ["{\n    a\n\n    c\n}", "{\n    a\n}", "a\n\nc"]
+    );
+    assert_eq!(
+        sections(None, b),
+        ["{\n    b\n\n    c\n}", "{\n    b\n}", "b\n\nc"]
+    );
+    assert_eq!(sections(None, None), ["{\n    c\n}", "{\n}", "c"]);
+}
+
+/// The lines of the block give the level, not the lines of a value.
+#[test]
+fn the_line_above_an_empty_section_has_the_level_of_its_hole() {
+    let empty = Code::default();
+    let value = Code::raw("a {\n    b");
+    let block = code! {"
+        «value»
+        «empty»
+
+        c
+        {
+            «value»
+            «empty»
+
+            c
+        }
+    "};
+    assert_eq!(
+        block.text,
+        "a {\n    b\n\nc\n{\n    a {\n        b\n\n    c\n}"
+    );
+}
+
+/// An empty section never takes two blank lines.
+#[test]
+fn a_second_blank_line_stays() {
+    let empty = Code::default();
+    let block = code! {
+        {
+
+            $empty
+
+            a
+            $empty
+
+            b
+        }
+        {
+            $empty
+
+
+            c
+        }
+    };
+    assert_eq!(block.text, "{\n\n    a\n\n    b\n}\n{\n\n    c\n}");
+}

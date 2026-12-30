@@ -50,6 +50,20 @@ pub use generator::CSharpCodeGenerator;
 pub use installer::Installer;
 pub(crate) use installer::serde_runtime_files;
 
+/// A C# string literal that holds `value`.
+///
+/// The literal escapes `"`, `\` and control characters.
+pub(crate) fn string_literal(value: &str) -> String {
+    crate::generation::literal::string(
+        value,
+        crate::generation::literal::UnicodeEscape::FourDigits,
+        &[],
+        // C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, which a string
+        // literal cannot contain (CS1010).
+        &['\u{2028}', '\u{2029}'],
+    )
+}
+
 /// Returns the C# name of the type that has the Rust name `name`, as the
 /// emitter declares it.
 ///

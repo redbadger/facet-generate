@@ -55,6 +55,15 @@ pub fn escape_identifier(identifier: &str) -> Code {
     Code::raw(super::escape_identifier(identifier))
 }
 
+/// A Swift string literal that holds `value`, with its quotes.
+///
+/// It escapes `"`, `\` and control characters, so Swift reads `value` back
+/// without a change. A `\(name)` in `value` is not an interpolation.
+#[must_use]
+pub fn string_literal(value: &str) -> Code {
+    Code::raw(super::string_literal(value))
+}
+
 /// The Swift type expression for `format`, from
 /// [`swift::render_type`](super::render_type). The type names in `format`
 /// must be in the emitter's spelling.
@@ -97,6 +106,15 @@ mod tests {
         assert_eq!(
             code! { let $local: $ty = nil }.as_str(),
             "let `default`: String? = nil"
+        );
+    }
+
+    #[test]
+    fn a_string_literal_is_escaped() {
+        let literal = string_literal("a \"b\" \\ \n\u{1} \\(name)");
+        assert_eq!(
+            code! { let a = $literal }.as_str(),
+            r#"let a = "a \"b\" \\ \n\u{1} \\(name)""#
         );
     }
 

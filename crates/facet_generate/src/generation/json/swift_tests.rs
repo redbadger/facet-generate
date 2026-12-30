@@ -3,6 +3,7 @@
 //! predicates and the literals.
 
 use super::*;
+use crate::generation::swift::string_literal;
 use crate::generation::{CodeGeneratorConfig, Feature};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {

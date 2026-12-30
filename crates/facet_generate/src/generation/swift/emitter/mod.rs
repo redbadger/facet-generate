@@ -717,8 +717,6 @@ fn struct_(
         .iter()
         .map(|field| property(field, has_plugins && ctx.is_indirect(&field.name), lang))
         .collect::<Result<Vec<_>>>()?;
-    // A blank line comes after the properties, if there are any.
-    let properties = code! { $properties }.with_suffix("\n");
     let parameters = parameters(fields, lang)?;
     let assignments: Vec<Code> = fields
         .iter()
@@ -732,16 +730,18 @@ fn struct_(
     // fields are native tuples) but each field can still be compared with
     // Swift's built-in tuple `==` operator.
     let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
-        .then(|| struct_eq(&name, fields).with_prefix("\n"));
+        .then(|| struct_eq(&name, fields));
 
     Ok(code! {
         $doc
         public struct $name$conformances {
             $properties
+
             public init($(parameters ", ")) {
                 $assignments
             }
             $body
+
             $equality
         }
     })
@@ -810,13 +810,14 @@ fn enum_(
     let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
     // A manual `==`, for when Swift can't synthesize one.
     let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
-        .then(|| enum_eq(&name, variants).with_prefix("\n"));
+        .then(|| enum_eq(&name, variants));
 
     Ok(code! {
         $doc
         indirect public enum $name$conformances {
             $cases
             $body
+
             $equality
         }
     })

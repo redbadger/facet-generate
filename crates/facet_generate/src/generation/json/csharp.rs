@@ -48,7 +48,7 @@ use crate::generation::{
     code::{Code, code},
     csharp::{
         CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
-        render_type_hiding, serde_runtime_files,
+        render_type_hiding, serde_runtime_files, string_literal,
     },
     indent::IndentWrite,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
@@ -155,7 +155,10 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         if !matches!(ctx.container.format, ContainerFormat::Struct(..)) {
             return vec![];
         }
-        vec![format!("[JsonPropertyName({})]", literal(&field.name))]
+        vec![format!(
+            "[JsonPropertyName({})]",
+            string_literal(&field.name)
+        )]
     }
 
     /// Returns `true` for types that need `JsonSerialize` / `JsonDeserialize`
@@ -269,23 +272,6 @@ pub(crate) const JSON_HELPERS: &str = "Facet.Runtime.Json.JsonHelpers";
 /// The most elements a tuple can have with the JSON plugin: the runtime's
 /// `JsonHelpers.Tuple` converters stop at twelve elements.
 pub(crate) const MAX_TUPLE_LEN: usize = 12;
-
-/// A C# string literal holding `value`.
-fn literal(value: &str) -> String {
-    crate::generation::literal::string(
-        value,
-        crate::generation::literal::UnicodeEscape::FourDigits,
-        &[],
-        // C# reads LINE SEPARATOR and PARAGRAPH SEPARATOR as new lines, which a string
-        // literal cannot contain (CS1010).
-        &['\u{2028}', '\u{2029}'],
-    )
-}
-
-/// The [`literal`] that holds `value`, as [`Code`].
-fn string_literal(value: &str) -> Code {
-    Code::raw(literal(value))
-}
 
 /// The members every converter inherits from `JsonConverter<T>`, which hide a
 /// type of the same name inside it.
@@ -499,8 +485,6 @@ impl<'a> Converter<'a> {
             let arguments = enum_arguments(self.name, tagging);
             statics.push(code! { private static readonly $json_enum _enum = new($arguments); });
         }
-        // A blank line comes after the fields, if there are any.
-        let statics = code! { $statics }.with_suffix("\n");
         let methods = match self.format {
             ContainerFormat::UnitStruct(_) => self.unit_struct_methods(),
             ContainerFormat::NewTypeStruct(..) => self.newtype_struct_methods(),
@@ -512,6 +496,7 @@ impl<'a> Converter<'a> {
         code! {
             public sealed class $class_name : $json_converter<$ty> {
                 $statics
+
                 public override bool HandleNull => true;
 
                 $methods
@@ -525,7 +510,7 @@ impl<'a> Converter<'a> {
     fn unit_struct_methods(&self) -> Code {
         let json = &self.json_helpers;
         let ty = &self.type_name;
-        let label = string_literal(self.name);
+        let label = code::string_literal(self.name);
         let read = self.read_signature("Read");
         let write = self.write_signature("Write");
 
@@ -659,7 +644,7 @@ impl<'a> Converter<'a> {
     /// the converters from `_{first}`.
     fn read_elements(&self, first: usize, count: usize, label: &str) -> Code {
         let json = &self.json_helpers;
-        let label = string_literal(label);
+        let label = code::string_literal(label);
         let elements: Vec<Code> = (0..count)
             .map(|index| {
                 let converter = first + index;
@@ -679,7 +664,7 @@ impl<'a> Converter<'a> {
     /// key of a field that is not optional.
     fn read_fields(&self, first: usize, fields: &[Named<Format>], label: &str) -> Code {
         let json = &self.json_helpers;
-        let label = string_literal(label);
+        let label = code::string_literal(label);
         let locals: Vec<Code> = fields
             .iter()
             .enumerate()
@@ -703,7 +688,7 @@ impl<'a> Converter<'a> {
                 .enumerate()
                 .map(|(index, field)| {
                     let converter = first + index;
-                    let key = string_literal(&field.name);
+                    let key = code::string_literal(&field.name);
                     let set_has = (!is_optional(&field.value)).then(|| code! { has$index = true; });
                     code! {
                         case $key:
@@ -738,7 +723,7 @@ impl<'a> Converter<'a> {
     /// [`read_fields`](Self::read_fields).
     fn field_values(&self, fields: &[Named<Format>], label: &str) -> Vec<Code> {
         let json = &self.json_helpers;
-        let label = string_literal(label);
+        let label = code::string_literal(label);
         fields
             .iter()
             .enumerate()
@@ -746,7 +731,7 @@ impl<'a> Converter<'a> {
                 if is_optional(&field.value) {
                     code! { f$index }
                 } else {
-                    let key = string_literal(&field.name);
+                    let key = code::string_literal(&field.name);
                     code! { $json.Required(has$index, f$index, $key, $label) }
                 }
             })
@@ -772,7 +757,7 @@ impl<'a> Converter<'a> {
             .zip(properties)
             .enumerate()
             .map(|(i, (field, property))| {
-                let key = string_literal(&field.name);
+                let key = code::string_literal(&field.name);
                 let converter = first + i;
                 code! { $json.WriteField($writer, $key, _$converter, $value.$property, options); }
             })
@@ -798,10 +783,9 @@ impl<'a> Converter<'a> {
             read_cases.push(self.read_variant(variant, tagging, first, unit_enum));
             first += variant_formats(&variant.value).len();
         }
-        // A unit variant can be a map key, which Rust writes as its name. A
-        // blank line comes after the methods.
+        // A unit variant can be a map key, which Rust writes as its name.
         let key_methods = (unit_enum && matches!(tagging, EnumTagging::External))
-            .then(|| self.unit_enum_key_methods(variants).with_suffix("\n"));
+            .then(|| self.unit_enum_key_methods(variants));
         let read = self.read_signature("Read");
         let write = self.write_signature("Write");
         let reader = self.reader();
@@ -824,6 +808,7 @@ impl<'a> Converter<'a> {
             }
 
             $key_methods
+
             private static $ty _readVariant(string variant, bool hasPayload, ref $reader reader, $options options)
             {
                 switch (variant)
@@ -842,7 +827,7 @@ impl<'a> Converter<'a> {
         let (mut read_cases, mut write_cases) = (vec![], vec![]);
         for variant in variants.values() {
             let member = code::enum_member_name(&variant.name);
-            let wire = string_literal(&variant.name);
+            let wire = code::string_literal(&variant.name);
             read_cases.push(code! {
                 case $wire:
                     return $ty.$member;
@@ -901,7 +886,7 @@ impl<'a> Converter<'a> {
     ) -> Code {
         let ty = &self.type_name;
         let name = self.variant_name(variant, unit_enum);
-        let wire = string_literal(&variant.name);
+        let wire = code::string_literal(&variant.name);
         let properties: Vec<Code> = naming::variant_properties(self.name, variant)
             .into_iter()
             .map(|(name, _)| Code::raw(name))
@@ -971,7 +956,7 @@ impl<'a> Converter<'a> {
         let json = &self.json_helpers;
         let ty = &self.type_name;
         let name = self.variant_name(variant, unit_enum);
-        let wire = string_literal(&variant.name);
+        let wire = code::string_literal(&variant.name);
         let label = format!("{}.{}", self.name, variant.name);
         match &variant.value {
             VariantFormat::Unit => {
@@ -1064,7 +1049,7 @@ impl<'a> Converter<'a> {
     /// do not change. It uses only the runtime calls of 0.23.0, so it also
     /// builds with a runtime that 0.23.0 generated.
     fn read_internal_unit(&self, label: &str) -> Code {
-        let message = string_literal(&format!(
+        let message = code::string_literal(&format!(
             "{label} holds (): its object must hold only the tag"
         ));
         let reader = self.reader();
@@ -1118,16 +1103,16 @@ fn qualified(name: &str, namespace: &str, config: &CodeGeneratorConfig) -> Code 
 
 /// The arguments constructing an enum's `JsonEnum`, with its tagging.
 fn enum_arguments(name: &str, tagging: &EnumTagging) -> Code {
-    let name = string_literal(name);
+    let name = code::string_literal(name);
     match tagging {
         EnumTagging::External => name,
         EnumTagging::Internal { tag } => {
-            let tag = string_literal(tag);
+            let tag = code::string_literal(tag);
             code! { $name, tag: $tag }
         }
         EnumTagging::Adjacent { tag, content } => {
-            let tag = string_literal(tag);
-            let content = string_literal(content);
+            let tag = code::string_literal(tag);
+            let content = code::string_literal(content);
             code! { $name, tag: $tag, content: $content }
         }
     }

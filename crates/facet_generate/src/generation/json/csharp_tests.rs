@@ -11,9 +11,9 @@ use crate::reflection::format::{
 /// literal writes them as Unicode escapes (#290).
 #[test]
 fn literals_escape_line_and_paragraph_separators() {
-    assert_eq!(literal(r#"a"b\c"#), r#""a\"b\\c""#);
-    assert_eq!(literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
-    assert_eq!(literal("a\u{2028}b\u{2029}"), r#""a\u2028b\u2029""#);
+    assert_eq!(string_literal(r#"a"b\c"#), r#""a\"b\\c""#);
+    assert_eq!(string_literal("a\u{1}b\u{7f}"), r#""a\u0001b\u007f""#);
+    assert_eq!(string_literal("a\u{2028}b\u{2029}"), r#""a\u2028b\u2029""#);
 }
 
 // ---------------------------------------------------------------------------
