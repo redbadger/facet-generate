@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.4] - unreleased
+
+### ⚡ Performance
+
+- **C#, Swift and TypeScript: a large module generates faster.** The generators of these languages compare the name of each builtin type that they write with the names of the types of the module. Each comparison read every type name, and C# and TypeScript also changed each one to `UpperCamelCase`. So the time grew with the square of the number of types. Now each comparison is a lookup in a set. The TypeScript check for two values with one name read every enum for each function of a plugin, and now it does a lookup too. For 800 types with the JSON plugin, C# took 3.3 s and now takes 18 ms. The output does not change [#469](https://github.com/redbadger/facet-generate/issues/469)
+
 ## [0.23.3] - 2026-12-28
 
 ### 🚀 Features

@@ -10,7 +10,7 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     io,
     sync::{Arc, LazyLock},
 };
@@ -479,10 +479,15 @@ pub(crate) fn check_module_values(
     }
 
     // The names of the plugins, each with the phrase that names it.
+    let enums: BTreeSet<&str> = registry
+        .iter()
+        .filter(|(_, container)| matches!(container, ContainerFormat::Enum(..)))
+        .map(|(name, _)| name.name.as_str())
+        .collect();
     let mut plugin_names = Vec::new();
     for plugin in plugins {
         for name in plugin.module_declarations(config) {
-            let what = describe_plugin_name(registry, &**plugin, &name);
+            let what = describe_plugin_name(&enums, &**plugin, &name);
             plugin_names.push((name, what));
         }
         for name in super::emitter::helper_names(config, &**plugin)? {
@@ -527,24 +532,18 @@ fn rename_one(message: &str) -> io::Error {
 
 /// The phrase that names `name`, which `plugin` gives in its
 /// [`module_declarations`](EmitterPlugin::module_declarations): the function
-/// that it writes for an enum of `registry`, if a prefix of
-/// [`ENUM_FUNCTIONS`] and the name of the enum make `name`, and otherwise
-/// only the name.
+/// that it writes for an enum of `enums`, if a prefix of [`ENUM_FUNCTIONS`] and
+/// the name of the enum make `name`, and otherwise only the name.
 fn describe_plugin_name(
-    registry: &Registry,
+    enums: &BTreeSet<&str>,
     plugin: &dyn EmitterPlugin<TypeScript>,
     name: &str,
 ) -> String {
-    let enum_name = registry
+    let enum_name = ENUM_FUNCTIONS
         .iter()
-        .filter(|(_, container)| matches!(container, ContainerFormat::Enum(..)))
-        .map(|(type_name, _)| &type_name.name)
-        .find(|type_name| {
-            ENUM_FUNCTIONS
-                .iter()
-                .flat_map(|prefixes| prefixes.iter())
-                .any(|prefix| enum_function_name(prefix, type_name) == name)
-        });
+        .flat_map(|prefixes| prefixes.iter())
+        .filter_map(|prefix| name.strip_prefix(prefix))
+        .find(|enum_name| enums.contains(enum_name));
     match enum_name {
         Some(enum_name) => {
             format!("the function `{name}` that `{plugin:?}` writes for the enum `{enum_name}`")
@@ -628,10 +627,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
 /// Returns `true` if the module declares a type whose `UpperCamelCase` name is
 /// `name`.
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
-    config
-        .declared_type_names()
-        .iter()
-        .any(|declared| declared.to_upper_camel_case() == name)
+    config.declares_upper_camel(name)
 }
 
 /// The TypeScript spelling of the builtin type `name`: reached through
@@ -782,6 +778,59 @@ mod tests {
                 "serializeUuid",
                 "deserializeUuid",
             ]
+        );
+    }
+
+    #[test]
+    fn a_declared_type_shadows_its_upper_camel_name() {
+        use crate::reflection::format::{Doc, EnumTagging, Named, VariantFormat};
+
+        let root = |name: &str| QualifiedTypeName::root(name.to_string());
+        let unit = || ContainerFormat::UnitStruct(Doc::new());
+        let value = VariantFormat::NewType(Box::new(Format::Str));
+        let variants = BTreeMap::from([(0, Named::new(&value, "Date".to_string()))]);
+        let module = Registry::from([
+            (root("Map"), unit()),
+            (root("big_int"), unit()),
+            (
+                root("Data"),
+                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+            ),
+        ]);
+        let mut registry = module.clone();
+        registry.insert(
+            QualifiedTypeName::namespaced("other".to_string(), "Set".to_string()),
+            unit(),
+        );
+        let mut config = CodeGeneratorConfig::new("test".to_string());
+        config.index_types(&registry);
+        config.update_from(&module);
+
+        assert!(shadows("Map", &config));
+        assert!(shadows("BigInt", &config));
+        assert!(!shadows("big_int", &config));
+        assert!(shadows("Date", &config));
+        // Another module declares `Set`.
+        assert!(!shadows("Set", &config));
+    }
+
+    #[test]
+    fn describes_the_function_that_a_plugin_writes_for_an_enum() {
+        use crate::generation::json::JsonPlugin;
+
+        let enums = BTreeSet::from(["Color", "JsonColor"]);
+        let describe = |name: &str| describe_plugin_name(&enums, &JsonPlugin, name);
+        assert_eq!(
+            describe("jsonSerializeColor"),
+            "the function `jsonSerializeColor` that `JsonPlugin` writes for the enum `Color`"
+        );
+        assert_eq!(
+            describe("toJsonJsonColor"),
+            "the function `toJsonJsonColor` that `JsonPlugin` writes for the enum `JsonColor`"
+        );
+        assert_eq!(
+            describe("serializeOther"),
+            "`serializeOther`, which `JsonPlugin` declares"
         );
     }
 }

@@ -470,17 +470,7 @@ fn describe_plugin_name(
 /// in the module: one it declares, or a ROOT type, which a namespaced module
 /// sees because its namespace is nested inside the root module's.
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
-    config
-        .declared_type_names()
-        .iter()
-        .chain(
-            config
-                .registry_type_names()
-                .iter()
-                .filter(|declared| declared.namespace == Namespace::Root)
-                .map(|declared| &declared.name),
-        )
-        .any(|declared| declared.to_upper_camel_case() == name)
+    config.declares_upper_camel(name) || config.has_upper_camel_root_type(name)
 }
 
 /// The C# spelling of the dotted module name or namespace `name`, as the
@@ -662,6 +652,7 @@ pub(crate) fn builtin<'a>(name: &'a str, config: &CodeGeneratorConfig) -> Cow<'a
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reflection::format::{ContainerFormat, Doc, EnumTagging};
 
     #[test]
     fn lookup_tables_are_sorted_for_binary_search() {
@@ -771,5 +762,56 @@ mod tests {
         assert_eq!(property_name("next_cursor", "next_cursor"), "NextCursor_");
         assert_eq!(property_name("Value", "value"), "Value_");
         assert_eq!(property_name("Field1", "field1"), "Field1_");
+    }
+
+    #[test]
+    fn a_type_in_scope_shadows_its_upper_camel_name() {
+        let kit = |name: &str| QualifiedTypeName::namespaced("kit".to_string(), name.to_string());
+        let unit = || ContainerFormat::UnitStruct(Doc::new());
+        let variants = BTreeMap::from([
+            (0, Named::new(&VariantFormat::Unit, "Read".to_string())),
+            (
+                1,
+                Named::new(
+                    &VariantFormat::NewType(Box::new(Format::Str)),
+                    "json_enum".to_string(),
+                ),
+            ),
+        ]);
+        let units = BTreeMap::from([(0, Named::new(&VariantFormat::Unit, "Type".to_string()))]);
+        let module = Registry::from([
+            (kit("Guid"), unit()),
+            (kit("hash_set"), unit()),
+            (
+                kit("Data"),
+                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+            ),
+            (
+                kit("Units"),
+                ContainerFormat::Enum(units, EnumTagging::External, Doc::new()),
+            ),
+        ]);
+        let mut registry = module.clone();
+        registry.insert(QualifiedTypeName::root("json_helpers".to_string()), unit());
+        registry.insert(
+            QualifiedTypeName::namespaced("other".to_string(), "Dictionary".to_string()),
+            unit(),
+        );
+        let mut config = CodeGeneratorConfig::new("kit".to_string())
+            .with_namespace(Namespace::Named("kit".to_string()));
+        config.index_types(&registry);
+        config.update_from(&module);
+
+        // The types of the module, by the name that the module declares.
+        assert!(shadows("Guid", &config));
+        assert!(shadows("HashSet", &config));
+        assert!(!shadows("hash_set", &config));
+        // The variants of an enum with data are nested records.
+        assert!(shadows("Read", &config));
+        assert!(shadows("JsonEnum", &config));
+        assert!(!shadows("Type", &config));
+        // A ROOT type is in scope, and a type of a sibling namespace is not.
+        assert!(shadows("JsonHelpers", &config));
+        assert!(!shadows("Dictionary", &config));
     }
 }

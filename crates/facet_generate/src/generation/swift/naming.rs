@@ -686,20 +686,24 @@ pub(crate) const RULES: NamingRules = NamingRules {
 /// declares, or one declared by a module it imports (a namespaced module
 /// imports the root package's when it references a ROOT type).
 pub(crate) fn shadows(name: &str, config: &CodeGeneratorConfig) -> bool {
+    if config.declared_type_names().contains(name) {
+        return true;
+    }
+    let external = config.external_definitions();
+    if external.is_empty() {
+        return false;
+    }
+    let types = config.registry_type_names();
+    let mut declared = QualifiedTypeName::root(name.to_string());
     let imports_root = config.root_package() != config.module_name()
-        && config
-            .external_definitions()
-            .contains_key(config.root_package());
-    config.declared_type_names().contains(name)
-        || config.registry_type_names().iter().any(|declared| {
-            declared.name == name
-                && match &declared.namespace {
-                    Namespace::Named(namespace) => {
-                        config.external_definitions().contains_key(namespace)
-                    }
-                    Namespace::Root => imports_root,
-                }
-        })
+        && external.contains_key(config.root_package());
+    if imports_root && types.contains(&declared) {
+        return true;
+    }
+    external.keys().any(|namespace| {
+        declared.namespace = Namespace::Named(namespace.clone());
+        types.contains(&declared)
+    })
 }
 
 /// The Swift spelling of the builtin type `name`: fully qualified when a
@@ -800,5 +804,63 @@ mod tests {
     #[test]
     fn escaping_is_idempotent() {
         assert_eq!(RULES.escape("`default`"), "`default`");
+    }
+
+    #[test]
+    fn a_type_of_the_module_or_of_an_import_shadows_its_name() {
+        use std::collections::BTreeMap;
+
+        use crate::{
+            Registry,
+            reflection::format::{ContainerFormat, Doc, EnumTagging, Format, Named, VariantFormat},
+        };
+
+        let named = |namespace: &str, name: &str| {
+            QualifiedTypeName::namespaced(namespace.to_string(), name.to_string())
+        };
+        let unit = || ContainerFormat::UnitStruct(Doc::new());
+        let value = VariantFormat::NewType(Box::new(Format::Str));
+        let variants = BTreeMap::from([(0, Named::new(&value, "Bool".to_string()))]);
+        let module = Registry::from([
+            (named("kit", "String"), unit()),
+            (
+                named("kit", "Data"),
+                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+            ),
+        ]);
+        let mut registry = module.clone();
+        registry.insert(QualifiedTypeName::root("Double".to_string()), unit());
+        registry.insert(named("imported", "Set"), unit());
+        registry.insert(named("unrelated", "Float"), unit());
+
+        let config = |external: &[&str]| {
+            let external = external.iter().map(|ns| ((*ns).to_string(), vec![]));
+            let mut config = CodeGeneratorConfig::new("kit".to_string())
+                .with_namespace(Namespace::Named("kit".to_string()))
+                .with_root_package("shared")
+                .with_external_definitions(external.collect());
+            config.index_types(&registry);
+            config.update_from(&module);
+            config
+        };
+
+        let alone = config(&[]);
+        assert!(shadows("String", &alone));
+        // The variants of an enum with data are in the declared names.
+        assert!(shadows("Bool", &alone));
+        for name in ["string", "Double", "Set", "Float"] {
+            assert!(!shadows(name, &alone), "{name}");
+        }
+
+        // The module imports one namespace, but not the root package.
+        let imports = config(&["imported"]);
+        assert!(shadows("String", &imports));
+        assert!(shadows("Set", &imports));
+        assert!(!shadows("Float", &imports));
+        assert!(!shadows("Double", &imports));
+
+        let imports_root = config(&["shared"]);
+        assert!(shadows("Double", &imports_root));
+        assert!(!shadows("Set", &imports_root));
     }
 }
