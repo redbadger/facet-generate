@@ -50,10 +50,10 @@ use std::io;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
-    indent::{self, IndentWrite},
+    code::{Code, code},
+    indent::IndentWrite,
     kotlin::{
-        Kotlin, enum_constant_name, field_name, naming, render_type, serde_runtime_files,
-        string_literal,
+        Kotlin, code, enum_constant_name, naming, render_type, serde_runtime_files, string_literal,
     },
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -362,35 +362,30 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
 
         let format = ctx.container.format;
         if Shape::of_container(format).all_unit() {
-            writeln!(w)?;
-            writeln!(w, "val serialName: String")?;
-            indent::indent(w, |w| {
-                writeln!(
-                    w,
-                    "get() = javaClass.getDeclaredField(name).getAnnotation(SerialName::class.java)!!.value"
-                )
-            })?;
+            serial_name().write(w)?;
         }
 
         if !has_serializer(format, ctx.config) {
             return Ok(());
         }
-        let name = ctx.name();
+        let name = Code::raw(ctx.name());
         let names = Names::new(ctx.config);
-        match format {
-            ContainerFormat::UnitStruct(_) => write_unit_struct(w, name),
-            ContainerFormat::NewTypeStruct(format, _) => {
-                write_newtype_struct(w, name, format, &names)
-            }
-            ContainerFormat::TupleStruct(formats, _) => {
-                write_tuple_struct(w, name, formats, &names)
-            }
-            ContainerFormat::Struct(fields, _) => write_struct(w, name, fields, &names),
+        let serializer = match format {
+            ContainerFormat::UnitStruct(_) => unit_struct(&name),
+            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(&name, format, &names),
+            ContainerFormat::TupleStruct(formats, _) => tuple_struct(&name, formats, &names),
+            ContainerFormat::Struct(fields, _) => named_struct(&name, fields, &names),
             ContainerFormat::Enum(variants, tagging, _) => {
-                writeln!(w)?;
-                write_enum(w, name, variants, tagging, &names)
+                let serializer = enumeration(&name, variants, tagging, &names);
+                // The blank line comes after the last variant, or after
+                // `serialName`.
+                code! {
+
+                    $serializer
+                }
             }
-        }
+        };
+        serializer.write(w)
     }
 }
 
@@ -579,69 +574,75 @@ impl<'a> Names<'a> {
 // Serializers
 // ---------------------------------------------------------------------------
 
-/// Writes `object JsonSerializer : JsonElementSerializer<name>(…)`, whose
-/// `toJson` and `fromJson` lambdas `to_json` and `from_json` write the bodies
-/// of; `tagging` is an enum's.
-fn write_element_serializer(
-    w: &mut dyn IndentWrite,
-    name: &str,
+/// The `serialName` accessor of an all-unit `enum class`.
+///
+/// It starts with a blank line, which comes after the constants.
+fn serial_name() -> Code {
+    code! {
+
+        val serialName: String
+            get() = javaClass.getDeclaredField(name).getAnnotation(SerialName::class.java)!!.value
+    }
+}
+
+/// The `JsonSerializer` object of the type `name`, where `to_json` and
+/// `from_json` are the bodies of its lambdas. `to_json` reads `value`, and
+/// `from_json` reads `element`. `tagging` is an enum's.
+fn element_serializer(
+    name: &Code,
     tagging: Option<&EnumTagging>,
-    to_json: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-    from_json: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-) -> io::Result<()> {
-    writeln!(w, "object {SERIALIZER} : JsonElementSerializer<{name}>(")?;
-    indent::indent(w, |w| {
-        writeln!(w, "{},", string_literal(name))?;
-        match tagging {
-            None | Some(EnumTagging::External) => {}
-            Some(EnumTagging::Internal { tag }) => writeln!(w, "tag = {},", string_literal(tag))?,
-            Some(EnumTagging::Adjacent { tag, content }) => {
-                writeln!(w, "tag = {},", string_literal(tag))?;
-                writeln!(w, "content = {},", string_literal(content))?;
+    to_json: &Code,
+    from_json: &Code,
+) -> Code {
+    let serializer = Code::raw(SERIALIZER);
+    let type_name = code::string_literal(name.as_str());
+    let tagging = match tagging {
+        None | Some(EnumTagging::External) => Code::default(),
+        Some(EnumTagging::Internal { tag }) => {
+            let tag = code::string_literal(tag);
+            code! { tag = $tag, }
+        }
+        Some(EnumTagging::Adjacent { tag, content }) => {
+            let tag = code::string_literal(tag);
+            let content = code::string_literal(content);
+            code! {
+                tag = $tag,
+                content = $content,
             }
         }
-        write_lambda(w, "toJson", "value", to_json)?;
-        write_lambda(w, "fromJson", "element", from_json)
-    })?;
-    writeln!(w, ")")
-}
+    };
 
-/// Writes `label = { param ->`, the body `body` writes, and `},`.
-fn write_lambda(
-    w: &mut dyn IndentWrite,
-    label: &str,
-    param: &str,
-    body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-) -> io::Result<()> {
-    write!(w, "{label} = ")?;
-    indent::lambda(w, &format!("{param} ->"), |w| body(w))?;
-    writeln!(w, ",")
-}
-
-/// Writes `call(`, one argument per line (the last followed by `suffix`), and
-/// `)`. Writes `call()` when there are no arguments.
-fn write_call(
-    w: &mut dyn IndentWrite,
-    call: &str,
-    args: &[String],
-    suffix: &str,
-) -> io::Result<()> {
-    if args.is_empty() {
-        return writeln!(w, "{call}(){suffix}");
+    code! {
+        object $serializer : JsonElementSerializer<$name>(
+            $type_name,
+            $tagging
+            toJson = { value ->
+                $to_json
+            },
+            fromJson = { element ->
+                $from_json
+            },
+        )
     }
-    writeln!(w, "{call}(")?;
-    indent::indent(w, |w| {
-        for arg in args {
-            writeln!(w, "{arg},")?;
-        }
-        Ok(())
-    })?;
-    writeln!(w, "){suffix}")
 }
 
-/// `encode(serializer, expr)`: the JSON of `expr`, a value of `format`.
-fn encode(format: &Format, expr: &str, names: &Names) -> String {
-    format!("encode({}, {expr})", names.serializer(format))
+/// A call of `function` with one argument per line, or `function()` if there
+/// are no arguments.
+fn call(function: &Code, args: &[Code]) -> Code {
+    if args.is_empty() {
+        return code! { $function() };
+    }
+    code! {
+        $function(
+            $(args ",\n"),
+        )
+    }
+}
+
+/// `encode(serializer, value)`: the JSON of `value`, a value of `format`.
+fn encode(format: &Format, value: &Code, names: &Names) -> Code {
+    let serializer = Code::raw(names.serializer(format));
+    code! { encode($serializer, $value) }
 }
 
 /// Whether `format` is an externally tagged enum with a unit variant, or a
@@ -672,330 +673,285 @@ fn internal_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) 
         }
 }
 
-/// Writes the `when` branch that reads `variant` of the internally tagged enum
-/// `name`, whose payload `format` is `()` or a chain of newtype structs over
-/// `()` (see [`internal_unit_payload`]). The branch checks that the object of
-/// the tag holds nothing else. Then the payload's serializer reads `null` as
-/// `()`, through each newtype struct in the chain.
-///
-/// The names are qualified, because the module does not import them. The
-/// branch uses only the runtime calls of 0.23.0, so the code also builds with
-/// a runtime that 0.23.0 generated.
-fn write_internal_unit_decode(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    variant: &Named<VariantFormat>,
-    kotlin: &str,
-    format: &Format,
-    names: &Names,
-) -> io::Result<()> {
-    write!(w, "{} -> ", string_literal(&variant.name))?;
-    indent::block(w, |w| {
-        write!(
-            w,
-            "if ((content as? kotlinx.serialization.json.JsonObject)?.isEmpty() != true) "
-        )?;
-        indent::block(w, |w| {
-            writeln!(
-                w,
-                "throw kotlinx.serialization.SerializationException({})",
-                string_literal(&format!(
-                    "{name}.{} holds (): its object must hold only the tag",
-                    variant.name
-                ))
-            )
-        })?;
-        writeln!(
-            w,
-            "{kotlin}({})",
-            decode(format, "kotlinx.serialization.json.JsonNull", names)
-        )
-    })
-}
-
 /// `decode(serializer, element)`: the value of `format` the JSON `element`
 /// holds.
-fn decode(format: &Format, element: &str, names: &Names) -> String {
-    format!("decode({}, {element})", names.serializer(format))
+fn decode(format: &Format, element: &Code, names: &Names) -> Code {
+    let serializer = Code::raw(names.serializer(format));
+    code! { decode($serializer, $element) }
 }
 
-/// The `"wire" to encode(…)` entries of an object holding `fields`, read from
-/// `value`.
-fn encode_fields(fields: &[Named<Format>], value: &str, names: &Names) -> Vec<String> {
-    fields
+/// `obj(…)`: the JSON object that holds `fields`, read from `value`.
+fn encode_fields(fields: &[Named<Format>], names: &Names) -> Code {
+    let entries: Vec<Code> = fields
         .iter()
         .map(|field| {
-            let property = format!("{value}.{}", field_name(&field.name));
-            format!(
-                "{} to {}",
-                string_literal(&field.name),
-                encode(&field.value, &property, names)
-            )
+            let key = code::string_literal(&field.name);
+            let property = code::field_name(&field.name);
+            let json = encode(&field.value, &code! { value.$property }, names);
+            code! { $key to $json }
         })
-        .collect()
+        .collect();
+    call(&code! { obj }, &entries)
 }
 
-/// The `property = decode(…)` arguments constructing a value with `fields`,
-/// read from the `JsonFields` named `fields`.
-fn decode_fields(fields: &[Named<Format>], names: &Names) -> Vec<String> {
-    fields
-        .iter()
-        .map(|field| {
-            let lookup = if is_optional(&field.value) {
-                "optional"
-            } else {
-                "required"
-            };
-            let element = format!("fields.{lookup}({})", string_literal(&field.name));
-            format!(
-                "{} = {}",
-                field_name(&field.name),
-                decode(&field.value, &element, names)
-            )
-        })
-        .collect()
-}
-
-/// The `encode(…)` elements of an array holding `formats`, read from the
-/// properties of `value` that [`Shape::member_refs`] names.
-fn encode_elements(formats: &[Format], value: &str, names: &Names) -> Vec<String> {
-    Shape::Tuple(formats)
+/// `array(…)`: the JSON array that holds `formats`, read from the properties
+/// of `value` that [`Shape::member_refs`] names.
+fn encode_elements(formats: &[Format], names: &Names) -> Code {
+    let elements: Vec<Code> = Shape::Tuple(formats)
         .member_refs()
         .into_iter()
-        .map(|(member, format)| encode(format, &format!("{value}.{}", field_name(&member)), names))
-        .collect()
+        .map(|(member, format)| {
+            let property = code::field_name(&member);
+            encode(format, &code! { value.$property }, names)
+        })
+        .collect();
+    call(&code! { array }, &elements)
 }
 
-/// The `decode(…)` arguments constructing a value from the elements of the
-/// list named `items`.
-fn decode_elements(formats: &[Format], names: &Names) -> Vec<String> {
-    formats
+/// The code that reads the fields of the object `source` and builds `name`
+/// from them.
+///
+/// A struct with no fields is a `data object`, so the code checks that
+/// `source` is an object and gives the object.
+fn decode_fields(name: &Code, source: &Code, fields: &[Named<Format>], names: &Names) -> Code {
+    if fields.is_empty() {
+        return code! {
+            fields($source)
+            $name
+        };
+    }
+    let args: Vec<Code> = fields
         .iter()
-        .enumerate()
-        .map(|(i, format)| decode(format, &format!("items[{i}]"), names))
-        .collect()
+        .map(|field| {
+            let key = code::string_literal(&field.name);
+            let element = if is_optional(&field.value) {
+                code! { fields.optional($key) }
+            } else {
+                code! { fields.required($key) }
+            };
+            let property = code::field_name(&field.name);
+            let value = decode(&field.value, &element, names);
+            code! { $property = $value }
+        })
+        .collect();
+    let value = call(name, &args);
+
+    code! {
+        val fields = fields($source)
+        $value
+    }
 }
 
-/// Rust writes a unit struct as `null`. The reader also accepts `{}`.
-fn write_unit_struct(w: &mut dyn IndentWrite, name: &str) -> io::Result<()> {
-    write_element_serializer(
-        w,
-        name,
-        None,
-        |w| writeln!(w, "unit()"),
-        |w| {
-            writeln!(w, "unit(element)")?;
-            writeln!(w, "{name}")
-        },
-    )
-}
-
-/// Rust writes a newtype struct as the value it wraps.
-fn write_newtype_struct(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    format: &Format,
-    names: &Names,
-) -> io::Result<()> {
-    writeln!(
-        w,
-        "object {SERIALIZER} : JsonNewTypeSerializer<{name}, {}>(",
-        names.render(format)
-    )?;
-    indent::indent(w, |w| {
-        writeln!(w, "serializer = {{ {} }},", names.serializer(format))?;
-        writeln!(w, "wrap = {{ {name}(it) }},")?;
-        writeln!(w, "unwrap = {{ it.value }},")
-    })?;
-    writeln!(w, ")")
-}
-
-/// Rust writes a tuple struct as an array.
-fn write_tuple_struct(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    formats: &[Format],
-    names: &Names,
-) -> io::Result<()> {
-    write_element_serializer(
-        w,
-        name,
-        None,
-        |w| write_call(w, "array", &encode_elements(formats, "value", names), ""),
-        |w| write_tuple_decode(w, name, "element", formats, names),
-    )
-}
-
-/// Writes the code that reads the elements of the array `source` and builds
-/// `name` from them.
+/// The code that reads the elements of the array `source` and builds `name`
+/// from them.
 ///
 /// A tuple with no elements is a `data object`, so the code checks that the
 /// array is empty and gives the object.
-fn write_tuple_decode(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    source: &str,
-    formats: &[Format],
-    names: &Names,
-) -> io::Result<()> {
+fn decode_elements(name: &Code, source: &Code, formats: &[Format], names: &Names) -> Code {
     if formats.is_empty() {
-        writeln!(w, "tuple({source}, 0)")?;
-        return writeln!(w, "{name}");
+        return code! {
+            tuple($source, 0)
+            $name
+        };
     }
-    writeln!(w, "val items = tuple({source}, {})", formats.len())?;
-    write_call(w, name, &decode_elements(formats, names), "")
+    let len = Code::raw(formats.len().to_string());
+    let args: Vec<Code> = formats
+        .iter()
+        .enumerate()
+        .map(|(index, format)| {
+            let index = Code::raw(index.to_string());
+            decode(format, &code! { items[$index] }, names)
+        })
+        .collect();
+    let value = call(name, &args);
+
+    code! {
+        val items = tuple($source, $len)
+        $value
+    }
+}
+
+/// Rust writes a unit struct as `null`. The reader also accepts `{}`.
+fn unit_struct(name: &Code) -> Code {
+    let to_json = code! { unit() };
+    let from_json = code! {
+        unit(element)
+        $name
+    };
+    element_serializer(name, None, &to_json, &from_json)
+}
+
+/// Rust writes a newtype struct as the value it wraps.
+fn newtype_struct(name: &Code, format: &Format, names: &Names) -> Code {
+    let serializer = Code::raw(SERIALIZER);
+    let value_type = Code::raw(names.render(format));
+    let value_serializer = Code::raw(names.serializer(format));
+
+    code! {
+        object $serializer : JsonNewTypeSerializer<$name, $value_type>(
+            serializer = { $value_serializer },
+            wrap = { $name(it) },
+            unwrap = { it.value },
+        )
+    }
+}
+
+/// Rust writes a tuple struct as an array.
+fn tuple_struct(name: &Code, formats: &[Format], names: &Names) -> Code {
+    let to_json = encode_elements(formats, names);
+    let from_json = decode_elements(name, &code! { element }, formats, names);
+    element_serializer(name, None, &to_json, &from_json)
 }
 
 /// A struct with named fields is a JSON object keyed by the fields' wire
 /// names.
-fn write_struct(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    fields: &[Named<Format>],
-    names: &Names,
-) -> io::Result<()> {
-    write_element_serializer(
-        w,
-        name,
-        None,
-        |w| write_call(w, "obj", &encode_fields(fields, "value", names), ""),
-        |w| write_fields_decode(w, name, "element", fields, names),
-    )
-}
-
-/// Writes the code that reads the fields of the object `source` and builds
-/// `name` from them.
-///
-/// A struct with no fields is a `data object`, so the code checks that
-/// `source` is an object and gives the object.
-fn write_fields_decode(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    source: &str,
-    fields: &[Named<Format>],
-    names: &Names,
-) -> io::Result<()> {
-    if fields.is_empty() {
-        writeln!(w, "fields({source})")?;
-        return writeln!(w, "{name}");
-    }
-    writeln!(w, "val fields = fields({source})")?;
-    write_call(w, name, &decode_fields(fields, names), "")
+fn named_struct(name: &Code, fields: &[Named<Format>], names: &Names) -> Code {
+    let to_json = encode_fields(fields, names);
+    let from_json = decode_fields(name, &code! { element }, fields, names);
+    element_serializer(name, None, &to_json, &from_json)
 }
 
 /// An enum is written as its variant, tagged as the registry records:
 /// externally — `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`,
 /// `{"Struct": {…}}` — or internally or adjacently, per
 /// `#[facet(tag, content)]`.
-fn write_enum(
-    w: &mut dyn IndentWrite,
-    name: &str,
+fn enumeration(
+    name: &Code,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     names: &Names,
-) -> io::Result<()> {
+) -> Code {
     let unit_enum = Shape::Enum(variants).all_unit();
-    // The Kotlin spelling of a variant: an `enum class` constant, or a class
-    // (or object) nested in the `sealed interface`.
-    let kotlin_name = |variant: &str| {
-        if unit_enum {
-            enum_constant_name(variant)
-        } else {
-            naming::RULES.variant_identifier(name, variant, false)
+    let (encode_branches, decode_branches): (Vec<Code>, Vec<Code>) = variants
+        .values()
+        .map(|variant| {
+            // An `enum class` constant, or a class (or object) nested in the
+            // `sealed interface`.
+            let (kotlin, pattern) = if unit_enum {
+                let constant = Code::raw(enum_constant_name(&variant.name));
+                (constant.clone(), constant)
+            } else {
+                let class = naming::RULES.variant_identifier(name.as_str(), &variant.name, false);
+                let class = Code::raw(class);
+                let pattern = code! { is $class };
+                (class, pattern)
+            };
+            (
+                encode_branch(&pattern, variant, tagging, names),
+                decode_branch(name, &kotlin, variant, tagging, names),
+            )
+        })
+        .unzip();
+    let content = Code::raw(if unit_enum { "_" } else { "content" });
+
+    let to_json = code! {
+        when (value) {
+            $encode_branches
         }
     };
+    let from_json = code! {
+        val (tag, $content) = variant(element)
+        when (tag) {
+            $decode_branches
+            else -> unknownVariant(tag)
+        }
+    };
+    element_serializer(name, Some(tagging), &to_json, &from_json)
+}
 
-    write_element_serializer(
-        w,
-        name,
-        Some(tagging),
-        |w| {
-            write!(w, "when (value) ")?;
-            indent::block(w, |w| {
-                for variant in variants.values() {
-                    let wire = string_literal(&variant.name);
-                    let kotlin = kotlin_name(&variant.name);
-                    let case = if unit_enum {
-                        kotlin
-                    } else {
-                        format!("is {kotlin}")
-                    };
-                    match &variant.value {
-                        VariantFormat::Unit => writeln!(w, "{case} -> variant({wire})")?,
-                        VariantFormat::NewType(format) => {
-                            let payload = encode(format, "value.value", names);
-                            let payload = match external_unit_payload(tagging, format, names) {
-                                Some(_) => format!("externalInTag({payload})"),
-                                None => payload,
-                            };
-                            writeln!(w, "{case} -> variant({wire}, {payload})")?;
-                        }
-                        VariantFormat::Tuple(formats) => {
-                            writeln!(w, "{case} -> variant(")?;
-                            indent::indent(w, |w| {
-                                writeln!(w, "{wire},")?;
-                                write_call(
-                                    w,
-                                    "array",
-                                    &encode_elements(formats, "value", names),
-                                    ",",
-                                )
-                            })?;
-                            writeln!(w, ")")?;
-                        }
-                        VariantFormat::Struct(fields) => {
-                            writeln!(w, "{case} -> variant(")?;
-                            indent::indent(w, |w| {
-                                writeln!(w, "{wire},")?;
-                                write_call(w, "obj", &encode_fields(fields, "value", names), ",")
-                            })?;
-                            writeln!(w, ")")?;
-                        }
-                    }
-                }
-                Ok(())
-            })
-        },
-        |w| {
-            let content = if unit_enum { "_" } else { "content" };
-            writeln!(w, "val (tag, {content}) = variant(element)")?;
-            write!(w, "when (tag) ")?;
-            indent::block(w, |w| {
-                for variant in variants.values() {
-                    let wire = string_literal(&variant.name);
-                    let kotlin = kotlin_name(&variant.name);
-                    match &variant.value {
-                        VariantFormat::Unit => writeln!(w, "{wire} -> {kotlin}")?,
-                        VariantFormat::NewType(format)
-                            if internal_unit_payload(tagging, format, names) =>
-                        {
-                            write_internal_unit_decode(w, name, variant, &kotlin, format, names)?;
-                        }
-                        VariantFormat::NewType(format) => {
-                            let payload = match external_unit_payload(tagging, format, names) {
-                                Some(true) => "unitVariantInTag(payload(content))",
-                                _ => "payload(content)",
-                            };
-                            writeln!(w, "{wire} -> {kotlin}({})", decode(format, payload, names))?;
-                        }
-                        VariantFormat::Tuple(formats) => {
-                            write!(w, "{wire} -> ")?;
-                            indent::block(w, |w| {
-                                write_tuple_decode(w, &kotlin, "content", formats, names)
-                            })?;
-                        }
-                        VariantFormat::Struct(fields) => {
-                            write!(w, "{wire} -> ")?;
-                            indent::block(w, |w| {
-                                write_fields_decode(w, &kotlin, "content", fields, names)
-                            })?;
-                        }
-                    }
-                }
-                writeln!(w, "else -> unknownVariant(tag)")
-            })
-        },
-    )
+/// The `when` branch that writes `variant`, which `pattern` matches.
+fn encode_branch(
+    pattern: &Code,
+    variant: &Named<VariantFormat>,
+    tagging: &EnumTagging,
+    names: &Names,
+) -> Code {
+    let wire = code::string_literal(&variant.name);
+    let content = match &variant.value {
+        VariantFormat::Unit => return code! { $pattern -> variant($wire) },
+        VariantFormat::NewType(format) => {
+            let mut payload = encode(format, &code! { value.value }, names);
+            if external_unit_payload(tagging, format, names).is_some() {
+                payload = code! { externalInTag($payload) };
+            }
+            return code! { $pattern -> variant($wire, $payload) };
+        }
+        VariantFormat::Tuple(formats) => encode_elements(formats, names),
+        VariantFormat::Struct(fields) => encode_fields(fields, names),
+    };
+
+    code! {
+        $pattern -> variant(
+            $wire,
+            $content,
+        )
+    }
+}
+
+/// The `when` branch that reads `variant` of the enum `name`. `kotlin` is the
+/// Kotlin name of the variant.
+fn decode_branch(
+    name: &Code,
+    kotlin: &Code,
+    variant: &Named<VariantFormat>,
+    tagging: &EnumTagging,
+    names: &Names,
+) -> Code {
+    let wire = code::string_literal(&variant.name);
+    let content = code! { content };
+    let body = match &variant.value {
+        VariantFormat::Unit => return code! { $wire -> $kotlin },
+        VariantFormat::NewType(format) if internal_unit_payload(tagging, format, names) => {
+            decode_internal_unit(name, kotlin, &variant.name, format, names)
+        }
+        VariantFormat::NewType(format) => {
+            let payload = match external_unit_payload(tagging, format, names) {
+                Some(true) => code! { unitVariantInTag(payload(content)) },
+                _ => code! { payload(content) },
+            };
+            let value = decode(format, &payload, names);
+            return code! { $wire -> $kotlin($value) };
+        }
+        VariantFormat::Tuple(formats) => decode_elements(kotlin, &content, formats, names),
+        VariantFormat::Struct(fields) => decode_fields(kotlin, &content, fields, names),
+    };
+
+    code! {
+        $wire -> {
+            $body
+        }
+    }
+}
+
+/// The code that reads the variant `variant` of the internally tagged enum
+/// `name`, whose payload `format` is `()` or a chain of newtype structs over
+/// `()` (see [`internal_unit_payload`]). The code checks that the object of
+/// the tag holds nothing else. Then the payload's serializer reads `null` as
+/// `()`, through each newtype struct in the chain.
+///
+/// The names are qualified, because the module does not import them. The
+/// code uses only the runtime calls of 0.23.0, so it also builds with a
+/// runtime that 0.23.0 generated.
+fn decode_internal_unit(
+    name: &Code,
+    kotlin: &Code,
+    variant: &str,
+    format: &Format,
+    names: &Names,
+) -> Code {
+    let message = code::string_literal(&format!(
+        "{}.{variant} holds (): its object must hold only the tag",
+        name.as_str()
+    ));
+    let null = code! { kotlinx.serialization.json.JsonNull };
+    let value = decode(format, &null, names);
+
+    code! {
+        if ((content as? kotlinx.serialization.json.JsonObject)?.isEmpty() != true) {
+            throw kotlinx.serialization.SerializationException($message)
+        }
+        $kotlin($value)
+    }
 }
 
 #[cfg(test)]
