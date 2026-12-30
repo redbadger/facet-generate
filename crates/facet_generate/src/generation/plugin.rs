@@ -596,10 +596,11 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Use this for methods, companion objects, nested types, etc.
     ///
-    /// The writer is already indented to the correct level inside the type
-    /// body. If the last line does not end with a newline, the emitter adds
-    /// one. If the output has only whitespace, the emitter ignores it. Every
-    /// other line is kept as it is. This includes a line that has only spaces.
+    /// Start at the left margin, because the emitter indents the output to the
+    /// correct level inside the type body. If the last line does not end with a
+    /// newline, the emitter adds one. If the output has only whitespace, the
+    /// emitter ignores it. The rest of each line does not change, also in a line
+    /// that has only spaces.
     ///
     /// The emitters do not call this hook the same way in each language. For
     /// a Kotlin `data class` or `data object`, and for a C# `partial class` or
