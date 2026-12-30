@@ -864,7 +864,6 @@ fn enum_eq(name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code 
 fn members_eq(name: &Code, labels: &[Code]) -> Code {
     let (mut left, mut right, mut comparisons) = (vec![], vec![], vec![]);
     for (i, label) in labels.iter().enumerate() {
-        let i = Code::raw(i.to_string());
         left.push(code! { $(label)let l$i });
         right.push(code! { $(label)let r$i });
         comparisons.push(code! { l$i == r$i });
