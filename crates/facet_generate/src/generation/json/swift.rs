@@ -56,7 +56,7 @@ use crate::generation::{
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    swift::{Swift, code, naming, render_type, string_literal},
+    swift::{Swift, code, naming, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -185,7 +185,7 @@ impl<'a> Names<'a> {
 
     /// The Swift type expression for `format`.
     fn render(&self, format: &Format) -> Code {
-        Code::raw(render_type(format, self.config))
+        code::render_type(format, self.config)
     }
 }
 

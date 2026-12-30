@@ -35,7 +35,7 @@ use crate::generation::{
     indent::IndentWrite,
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_format, code, escape_identifier, naming},
+    swift::{Swift, case_format, code, naming},
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
@@ -481,7 +481,7 @@ fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> Code {
     let bindings: Vec<Code> = values
         .iter()
         .map(|(local, _)| {
-            let local = Code::raw(escape_identifier(local));
+            let local = code::escape_identifier(local);
             code! { let $local }
         })
         .collect();
@@ -489,7 +489,7 @@ fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> Code {
     let bindings = code! { $(bindings ", ") }.with_prefix("(").with_suffix(")");
     let write_values: Vec<Code> = values
         .iter()
-        .map(|(local, format)| serialize_statements(&Code::raw(escape_identifier(local)), format))
+        .map(|(local, format)| serialize_statements(&code::escape_identifier(local), format))
         .collect();
 
     code! {
@@ -658,7 +658,7 @@ fn serialize_statements(expr: &Code, format: &Format) -> Code {
 ///
 /// Each element of a tuple is read into a local of its own first.
 fn deserialize_statements(name: &str, format: &Format) -> Code {
-    let local = Code::raw(escape_identifier(name));
+    let local = code::escape_identifier(name);
     match format {
         Format::Tuple(formats) if formats.len() > 1 => {
             let (read_elements, elements) = deserialize_elements(&format!("{name}Field"), formats);

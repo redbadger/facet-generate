@@ -32,8 +32,8 @@ use crate::generation::{
     CodeGeneratorConfig, Feature,
     code::{Code, code},
     csharp::{
-        CSharp, code, escape_identifier, naming, needs_deep_equality, render_comparer,
-        serde_runtime_files, unwrap_single,
+        CSharp, code, naming, needs_deep_equality, render_comparer, serde_runtime_files,
+        unwrap_single,
     },
     indent::IndentWrite,
     naming::qualify_helper,
@@ -716,7 +716,7 @@ fn bincode_deserialize(type_name: &Code) -> Code {
 /// The name of the local that a `Deserialize` method reads the member `name`
 /// into.
 fn local_name(name: &str) -> Code {
-    Code::raw(escape_identifier(&name.to_lower_camel_case()))
+    code::escape_identifier(&name.to_lower_camel_case())
 }
 
 // ---------------------------------------------------------------------------
