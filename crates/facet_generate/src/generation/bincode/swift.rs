@@ -28,14 +28,14 @@ use std::collections::BTreeMap;
 use std::io;
 
 use heck::ToLowerCamelCase as _;
-use indoc::writedoc;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
+    code::{Code, code},
     indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_format, case_name, escape_identifier, field_name, naming},
+    swift::{Swift, case_format, code, escape_identifier, field_name, naming},
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
@@ -328,12 +328,13 @@ impl EmitterPlugin<Swift> for BincodePlugin {
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let name = ctx.name();
-        if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
-            write_enum_type_body(w, name, variants, ctx.config)
+        let name = &Code::raw(ctx.name());
+        let body = if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
+            enum_body(name, variants, ctx.config)?
         } else {
-            write_struct_type_body(w, name, &ctx.fields(), ctx.config)
-        }
+            struct_body(name, &ctx.fields(), ctx.config)?
+        };
+        body.write(w)
     }
 }
 
@@ -341,211 +342,196 @@ impl EmitterPlugin<Swift> for BincodePlugin {
 // Struct type body
 // ---------------------------------------------------------------------------
 
-fn write_struct_type_body(
-    w: &mut dyn IndentWrite,
-    name: &str,
+/// The bincode type body for a struct.
+///
+/// It starts with a blank line, which comes after the initializer.
+fn struct_body(
+    name: &Code,
     fields: &[Named<Format>],
     cfg: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(
-        w,
-        "public func serialize<S: Serializer>(serializer: S) throws "
-    )?;
-    indent::block(w, |w| {
-        push_serializer(w)?;
-        for field in fields {
-            let fname = field_name(&field.name);
-            write_format_serialize(w, &field.value, &format!("self.{fname}"))?;
-        }
-        pop_serializer(w)
+) -> io::Result<Code> {
+    let write_fields = Code::from_writer(|w| {
+        fields.iter().try_for_each(|field| {
+            let property = format!("self.{}", field_name(&field.name));
+            write_format_serialize(w, &field.value, &property)
+        })
     })?;
-    write_bincode_serialize(w, cfg)?;
+    let bincode_serialize = bincode_serialize(cfg);
+    let read_fields = Code::from_writer(|w| {
+        fields.iter().try_for_each(|field| {
+            write_format_deserialize(w, &field.value, &field.name.to_lower_camel_case())
+        })
+    })?;
+    let arguments = labelled_arguments(fields);
+    let bincode_deserialize = bincode_deserialize(name, cfg);
 
-    writeln!(w)?;
-    write!(
-        w,
-        "public static func deserialize<D: Deserializer>(deserializer: D) throws -> {name} "
-    )?;
-    indent::block(w, |w| {
-        push_deserializer(w)?;
-        for field in fields {
-            let fname = field.name.to_lower_camel_case();
-            write_format_deserialize(w, &field.value, &fname)?;
+    Ok(code! {
+
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            $write_fields
+            try serializer.decrease_container_depth()
         }
-        pop_deserializer(w)?;
-        write!(w, "return {name}(")?;
-        for (i, field) in fields.iter().enumerate() {
-            if i > 0 {
-                write!(w, ", ")?;
-            }
+
+        $bincode_serialize
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> $name {
+            try deserializer.increase_container_depth()
+            $read_fields
+            try deserializer.decrease_container_depth()
+            return $name($(arguments ", "))
+        }
+
+        $bincode_deserialize
+    })
+}
+
+/// The `label: local` of each field, for a call that makes a struct or a case
+/// from the locals that hold its fields.
+fn labelled_arguments(fields: &[Named<Format>]) -> Vec<Code> {
+    fields
+        .iter()
+        .map(|field| {
             // The argument *label* is the bare name: Swift warns that a
             // keyword does not need escaping in an argument list.
-            let label = field.name.to_lower_camel_case();
-            let fname = field_name(&field.name);
-            write!(w, "{label}: {fname}")?;
-        }
-        writeln!(w, ")")
-    })?;
-    write_bincode_deserialize(w, name, cfg)?;
-
-    Ok(())
+            let label = Code::raw(field.name.to_lower_camel_case());
+            let local = code::field_name(&field.name);
+            code! { $label: $local }
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
 // Enum type body
 // ---------------------------------------------------------------------------
 
-fn write_enum_type_body(
-    w: &mut dyn IndentWrite,
-    name: &str,
+/// The bincode type body for an enum.
+///
+/// It starts with a blank line, which comes after the cases.
+fn enum_body(
+    name: &Code,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     cfg: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(
-        w,
-        "public func serialize<S: Serializer>(serializer: S) throws "
-    )?;
-    indent::block(w, |w| {
-        push_serializer(w)?;
-        write!(w, "switch self ")?;
-        indent::switch(w, |w| {
-            for (write, _, variant) in wire_indexes(variants) {
-                write_variant_serialize_case(w, variant, write)?;
-            }
-            Ok(())
-        })?;
-        pop_serializer(w)
-    })?;
-    write_bincode_serialize(w, cfg)?;
+) -> io::Result<Code> {
+    let serialize_cases = wire_indexes(variants)
+        .map(|(write, _, variant)| serialize_case(variant, write))
+        .collect::<io::Result<Vec<_>>>()?;
+    let bincode_serialize = bincode_serialize(cfg);
+    let deserialize_cases = wire_indexes(variants)
+        .map(|(_, read, variant)| deserialize_case(variant, read))
+        .collect::<io::Result<Vec<_>>>()?;
+    let unknown_index = unknown_index(name);
+    let bincode_deserialize = bincode_deserialize(name, cfg);
 
-    writeln!(w)?;
-    write!(
-        w,
-        "public static func deserialize<D: Deserializer>(deserializer: D) throws -> {name} "
-    )?;
-    indent::block(w, |w| {
-        writeln!(
-            w,
-            "let index = try deserializer.deserialize_variant_index()"
-        )?;
-        push_deserializer(w)?;
-        write!(w, "switch index ")?;
-        indent::switch(w, |w| {
-            for (_, read, variant) in wire_indexes(variants) {
-                write_variant_deserialize_case(w, variant, read)?;
-            }
-            writeln!(
-                w,
-                r#"default: throw DeserializationError.invalidInput(issue: "Unknown variant index for {name}: \(index)")"#
-            )
-        })
-    })?;
-    write_bincode_deserialize(w, name, cfg)?;
+    Ok(code! {
 
-    Ok(())
+        public func serialize<S: Serializer>(serializer: S) throws {
+            try serializer.increase_container_depth()
+            switch self {
+            $serialize_cases
+            }
+            try serializer.decrease_container_depth()
+        }
+
+        $bincode_serialize
+
+        public static func deserialize<D: Deserializer>(deserializer: D) throws -> $name {
+            let index = try deserializer.deserialize_variant_index()
+            try deserializer.increase_container_depth()
+            switch index {
+            $deserialize_cases
+            $unknown_index
+            }
+        }
+
+        $bincode_deserialize
+    })
+}
+
+/// The `default` case of the `switch` that reads a variant index of the enum
+/// `name`. Swift replaces the `\(index)` in the message.
+fn unknown_index(name: &Code) -> Code {
+    code!(
+        r#"default: throw DeserializationError.invalidInput(issue: "Unknown variant index for «name»: \(index)")"#
+    )
 }
 
 // ---------------------------------------------------------------------------
 // Variant helpers
 // ---------------------------------------------------------------------------
 
-fn write_variant_serialize_case(
-    w: &mut dyn IndentWrite,
-    variant: &Named<VariantFormat>,
-    index: usize,
-) -> io::Result<()> {
-    let name = case_name(&variant.name);
-    match case_format(&variant.value) {
-        VariantFormat::Unit => {
-            indent::case(w, format_args!(".{name}"), |w| {
-                writeln!(w, "try serializer.serialize_variant_index(value: {index})")
-            })?;
-        }
-        VariantFormat::NewType(fmt) => {
-            indent::case(w, format_args!(".{name}(let x)"), |w| {
-                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-                write_format_serialize(w, fmt, "x")
-            })?;
-        }
-        VariantFormat::Tuple(formats) => {
-            let bindings: Vec<String> = (0..formats.len()).map(|i| format!("let x{i}")).collect();
-            indent::case(w, format_args!(".{name}({})", bindings.join(", ")), |w| {
-                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-                for (i, fmt) in formats.iter().enumerate() {
-                    write_format_serialize(w, fmt, &format!("x{i}"))?;
-                }
-                Ok(())
-            })?;
-        }
-        VariantFormat::Struct(nameds) => {
-            let bindings: Vec<String> = nameds
-                .iter()
-                .map(|named| format!("let {}", field_name(&named.name)))
-                .collect();
-            indent::case(w, format_args!(".{name}({})", bindings.join(", ")), |w| {
-                writeln!(w, "try serializer.serialize_variant_index(value: {index})")?;
-                for named in nameds {
-                    let binding = field_name(&named.name);
-                    write_format_serialize(w, &named.value, &binding)?;
-                }
-                Ok(())
-            })?;
-        }
+/// The name of the local that holds each associated value of a variant, not
+/// escaped, and the format of the value.
+fn associated_values(format: &VariantFormat) -> Vec<(String, &Format)> {
+    match case_format(format) {
+        VariantFormat::Unit => vec![],
+        VariantFormat::NewType(format) => vec![("x".to_string(), format)],
+        VariantFormat::Tuple(formats) => formats
+            .iter()
+            .enumerate()
+            .map(|(i, format)| (format!("x{i}"), format))
+            .collect(),
+        VariantFormat::Struct(fields) => fields
+            .iter()
+            .map(|field| (field.name.to_lower_camel_case(), &field.value))
+            .collect(),
     }
-    Ok(())
 }
 
-fn write_variant_deserialize_case(
-    w: &mut dyn IndentWrite,
-    variant: &Named<VariantFormat>,
-    index: u32,
-) -> io::Result<()> {
-    let name = case_name(&variant.name);
-    indent::case(w, index, |w| {
-        match case_format(&variant.value) {
-            VariantFormat::Unit => {
-                pop_deserializer(w)?;
-                writeln!(w, "return .{name}")?;
-            }
-            VariantFormat::NewType(fmt) => {
-                write_format_deserialize(w, fmt, "x")?;
-                pop_deserializer(w)?;
-                writeln!(w, "return .{name}(x)")?;
-            }
-            VariantFormat::Tuple(formats) => {
-                for (i, fmt) in formats.iter().enumerate() {
-                    write_format_deserialize(w, fmt, &format!("x{i}"))?;
-                }
-                pop_deserializer(w)?;
-                write!(w, "return .{name}(")?;
-                for (i, _) in formats.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    write!(w, "x{i}")?;
-                }
-                writeln!(w, ")")?;
-            }
-            VariantFormat::Struct(nameds) => {
-                for named in nameds {
-                    write_format_deserialize(w, &named.value, &named.name.to_lower_camel_case())?;
-                }
-                pop_deserializer(w)?;
-                write!(w, "return .{name}(")?;
-                for (i, named) in nameds.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    let label = named.name.to_lower_camel_case();
-                    let binding = field_name(&named.name);
-                    write!(w, "{label}: {binding}")?;
-                }
-                writeln!(w, ")")?;
-            }
-        }
-        Ok(())
+/// The case of the `switch` in `serialize` that writes `variant`.
+fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> io::Result<Code> {
+    let name = code::case_name(&variant.name);
+    let index = Code::raw(index.to_string());
+    let values = associated_values(&variant.value);
+    let bindings: Vec<Code> = values
+        .iter()
+        .map(|(local, _)| {
+            let local = Code::raw(escape_identifier(local));
+            code! { let $local }
+        })
+        .collect();
+    // A case without associated values has no list of bindings.
+    let bindings = code! { $(bindings ", ") }.with_prefix("(").with_suffix(")");
+    let write_values = Code::from_writer(|w| {
+        values.iter().try_for_each(|(local, format)| {
+            write_format_serialize(w, format, &escape_identifier(local))
+        })
+    })?;
+
+    Ok(code! {
+        case .$name$bindings:
+            try serializer.serialize_variant_index(value: $index)
+            $write_values
+    })
+}
+
+/// The case of the `switch` in `deserialize` that reads `variant`.
+fn deserialize_case(variant: &Named<VariantFormat>, index: u32) -> io::Result<Code> {
+    let index = Code::raw(index.to_string());
+    let name = code::case_name(&variant.name);
+    let values = associated_values(&variant.value);
+    let read_values = Code::from_writer(|w| {
+        values
+            .iter()
+            .try_for_each(|(local, format)| write_format_deserialize(w, format, local))
+    })?;
+    let arguments = if let VariantFormat::Struct(fields) = &variant.value {
+        labelled_arguments(fields)
+    } else {
+        values
+            .into_iter()
+            .map(|(local, _)| Code::raw(local))
+            .collect()
+    };
+    let arguments = code! { $(arguments ", ") }
+        .with_prefix("(")
+        .with_suffix(")");
+
+    Ok(code! {
+        case $index:
+            $read_values
+            try deserializer.decrease_container_depth()
+            return .$name$arguments
     })
 }
 
@@ -553,41 +539,31 @@ fn write_variant_deserialize_case(
 // Serialization wrappers
 // ---------------------------------------------------------------------------
 
-fn write_bincode_serialize(w: &mut dyn IndentWrite, cfg: &CodeGeneratorConfig) -> io::Result<()> {
-    let byte = naming::builtin("UInt8", cfg);
-    writeln!(w)?;
-    writedoc!(
-        w,
-        r"
-        public func bincodeSerialize() throws -> [{byte}] {{
+fn bincode_serialize(cfg: &CodeGeneratorConfig) -> Code {
+    let byte = Code::raw(naming::builtin("UInt8", cfg));
+
+    code! {
+        public func bincodeSerialize() throws -> [$byte] {
             let serializer = BincodeSerializer.init();
             try self.serialize(serializer: serializer)
             return serializer.get_bytes()
-        }}
-        "
-    )
+        }
+    }
 }
 
-fn write_bincode_deserialize(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    cfg: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    let byte = naming::builtin("UInt8", cfg);
-    writeln!(w)?;
-    writedoc!(
-        w,
-        r#"
-        public static func bincodeDeserialize(input: [{byte}]) throws -> {name} {{
+fn bincode_deserialize(name: &Code, cfg: &CodeGeneratorConfig) -> Code {
+    let byte = Code::raw(naming::builtin("UInt8", cfg));
+
+    code! {
+        public static func bincodeDeserialize(input: [$byte]) throws -> $name {
             let deserializer = BincodeDeserializer.init(input: input);
             let obj = try deserialize(deserializer: deserializer)
-            if deserializer.get_buffer_offset() < input.count {{
+            if deserializer.get_buffer_offset() < input.count {
                 throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
-            }}
+            }
             return obj
-        }}
-        "#
-    )
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -808,26 +784,6 @@ fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Resul
         }
         _ => unreachable!("leaf formats are handled above"),
     }
-}
-
-// ---------------------------------------------------------------------------
-// Depth tracking
-// ---------------------------------------------------------------------------
-
-fn push_serializer(w: &mut dyn IndentWrite) -> io::Result<()> {
-    writeln!(w, "try serializer.increase_container_depth()")
-}
-
-fn pop_serializer(w: &mut dyn IndentWrite) -> io::Result<()> {
-    writeln!(w, "try serializer.decrease_container_depth()")
-}
-
-fn push_deserializer(w: &mut dyn IndentWrite) -> io::Result<()> {
-    writeln!(w, "try deserializer.increase_container_depth()")
-}
-
-fn pop_deserializer(w: &mut dyn IndentWrite) -> io::Result<()> {
-    writeln!(w, "try deserializer.decrease_container_depth()")
 }
 
 #[cfg(test)]
