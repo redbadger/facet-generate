@@ -273,65 +273,75 @@ impl Emitter<TypeScript> for Container<'_> {
 
 impl Emitter<TypeScript> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
-        match self {
-            Self::TypeName(type_) => {
-                write!(
-                    w,
-                    "{}",
-                    type_.format(ToUpperCamelCase::to_upper_camel_case, ".")
-                )
-            }
-            Self::Unit => write!(w, "unit"),
-            Self::Bool => write!(w, "bool"),
-            Self::I8 => write!(w, "int8"),
-            Self::I16 => write!(w, "int16"),
-            Self::I32 => write!(w, "int32"),
-            Self::I64 => write!(w, "int64"),
-            Self::I128 => write!(w, "int128"),
-            Self::U8 => write!(w, "uint8"),
-            Self::U16 => write!(w, "uint16"),
-            Self::U32 => write!(w, "uint32"),
-            Self::U64 => write!(w, "uint64"),
-            Self::U128 => write!(w, "uint128"),
-            Self::F32 => write!(w, "float32"),
-            Self::F64 => write!(w, "float64"),
-            Self::Char => write!(w, "char"),
-            Self::Str => write!(w, "str"),
-            Self::Bytes => write!(w, "bytes"),
-            Self::Uuid => write!(w, "Uuid"),
+        write_type(w, self, &lang.config)
+    }
+}
 
-            Self::Option(format) => {
-                write!(w, "Optional<")?;
-                format.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Seq(format) | Self::Set(format) => {
-                write!(w, "Seq<")?;
-                format.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Map { key, value } => {
-                write!(w, "{}<", builtin("Map", &lang.config))?;
-                key.write(w, lang)?;
-                write!(w, ",")?;
-                value.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Tuple(formats) => {
-                write!(w, "Tuple<[")?;
-                for (i, f) in formats.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    f.write(w, lang)?;
+/// Writes `format` as a TypeScript type expression. The [`Emitter`] of a
+/// [`Format`] and [`render_type`] both use it.
+fn write_type<W: IndentWrite>(
+    w: &mut W,
+    format: &Format,
+    config: &CodeGeneratorConfig,
+) -> Result<()> {
+    match format {
+        Format::TypeName(type_) => {
+            write!(
+                w,
+                "{}",
+                type_.format(ToUpperCamelCase::to_upper_camel_case, ".")
+            )
+        }
+        Format::Unit => write!(w, "unit"),
+        Format::Bool => write!(w, "bool"),
+        Format::I8 => write!(w, "int8"),
+        Format::I16 => write!(w, "int16"),
+        Format::I32 => write!(w, "int32"),
+        Format::I64 => write!(w, "int64"),
+        Format::I128 => write!(w, "int128"),
+        Format::U8 => write!(w, "uint8"),
+        Format::U16 => write!(w, "uint16"),
+        Format::U32 => write!(w, "uint32"),
+        Format::U64 => write!(w, "uint64"),
+        Format::U128 => write!(w, "uint128"),
+        Format::F32 => write!(w, "float32"),
+        Format::F64 => write!(w, "float64"),
+        Format::Char => write!(w, "char"),
+        Format::Str => write!(w, "str"),
+        Format::Bytes => write!(w, "bytes"),
+        Format::Uuid => write!(w, "Uuid"),
+
+        Format::Option(format) => {
+            write!(w, "Optional<")?;
+            write_type(w, format, config)?;
+            write!(w, ">")
+        }
+        Format::Seq(format) | Format::Set(format) => {
+            write!(w, "Seq<")?;
+            write_type(w, format, config)?;
+            write!(w, ">")
+        }
+        Format::Map { key, value } => {
+            write!(w, "{}<", builtin("Map", config))?;
+            write_type(w, key, config)?;
+            write!(w, ",")?;
+            write_type(w, value, config)?;
+            write!(w, ">")
+        }
+        Format::Tuple(formats) => {
+            write!(w, "Tuple<[")?;
+            for (i, f) in formats.iter().enumerate() {
+                if i > 0 {
+                    write!(w, ", ")?;
                 }
-                write!(w, "]>")
+                write_type(w, f, config)?;
             }
-            Self::TupleArray { content, .. } => {
-                write!(w, "ListTuple<[")?;
-                content.write(w, lang)?;
-                write!(w, "]>")
-            }
+            write!(w, "]>")
+        }
+        Format::TupleArray { content, .. } => {
+            write!(w, "ListTuple<[")?;
+            write_type(w, content, config)?;
+            write!(w, "]>")
         }
     }
 }
@@ -355,12 +365,15 @@ impl Emitter<TypeScript> for Named<Format> {
 /// `config` supplies the set of type names the module declares, so a global a
 /// declaration shadows (`Map`, …) is reached through `globalThis`.
 #[must_use]
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
+)]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    let lang = TypeScript {
-        config: config.clone(),
-        plugins: vec![],
-    };
-    quote_type(format, &lang)
+    let mut buf = Vec::new();
+    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(0));
+    write_type(&mut w, format, config).expect("writing to Vec should not fail");
+    String::from_utf8(buf).expect("type expression should be valid UTF-8")
 }
 
 /// The spelling the emitter gives a reference to `name`, a type name in
@@ -464,12 +477,7 @@ pub fn is_reserved_word(name: &str) -> bool {
 
 /// Render a type expression to a string (used for constructor argument types).
 fn quote_type(format: &Format, lang: &TypeScript) -> String {
-    let mut buf = Vec::new();
-    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(0));
-    format
-        .write(&mut w, lang)
-        .expect("writing to Vec should not fail");
-    String::from_utf8(buf).expect("type expression should be valid UTF-8")
+    render_type(format, &lang.config)
 }
 
 fn output_struct_or_variant<W: IndentWrite>(
