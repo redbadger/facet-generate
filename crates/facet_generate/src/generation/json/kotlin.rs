@@ -52,9 +52,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
     indent::IndentWrite,
-    kotlin::{
-        Kotlin, code, enum_constant_name, naming, render_type, serde_runtime_files, string_literal,
-    },
+    kotlin::{Kotlin, code, naming, render_type, serde_runtime_files, string_literal},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
@@ -368,7 +366,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         if !has_serializer(format, ctx.config) {
             return Ok(());
         }
-        let name = Code::raw(ctx.name());
+        let name = code::type_name(ctx.name());
         let names = Names::new(ctx.config);
         let serializer = match format {
             ContainerFormat::UnitStruct(_) => unit_struct(&name),
@@ -825,11 +823,10 @@ fn enumeration(
             // An `enum class` constant, or a class (or object) nested in the
             // `sealed interface`.
             let (kotlin, pattern) = if unit_enum {
-                let constant = Code::raw(enum_constant_name(&variant.name));
+                let constant = code::enum_constant_name(&variant.name);
                 (constant.clone(), constant)
             } else {
-                let class = naming::RULES.variant_identifier(name.as_str(), &variant.name, false);
-                let class = Code::raw(class);
+                let class = code::nested_variant_class_name(name.as_str(), &variant.name);
                 let pattern = code! { is $class };
                 (class, pattern)
             };

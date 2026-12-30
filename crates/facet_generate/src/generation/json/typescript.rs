@@ -371,7 +371,7 @@ impl Codec<'_> {
         let json = runtime();
         let to_json = self.class_to_json(format);
         let from_json = self.class_from_json(name, format);
-        let name = Code::raw(name);
+        let name = code::type_name(name);
 
         code! {
 
@@ -415,7 +415,7 @@ impl Codec<'_> {
     /// The statements that read an instance of the class `name` from `json`.
     fn class_from_json(&self, name: &str, format: &ContainerFormat) -> Code {
         let what = code::string_literal(name);
-        let class = Code::raw(name);
+        let class = code::type_name(name);
         match format {
             ContainerFormat::UnitStruct(_) => {
                 let json = runtime();
@@ -495,7 +495,7 @@ impl Codec<'_> {
         let json_deserialize = function(naming::JSON_DESERIALIZE);
         let to_json_body = self.enum_to_json(name, variants, tagging);
         let from_json_body = self.enum_from_json(name, variants, tagging);
-        let name = Code::raw(name);
+        let name = code::type_name(name);
 
         code! {
 

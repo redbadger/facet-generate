@@ -47,7 +47,7 @@
 use std::collections::BTreeMap;
 use std::io;
 
-use heck::{ToLowerCamelCase as _, ToUpperCamelCase as _};
+use heck::ToUpperCamelCase as _;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
@@ -1034,7 +1034,7 @@ fn construct(variant: &Named<VariantFormat>, values: Vec<Code>) -> Code {
             .map(|(field, value)| {
                 // The argument label is the bare name: Swift warns that a
                 // keyword does not need escaping in an argument list.
-                let label = Code::raw(field.name.to_lower_camel_case());
+                let label = code::argument_label(&field.name);
                 code! { $label: $value }
             })
             .collect()
@@ -1182,7 +1182,7 @@ fn read_external_unit(name: &str, variants: &[&Named<VariantFormat>], names: &Na
     if cases.is_empty() {
         return Code::default();
     }
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     // Swift replaces the `\(name)` in the message.
     let unknown_name = code!(
         r#"throw «names.decoding_error».dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for «name»")"#
@@ -1310,7 +1310,7 @@ fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> 
 /// enum `name`. The tag is read from `container` under `tag_key`. Swift
 /// replaces the `\(tag)` in the message.
 fn unknown_tag(name: &str, tag_key: &Code, container: &str, names: &Names) -> Code {
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let container = Code::raw(container);
     code!(
         r#"throw «names.decoding_error».dataCorruptedError(forKey: «tag_key», in: «container», debugDescription: "Unknown variant \(tag) for «name»")"#
@@ -1600,7 +1600,7 @@ fn adjacent_enum(
 // ---------------------------------------------------------------------------
 
 fn wrappers(name: &str, names: &Names) -> Code {
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let byte = Code::raw(naming::builtin("UInt8", names.config));
 
     code! {

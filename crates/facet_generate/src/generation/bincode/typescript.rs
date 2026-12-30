@@ -419,7 +419,7 @@ fn class_methods(name: &str, fields: &[Named<Format>], config: &CodeGeneratorCon
             deserialize_statements(Some(&local), &field.value, &mut locals, config)
         })
         .collect();
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let arguments: Vec<Code> = fields.iter().map(|f| code::param_name(&f.name)).collect();
 
     code! {
@@ -468,7 +468,7 @@ fn serialize_function(
     config: &CodeGeneratorConfig,
 ) -> Code {
     let function = Code::raw(naming::enum_function_name(naming::SERIALIZE, name));
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let tag_field = tag_field_name(tagging);
     let tag = code::member(&code! { value }, tag_field);
     let any_tag = code::member(&code! { (value as any) }, tag_field);
@@ -526,7 +526,7 @@ fn deserialize_function(
     config: &CodeGeneratorConfig,
 ) -> Code {
     let function = Code::raw(naming::enum_function_name(naming::DESERIALIZE, name));
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let cases: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| deserialize_case(read, variant, tagging, config))
         .collect();
