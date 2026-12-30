@@ -11,9 +11,9 @@
 //!
 //! # Example
 //!
-//! A hole inserts only [`Code`], so that text which is not escaped can't get
-//! into the output by accident. This Rust code writes a Kotlin function for a
-//! field with the name `in`, which is a Kotlin keyword:
+//! A hole inserts only [`Code`] and numbers, so that text which is not escaped
+//! can't get into the output by accident. This Rust code writes a Kotlin
+//! function for a field with the name `in`, which is a Kotlin keyword:
 //!
 //! ```rust
 //! # #[cfg(feature = "kotlin")] {
@@ -50,6 +50,8 @@
 //! - For a name, a string literal, a type or a doc comment, use the `code`
 //!   module of the language, such as `kotlin::code` or `typescript::code`.
 //! - For the output of code that needs a writer, use [`Code::from_writer`].
+//! - For an index or a size, use the `u32` or the `usize`. Its digits never need
+//!   an escape.
 //! - For other text that is already valid code, use [`Code::raw`].
 
 use std::{borrow::Cow, io};
@@ -107,11 +109,11 @@ use std::{borrow::Cow, io};
 /// comment. For the docs of a user's type, use the `doc` function in the `code`
 /// module of the language.
 ///
-/// A hole borrows its variable. The variable must be a [`Code`], or an
-/// `Option`, `Vec` or slice of `Code` (see [`Insert`]). With a separator, it
-/// must be a `Vec` or a slice (see [`InsertList`]). The separator is a Rust
-/// string literal, so it can be `",\n"`. Inserted text is not searched for
-/// holes.
+/// A hole borrows its variable. The variable must be a [`Code`], a `u32` or a
+/// `usize`, or an `Option`, `Vec` or slice of one of these (see [`Insert`]).
+/// With a separator, it must be a `Vec` or a slice (see [`InsertList`]). The
+/// separator is a Rust string literal, so it can be `",\n"`. Inserted text is
+/// not searched for holes.
 ///
 /// If a value has more than one line, each line gets the indentation of the
 /// line that has the hole. An empty line stays empty. A line that has only
@@ -451,13 +453,13 @@ fn is_removed(parts: &[Part<'_>]) -> bool {
 /// A value that a `«name»` hole of [`code!`] can insert.
 ///
 /// `None` is empty. A list puts each item on its own line, and skips an item
-/// that is empty.
+/// that is empty. A number is its decimal digits, and is never empty.
 ///
 /// Strings do not implement it, because a string can hold text that is not
 /// escaped.
 #[diagnostic::on_unimplemented(
     message = "`code!` can't insert a value of type `{Self}`",
-    note = "a hole inserts a `Code`, or an `Option`, `Vec` or slice of `Code`",
+    note = "a hole inserts a `Code`, a `u32` or a `usize`, or an `Option`, `Vec` or slice of one of these",
     note = "for a name, a string literal, a type or a doc comment, use the `code` module of the language, such as `kotlin::code::string_literal`",
     note = "for text that is already valid code, use `Code::raw`"
 )]
@@ -469,7 +471,7 @@ pub trait Insert {
 /// A list that a `«name ", "»` hole of [`code!`] can insert.
 #[diagnostic::on_unimplemented(
     message = "`code!` can't insert a value of type `{Self}` with a separator",
-    note = "only a `Vec` or a slice of `Code` can have a separator"
+    note = "only a `Vec` or a slice can have a separator"
 )]
 pub trait InsertList {
     /// Returns the items with `separator` between them. An item that is empty
@@ -480,6 +482,18 @@ pub trait InsertList {
 impl Insert for Code {
     fn to_code(&self) -> Cow<'_, Code> {
         Cow::Borrowed(self)
+    }
+}
+
+impl Insert for u32 {
+    fn to_code(&self) -> Cow<'_, Code> {
+        Cow::Owned(Code::raw(self.to_string()))
+    }
+}
+
+impl Insert for usize {
+    fn to_code(&self) -> Cow<'_, Code> {
+        Cow::Owned(Code::raw(self.to_string()))
     }
 }
 
@@ -591,8 +605,8 @@ mod tests;
 ///
 /// Rust, a type that a hole can't insert:
 /// ```compile_fail,E0277
-/// let count = 1;
-/// facet_generate::generation::code::code!("«count»");
+/// let is_open = true;
+/// facet_generate::generation::code::code!("«is_open»");
 /// ```
 ///
 /// Rust, a separator for a value that is not a list:

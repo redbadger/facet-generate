@@ -372,3 +372,30 @@ fn a_doc_comment_can_be_in_another_macro() {
         "/** A \"Circle\". */\n/// Circle \\ b\na"
     );
 }
+
+#[test]
+fn a_hole_takes_an_integer() {
+    let index = 7_usize;
+    let key = 3_u32;
+    let sizes = vec![0_usize, 10];
+    assert_eq!(code! { field$index: items[$key] }.text, "field7: items[3]");
+    assert_eq!(code!("`«index»` «key»").text, "`7` 3");
+    assert_eq!(code! { f($(sizes ", ")) }.text, "f(0, 10)");
+    let block = code! {
+        // The item «index».
+        a();
+    };
+    assert_eq!(block.text, "// The item 7.\na();");
+}
+
+/// A line that has only empty holes is removed, but 0 is not empty.
+#[test]
+fn zero_is_not_an_empty_hole() {
+    let index = 0_u32;
+    let block = code! {
+        a
+        $index
+        b
+    };
+    assert_eq!(block.text, "a\n0\nb");
+}
