@@ -711,7 +711,7 @@ fn struct_(
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
     let doc = code::doc(doc.comments());
-    let name = Code::raw(&container.name.name);
+    let name = code::type_name(&container.name.name);
     let conformances = conformance_list(implements, lang);
     let properties = fields
         .iter()
@@ -801,7 +801,7 @@ fn enum_(
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
     let doc = code::doc(doc.comments());
-    let name = Code::raw(&container.name.name);
+    let name = code::type_name(&container.name.name);
     let conformances = conformance_list(implements, lang);
     let cases = variants
         .values()

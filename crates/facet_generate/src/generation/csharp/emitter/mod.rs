@@ -364,7 +364,7 @@ fn enum_(
         .values()
         .map(|variant| {
             let doc = code::doc(variant.doc.comments());
-            let name = Code::raw(naming::RULES.variant_identifier(name, &variant.name, true));
+            let name = code::enum_member_name(&variant.name);
             code! {
                 $doc
                 $name

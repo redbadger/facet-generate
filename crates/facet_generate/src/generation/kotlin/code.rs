@@ -12,6 +12,29 @@ use crate::{
     reflection::format::Format,
 };
 
+/// The Kotlin name of the type `name`, as the emitter declares it: `name` without
+/// a change. The emitter doesn't escape the name of a type, so this function
+/// doesn't either.
+#[must_use]
+pub fn type_name(name: &str) -> Code {
+    Code::raw(name)
+}
+
+/// The Kotlin constant for the variant `variant_name` of an `enum class`, from
+/// [`kotlin::enum_constant_name`](super::enum_constant_name).
+#[must_use]
+pub fn enum_constant_name(variant_name: &str) -> Code {
+    Code::raw(super::enum_constant_name(variant_name))
+}
+
+/// The Kotlin class for the variant `variant_name` of the `sealed interface`
+/// `enum_name`, from
+/// [`kotlin::nested_variant_class_name`](super::nested_variant_class_name).
+#[must_use]
+pub fn nested_variant_class_name(enum_name: &str, variant_name: &str) -> Code {
+    Code::raw(super::nested_variant_class_name(enum_name, variant_name))
+}
+
 /// The Kotlin property name of the field `name`, from
 /// [`kotlin::field_name`](super::field_name).
 #[must_use]
@@ -71,6 +94,17 @@ mod tests {
         assert_eq!(
             code! { $name.f($field as $ty, $literal) }.as_str(),
             r#"`object`.f(`in` as String?, "a \"\$b\"\n")"#
+        );
+    }
+
+    #[test]
+    fn a_type_and_a_variant_have_the_names_that_the_emitter_declares() {
+        let name = type_name("Effect");
+        let constant = enum_constant_name("on-hold");
+        let class = nested_variant_class_name("Effect", "Effect");
+        assert_eq!(
+            code! { $name.$constant, $name.$class }.as_str(),
+            "Effect.ON_HOLD, Effect.Effect_"
         );
     }
 

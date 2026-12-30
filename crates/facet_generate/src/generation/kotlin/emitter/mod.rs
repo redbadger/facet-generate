@@ -326,8 +326,7 @@ impl Emitter<Kotlin> for Container<'_> {
             format,
             ..
         } = self;
-        // The Rust type name or its rename, which nothing escapes.
-        let name = &Code::raw(name);
+        let name = &code::type_name(name);
         let shape = Shape::of_container(format);
         let doc = container_doc(format);
         let declaration = match shape {
@@ -473,8 +472,7 @@ fn sealed_variant(
         doc,
         value: format,
     } = variant;
-    let identifier =
-        &Code::raw(naming::RULES.variant_identifier(&container.name.name, name, false));
+    let identifier = &code::nested_variant_class_name(&container.name.name, name);
     let site = Site::Variant {
         container,
         name,
@@ -849,7 +847,7 @@ impl Site<'_> {
     fn interface(self) -> Option<Code> {
         match self {
             Self::TopLevel(_) => None,
-            Self::Variant { container, .. } => Some(Code::raw(&container.name.name)),
+            Self::Variant { container, .. } => Some(code::type_name(&container.name.name)),
         }
     }
 
