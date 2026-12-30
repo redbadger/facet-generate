@@ -5,6 +5,7 @@ set windows-shell := ["pwsh", "-c"]
 # Extract the workspace version from Cargo.toml
 version := `grep -m1 '^version' crates/facet_generate/Cargo.toml | sed 's/version = "\(.*\)"/\1/'`
 attrs-version := `grep -m1 '^version' crates/facet-generate-attrs/Cargo.toml | sed 's/version = "\(.*\)"/\1/'`
+macros-version := `grep -m1 '^version' crates/facet-generate-macros/Cargo.toml | sed 's/version = "\(.*\)"/\1/'`
 
 # The test binaries that compile and run generated code with an external
 # toolchain. Windows skips them, and CI runs each one in its own job.
@@ -138,6 +139,12 @@ update-rust-deps:
 #      or, when releasing without a GitHub release, `just tag`
 #   4. `just publish`
 #
+# `facet_generate` depends on an exact version of `facet-generate-macros`. If
+# the macro crate has a change since its last release, or if a hidden item that
+# `code!` expands to has one, then in step 1 also bump the macro crate and its
+# version in the root Cargo.toml. Before step 4, run `just publish-macros` and
+# `just tag-macros`, because crates.io must have that version first.
+#
 # Tagging is deliberately not part of `publish`: `gh release create` already
 # creates the tag, so doing it in `publish` too fails the whole recipe after
 # the irreversible upload has already happened. Keeping them separate means
@@ -155,6 +162,12 @@ publish-attrs:
     @echo '{{ style("command") }}publish facet-generate-attrs v{{ attrs-version }}:{{ NORMAL }}'
     cargo publish -p facet-generate-attrs
 
+# publish the `code!` macro crate, before the main crate (only needed when it changes)
+# Note: run `cargo login` first if you haven't already
+publish-macros:
+    @echo '{{ style("command") }}publish facet-generate-macros v{{ macros-version }}:{{ NORMAL }}'
+    cargo publish -p facet-generate-macros
+
 # tag git HEAD and push the tag (unnecessary if a GitHub release made it; HEAD is `@-` under jj)
 tag:
     @echo '{{ style("command") }}tag facet-generate-v{{ version }}:{{ NORMAL }}'
@@ -166,3 +179,9 @@ tag-attrs:
     @echo '{{ style("command") }}tag facet-generate-attrs-v{{ attrs-version }}:{{ NORMAL }}'
     git tag -a "facet-generate-attrs-v{{ attrs-version }}" -m "Release facet-generate-attrs v{{ attrs-version }}"
     git push origin "facet-generate-attrs-v{{ attrs-version }}"
+
+# as `tag`, for the independently versioned `code!` macro crate
+tag-macros:
+    @echo '{{ style("command") }}tag facet-generate-macros-v{{ macros-version }}:{{ NORMAL }}'
+    git tag -a "facet-generate-macros-v{{ macros-version }}" -m "Release facet-generate-macros v{{ macros-version }}"
+    git push origin "facet-generate-macros-v{{ macros-version }}"
