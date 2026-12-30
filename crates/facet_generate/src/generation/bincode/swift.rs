@@ -328,7 +328,7 @@ impl EmitterPlugin<Swift> for BincodePlugin {
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let name = &Code::raw(ctx.name());
+        let name = &code::type_name(ctx.name());
         let body = if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
             enum_body(name, variants, ctx.config)
         } else {
@@ -390,7 +390,7 @@ fn labelled_arguments(fields: &[Named<Format>]) -> Vec<Code> {
         .map(|field| {
             // The argument *label* is the bare name: Swift warns that a
             // keyword does not need escaping in an argument list.
-            let label = Code::raw(field.name.to_lower_camel_case());
+            let label = code::argument_label(&field.name);
             let local = code::field_name(&field.name);
             code! { $label: $local }
         })

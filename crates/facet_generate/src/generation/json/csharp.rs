@@ -841,7 +841,7 @@ impl<'a> Converter<'a> {
         let ty = &self.type_name;
         let (mut read_cases, mut write_cases) = (vec![], vec![]);
         for variant in variants.values() {
-            let member = Code::raw(self.variant_name(variant, true));
+            let member = code::enum_member_name(&variant.name);
             let wire = string_literal(&variant.name);
             read_cases.push(code! {
                 case $wire:
@@ -883,11 +883,11 @@ impl<'a> Converter<'a> {
     /// The C# name of `variant`: a member of a unit enum, which keeps the
     /// variant's name, or else a nested record, named by
     /// [`naming::variant_record_name`].
-    fn variant_name(&self, variant: &Named<VariantFormat>, unit_enum: bool) -> String {
+    fn variant_name(&self, variant: &Named<VariantFormat>, unit_enum: bool) -> Code {
         if unit_enum {
-            variant.name.to_upper_camel_case()
+            code::enum_member_name(&variant.name)
         } else {
-            naming::variant_record_name(self.name, &variant.name)
+            code::variant_record_name(self.name, &variant.name)
         }
     }
 
@@ -900,7 +900,7 @@ impl<'a> Converter<'a> {
         unit_enum: bool,
     ) -> Code {
         let ty = &self.type_name;
-        let name = Code::raw(self.variant_name(variant, unit_enum));
+        let name = self.variant_name(variant, unit_enum);
         let wire = string_literal(&variant.name);
         let properties: Vec<Code> = naming::variant_properties(self.name, variant)
             .into_iter()
@@ -970,7 +970,7 @@ impl<'a> Converter<'a> {
     ) -> Code {
         let json = &self.json_helpers;
         let ty = &self.type_name;
-        let name = Code::raw(self.variant_name(variant, unit_enum));
+        let name = self.variant_name(variant, unit_enum);
         let wire = string_literal(&variant.name);
         let label = format!("{}.{}", self.name, variant.name);
         match &variant.value {

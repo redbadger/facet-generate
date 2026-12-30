@@ -18,7 +18,7 @@ use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
     indent::IndentWrite,
-    kotlin::{Kotlin, code, enum_constant_name, naming, serde_runtime_files},
+    kotlin::{Kotlin, code, naming, serde_runtime_files},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -655,7 +655,7 @@ fn enum_class_body(
     let throws = builtin("Throws", cfg);
     let branches: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let constant = Code::raw(enum_constant_name(&variant.name));
+            let constant = code::enum_constant_name(&variant.name);
             code! { $read -> $constant }
         })
         .collect();
@@ -701,8 +701,7 @@ fn sealed_interface_body(
     let throws = builtin("Throws", cfg);
     let branches: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let class = naming::RULES.variant_identifier(name.as_str(), &variant.name, false);
-            let class = Code::raw(class);
+            let class = code::nested_variant_class_name(name.as_str(), &variant.name);
             code! { $read -> $class.deserialize(deserializer) }
         })
         .collect();
@@ -889,7 +888,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// every kind of Kotlin entity: `data object`, `data class`,
     /// `enum class`, and `sealed interface`.
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let name = &Code::raw(ctx.name());
+        let name = &code::type_name(ctx.name());
         let fields = ctx.fields();
 
         let body = if let Some(variant_info) = &ctx.variant {
