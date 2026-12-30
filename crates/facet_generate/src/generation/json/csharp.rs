@@ -45,11 +45,12 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
+    code::{Code, code},
     csharp::{
-        CSharp, is_value_type, naming, needs_deep_equality, render_comparer, render_type_hiding,
-        serde_runtime_files,
+        CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
+        render_type_hiding, serde_runtime_files,
     },
-    indent::{self, IndentWrite},
+    indent::IndentWrite,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
@@ -166,7 +167,6 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 
     /// Emits `JsonSerialize` and `JsonDeserialize` convenience methods.
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let type_name = ctx.name().to_upper_camel_case();
         // A property (or, in a variant hierarchy, a nested variant record)
         // named `JsonSerde` would hide the runtime class, so reach it through
         // its qualified name then.
@@ -183,13 +183,13 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         } else {
             JSON_SERDE.to_string()
         };
-        write_json_helpers(w, &type_name, &json_serde)
+        json_helpers(&code::type_name(ctx.name()), &Code::raw(json_serde)).write(w)
     }
 
     /// Emits the type's `{Type}JsonConverter`, after the type.
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         writeln!(w)?;
-        Converter::new(ctx).write(w)
+        Converter::new(ctx).class().write(w)
     }
 }
 
@@ -236,21 +236,20 @@ const FEATURE_CHAR: &str = r#"internal sealed class JsonCharConverter : global::
 /// The runtime class the JSON helpers call, in `Facet.Runtime.Json`.
 const JSON_SERDE: &str = "JsonSerde";
 
-/// Writes `JsonSerialize` / `JsonDeserialize` methods backed by `JsonSerde`,
-/// called through `json_serde`.
-fn write_json_helpers(
-    w: &mut dyn IndentWrite,
-    type_name: &str,
-    json_serde: &str,
-) -> io::Result<()> {
-    writeln!(w, "public string JsonSerialize()")?;
-    indent::block(w, |w| writeln!(w, "return {json_serde}.Serialize(this);"))?;
-    writeln!(w)?;
-    writeln!(w, "public static {type_name} JsonDeserialize(string input)")?;
-    indent::block(w, |w| {
-        writeln!(w, "return {json_serde}.Deserialize<{type_name}>(input);")
-    })?;
-    Ok(())
+/// The `JsonSerialize` and `JsonDeserialize` methods, which call the runtime
+/// class through the name `json_serde`.
+fn json_helpers(type_name: &Code, json_serde: &Code) -> Code {
+    code! {
+        public string JsonSerialize()
+        {
+            return $json_serde.Serialize(this);
+        }
+
+        public static $type_name JsonDeserialize(string input)
+        {
+            return $json_serde.Deserialize<$type_name>(input);
+        }
+    }
 }
 
 /// The name of the converter generated for the type `name`.
@@ -283,6 +282,11 @@ fn literal(value: &str) -> String {
     )
 }
 
+/// The [`literal`] that holds `value`, as [`Code`].
+fn string_literal(value: &str) -> Code {
+    Code::raw(literal(value))
+}
+
 /// The members every converter inherits from `JsonConverter<T>`, which hide a
 /// type of the same name inside it.
 const INHERITED: &[&str] = &[
@@ -302,10 +306,6 @@ const INHERITED: &[&str] = &[
     "WriteAsPropertyName",
 ];
 
-/// The type the reader and writer methods take, which the inherited `Type`
-/// property would hide.
-const SYSTEM_TYPE: &str = "global::System.Type";
-
 // ---------------------------------------------------------------------------
 // Converter
 // ---------------------------------------------------------------------------
@@ -317,11 +317,13 @@ struct Converter<'a> {
     /// The Rust name, for error messages.
     name: &'a str,
     /// The C# spelling of the type inside its converter.
-    type_name: String,
+    type_name: Code,
+    /// The C# spelling of the runtime class `JsonHelpers`.
+    json_helpers: Code,
     hidden: Vec<String>,
     /// The type and expression of each field `_0`, `_1`, … holding a
     /// converter, in the order the payloads are written.
-    converters: Vec<(String, String)>,
+    converters: Vec<(Code, Code)>,
 }
 
 impl<'a> Converter<'a> {
@@ -342,46 +344,38 @@ impl<'a> Converter<'a> {
             config,
             format: ctx.container.format,
             name,
-            type_name,
+            type_name: Code::raw(type_name),
+            json_helpers: qualified("JsonHelpers", "Facet.Runtime.Json", config),
             hidden,
             converters: vec![],
         };
         for format in payload_formats(ctx.container.format) {
             let ty = converter.render(format);
-            let expr = converter.converter(format);
+            let expr = Code::raw(converter.converter(format));
             converter.converters.push((ty, expr));
         }
         converter
     }
 
-    /// `name`, one of the runtime's or `System.Text.Json`'s types, qualified
-    /// when the module declares a type of the same name.
-    fn qualified(&self, name: &str, namespace: &str) -> String {
-        if naming::shadows(name, self.config) {
-            format!("global::{namespace}.{name}")
-        } else {
-            name.to_string()
-        }
+    /// [`qualified`] in the module of this converter.
+    fn qualified(&self, name: &str, namespace: &str) -> Code {
+        qualified(name, namespace, self.config)
     }
 
-    fn json_helpers(&self) -> String {
-        self.qualified("JsonHelpers", "Facet.Runtime.Json")
-    }
-
-    fn reader(&self) -> String {
+    fn reader(&self) -> Code {
         self.qualified("Utf8JsonReader", "System.Text.Json")
     }
 
-    fn writer(&self) -> String {
+    fn writer(&self) -> Code {
         self.qualified("Utf8JsonWriter", "System.Text.Json")
     }
 
-    fn options(&self) -> String {
+    fn options(&self) -> Code {
         self.qualified("JsonSerializerOptions", "System.Text.Json")
     }
 
-    fn render(&self, format: &Format) -> String {
-        render_type_hiding(format, self.config, &self.hidden)
+    fn render(&self, format: &Format) -> Code {
+        Code::raw(render_type_hiding(format, self.config, &self.hidden))
     }
 
     /// `, comparer` after the arguments of `JsonHelpers.Set` or `JsonHelpers.Map`,
@@ -400,10 +394,10 @@ impl<'a> Converter<'a> {
     /// A C# expression for the converter that writes a value of `format` the
     /// way `serde_json` writes the Rust value.
     fn converter(&self, format: &Format) -> String {
-        let json = self.json_helpers();
+        let json = self.json_helpers.as_str();
         let builtin = |name: &str| format!("{json}.{name}");
         match format {
-            Format::TypeName(_) => format!("{json}.Of<{}>()", self.render(format)),
+            Format::TypeName(_) => format!("{json}.Of<{}>()", self.render(format).as_str()),
             Format::Unit => builtin("Unit"),
             Format::Bool => builtin("Bool"),
             Format::I8 => builtin("I8"),
@@ -465,389 +459,433 @@ impl<'a> Converter<'a> {
     }
 
     /// `public override T Read(…)`, the signature of a reader method.
-    fn read_signature(&self, method: &str) -> String {
-        format!(
-            "public override {} {method}(ref {} reader, {SYSTEM_TYPE} typeToConvert, {} options)",
-            self.type_name,
-            self.reader(),
-            self.options()
-        )
+    ///
+    /// The inherited `Type` property would hide a bare `Type`, so its name is
+    /// qualified.
+    fn read_signature(&self, method: &'static str) -> Code {
+        let method = Code::raw(method);
+        let ty = &self.type_name;
+        let reader = self.reader();
+        let options = self.options();
+
+        code! { public override $ty $method(ref $reader reader, global::System.Type typeToConvert, $options options) }
     }
 
     /// `public override void Write(…)`, the signature of a writer method.
-    fn write_signature(&self, method: &str) -> String {
-        format!(
-            "public override void {method}({} writer, {} value, {} options)",
-            self.writer(),
-            self.type_name,
-            self.options()
-        )
+    fn write_signature(&self, method: &'static str) -> Code {
+        let method = Code::raw(method);
+        let writer = self.writer();
+        let ty = &self.type_name;
+        let options = self.options();
+
+        code! { public override void $method($writer writer, $ty value, $options options) }
     }
 
-    fn write(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
+    /// The whole converter class.
+    fn class(&self) -> Code {
         let json_converter = self.qualified("JsonConverter", "System.Text.Json.Serialization");
-        write!(
-            w,
-            "public sealed class {} : {json_converter}<{}> ",
-            converter_name(self.name),
-            self.type_name
-        )?;
-        indent::block(w, |w| {
-            for (index, (ty, expr)) in self.converters.iter().enumerate() {
-                writeln!(
-                    w,
-                    "private static readonly {json_converter}<{ty}> _{index} = {expr};"
-                )?;
-            }
-            if let ContainerFormat::Enum(_, tagging, _) = self.format {
-                writeln!(
-                    w,
-                    "private static readonly {} _enum = new({});",
-                    self.qualified("JsonEnum", "Facet.Runtime.Json"),
-                    enum_arguments(self.name, tagging)
-                )?;
-            }
-            if !self.converters.is_empty() || matches!(self.format, ContainerFormat::Enum(..)) {
-                writeln!(w)?;
-            }
-            writeln!(w, "public override bool HandleNull => true;")?;
-            writeln!(w)?;
-            match self.format {
-                ContainerFormat::UnitStruct(_) => self.write_unit_struct(w),
-                ContainerFormat::NewTypeStruct(..) => self.write_newtype_struct(w),
-                ContainerFormat::TupleStruct(formats, _) => self.write_tuple_struct(w, formats),
-                ContainerFormat::Struct(fields, _) => self.write_struct(w, fields),
-                ContainerFormat::Enum(variants, tagging, _) => {
-                    self.write_enum(w, variants, tagging)
-                }
-            }
-        })
-    }
+        let class_name = Code::raw(converter_name(self.name));
+        let ty = &self.type_name;
+        let mut statics: Vec<Code> = self
+            .converters
+            .iter()
+            .enumerate()
+            .map(|(index, (ty, expr))| {
+                let index = number(index);
+                code! { private static readonly $json_converter<$ty> _$index = $expr; }
+            })
+            .collect();
+        if let ContainerFormat::Enum(_, tagging, _) = self.format {
+            let json_enum = self.qualified("JsonEnum", "Facet.Runtime.Json");
+            let arguments = enum_arguments(self.name, tagging);
+            statics.push(code! { private static readonly $json_enum _enum = new($arguments); });
+        }
+        // A blank line comes after the fields, if there are any.
+        let statics = code! { $statics }.with_suffix("\n");
+        let methods = match self.format {
+            ContainerFormat::UnitStruct(_) => self.unit_struct_methods(),
+            ContainerFormat::NewTypeStruct(..) => self.newtype_struct_methods(),
+            ContainerFormat::TupleStruct(formats, _) => self.tuple_struct_methods(formats),
+            ContainerFormat::Struct(fields, _) => self.struct_methods(fields),
+            ContainerFormat::Enum(variants, tagging, _) => self.enum_methods(variants, tagging),
+        };
 
-    /// Writes a method whose signature is `signature` and body `body`.
-    fn method(
-        w: &mut dyn IndentWrite,
-        signature: &str,
-        body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-    ) -> io::Result<()> {
-        writeln!(w, "{signature}")?;
-        indent::block(w, |w| body(w))
+        code! {
+            public sealed class $class_name : $json_converter<$ty> {
+                $statics
+                public override bool HandleNull => true;
+
+                $methods
+            }
+        }
     }
 
     /// Rust writes a unit struct as `null`. The reader also accepts `{}`.
     /// A braced struct with no fields left is an empty `Struct` in the
     /// registry, not a unit struct, and is written as `{}`.
-    fn write_unit_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
-        let json = self.json_helpers();
-        Self::method(w, &self.read_signature("Read"), |w| {
-            writeln!(w, "{json}.ReadUnit(ref reader, {});", literal(self.name))?;
-            writeln!(w, "return new {}();", self.type_name)
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("Write"), |w| {
-            writeln!(w, "writer.WriteNullValue();")
-        })
+    fn unit_struct_methods(&self) -> Code {
+        let json = &self.json_helpers;
+        let ty = &self.type_name;
+        let label = string_literal(self.name);
+        let read = self.read_signature("Read");
+        let write = self.write_signature("Write");
+
+        code! {
+            $read
+            {
+                $json.ReadUnit(ref reader, $label);
+                return new $ty();
+            }
+
+            $write
+            {
+                writer.WriteNullValue();
+            }
+        }
     }
 
     /// Rust writes a newtype struct as the value it wraps, and a newtype of a
     /// map key as that key. The key goes through `JsonHelpers.WriteKey`, which
     /// throws for a `null` key, as Rust does for a `None` key. Thus a newtype
     /// over an `Option` can be a map key (redbadger/facet-generate#399).
-    fn write_newtype_struct(&self, w: &mut dyn IndentWrite) -> io::Result<()> {
-        let json = self.json_helpers();
+    fn newtype_struct_methods(&self) -> Code {
+        let json = &self.json_helpers;
         let ty = &self.type_name;
-        let value = naming::property_name(self.name, "value");
-        Self::method(w, &self.read_signature("Read"), |w| {
-            writeln!(
-                w,
-                "return new {ty} {{ {value} = {json}.Read(_0, ref reader, options) }};"
-            )
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("Write"), |w| {
-            writeln!(w, "_0.Write(writer, value.{value}, options);")
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.read_signature("ReadAsPropertyName"), |w| {
-            writeln!(
-                w,
-                "return new {ty} {{ {value} = {json}.ReadKey(_0, ref reader, options) }};"
-            )
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("WriteAsPropertyName"), |w| {
-            writeln!(w, "{json}.WriteKey(_0, writer, value.{value}, options);")
-        })
+        let property = Code::raw(naming::property_name(self.name, "value"));
+        let read = self.read_signature("Read");
+        let write = self.write_signature("Write");
+        let read_key = self.read_signature("ReadAsPropertyName");
+        let write_key = self.write_signature("WriteAsPropertyName");
+
+        code! {
+            $read
+            {
+                return new $ty { $property = $json.Read(_0, ref reader, options) };
+            }
+
+            $write
+            {
+                _0.Write(writer, value.$property, options);
+            }
+
+            $read_key
+            {
+                return new $ty { $property = $json.ReadKey(_0, ref reader, options) };
+            }
+
+            $write_key
+            {
+                $json.WriteKey(_0, writer, value.$property, options);
+            }
+        }
     }
 
     /// Rust writes a tuple struct as an array.
-    fn write_tuple_struct(&self, w: &mut dyn IndentWrite, formats: &[Format]) -> io::Result<()> {
-        let properties = Shape::Tuple(formats)
+    fn tuple_struct_methods(&self, formats: &[Format]) -> Code {
+        let ty = &self.type_name;
+        let properties: Vec<Code> = Shape::Tuple(formats)
             .member_refs()
             .into_iter()
-            .map(|(member, _)| naming::property_name(self.name, &member))
-            .collect::<Vec<_>>();
-        Self::method(w, &self.read_signature("Read"), |w| {
-            self.read_elements(w, 0, formats.len(), self.name)?;
-            let assignments = properties
-                .iter()
-                .enumerate()
-                .map(|(i, property)| format!("{property} = e{i}"))
-                .collect::<Vec<_>>();
-            writeln!(
-                w,
-                "return new {} {{ {} }};",
-                self.type_name,
-                assignments.join(", ")
-            )
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("Write"), |w| {
-            write_elements(w, "writer", 0, &properties, "value")
-        })
+            .map(|(member, _)| Code::raw(naming::property_name(self.name, &member)))
+            .collect();
+        let assignments: Vec<Code> = properties
+            .iter()
+            .enumerate()
+            .map(|(index, property)| {
+                let index = number(index);
+                code! { $property = e$index }
+            })
+            .collect();
+        let read_elements = self.read_elements(0, formats.len(), self.name);
+        let write_elements = write_elements("writer", 0, &properties, "value");
+        let read = self.read_signature("Read");
+        let write = self.write_signature("Write");
+
+        code! {
+            $read
+            {
+                $read_elements
+                return new $ty { $(assignments ", ") };
+            }
+
+            $write
+            {
+                $write_elements
+            }
+        }
     }
 
     /// A struct with named fields is a JSON object keyed by the fields' wire
     /// names.
-    fn write_struct(&self, w: &mut dyn IndentWrite, fields: &[Named<Format>]) -> io::Result<()> {
-        let properties = naming::struct_properties(self.name, fields);
-        Self::method(w, &self.read_signature("Read"), |w| {
-            let values = self.read_fields(w, 0, fields, self.name)?;
-            let assignments = properties
+    fn struct_methods(&self, fields: &[Named<Format>]) -> Code {
+        let ty = &self.type_name;
+        let properties: Vec<Code> = naming::struct_properties(self.name, fields)
+            .into_iter()
+            .map(Code::raw)
+            .collect();
+        let read_fields = self.read_fields(0, fields, self.name);
+        let return_value = if fields.is_empty() {
+            code! { return new $ty(); }
+        } else {
+            let assignments: Vec<Code> = properties
                 .iter()
-                .zip(values)
-                .map(|(property, value)| format!("{property} = {value},"))
-                .collect::<Vec<_>>();
-            if assignments.is_empty() {
-                return writeln!(w, "return new {}();", self.type_name);
+                .zip(self.field_values(fields, self.name))
+                .map(|(property, value)| code! { $property = $value, })
+                .collect();
+            code! {
+                return new $ty
+                {
+                    $assignments
+                };
             }
-            writeln!(w, "return new {}", self.type_name)?;
-            indent::expr_block(w, |w| {
-                for assignment in &assignments {
-                    writeln!(w, "{assignment}")?;
-                }
-                Ok(())
-            })?;
-            writeln!(w, ";")
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("Write"), |w| {
-            writeln!(w, "writer.WriteStartObject();")?;
-            self.write_fields(w, "writer", 0, fields, &properties, "value")?;
-            writeln!(w, "writer.WriteEndObject();")
-        })
-    }
+        };
+        let write_fields = self.write_fields("writer", 0, fields, &properties, "value");
+        let read = self.read_signature("Read");
+        let write = self.write_signature("Write");
 
-    /// Reads `count` array elements into `e0`, `e1`, … with the converters
-    /// from `_{first}`.
-    fn read_elements(
-        &self,
-        w: &mut dyn IndentWrite,
-        first: usize,
-        count: usize,
-        label: &str,
-    ) -> io::Result<()> {
-        let json = self.json_helpers();
-        let label = literal(label);
-        writeln!(w, "{json}.StartArray(ref reader, {label});")?;
-        for i in 0..count {
-            writeln!(
-                w,
-                "var e{i} = {json}.Element(_{}, ref reader, options, {label});",
-                first + i
-            )?;
-        }
-        writeln!(w, "{json}.EndArray(ref reader, {label});")
-    }
+        code! {
+            $read
+            {
+                $read_fields
+                $return_value
+            }
 
-    /// Reads the object `fields` with the converters from `_{first}`, and
-    /// returns the expressions holding their values.
-    fn read_fields(
-        &self,
-        w: &mut dyn IndentWrite,
-        first: usize,
-        fields: &[Named<Format>],
-        label: &str,
-    ) -> io::Result<Vec<String>> {
-        let json = self.json_helpers();
-        let label = literal(label);
-        writeln!(w, "{json}.StartObject(ref reader, {label});")?;
-        for (i, field) in fields.iter().enumerate() {
-            let ty = self.render(&field.value);
-            if is_optional(&field.value) {
-                writeln!(w, "{ty} f{i} = default;")?;
-            } else {
-                writeln!(w, "{ty} f{i} = default!;")?;
-                writeln!(w, "var has{i} = false;")?;
+            $write
+            {
+                writer.WriteStartObject();
+                $write_fields
+                writer.WriteEndObject();
             }
         }
-        writeln!(w, "while ({json}.NextField(ref reader, out var key))")?;
-        indent::block(w, |w| {
-            if fields.is_empty() {
-                return writeln!(w, "reader.Skip();");
-            }
-            writeln!(w, "switch (key)")?;
-            indent::block(w, |w| {
-                for (i, field) in fields.iter().enumerate() {
-                    indent::case(w, literal(&field.name), |w| {
-                        writeln!(
-                            w,
-                            "f{i} = {json}.Read(_{}, ref reader, options);",
-                            first + i
-                        )?;
-                        if !is_optional(&field.value) {
-                            writeln!(w, "has{i} = true;")?;
-                        }
-                        writeln!(w, "break;")
-                    })?;
-                }
-                indent::default_case(w, |w| {
-                    writeln!(w, "reader.Skip();")?;
-                    writeln!(w, "break;")
-                })?;
-                Ok(())
+    }
+
+    /// The statements that read `count` array elements into `e0`, `e1`, … with
+    /// the converters from `_{first}`.
+    fn read_elements(&self, first: usize, count: usize, label: &str) -> Code {
+        let json = &self.json_helpers;
+        let label = string_literal(label);
+        let elements: Vec<Code> = (0..count)
+            .map(|i| {
+                let index = number(i);
+                let converter = number(first + i);
+                code! { var e$index = $json.Element(_$converter, ref reader, options, $label); }
             })
-        })?;
-        Ok(fields
+            .collect();
+
+        code! {
+            $json.StartArray(ref reader, $label);
+            $elements
+            $json.EndArray(ref reader, $label);
+        }
+    }
+
+    /// The statements that read the object `fields` into `f0`, `f1`, … with the
+    /// converters from `_{first}`. The local `has0` and so on is `true` when the object has the
+    /// key of a field that is not optional.
+    fn read_fields(&self, first: usize, fields: &[Named<Format>], label: &str) -> Code {
+        let json = &self.json_helpers;
+        let label = string_literal(label);
+        let locals: Vec<Code> = fields
             .iter()
             .enumerate()
-            .map(|(i, field)| {
+            .map(|(index, field)| {
+                let index = number(index);
+                let ty = self.render(&field.value);
                 if is_optional(&field.value) {
-                    format!("f{i}")
+                    code! { $ty f$index = default; }
                 } else {
-                    format!(
-                        "{json}.Required(has{i}, f{i}, {}, {label})",
-                        literal(&field.name)
-                    )
+                    code! {
+                        $ty f$index = default!;
+                        var has$index = false;
+                    }
                 }
             })
-            .collect())
+            .collect();
+        let read_field = if fields.is_empty() {
+            code! { reader.Skip(); }
+        } else {
+            let cases: Vec<Code> = fields
+                .iter()
+                .enumerate()
+                .map(|(i, field)| {
+                    let index = number(i);
+                    let converter = number(first + i);
+                    let key = string_literal(&field.name);
+                    let set_has = (!is_optional(&field.value)).then(|| code! { has$index = true; });
+                    code! {
+                        case $key:
+                            f$index = $json.Read(_$converter, ref reader, options);
+                            $set_has
+                            break;
+                    }
+                })
+                .collect();
+            code! {
+                switch (key)
+                {
+                    $cases
+                    default:
+                        reader.Skip();
+                        break;
+                }
+            }
+        };
+
+        code! {
+            $json.StartObject(ref reader, $label);
+            $locals
+            while ($json.NextField(ref reader, out var key))
+            {
+                $read_field
+            }
+        }
     }
 
-    /// Writes `fields` of `value`, its C# `properties`, as the fields of an
-    /// object keyed by their wire names, with the converters from `_{first}`.
+    /// The expressions that hold the values of `fields`, after the code from
+    /// [`read_fields`](Self::read_fields).
+    fn field_values(&self, fields: &[Named<Format>], label: &str) -> Vec<Code> {
+        let json = &self.json_helpers;
+        let label = string_literal(label);
+        fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| {
+                let index = number(index);
+                if is_optional(&field.value) {
+                    code! { f$index }
+                } else {
+                    let key = string_literal(&field.name);
+                    code! { $json.Required(has$index, f$index, $key, $label) }
+                }
+            })
+            .collect()
+    }
+
+    /// The statements that write `fields` of `value`, its C# `properties`, as
+    /// the fields of an object keyed by their wire names, with the converters
+    /// from `_{first}`.
     fn write_fields(
         &self,
-        w: &mut dyn IndentWrite,
-        writer: &str,
+        writer: &'static str,
         first: usize,
         fields: &[Named<Format>],
-        properties: &[String],
-        value: &str,
-    ) -> io::Result<()> {
-        let json = self.json_helpers();
-        for (i, (field, property)) in fields.iter().zip(properties).enumerate() {
-            writeln!(
-                w,
-                "{json}.WriteField({writer}, {}, _{}, {value}.{property}, options);",
-                literal(&field.name),
-                first + i,
-            )?;
-        }
-        Ok(())
+        properties: &[Code],
+        value: &'static str,
+    ) -> Vec<Code> {
+        let json = &self.json_helpers;
+        let writer = Code::raw(writer);
+        let value = Code::raw(value);
+        fields
+            .iter()
+            .zip(properties)
+            .enumerate()
+            .map(|(i, (field, property))| {
+                let key = string_literal(&field.name);
+                let converter = number(first + i);
+                code! { $json.WriteField($writer, $key, _$converter, $value.$property, options); }
+            })
+            .collect()
     }
 
     /// An enum is written as its variant, tagged as the registry records:
     /// externally — `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`,
     /// `{"Struct": {…}}` — or internally or adjacently, per
     /// `#[facet(tag, content)]`.
-    fn write_enum(
+    fn enum_methods(
         &self,
-        w: &mut dyn IndentWrite,
         variants: &BTreeMap<u32, Named<VariantFormat>>,
         tagging: &EnumTagging,
-    ) -> io::Result<()> {
+    ) -> Code {
         let unit_enum = Shape::Enum(variants).all_unit();
         let ty = &self.type_name;
+        let (mut write_cases, mut read_cases) = (vec![], vec![]);
         // The first converter field of each variant's payload.
-        let mut firsts = Vec::with_capacity(variants.len());
-        let mut next = 0;
+        let mut first = 0;
         for variant in variants.values() {
-            firsts.push(next);
-            next += variant_formats(&variant.value).len();
+            write_cases.push(self.write_variant(variant, tagging, first, unit_enum));
+            read_cases.push(self.read_variant(variant, tagging, first, unit_enum));
+            first += variant_formats(&variant.value).len();
         }
+        // A unit variant can be a map key, which Rust writes as its name. A
+        // blank line comes after the methods.
+        let key_methods = (unit_enum && matches!(tagging, EnumTagging::External))
+            .then(|| self.unit_enum_key_methods(variants).with_suffix("\n"));
+        let read = self.read_signature("Read");
+        let write = self.write_signature("Write");
+        let reader = self.reader();
+        let options = self.options();
 
-        Self::method(w, &self.read_signature("Read"), |w| {
-            writeln!(w, "return _enum.Read(ref reader, options, _readVariant);")
-        })?;
-        writeln!(w)?;
-        Self::method(w, &self.write_signature("Write"), |w| {
-            writeln!(w, "switch (value)")?;
-            indent::block(w, |w| {
-                for (variant, first) in variants.values().zip(&firsts) {
-                    self.write_variant(w, variant, tagging, *first, unit_enum)?;
+        code! {
+            $read
+            {
+                return _enum.Read(ref reader, options, _readVariant);
+            }
+
+            $write
+            {
+                switch (value)
+                {
+                    $write_cases
+                    default:
+                        throw new global::System.ArgumentOutOfRangeException(nameof(value));
                 }
-                indent::default_case(w, |w| {
-                    writeln!(
-                        w,
-                        "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
-                    )
-                })?;
-                Ok(())
-            })
-        })?;
+            }
 
-        if unit_enum && matches!(tagging, EnumTagging::External) {
-            // A unit variant can be a map key, which Rust writes as its name.
-            writeln!(w)?;
-            Self::method(w, &self.read_signature("ReadAsPropertyName"), |w| {
-                writeln!(w, "var variant = reader.GetString()!;")?;
-                writeln!(w, "switch (variant)")?;
-                indent::block(w, |w| {
-                    for variant in variants.values() {
-                        indent::case(w, literal(&variant.name), |w| {
-                            writeln!(w, "return {ty}.{};", variant.name.to_upper_camel_case())
-                        })?;
-                    }
-                    indent::default_case(w, |w| writeln!(w, "throw _enum.Unknown(variant);"))?;
-                    Ok(())
-                })
-            })?;
-            writeln!(w)?;
-            Self::method(w, &self.write_signature("WriteAsPropertyName"), |w| {
-                writeln!(w, "switch (value)")?;
-                indent::block(w, |w| {
-                    for variant in variants.values() {
-                        indent::case(
-                            w,
-                            format_args!("{ty}.{}", variant.name.to_upper_camel_case()),
-                            |w| {
-                                writeln!(
-                                    w,
-                                    "writer.WritePropertyName({});",
-                                    literal(&variant.name)
-                                )?;
-                                writeln!(w, "break;")
-                            },
-                        )?;
-                    }
-                    indent::default_case(w, |w| {
-                        writeln!(
-                            w,
-                            "throw new global::System.ArgumentOutOfRangeException(nameof(value));"
-                        )
-                    })?;
-                    Ok(())
-                })
-            })?;
+            $key_methods
+            private static $ty _readVariant(string variant, bool hasPayload, ref $reader reader, $options options)
+            {
+                switch (variant)
+                {
+                    $read_cases
+                    default:
+                        throw _enum.Unknown(variant);
+                }
+            }
         }
+    }
 
-        writeln!(w)?;
-        let signature = format!(
-            "private static {ty} _readVariant(string variant, bool hasPayload, ref {} reader, {} options)",
-            self.reader(),
-            self.options()
-        );
-        Self::method(w, &signature, |w| {
-            writeln!(w, "switch (variant)")?;
-            indent::block(w, |w| {
-                for (variant, first) in variants.values().zip(&firsts) {
-                    self.read_variant(w, variant, tagging, *first, unit_enum)?;
+    /// The methods that read and write a value of a unit enum as a map key.
+    fn unit_enum_key_methods(&self, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
+        let ty = &self.type_name;
+        let (mut read_cases, mut write_cases) = (vec![], vec![]);
+        for variant in variants.values() {
+            let member = Code::raw(self.variant_name(variant, true));
+            let wire = string_literal(&variant.name);
+            read_cases.push(code! {
+                case $wire:
+                    return $ty.$member;
+            });
+            write_cases.push(code! {
+                case $ty.$member:
+                    writer.WritePropertyName($wire);
+                    break;
+            });
+        }
+        let read = self.read_signature("ReadAsPropertyName");
+        let write = self.write_signature("WriteAsPropertyName");
+
+        code! {
+            $read
+            {
+                var variant = reader.GetString()!;
+                switch (variant)
+                {
+                    $read_cases
+                    default:
+                        throw _enum.Unknown(variant);
                 }
-                indent::default_case(w, |w| writeln!(w, "throw _enum.Unknown(variant);"))?;
-                Ok(())
-            })
-        })
+            }
+
+            $write
+            {
+                switch (value)
+                {
+                    $write_cases
+                    default:
+                        throw new global::System.ArgumentOutOfRangeException(nameof(value));
+                }
+            }
+        }
     }
 
     /// The C# name of `variant`: a member of a unit enum, which keeps the
@@ -864,145 +902,160 @@ impl<'a> Converter<'a> {
     /// The `case` of `Write` that writes `variant`.
     fn write_variant(
         &self,
-        w: &mut dyn IndentWrite,
         variant: &Named<VariantFormat>,
         tagging: &EnumTagging,
         first: usize,
         unit_enum: bool,
-    ) -> io::Result<()> {
+    ) -> Code {
         let ty = &self.type_name;
-        let csharp = self.variant_name(variant, unit_enum);
-        let wire = literal(&variant.name);
-        let properties = naming::variant_properties(self.name, variant)
+        let name = Code::raw(self.variant_name(variant, unit_enum));
+        let wire = string_literal(&variant.name);
+        let properties: Vec<Code> = naming::variant_properties(self.name, variant)
             .into_iter()
-            .map(|(name, _)| name)
-            .collect::<Vec<_>>();
-        // A variant with a payload binds the record to `v`.
-        let binding = if matches!(variant.value, VariantFormat::Unit) {
-            ""
-        } else {
-            " v"
-        };
-        indent::case(w, format_args!("{ty}.{csharp}{binding}"), |w| {
-            match &variant.value {
-                VariantFormat::Unit => {
-                    writeln!(w, "_enum.WriteVariant(writer, {wire});")?;
-                }
-                VariantFormat::NewType(format) => {
-                    // An externally tagged enum writes a unit variant as an
-                    // object in the object of an internal tag. A newtype struct
-                    // that wraps such an enum does the same.
-                    let method = match (tagging, format.as_ref()) {
-                        (EnumTagging::Internal { .. }, Format::TypeName(name))
-                            if self.config.external_unit_variants(name).is_some() =>
-                        {
-                            "WriteExternalVariant"
-                        }
-                        _ => "WriteVariant",
-                    };
-                    writeln!(
-                        w,
-                        "_enum.{method}(writer, {wire}, w => _{first}.Write(w, v.{}, options));",
-                        properties[0]
-                    )?;
-                }
-                VariantFormat::Tuple(_) => {
-                    write!(w, "_enum.WriteVariant(writer, {wire}, w =>")?;
-                    writeln!(w)?;
-                    indent::expr_block(w, |w| write_elements(w, "w", first, &properties, "v"))?;
-                    writeln!(w, ");")?;
-                }
-                VariantFormat::Struct(fields) => {
-                    writeln!(w, "_enum.WriteStructVariant(writer, {wire}, w =>")?;
-                    indent::expr_block(w, |w| {
-                        self.write_fields(w, "w", first, fields, &properties, "v")
-                    })?;
-                    writeln!(w, ");")?;
+            .map(|(name, _)| Code::raw(name))
+            .collect();
+        let write_payload = match &variant.value {
+            VariantFormat::Unit => {
+                return code! {
+                    case $ty.$name:
+                        _enum.WriteVariant(writer, $wire);
+                        break;
+                };
+            }
+            VariantFormat::NewType(format) => {
+                // An externally tagged enum writes a unit variant as an
+                // object in the object of an internal tag. A newtype struct
+                // that wraps such an enum does the same.
+                let method = Code::raw(match (tagging, format.as_ref()) {
+                    (EnumTagging::Internal { .. }, Format::TypeName(name))
+                        if self.config.external_unit_variants(name).is_some() =>
+                    {
+                        "WriteExternalVariant"
+                    }
+                    _ => "WriteVariant",
+                });
+                let converter = number(first);
+                let property = &properties[0];
+                code! {
+                    _enum.$method(writer, $wire, w => _$converter.Write(w, v.$property, options));
                 }
             }
-            debug_assert!(!unit_enum || matches!(variant.value, VariantFormat::Unit));
-            writeln!(w, "break;")
-        })
+            VariantFormat::Tuple(_) => {
+                let write_elements = write_elements("w", first, &properties, "v");
+                code! {
+                    _enum.WriteVariant(writer, $wire, w =>
+                    {
+                        $write_elements
+                    });
+                }
+            }
+            VariantFormat::Struct(fields) => {
+                let write_fields = self.write_fields("w", first, fields, &properties, "v");
+                code! {
+                    _enum.WriteStructVariant(writer, $wire, w =>
+                    {
+                        $write_fields
+                    });
+                }
+            }
+        };
+        debug_assert!(!unit_enum);
+
+        // A variant with a payload binds the record to `v`.
+        code! {
+            case $ty.$name v:
+                $write_payload
+                break;
+        }
     }
 
     /// The `case` of `_readVariant` that reads `variant`.
     fn read_variant(
         &self,
-        w: &mut dyn IndentWrite,
         variant: &Named<VariantFormat>,
         tagging: &EnumTagging,
         first: usize,
         unit_enum: bool,
-    ) -> io::Result<()> {
-        let json = self.json_helpers();
+    ) -> Code {
+        let json = &self.json_helpers;
         let ty = &self.type_name;
-        let csharp = self.variant_name(variant, unit_enum);
-        let wire = literal(&variant.name);
+        let name = Code::raw(self.variant_name(variant, unit_enum));
+        let wire = string_literal(&variant.name);
         let label = format!("{}.{}", self.name, variant.name);
-        writeln!(w, "case {wire}:")?;
         match &variant.value {
             VariantFormat::Unit => {
-                indent::indent(w, |w| {
-                    writeln!(w, "_enum.Unit(hasPayload, ref reader, {wire});")?;
-                    if unit_enum {
-                        writeln!(w, "return {ty}.{csharp};")
-                    } else {
-                        writeln!(w, "return new {ty}.{csharp}();")
-                    }
-                })?;
+                let value = if unit_enum {
+                    code! { $ty.$name }
+                } else {
+                    code! { new $ty.$name() }
+                };
+                code! {
+                    case $wire:
+                        _enum.Unit(hasPayload, ref reader, $wire);
+                        return $value;
+                }
             }
             VariantFormat::NewType(format)
                 if matches!(tagging, EnumTagging::Internal { .. })
                     && self.is_unit_payload(format) =>
             {
-                indent::block(w, |w| {
-                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
-                    self.read_internal_unit(w, &label)?;
-                    writeln!(
-                        w,
-                        "return new {ty}.{csharp}({json}.Read(_{first}, ref unit, options));"
-                    )
-                })?;
+                let read_unit = self.read_internal_unit(&label);
+                let converter = number(first);
+                code! {
+                    case $wire:
+                    {
+                        _enum.Payload(hasPayload, $wire);
+                        $read_unit
+                        return new $ty.$name($json.Read(_$converter, ref unit, options));
+                    }
+                }
             }
             VariantFormat::NewType(_) => {
-                indent::indent(w, |w| {
-                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
-                    writeln!(
-                        w,
-                        "return new {ty}.{csharp}({json}.Read(_{first}, ref reader, options));"
-                    )
-                })?;
+                let converter = number(first);
+                code! {
+                    case $wire:
+                        _enum.Payload(hasPayload, $wire);
+                        return new $ty.$name($json.Read(_$converter, ref reader, options));
+                }
             }
             VariantFormat::Tuple(formats) => {
-                indent::block(w, |w| {
-                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
-                    self.read_elements(w, first, formats.len(), &label)?;
-                    let elements = (0..formats.len())
-                        .map(|i| format!("e{i}"))
-                        .collect::<Vec<_>>();
-                    writeln!(w, "return new {ty}.{csharp}({});", elements.join(", "))
-                })?;
+                let read_elements = self.read_elements(first, formats.len(), &label);
+                let elements: Vec<Code> = (0..formats.len())
+                    .map(|index| {
+                        let index = number(index);
+                        code! { e$index }
+                    })
+                    .collect();
+                code! {
+                    case $wire:
+                    {
+                        _enum.Payload(hasPayload, $wire);
+                        $read_elements
+                        return new $ty.$name($(elements ", "));
+                    }
+                }
             }
             VariantFormat::Struct(fields) => {
-                indent::block(w, |w| {
-                    writeln!(w, "_enum.Payload(hasPayload, {wire});")?;
-                    let values = self.read_fields(w, first, fields, &label)?;
-                    if values.is_empty() {
-                        return writeln!(w, "return new {ty}.{csharp}();");
+                let read_fields = self.read_fields(first, fields, &label);
+                let return_value = if fields.is_empty() {
+                    code! { return new $ty.$name(); }
+                } else {
+                    let values = self.field_values(fields, &label);
+                    code! {
+                        return new $ty.$name(
+                            $(values ",\n"));
                     }
-                    writeln!(w, "return new {ty}.{csharp}(")?;
-                    indent::indent(w, |w| {
-                        let last = values.len() - 1;
-                        for (i, value) in values.iter().enumerate() {
-                            let separator = if i == last { ");" } else { "," };
-                            writeln!(w, "{value}{separator}")?;
-                        }
-                        Ok(())
-                    })
-                })?;
+                };
+                code! {
+                    case $wire:
+                    {
+                        _enum.Payload(hasPayload, $wire);
+                        $read_fields
+                        $return_value
+                    }
+                }
             }
         }
-        Ok(())
     }
 
     /// Whether `format` is `()`, or a newtype struct that wraps `()` directly
@@ -1017,65 +1070,87 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Checks that the object at `reader`, the object of the tag without the
-    /// tag, is empty, and declares the local `unit`, a reader at `null`. The
+    /// The statements that check that the object at `reader`, the object of the
+    /// tag without the tag, is empty, and declare the local `unit`, a reader at `null`. The
     /// payload's converter reads `null` as `()` through each newtype struct in
     /// the chain. `label` names the variant in the error.
     ///
     /// The code names the types of `System.Text.Json` in full, so the usings
     /// do not change. It uses only the runtime calls of 0.23.0, so it also
     /// builds with a runtime that 0.23.0 generated.
-    fn read_internal_unit(&self, w: &mut dyn IndentWrite, label: &str) -> io::Result<()> {
-        let tokens = "global::System.Text.Json.JsonTokenType";
-        writeln!(
-            w,
-            "if (reader.TokenType != {tokens}.StartObject || !reader.Read() || reader.TokenType != {tokens}.EndObject)"
-        )?;
-        indent::block(w, |w| {
-            writeln!(
-                w,
-                "throw new global::System.Text.Json.JsonException({});",
-                literal(&format!(
-                    "{label} holds (): its object must hold only the tag"
-                ))
-            )
-        })?;
-        writeln!(w, "var unit = new {}(\"null\"u8);", self.reader())?;
-        writeln!(w, "unit.Read();")
+    fn read_internal_unit(&self, label: &str) -> Code {
+        let message = string_literal(&format!(
+            "{label} holds (): its object must hold only the tag"
+        ));
+        let reader = self.reader();
+
+        code! {
+            if (reader.TokenType != global::System.Text.Json.JsonTokenType.StartObject || !reader.Read() || reader.TokenType != global::System.Text.Json.JsonTokenType.EndObject)
+            {
+                throw new global::System.Text.Json.JsonException($message);
+            }
+            var unit = new $reader("null"u8);
+            unit.Read();
+        }
     }
 }
 
-/// Writes the C# `properties` of `value`, its `Field0`, `Field1`, …, as an
-/// array, with the converters from `_{first}`.
+/// The statements that write the C# `properties` of `value`, its `Field0`,
+/// `Field1`, …, as an array, with the converters from `_{first}`.
 fn write_elements(
-    w: &mut dyn IndentWrite,
-    writer: &str,
+    writer: &'static str,
     first: usize,
-    properties: &[String],
-    value: &str,
-) -> io::Result<()> {
-    writeln!(w, "{writer}.WriteStartArray();")?;
-    for (i, property) in properties.iter().enumerate() {
-        writeln!(
-            w,
-            "_{}.Write({writer}, {value}.{property}, options);",
-            first + i
-        )?;
+    properties: &[Code],
+    value: &'static str,
+) -> Code {
+    let writer = Code::raw(writer);
+    let value = Code::raw(value);
+    let elements: Vec<Code> = properties
+        .iter()
+        .enumerate()
+        .map(|(i, property)| {
+            let converter = number(first + i);
+            code! { _$converter.Write($writer, $value.$property, options); }
+        })
+        .collect();
+
+    code! {
+        $writer.WriteStartArray();
+        $elements
+        $writer.WriteEndArray();
     }
-    writeln!(w, "{writer}.WriteEndArray();")
+}
+
+/// The number at the end of a generated name, such as the converter `_0` or
+/// the local `e0`.
+fn number(index: usize) -> Code {
+    Code::raw(index.to_string())
+}
+
+/// `name`, one of the runtime's or `System.Text.Json`'s types, qualified
+/// when the module declares a type of the same name.
+fn qualified(name: &str, namespace: &str, config: &CodeGeneratorConfig) -> Code {
+    Code::raw(if naming::shadows(name, config) {
+        format!("global::{namespace}.{name}")
+    } else {
+        name.to_string()
+    })
 }
 
 /// The arguments constructing an enum's `JsonEnum`, with its tagging.
-fn enum_arguments(name: &str, tagging: &EnumTagging) -> String {
+fn enum_arguments(name: &str, tagging: &EnumTagging) -> Code {
+    let name = string_literal(name);
     match tagging {
-        EnumTagging::External => literal(name),
-        EnumTagging::Internal { tag } => format!("{}, tag: {}", literal(name), literal(tag)),
-        EnumTagging::Adjacent { tag, content } => format!(
-            "{}, tag: {}, content: {}",
-            literal(name),
-            literal(tag),
-            literal(content)
-        ),
+        EnumTagging::External => name,
+        EnumTagging::Internal { tag } => {
+            let tag = string_literal(tag);
+            code! { $name, tag: $tag }
+        }
+        EnumTagging::Adjacent { tag, content } => {
+            let tag = string_literal(tag);
+            let content = string_literal(content);
+            code! { $name, tag: $tag, content: $content }
+        }
     }
 }
 
