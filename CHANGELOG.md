@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### 🐛 Bug Fixes
 
 - **The emitters treat the output of a plugin hook in the same way in each language.** The code that `BincodePlugin` and `JsonPlugin` generate does not change. These changes apply only to the output of a custom plugin. If the output of `EmitterPlugin::type_body` or `type_body_preamble` does not end with a newline, the emitter adds one. If the output has only whitespace, the emitter ignores it. Before, it could leave blank lines at the end of a type. If `type_body` or `type_body_preamble` returns an error, the emitter does not write any part of the type. Before, it wrote the lines that came before the error. Output of these two hooks that is not UTF-8 is now an error. An empty string from `type_annotations`, `field_annotations` or `enum_variant_annotations` is ignored. Before, it left a blank line or a space [#468](https://github.com/redbadger/facet-generate/pull/468)
+- **Kotlin bincode: code that reads an empty tuple ends its line.** The generated code that reads an empty `Format::Tuple` did not end with a newline, so the code after it came on the same line. For a field, for an element of a tuple and for a key or a value of a map, the result did not compile. In an `Option`, a list or a set, it compiled, and only the layout changes. Reflection does not make an empty `Format::Tuple`, so this applies only to a registry that is made by hand [#471](https://github.com/redbadger/facet-generate/pull/471)
 
 ### ⚡ Performance
 

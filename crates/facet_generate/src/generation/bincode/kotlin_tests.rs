@@ -191,3 +191,56 @@ fn write_serialize_value_emits_a_lambda_for_a_container() {
     }
     ");
 }
+
+/// An empty tuple only occurs in a registry that is made by hand. The code
+/// after the code that reads it must start on a new line.
+#[test]
+fn code_after_an_empty_tuple_is_on_a_new_line() {
+    let unit = Format::Tuple(vec![]);
+    let field = |name: &str, value: Format| Named {
+        name: name.to_string(),
+        doc: crate::reflection::format::Doc::default(),
+        value,
+    };
+    let fields = [
+        field("first", unit.clone()),
+        field("option", Format::Option(Box::new(unit.clone()))),
+        field("pair", Format::Tuple(vec![Format::U8, unit.clone()])),
+        field(
+            "map",
+            Format::Map {
+                key: Box::new(unit.clone()),
+                value: Box::new(unit.clone()),
+            },
+        ),
+        field("last", unit),
+    ];
+
+    let method = deserialize_method(&code! { Example }, &fields);
+    insta::assert_snapshot!(method.as_str(), @"
+    fun deserialize(deserializer: Deserializer): Example {
+        deserializer.increase_container_depth()
+        val first = deserializer.deserialize_unit()
+        val option =
+            deserializer.deserializeOptionOf {
+                deserializer.deserialize_unit()
+            }
+        val pair = run {
+            val first = deserializer.deserialize_u8()
+            val second = deserializer.deserialize_unit()
+            Pair(first, second)
+        }
+        val map =
+            deserializer.deserializeMapOf {
+                val key =
+                    deserializer.deserialize_unit()
+                val value =
+                    deserializer.deserialize_unit()
+                Pair(key, value)
+            }
+        val last = deserializer.deserialize_unit()
+        deserializer.decrease_container_depth()
+        return Example(first, option, pair, map, last)
+    }
+    ");
+}
