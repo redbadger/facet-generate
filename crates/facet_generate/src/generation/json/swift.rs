@@ -56,7 +56,7 @@ use crate::generation::{
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    swift::{Swift, code, naming, string_literal},
+    swift::{Swift, code, naming},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -238,13 +238,8 @@ const JSON_KEY: &str = "Serde.JsonKey";
 
 /// `Serde.JsonKey("…")`, the key spelled `name`.
 fn json_key(name: &str) -> Code {
-    let name = literal(name);
+    let name = code::string_literal(name);
     code! { Serde.JsonKey($name) }
-}
-
-/// The Swift string literal for `text`, from [`string_literal`].
-fn literal(text: &str) -> Code {
-    Code::raw(string_literal(text))
 }
 
 // ---------------------------------------------------------------------------
@@ -530,7 +525,7 @@ fn encode_map(
 /// `key`.
 fn unsupported_key(key: &Format, names: &Names) -> Code {
     let ty = names.render(key);
-    literal(&format!("A JSON object key cannot be a {}", ty.as_str()))
+    code::string_literal(&format!("A JSON object key cannot be a {}", ty.as_str()))
 }
 
 /// The statement that encodes the `Encodable` value `expr` into `slot`.
@@ -704,7 +699,7 @@ fn decode_map(
     let result = local("result", depth);
     let container = slot.nested_keyed();
     let filter = skip.map(|skip| {
-        let skip = literal(skip);
+        let skip = code::string_literal(skip);
         code! { where $key_var.stringValue != $skip }.with_prefix(" ")
     });
     let map_key_var = local("mapKey", depth);
@@ -763,7 +758,7 @@ fn end_check(container: &Code, label: &str, names: &Names) -> Code {
 /// or is not at its end. It throws with `message` if not.
 fn length_check(container: &Code, at_end: bool, message: &str, names: &Names) -> Code {
     let not = Code::raw(if at_end { "" } else { "!" });
-    let message = literal(message);
+    let message = code::string_literal(message);
     code! {
         guard $not$container.isAtEnd else {
             throw $(names.decoding_error).dataCorruptedError(in: $container, debugDescription: $message)
@@ -883,7 +878,7 @@ fn coding_key_case(case: &Code, wire: &str) -> Code {
     if case.as_str().trim_matches('`') == wire {
         code! { case $case }
     } else {
-        let wire = literal(wire);
+        let wire = code::string_literal(wire);
         code! { case $case = $wire }
     }
 }
@@ -1099,7 +1094,7 @@ fn enum_(
 
 /// An enum with no variants has no values to write, and nothing to read.
 fn empty_enum(name: &str, names: &Names) -> Code {
-    let no_variants = literal(&format!("{name} has no variants"));
+    let no_variants = code::string_literal(&format!("{name} has no variants"));
 
     code! {
         public init(from decoder: $(names.decoder)) throws {
@@ -1115,7 +1110,7 @@ fn empty_enum(name: &str, names: &Names) -> Code {
 /// `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`, `{"Struct": {…}}`.
 fn external_enum(name: &str, variants: &[&Named<VariantFormat>], names: &Names) -> Code {
     let read_unit = read_external_unit(name, variants, names);
-    let expected_one = literal(&format!("Expected exactly one variant of {name}"));
+    let expected_one = code::string_literal(&format!("Expected exactly one variant of {name}"));
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
         let case_name = code::case_name(&variant.name);
@@ -1128,7 +1123,7 @@ fn external_enum(name: &str, variants: &[&Named<VariantFormat>], names: &Names) 
 
         let pattern = case_pattern(variant);
         encode_cases.push(if variant.value == VariantFormat::Unit {
-            let wire = literal(&variant.name);
+            let wire = code::string_literal(&variant.name);
             code! {
                 case $pattern:
                     var container = encoder.singleValueContainer()
@@ -1171,7 +1166,7 @@ fn read_external_unit(name: &str, variants: &[&Named<VariantFormat>], names: &Na
         .iter()
         .filter(|variant| matches!(variant.value, VariantFormat::Unit))
         .map(|variant| {
-            let wire = literal(&variant.name);
+            let wire = code::string_literal(&variant.name);
             let name = code::case_name(&variant.name);
             code! {
                 case $wire:
@@ -1345,7 +1340,7 @@ fn internal_enum(name: &str, variants: &[&Named<VariantFormat>], tag: &str, name
     let tag_key = json_key(tag);
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
-        let wire = literal(&variant.name);
+        let wire = code::string_literal(&variant.name);
         let decode = internal_variant_decode(name, variant, tag, &tag_key, names);
         decode_cases.push(code! {
             case $wire:
@@ -1354,7 +1349,7 @@ fn internal_enum(name: &str, variants: &[&Named<VariantFormat>], tag: &str, name
 
         let encode_case = if is_unsupported_internal(variant, names) {
             let case_name = code::case_name(&variant.name);
-            let message = literal(&unsupported_internal(name, &variant.name));
+            let message = code::string_literal(&unsupported_internal(name, &variant.name));
             code! {
                 case .$case_name:
                     throw $(names.encoding_error).invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: $message))
@@ -1423,7 +1418,7 @@ fn internal_variant_decode(
         // object, and reads it only from an object that holds the tag alone.
         VariantFormat::NewType(format) if unit_newtypes(format, names).is_some() => {
             let newtypes = unit_newtypes(format, names).unwrap_or_default();
-            let message = literal(&format!(
+            let message = code::string_literal(&format!(
                 "{name}.{} holds (): its object must hold only the tag",
                 variant.name
             ));
@@ -1449,12 +1444,12 @@ fn internal_variant_decode(
         // The tag is not a field or an entry of a named payload.
         VariantFormat::NewType(format) if is_object_like(format, names) => {
             let ty = names.render(format);
-            let tag = literal(tag);
+            let tag = code::string_literal(tag);
             let value = code! { try $ty(from: Serde.jsonUntagged(decoder, tag: $tag)) };
             construct(variant, vec![value])
         }
         VariantFormat::NewType(_) | VariantFormat::Tuple(_) => {
-            let message = literal(&unsupported_internal(name, &variant.name));
+            let message = code::string_literal(&unsupported_internal(name, &variant.name));
             code! {
                 throw $(names.decoding_error).dataCorruptedError(forKey: $tag_key, in: tagContainer, debugDescription: $message)
             }
@@ -1558,7 +1553,7 @@ fn adjacent_enum(
     let content_key = json_key(content);
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
-        let wire = literal(&variant.name);
+        let wire = code::string_literal(&variant.name);
         let decode = payload_decode(name, variant, &content_key, names);
         decode_cases.push(code! {
             case $wire:

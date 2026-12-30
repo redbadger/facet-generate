@@ -59,6 +59,15 @@ pub fn escape_identifier(identifier: &str) -> Code {
     Code::raw(super::escape_identifier(identifier))
 }
 
+/// A C# string literal that holds `value`, with its quotes.
+///
+/// It escapes `"`, `\`, control characters, U+2028 and U+2029, so C# reads
+/// `value` back without a change. The literal is not an interpolated string.
+#[must_use]
+pub fn string_literal(value: &str) -> Code {
+    Code::raw(super::string_literal(value))
+}
+
 /// The C# type expression for `format`, from
 /// [`csharp::render_type`](super::render_type). The type names in `format`
 /// must be in the emitter's spelling.
@@ -102,6 +111,15 @@ mod tests {
         assert_eq!(
             code! { $namespace.Send($ty $local) }.as_str(),
             "Example.Shared.Send(string? @event)"
+        );
+    }
+
+    #[test]
+    fn a_string_literal_is_escaped() {
+        let literal = string_literal("a \"b\" \\ \n\u{1} \u{2028}");
+        assert_eq!(
+            code! { var a = $literal; }.as_str(),
+            r#"var a = "a \"b\" \\ \n\u0001 \u2028";"#
         );
     }
 
