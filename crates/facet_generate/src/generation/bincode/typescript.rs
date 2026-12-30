@@ -26,11 +26,12 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
+    code::{Code, code},
     indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    typescript::{TypeScript, naming, param_name, render_type, tag_field_name},
+    typescript::{TypeScript, code, naming, param_name, render_type, tag_field_name},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -369,7 +370,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
             // Enums are union types; serialize/deserialize are emitted via after_type
             return Ok(());
         }
-        write_struct_type_body(w, ctx.name(), &ctx.fields(), ctx.config)
+        class_methods(ctx.name(), &ctx.fields(), ctx.config)?.write(w)
     }
 
     /// `serialize{Enum}` and `deserialize{Enum}` for each enum of the module,
@@ -382,133 +383,173 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
-            write_enum_standalone_functions(w, ctx.name(), variants, tagging, ctx.config)?;
+            enum_functions(ctx.name(), variants, tagging, ctx.config)?.write(w)?;
         }
         Ok(())
     }
 }
 
 // ---------------------------------------------------------------------------
-// Type body writers
+// Methods of a class
 // ---------------------------------------------------------------------------
 
-/// Emit `serialize` / `deserialize` for a plain struct or newtype.
-fn write_struct_type_body(
-    w: &mut dyn IndentWrite,
+/// The TypeScript spelling of the builtin type `name`, from
+/// [`naming::builtin`].
+fn builtin(name: &str, config: &CodeGeneratorConfig) -> Code {
+    Code::raw(naming::builtin(name, config))
+}
+
+/// The `serialize` and `deserialize` methods of the class `name`.
+///
+/// They start with a blank line, which comes after the constructor.
+fn class_methods(
     name: &str,
     fields: &[Named<Format>],
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(w, "public serialize(serializer: Serializer): void ")?;
-    indent::block(w, |w| {
-        for field in fields {
-            let expr = naming::member("this", &field.name);
-            write_serialize(w, &expr, &field.value, config)?;
-        }
-        Ok(())
+) -> io::Result<Code> {
+    let write_fields = Code::from_writer(|w| {
+        fields.iter().try_for_each(|field| {
+            let property = naming::member("this", &field.name);
+            write_serialize(w, &property, &field.value, config)
+        })
     })?;
-    writeln!(w)?;
-    write!(w, "static deserialize(deserializer: Deserializer): {name} ")?;
-    indent::block(w, |w| {
+    let read_fields = Code::from_writer(|w| {
         let mut locals = Locals::new(fields.iter().map(|f| param_name(&f.name).into_owned()));
-        for field in fields {
-            write_deserialize(
-                w,
-                Some(&param_name(&field.name)),
-                &field.value,
-                &mut locals,
-                config,
-            )?;
-        }
-        writeln!(
-            w,
-            "return new {name}({args});",
-            args = fields
-                .iter()
-                .map(|f| param_name(&f.name).into_owned())
-                .collect::<Vec<_>>()
-                .join(",")
-        )
+        fields.iter().try_for_each(|field| {
+            let local = param_name(&field.name);
+            write_deserialize(w, Some(&local), &field.value, &mut locals, config)
+        })
     })?;
-    Ok(())
+    let name = Code::raw(name);
+    let arguments: Vec<Code> = fields.iter().map(|f| code::param_name(&f.name)).collect();
+
+    Ok(code! {
+
+        public serialize(serializer: Serializer): void {
+            $write_fields
+        }
+
+        static deserialize(deserializer: Deserializer): $name {
+            $read_fields
+            return new $name($(arguments ","));
+        }
+    })
 }
 
-/// Emit standalone `export function serialize{Name}` and `export function deserialize{Name}`.
-fn write_enum_standalone_functions(
-    w: &mut dyn IndentWrite,
+// ---------------------------------------------------------------------------
+// Functions of an enum
+// ---------------------------------------------------------------------------
+
+/// The functions `serialize{Enum}` and `deserialize{Enum}` of the enum `name`.
+///
+/// They start with a blank line, which comes after the declarations of the
+/// enum.
+fn enum_functions(
     name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
+) -> io::Result<Code> {
+    let serialize = serialize_function(name, variants, tagging, config)?;
+    let deserialize = deserialize_function(name, variants, tagging, config)?;
+
+    Ok(code! {
+
+        $serialize
+
+        $deserialize
+    })
+}
+
+/// The function `serialize{Enum}`.
+fn serialize_function(
+    name: &str,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    tagging: &EnumTagging,
+    config: &CodeGeneratorConfig,
+) -> io::Result<Code> {
+    let function = Code::raw(naming::enum_function_name(naming::SERIALIZE, name));
+    let name = Code::raw(name);
     let tag_field = tag_field_name(tagging);
-    let tag = naming::member("value", tag_field);
-    let any_tag = naming::member("(value as any)", tag_field);
+    let tag = code::member(&code! { value }, tag_field);
+    let any_tag = code::member(&code! { (value as any) }, tag_field);
+    let error = builtin("Error", config);
+    let throw = code! { throw new $error("Unknown variant: " + $any_tag); };
 
     // An enum with no variants has the type `never`, and `Optional<never>` is
     // `null`. So `serializeOption` gives this function a `null`, and the
     // parameter must accept it. A `never` has no tag to switch on (#383).
-    let value_type = if variants.is_empty() { "unknown" } else { name };
-    writeln!(w)?;
-    write!(
-        w,
-        "export function {function}(value: {value_type}, serializer: Serializer): void ",
-        function = naming::enum_function_name(naming::SERIALIZE, name),
-    )?;
-    indent::block(w, |w| {
-        let error = naming::builtin("Error", config);
-        if variants.is_empty() {
-            return writeln!(w, r#"throw new {error}("Unknown variant: " + {any_tag});"#);
+    if variants.is_empty() {
+        return Ok(code! {
+            export function $function(value: unknown, serializer: Serializer): void {
+                $throw
+            }
+        });
+    }
+    let cases = wire_indexes(variants)
+        .map(|(write, _, variant)| serialize_case(write, variant, tagging, config))
+        .collect::<io::Result<Vec<Code>>>()?;
+
+    Ok(code! {
+        export function $function(value: $name, serializer: Serializer): void {
+            switch ($tag) {
+                $cases
+                default: $throw
+            }
         }
-        write!(w, "switch ({tag}) ")?;
-        indent::block(w, |w| {
-            for (write, _, variant) in wire_indexes(variants) {
-                write!(w, "case {}: ", naming::string_literal(&variant.name))?;
-                indent::block(w, |w| {
-                    writeln!(w, "serializer.serializeVariantIndex({write});")?;
-                    write_serialize_variant_fields(w, tagging, &variant.value, config)?;
-                    writeln!(w, "break;")
-                })?;
-            }
-            writeln!(
-                w,
-                r#"default: throw new {error}("Unknown variant: " + {any_tag});"#,
-            )
-        })
-    })?;
+    })
+}
 
-    writeln!(w)?;
-    write!(
-        w,
-        "export function {function}(deserializer: Deserializer): {name} ",
-        function = naming::enum_function_name(naming::DESERIALIZE, name),
-    )?;
-    indent::block(w, |w| {
-        writeln!(w, "const index = deserializer.deserializeVariantIndex();")?;
-        write!(w, "switch (index) ")?;
-        indent::block(w, |w| {
-            for (_, read, variant) in wire_indexes(variants) {
-                write!(w, "case {read}: ")?;
-                indent::block(w, |w| {
-                    write_deserialize_variant_return(
-                        w,
-                        &variant.name,
-                        tagging,
-                        &variant.value,
-                        config,
-                    )
-                })?;
-            }
-            writeln!(
-                w,
-                r#"default: throw new {error}("Unknown variant index for {name}: " + index);"#,
-                error = naming::builtin("Error", config),
-            )
-        })
-    })?;
+/// The `case` that writes `variant` with the variant index `index`.
+fn serialize_case(
+    index: usize,
+    variant: &Named<VariantFormat>,
+    tagging: &EnumTagging,
+    config: &CodeGeneratorConfig,
+) -> io::Result<Code> {
+    let tag = code::string_literal(&variant.name);
+    let index = Code::raw(index.to_string());
+    let write_members =
+        Code::from_writer(|w| write_serialize_variant_fields(w, tagging, &variant.value, config))?;
 
-    Ok(())
+    Ok(code! {
+        case $tag: {
+            serializer.serializeVariantIndex($index);
+            $write_members
+            break;
+        }
+    })
+}
+
+/// The function `deserialize{Enum}`.
+fn deserialize_function(
+    name: &str,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    tagging: &EnumTagging,
+    config: &CodeGeneratorConfig,
+) -> io::Result<Code> {
+    let function = Code::raw(naming::enum_function_name(naming::DESERIALIZE, name));
+    let name = Code::raw(name);
+    let cases = wire_indexes(variants)
+        .map(|(_, read, variant)| deserialize_case(read, variant, tagging, config))
+        .collect::<io::Result<Vec<Code>>>()?;
+    let unknown_index = unknown_index(&name, config);
+
+    Ok(code! {
+        export function $function(deserializer: Deserializer): $name {
+            const index = deserializer.deserializeVariantIndex();
+            switch (index) {
+                $cases
+                $unknown_index
+            }
+        }
+    })
+}
+
+/// The `default` of the `switch` that reads a variant index of the enum `name`.
+fn unknown_index(name: &Code, config: &CodeGeneratorConfig) -> Code {
+    let error = builtin("Error", config);
+    code!(r#"default: throw new «error»("Unknown variant index for «name»: " + index);"#)
 }
 
 /// Emit serialize statements for a single variant's payload fields.
@@ -555,86 +596,77 @@ fn write_serialize_variant_fields(
 /// The object-literal entry for a struct-variant field: shorthand normally,
 /// but written out in full when the local binding had to be renamed
 /// (`default: default_`, `"with-dash": with_dash`).
-fn object_entry(field: &Named<Format>) -> String {
-    let binding = param_name(&field.name);
-    if binding == field.name {
-        field.name.clone()
-    } else {
-        format!("{}: {binding}", naming::property_key(&field.name))
+fn object_entry(field: &Named<Format>) -> Code {
+    let binding = code::param_name(&field.name);
+    if binding.as_str() == field.name {
+        return binding;
     }
+    let key = code::property_key(&field.name);
+    code! { $key: $binding }
 }
 
-/// Emit deserialize statements and a `return { ... }` for a single variant.
-fn write_deserialize_variant_return(
-    w: &mut dyn IndentWrite,
-    variant_name: &str,
+/// The `case` that reads `variant`, which has the variant index `index`.
+fn deserialize_case(
+    index: u32,
+    variant: &Named<VariantFormat>,
     tagging: &EnumTagging,
-    variant: &VariantFormat,
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    let tag_key = naming::property_key(tag_field_name(tagging));
-
-    // Each variant is read in its own `case` block, with its own locals.
-    let mut locals = Locals::new(match variant {
-        VariantFormat::NewType(_) => vec!["inner".to_string(), "value".to_string()],
-        VariantFormat::Tuple(formats) => (0..formats.len()).map(|i| format!("field{i}")).collect(),
-        VariantFormat::Struct(fields) => fields
-            .iter()
-            .map(|f| param_name(&f.name).into_owned())
-            .collect(),
-        VariantFormat::Unit => vec![],
-    });
-
-    let adjacent = match tagging {
-        EnumTagging::Adjacent { content, .. } => Some(content.as_str()),
+) -> io::Result<Code> {
+    let content = match tagging {
+        EnumTagging::Adjacent { content, .. } => Some(code::property_key(content)),
         _ => None,
     };
-    // The local that holds each member, with its format, and the entries of
-    // the object that the members make.
-    let (bindings, entries): (Vec<(String, &Format)>, Vec<String>) = match variant {
-        VariantFormat::Unit => (vec![], vec![]),
+    // The local that holds each member, with its format.
+    let locals: Vec<(String, &Format)> = match &variant.value {
+        VariantFormat::Unit => vec![],
         VariantFormat::NewType(format) => {
-            let local = if adjacent.is_some() { "inner" } else { "value" };
-            (
-                vec![(local.to_string(), format.as_ref())],
-                vec![local.to_string()],
-            )
+            let local = if content.is_some() { "inner" } else { "value" };
+            vec![(local.to_string(), format.as_ref())]
         }
-        VariantFormat::Tuple(formats) => {
-            let names: Vec<String> = (0..formats.len()).map(|i| format!("field{i}")).collect();
-            (names.iter().cloned().zip(formats).collect(), names)
-        }
-        VariantFormat::Struct(fields) => (
-            fields
-                .iter()
-                .map(|f| (param_name(&f.name).into_owned(), &f.value))
-                .collect(),
-            fields.iter().map(object_entry).collect(),
-        ),
+        VariantFormat::Tuple(formats) => (0..).map(|i| format!("field{i}")).zip(formats).collect(),
+        VariantFormat::Struct(fields) => fields
+            .iter()
+            .map(|f| (param_name(&f.name).into_owned(), &f.value))
+            .collect(),
     };
-    for (local, format) in &bindings {
-        write_deserialize(w, Some(local), format, &mut locals, config)?;
-    }
-    // The value of the content property, when adjacently tagged: the value of
-    // a newtype, the array of a tuple, or the object of a struct. A unit
-    // variant has no content property.
-    let payload = match variant {
-        VariantFormat::Unit => None,
-        VariantFormat::NewType(_) => Some(entries.join(", ")),
-        VariantFormat::Tuple(_) => Some(format!("[{}]", entries.join(", "))),
-        VariantFormat::Struct(_) => Some(format!("{{ {} }}", entries.join(", "))),
+    let read_members = Code::from_writer(|w| {
+        // Each `case` block is a scope of its own.
+        let mut scope = Locals::new(locals.iter().map(|(local, _)| local.clone()));
+        locals.iter().try_for_each(|(local, format)| {
+            write_deserialize(w, Some(local), format, &mut scope, config)
+        })
+    })?;
+
+    // The entries of the object that the members make.
+    let entries: Vec<Code> = match &variant.value {
+        VariantFormat::Struct(fields) => fields.iter().map(object_entry).collect(),
+        _ => locals.iter().map(|(local, _)| Code::raw(local)).collect(),
     };
-    let mut parts = vec![format!(
-        "{tag_key}: {}",
-        naming::string_literal(variant_name)
-    )];
-    match (adjacent, payload) {
-        (Some(content), Some(payload)) => {
-            parts.push(format!("{}: {payload}", naming::property_key(content)));
+    let tag_key = code::property_key(tag_field_name(tagging));
+    let tag = code::string_literal(&variant.name);
+    let mut properties = vec![code! { $tag_key: $tag }];
+    // The content property holds the value of a newtype, the array of a tuple,
+    // or the object of a struct. A unit variant has no content property.
+    match (&variant.value, content) {
+        (VariantFormat::Unit, _) | (_, None) => properties.extend(entries),
+        (VariantFormat::NewType(_), Some(content)) => {
+            properties.push(code! { $content: $entries });
         }
-        _ => parts.extend(entries),
+        (VariantFormat::Tuple(_), Some(content)) => {
+            properties.push(code! { $content: [$(entries ", ")] });
+        }
+        (VariantFormat::Struct(_), Some(content)) => {
+            properties.push(code! { $content: { $(entries ", ") } });
+        }
     }
-    writeln!(w, "return {{ {} }};", parts.join(", "))
+
+    let index = Code::raw(index.to_string());
+    Ok(code! {
+        case $index: {
+            $read_members
+            return { $(properties ", ") };
+        }
+    })
 }
 
 // ---------------------------------------------------------------------------
