@@ -52,11 +52,11 @@ use heck::{ToLowerCamelCase as _, ToUpperCamelCase as _};
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     code::{Code, code},
-    indent::{self, IndentWrite},
+    indent::IndentWrite,
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    swift::{Swift, code, field_name, naming, render_type, string_literal},
+    swift::{Swift, code, naming, render_type, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -131,11 +131,11 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         let names = Names::new(ctx.config);
         let coding = match ctx.container.format {
             ContainerFormat::UnitStruct(_) => unit_struct(&names),
-            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(format, &names)?,
-            ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx.name(), formats, &names)?,
-            ContainerFormat::Struct(fields, _) => struct_(ctx, fields, &names)?,
+            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(format, &names),
+            ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx.name(), formats, &names),
+            ContainerFormat::Struct(fields, _) => struct_(ctx, fields, &names),
             ContainerFormat::Enum(variants, tagging, _) => {
-                enum_(ctx.name(), variants, tagging, &names)?
+                enum_(ctx.name(), variants, tagging, &names)
             }
         };
         // A blank line comes after the coding members, if there are any.
@@ -183,8 +183,9 @@ impl<'a> Names<'a> {
         }
     }
 
-    fn render(&self, format: &Format) -> String {
-        render_type(format, self.config)
+    /// The Swift type expression for `format`.
+    fn render(&self, format: &Format) -> Code {
+        Code::raw(render_type(format, self.config))
     }
 }
 
@@ -293,11 +294,12 @@ const fn adapter(format: &Format) -> Option<&'static str> {
 }
 
 /// `expr` wrapped in its format's adapter.
-fn adapt(format: &Format, adapter: &str, expr: &str) -> String {
+fn adapt(format: &Format, adapter: &'static str, expr: &Code) -> Code {
+    let adapter = Code::raw(adapter);
     if matches!(format, Format::Unit) {
-        format!("{adapter}()")
+        code! { $adapter() }
     } else {
-        format!("{adapter}({expr})")
+        code! { $adapter($expr) }
     }
 }
 
@@ -317,7 +319,7 @@ enum MapKey<'a> {
     Str,
     /// A value whose own coding gives the key (an integer, a boolean, or a
     /// type that encodes as one of those or as a string).
-    Coded(String),
+    Coded(Code),
     /// A leaf wrapped in a runtime adapter.
     Adapted(&'static str),
     /// A key JSON cannot express.
@@ -344,46 +346,63 @@ fn map_key<'a>(key: &'a Format, names: &Names) -> MapKey<'a> {
 #[derive(Clone, Copy)]
 enum Slot<'a> {
     /// Under the key `key` of the keyed container `container`.
-    Keyed { container: &'a str, key: &'a str },
+    Keyed { container: &'a Code, key: &'a Code },
     /// The next element of the unkeyed container `container`.
-    Unkeyed(&'a str),
+    Unkeyed(&'a Code),
     /// The whole of the encoder or decoder `coder`.
-    Whole(&'a str),
+    Whole(&'a Code),
 }
 
 impl Slot<'_> {
     /// The expression for an unkeyed container nested in the slot.
-    fn nested_unkeyed(self) -> String {
+    fn nested_unkeyed(self) -> Code {
         match self {
             Slot::Keyed { container, key } => {
-                format!("{container}.nestedUnkeyedContainer(forKey: {key})")
+                code! { $container.nestedUnkeyedContainer(forKey: $key) }
             }
-            Slot::Unkeyed(container) => format!("{container}.nestedUnkeyedContainer()"),
-            Slot::Whole(coder) => format!("{coder}.unkeyedContainer()"),
+            Slot::Unkeyed(container) => code! { $container.nestedUnkeyedContainer() },
+            Slot::Whole(coder) => code! { $coder.unkeyedContainer() },
         }
     }
 
-    /// The expression for a container keyed by `keys` nested in the slot.
-    fn nested_keyed(self, keys: &str) -> String {
+    /// The expression for a container keyed by `Serde.JsonKey` nested in the
+    /// slot.
+    fn nested_keyed(self) -> Code {
         match self {
             Slot::Keyed { container, key } => {
-                format!("{container}.nestedContainer(keyedBy: {keys}.self, forKey: {key})")
+                code! { $container.nestedContainer(keyedBy: Serde.JsonKey.self, forKey: $key) }
             }
             Slot::Unkeyed(container) => {
-                format!("{container}.nestedContainer(keyedBy: {keys}.self)")
+                code! { $container.nestedContainer(keyedBy: Serde.JsonKey.self) }
             }
-            Slot::Whole(coder) => format!("{coder}.container(keyedBy: {keys}.self)"),
+            Slot::Whole(coder) => code! { $coder.container(keyedBy: Serde.JsonKey.self) },
         }
     }
 
     /// The coding path at the slot, for error messages.
-    fn coding_path(self) -> String {
-        match self {
-            Slot::Keyed { container, .. } | Slot::Unkeyed(container) => {
-                format!("{container}.codingPath")
-            }
-            Slot::Whole(coder) => format!("{coder}.codingPath"),
+    fn coding_path(self) -> Code {
+        let (Slot::Keyed {
+            container: owner, ..
         }
+        | Slot::Unkeyed(owner)
+        | Slot::Whole(owner)) = self;
+        code! { $owner.codingPath }
+    }
+}
+
+/// The local `name` of the code for a value. `depth` numbers the locals, so
+/// that nested values don't shadow each other.
+fn local(name: &str, depth: usize) -> Code {
+    Code::raw(format!("{name}{depth}"))
+}
+
+/// The pattern that binds a value of `format` to `local`. `()` is written
+/// without its value, so it is not bound.
+fn binding(format: &Format, local: Code) -> Code {
+    if matches!(unwrap_single(format), Format::Unit) {
+        code! { _ }
+    } else {
+        local
     }
 }
 
@@ -391,176 +410,156 @@ impl Slot<'_> {
 // Encoding
 // ---------------------------------------------------------------------------
 
-/// Writes statements encoding `expr`, a value of `format`, into `slot`.
-///
-/// `depth` numbers the locals, so that nested values don't shadow each other.
-fn write_encode(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    expr: &str,
-    slot: Slot,
-    depth: usize,
-    names: &Names,
-) -> io::Result<()> {
+/// The statements that encode `expr`, a value of `format`, into `slot`.
+fn encode(format: &Format, expr: &Code, slot: Slot, depth: usize, names: &Names) -> Code {
     if is_native(format) {
-        return write_encode_value(w, expr, slot, depth);
+        return encode_value(expr, slot, depth);
     }
     if let Some(adapter) = adapter(format) {
-        return write_encode_value(w, &adapt(format, adapter, expr), slot, depth);
+        return encode_value(&adapt(format, adapter, expr), slot, depth);
     }
     match format {
         Format::Option(inner) => {
-            let value = format!("value{depth}");
+            let value = local("value", depth);
             // `()` is written without its value, so don't bind it.
-            if matches!(unwrap_single(inner), Format::Unit) {
-                write!(w, "if case .some = {expr} ")?;
+            let is_some = if matches!(unwrap_single(inner), Format::Unit) {
+                code! { case .some }
             } else {
-                write!(w, "if let {value} = {expr} ")?;
+                code! { let $value }
+            };
+            let encode_some = encode(inner, &value, slot, depth + 1, names);
+            let encode_nil = encode_nil(slot, depth);
+            code! {
+                if $is_some = $expr {
+                    $encode_some
+                } else {
+                    $encode_nil
+                }
             }
-            indent::expr_block(w, |w| {
-                write_encode(w, inner, &value, slot, depth + 1, names)
-            })?;
-            write!(w, " else ")?;
-            indent::block(w, |w| write_encode_nil(w, slot, depth))
         }
         Format::Seq(inner) | Format::Set(inner) | Format::TupleArray { content: inner, .. } => {
-            let nested = format!("nested{depth}");
-            let item = if matches!(unwrap_single(inner), Format::Unit) {
-                "_".to_string()
-            } else {
-                format!("item{depth}")
-            };
-            write!(w, "do ")?;
-            indent::block(w, |w| {
-                writeln!(w, "var {nested} = {}", slot.nested_unkeyed())?;
-                write!(w, "for {item} in {expr} ")?;
-                indent::block(w, |w| {
-                    write_encode(w, inner, &item, Slot::Unkeyed(&nested), depth + 1, names)
-                })
-            })
+            let nested = local("nested", depth);
+            let container = slot.nested_unkeyed();
+            let item = binding(inner, local("item", depth));
+            let encode_item = encode(inner, &item, Slot::Unkeyed(&nested), depth + 1, names);
+            code! {
+                do {
+                    var $nested = $container
+                    for $item in $expr {
+                        $encode_item
+                    }
+                }
+            }
         }
         Format::Tuple(formats) => {
-            let nested = format!("nested{depth}");
-            write!(w, "do ")?;
-            indent::block(w, |w| {
-                writeln!(w, "var {nested} = {}", slot.nested_unkeyed())?;
-                for (i, format) in formats.iter().enumerate() {
+            let nested = local("nested", depth);
+            let container = slot.nested_unkeyed();
+            let encode_elements: Vec<Code> = formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| {
                     // Swift declares a one-element tuple as its element.
                     let element = if formats.len() == 1 {
-                        expr.to_string()
+                        expr.clone()
                     } else {
-                        format!("{expr}.{i}")
+                        let index = Code::raw(i.to_string());
+                        code! { $expr.$index }
                     };
-                    write_encode(
-                        w,
-                        format,
-                        &element,
-                        Slot::Unkeyed(&nested),
-                        depth + 1,
-                        names,
-                    )?;
+                    encode(format, &element, Slot::Unkeyed(&nested), depth + 1, names)
+                })
+                .collect();
+            code! {
+                do {
+                    var $nested = $container
+                    $encode_elements
                 }
-                Ok(())
-            })
+            }
         }
-        Format::Map { .. } => write_map_encode(w, format, expr, slot, depth, names),
+        Format::Map { key, value } => encode_map(key, value, expr, slot, depth, names),
         _ => unreachable!("native and adapted formats are handled above"),
     }
 }
 
-/// Writes statements encoding `expr`, a value of the map `format`, into
-/// `slot` as an object.
-fn write_map_encode(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    expr: &str,
+/// The statements that encode `expr`, a map from `key` to `value`, into `slot`
+/// as an object.
+fn encode_map(
+    key: &Format,
+    value: &Format,
+    expr: &Code,
     slot: Slot,
     depth: usize,
     names: &Names,
-) -> io::Result<()> {
-    let Format::Map { key, value } = format else {
-        unreachable!("only a map is encoded as a map")
-    };
-    let map_key = map_key(key, names);
-    if let MapKey::Unsupported(key) = map_key {
-        return writeln!(
-            w,
-            "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
-            names.encoding_error.as_str(),
-            slot.coding_path(),
-            string_literal(&format!(
-                "A JSON object key cannot be a {}",
-                names.render(key)
-            )),
-        );
-    }
-    let nested = format!("nested{depth}");
-    let key_var = format!("key{depth}");
-    let value_var = if matches!(unwrap_single(value), Format::Unit) {
-        "_".to_string()
-    } else {
-        format!("value{depth}")
-    };
-    write!(w, "do ")?;
-    indent::block(w, |w| {
-        writeln!(w, "var {nested} = {}", slot.nested_keyed(JSON_KEY))?;
-        write!(w, "for ({key_var}, {value_var}) in {expr} ")?;
-        indent::block(w, |w| {
-            let key_expr = match map_key {
-                MapKey::Str => format!("{JSON_KEY}({key_var})"),
-                MapKey::Coded(_) => {
-                    format!("{JSON_KEY}(try Serde.jsonMapKey({key_var}))")
-                }
-                MapKey::Adapted(adapter) => format!(
-                    "{JSON_KEY}(try Serde.jsonMapKey({}))",
-                    adapt(key, adapter, &key_var)
-                ),
-                MapKey::Unsupported(_) => unreachable!("handled above"),
+) -> Code {
+    let key_var = local("key", depth);
+    let map_key = match map_key(key, names) {
+        MapKey::Str => key_var.clone(),
+        MapKey::Coded(_) => code! { try Serde.jsonMapKey($key_var) },
+        MapKey::Adapted(adapter) => {
+            let wrapped = adapt(key, adapter, &key_var);
+            code! { try Serde.jsonMapKey($wrapped) }
+        }
+        MapKey::Unsupported(key) => {
+            let path = slot.coding_path();
+            let message = unsupported_key(key, names);
+            return code! {
+                throw $(names.encoding_error).invalidValue($expr, .init(codingPath: $path, debugDescription: $message))
             };
-            let object_key = format!("objectKey{depth}");
-            writeln!(w, "let {object_key} = {key_expr}")?;
-            write_encode(
-                w,
-                value,
-                &value_var,
-                Slot::Keyed {
-                    container: &nested,
-                    key: &object_key,
-                },
-                depth + 1,
-                names,
-            )
-        })
-    })
-}
-
-/// Writes a statement encoding the `Encodable` value `expr` into `slot`.
-fn write_encode_value(
-    w: &mut dyn IndentWrite,
-    expr: &str,
-    slot: Slot,
-    depth: usize,
-) -> io::Result<()> {
-    match slot {
-        Slot::Keyed { container, key } => {
-            writeln!(w, "try {container}.encode({expr}, forKey: {key})")
         }
-        Slot::Unkeyed(container) => writeln!(w, "try {container}.encode({expr})"),
-        Slot::Whole(coder) => {
-            writeln!(w, "var single{depth} = {coder}.singleValueContainer()")?;
-            writeln!(w, "try single{depth}.encode({expr})")
+    };
+    let nested = local("nested", depth);
+    let container = slot.nested_keyed();
+    let value_var = binding(value, local("value", depth));
+    let object_key = local("objectKey", depth);
+    let value_slot = Slot::Keyed {
+        container: &nested,
+        key: &object_key,
+    };
+    let encode_value = encode(value, &value_var, value_slot, depth + 1, names);
+
+    code! {
+        do {
+            var $nested = $container
+            for ($key_var, $value_var) in $expr {
+                let $object_key = Serde.JsonKey($map_key)
+                $encode_value
+            }
         }
     }
 }
 
-/// Writes a statement encoding `null` into `slot`.
-fn write_encode_nil(w: &mut dyn IndentWrite, slot: Slot, depth: usize) -> io::Result<()> {
+/// The message, as a string literal, for a map whose keys have the format
+/// `key`.
+fn unsupported_key(key: &Format, names: &Names) -> Code {
+    let ty = names.render(key);
+    literal(&format!("A JSON object key cannot be a {}", ty.as_str()))
+}
+
+/// The statement that encodes the `Encodable` value `expr` into `slot`.
+fn encode_value(expr: &Code, slot: Slot, depth: usize) -> Code {
     match slot {
-        Slot::Keyed { container, key } => writeln!(w, "try {container}.encodeNil(forKey: {key})"),
-        Slot::Unkeyed(container) => writeln!(w, "try {container}.encodeNil()"),
+        Slot::Keyed { container, key } => code! { try $container.encode($expr, forKey: $key) },
+        Slot::Unkeyed(container) => code! { try $container.encode($expr) },
         Slot::Whole(coder) => {
-            writeln!(w, "var single{depth} = {coder}.singleValueContainer()")?;
-            writeln!(w, "try single{depth}.encodeNil()")
+            let single = local("single", depth);
+            code! {
+                var $single = $coder.singleValueContainer()
+                try $single.encode($expr)
+            }
+        }
+    }
+}
+
+/// The statement that encodes `null` into `slot`.
+fn encode_nil(slot: Slot, depth: usize) -> Code {
+    match slot {
+        Slot::Keyed { container, key } => code! { try $container.encodeNil(forKey: $key) },
+        Slot::Unkeyed(container) => code! { try $container.encodeNil() },
+        Slot::Whole(coder) => {
+            let single = local("single", depth);
+            code! {
+                var $single = $coder.singleValueContainer()
+                try $single.encodeNil()
+            }
         }
     }
 }
@@ -569,261 +568,218 @@ fn write_encode_nil(w: &mut dyn IndentWrite, slot: Slot, depth: usize) -> io::Re
 // Decoding
 // ---------------------------------------------------------------------------
 
-/// Writes an expression decoding a value of `format` from `slot`.
+/// The expression that decodes a value of `format` from `slot`.
 ///
-/// The expression may span several lines (a closure called in place), and has
-/// no trailing newline.
-fn write_decode(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    slot: Slot,
-    depth: usize,
-    names: &Names,
-) -> io::Result<()> {
+/// The expression can have several lines (a closure called in place).
+fn decode(format: &Format, slot: Slot, depth: usize, names: &Names) -> Code {
     if decodes_natively(format) {
         return match (slot, format) {
-            (Slot::Keyed { container, key }, Format::Option(inner)) => write!(
-                w,
-                "try {container}.decodeIfPresent({}.self, forKey: {key})",
-                names.render(inner)
-            ),
-            _ => write_decode_value(w, &names.render(format), slot),
+            (Slot::Keyed { container, key }, Format::Option(inner)) => {
+                let ty = names.render(inner);
+                code! { try $container.decodeIfPresent($ty.self, forKey: $key) }
+            }
+            _ => decode_value(&names.render(format), slot),
         };
     }
     if let Some(adapter) = adapter(format) {
-        write_decode_value(w, adapter, slot)?;
-        return write!(w, ".value");
+        let value = decode_value(&Code::raw(adapter), slot);
+        return code! { $value.value };
     }
 
     let ty = names.render(format);
-    write_closure(w, &ty, |w| match format {
+    let nested = local("nested", depth);
+    let result = local("result", depth);
+    let body = match format {
         Format::Option(inner) => {
-            write_decode_nil_guard(w, slot)?;
-            write!(w, "return ")?;
-            write_decode(w, inner, slot, depth + 1, names)?;
-            writeln!(w)
+            let nil_guard = decode_nil_guard(slot);
+            let value = decode(inner, slot, depth + 1, names);
+            code! {
+                $nil_guard
+                return $value
+            }
         }
         Format::TupleArray {
             content: inner,
             size,
         } => {
             // Read exactly `size` elements, as Rust does.
-            let nested = format!("nested{depth}");
-            let result = format!("result{depth}");
-            let label = format!("[{}; {size}]", names.render(inner));
-            writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            writeln!(w, "var {result}: {ty} = []")?;
-            write!(w, "for _ in 0..<{size} ")?;
-            indent::block(w, |w| {
-                write_length_check(
-                    w,
-                    &nested,
-                    false,
-                    &format!("Too few elements for {label}"),
-                    names,
-                )?;
-                write!(w, "{result}.append(")?;
-                write_decode(w, inner, Slot::Unkeyed(&nested), depth + 1, names)?;
-                writeln!(w, ")")
-            })?;
-            write_end_check(w, &nested, &label, names)?;
-            writeln!(w, "return {result}")
+            let container = slot.nested_unkeyed();
+            let label = format!("[{}; {size}]", names.render(inner).as_str());
+            let too_few = format!("Too few elements for {label}");
+            let length_check = length_check(&nested, false, &too_few, names);
+            let element = decode(inner, Slot::Unkeyed(&nested), depth + 1, names);
+            let end_check = end_check(&nested, &label, names);
+            let size = Code::raw(size.to_string());
+            code! {
+                var $nested = try $container
+                var $result: $ty = []
+                for _ in 0..<$size {
+                    $length_check
+                    $result.append($element)
+                }
+                $end_check
+                return $result
+            }
         }
         Format::Seq(inner) | Format::Set(inner) => {
-            let nested = format!("nested{depth}");
-            let result = format!("result{depth}");
-            let add = if matches!(format, Format::Set(_)) {
+            let container = slot.nested_unkeyed();
+            let add = Code::raw(if matches!(format, Format::Set(_)) {
                 "insert"
             } else {
                 "append"
-            };
-            writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            writeln!(w, "var {result}: {ty} = []")?;
-            write!(w, "while !{nested}.isAtEnd ")?;
-            indent::block(w, |w| {
-                write!(w, "{result}.{add}(")?;
-                write_decode(w, inner, Slot::Unkeyed(&nested), depth + 1, names)?;
-                writeln!(w, ")")
-            })?;
-            writeln!(w, "return {result}")
+            });
+            let element = decode(inner, Slot::Unkeyed(&nested), depth + 1, names);
+            code! {
+                var $nested = try $container
+                var $result: $ty = []
+                while !$nested.isAtEnd {
+                    $result.$add($element)
+                }
+                return $result
+            }
         }
         Format::Tuple(formats) => {
-            let nested = format!("nested{depth}");
-            let result = format!("result{depth}");
-            writeln!(w, "var {nested} = try {}", slot.nested_unkeyed())?;
-            let label = if let [format] = formats.as_slice() {
+            let container = slot.nested_unkeyed();
+            let elements: Vec<Code> = formats
+                .iter()
+                .map(|format| decode(format, Slot::Unkeyed(&nested), depth + 1, names))
+                .collect();
+            let (value, label) = if let [format] = formats.as_slice() {
                 // Swift declares a one-element tuple as its element.
-                write!(w, "let {result}: {ty} = ")?;
-                write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
-                writeln!(w)?;
-                format!("({},)", names.render(format))
+                let label = format!("({},)", names.render(format).as_str());
+                (code! { $elements }, label)
             } else {
-                writeln!(w, "let {result}: {ty} = (")?;
-                indent::indent(w, |w| {
-                    for (i, format) in formats.iter().enumerate() {
-                        write_decode(w, format, Slot::Unkeyed(&nested), depth + 1, names)?;
-                        writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
-                    }
-                    Ok(())
-                })?;
-                writeln!(w, ")")?;
-                ty.clone()
+                let tuple = code! {
+                    (
+                        $(elements ",\n")
+                    )
+                };
+                (tuple, ty.as_str().to_string())
             };
-            write_end_check(w, &nested, &label, names)?;
-            writeln!(w, "return {result}")
+            let end_check = end_check(&nested, &label, names);
+            code! {
+                var $nested = try $container
+                let $result: $ty = $value
+                $end_check
+                return $result
+            }
         }
-        Format::Map { .. } => write_map_decode(w, format, slot, depth, None, names),
+        Format::Map { .. } => decode_map(format, slot, depth, None, names),
         _ => unreachable!("native and adapted formats are handled above"),
-    })
+    };
+    closure(&ty, &body)
 }
 
-/// Writes the statements of a closure that decodes the map `format` from the
-/// object at `slot`, and returns it. The entry with the key `skip`, if given,
-/// is not read: it is the tag of an internally tagged enum.
-fn write_map_decode(
-    w: &mut dyn IndentWrite,
+/// The statements of a closure that decodes the map `format` from the object at
+/// `slot`, and returns it. The entry with the key `skip`, if given, is not
+/// read: it is the tag of an internally tagged enum.
+fn decode_map(
     format: &Format,
     slot: Slot,
     depth: usize,
     skip: Option<&str>,
     names: &Names,
-) -> io::Result<()> {
+) -> Code {
     let Format::Map { key, value } = format else {
         unreachable!("only a map is decoded as a map")
     };
+    let key_var = local("key", depth);
+    let map_key = match map_key(key, names) {
+        MapKey::Str => code! { $key_var.stringValue },
+        MapKey::Coded(ty) => {
+            code! { try Serde.jsonMapKey($key_var.stringValue, as: $ty.self) }
+        }
+        MapKey::Adapted(adapter) => {
+            let adapter = Code::raw(adapter);
+            code! { try Serde.jsonMapKey($key_var.stringValue, as: $adapter.self).value }
+        }
+        MapKey::Unsupported(key) => {
+            let path = slot.coding_path();
+            let message = unsupported_key(key, names);
+            return code! {
+                throw $(names.decoding_error).dataCorrupted(.init(codingPath: $path, debugDescription: $message))
+            };
+        }
+    };
     let ty = names.render(format);
-    let map_key = map_key(key, names);
-    if let MapKey::Unsupported(key) = map_key {
-        return writeln!(
-            w,
-            "throw {}.dataCorrupted(.init(codingPath: {}, debugDescription: {}))",
-            names.decoding_error.as_str(),
-            slot.coding_path(),
-            string_literal(&format!(
-                "A JSON object key cannot be a {}",
-                names.render(key)
-            )),
-        );
+    let nested = local("nested", depth);
+    let result = local("result", depth);
+    let container = slot.nested_keyed();
+    let filter = skip.map(|skip| {
+        let skip = literal(skip);
+        code! { where $key_var.stringValue != $skip }.with_prefix(" ")
+    });
+    let map_key_var = local("mapKey", depth);
+    let value_slot = Slot::Keyed {
+        container: &nested,
+        key: &key_var,
+    };
+    let value = decode(value, value_slot, depth + 1, names);
+
+    code! {
+        let $nested = try $container
+        var $result: $ty = [:]
+        for $key_var in $nested.allKeys$filter {
+            let $map_key_var = $map_key
+            $result.updateValue($value, forKey: $map_key_var)
+        }
+        return $result
     }
-    let nested = format!("nested{depth}");
-    let result = format!("result{depth}");
-    let key_var = format!("key{depth}");
-    writeln!(w, "let {nested} = try {}", slot.nested_keyed(JSON_KEY))?;
-    writeln!(w, "var {result}: {ty} = [:]")?;
-    match skip {
-        Some(skip) => write!(
-            w,
-            "for {key_var} in {nested}.allKeys where {key_var}.stringValue != {} ",
-            string_literal(skip)
-        )?,
-        None => write!(w, "for {key_var} in {nested}.allKeys ")?,
-    }
-    indent::block(w, |w| {
-        let map_key_expr = match map_key {
-            MapKey::Str => format!("{key_var}.stringValue"),
-            MapKey::Coded(ty) => {
-                format!("try Serde.jsonMapKey({key_var}.stringValue, as: {ty}.self)")
-            }
-            MapKey::Adapted(adapter) => {
-                format!("try Serde.jsonMapKey({key_var}.stringValue, as: {adapter}.self).value")
-            }
-            MapKey::Unsupported(_) => unreachable!("handled above"),
-        };
-        let map_key_var = format!("mapKey{depth}");
-        writeln!(w, "let {map_key_var} = {map_key_expr}")?;
-        write!(w, "{result}.updateValue(")?;
-        write_decode(
-            w,
-            value,
-            Slot::Keyed {
-                container: &nested,
-                key: &key_var,
-            },
-            depth + 1,
-            names,
-        )?;
-        writeln!(w, ", forKey: {map_key_var})")
-    })?;
-    writeln!(w, "return {result}")
 }
 
-/// Writes a statement that returns `nil` from the closure when `slot` holds
-/// `null`. A keyed slot also returns `nil` when its key is missing.
-fn write_decode_nil_guard(w: &mut dyn IndentWrite, slot: Slot) -> io::Result<()> {
+/// The statement that returns `nil` from the closure when `slot` holds `null`.
+/// A keyed slot also returns `nil` when its key is missing.
+fn decode_nil_guard(slot: Slot) -> Code {
     match slot {
-        Slot::Keyed { container, key } => writeln!(
-            w,
-            "guard {container}.contains({key}), try !{container}.decodeNil(forKey: {key}) else {{ return nil }}"
-        ),
-        Slot::Unkeyed(container) => writeln!(
-            w,
-            "guard try !{container}.decodeNil() else {{ return nil }}"
-        ),
-        Slot::Whole(coder) => writeln!(
-            w,
-            "guard try !{coder}.singleValueContainer().decodeNil() else {{ return nil }}"
-        ),
+        Slot::Keyed { container, key } => code! {
+            guard $container.contains($key), try !$container.decodeNil(forKey: $key) else { return nil }
+        },
+        Slot::Unkeyed(container) => code! {
+            guard try !$container.decodeNil() else { return nil }
+        },
+        Slot::Whole(coder) => code! {
+            guard try !$coder.singleValueContainer().decodeNil() else { return nil }
+        },
     }
 }
 
-/// Writes an expression decoding a `Decodable` value of type `ty` from `slot`.
-fn write_decode_value(w: &mut dyn IndentWrite, ty: &str, slot: Slot) -> io::Result<()> {
+/// The expression that decodes a `Decodable` value of type `ty` from `slot`.
+fn decode_value(ty: &Code, slot: Slot) -> Code {
     match slot {
         Slot::Keyed { container, key } => {
-            write!(w, "try {container}.decode({ty}.self, forKey: {key})")
+            code! { try $container.decode($ty.self, forKey: $key) }
         }
-        Slot::Unkeyed(container) => write!(w, "try {container}.decode({ty}.self)"),
-        Slot::Whole(coder) => write!(w, "try {coder}.singleValueContainer().decode({ty}.self)"),
+        Slot::Unkeyed(container) => code! { try $container.decode($ty.self) },
+        Slot::Whole(coder) => code! { try $coder.singleValueContainer().decode($ty.self) },
     }
 }
 
-/// Writes a guard that the unkeyed container `container` has no more
-/// elements. Rust rejects an array that is too long for `label`.
-fn write_end_check(
-    w: &mut dyn IndentWrite,
-    container: &str,
-    label: &str,
-    names: &Names,
-) -> io::Result<()> {
-    write_length_check(
-        w,
-        container,
-        true,
-        &format!("Too many elements for {label}"),
-        names,
-    )
+/// A guard that the unkeyed container `container` has no more elements. Rust
+/// rejects an array that is too long for `label`.
+fn end_check(container: &Code, label: &str, names: &Names) -> Code {
+    let message = format!("Too many elements for {label}");
+    length_check(container, true, &message, names)
 }
 
-/// Writes a guard that the unkeyed container `container` is at its end, if
-/// `at_end`, or is not at its end. It throws with `message` if not.
-fn write_length_check(
-    w: &mut dyn IndentWrite,
-    container: &str,
-    at_end: bool,
-    message: &str,
-    names: &Names,
-) -> io::Result<()> {
-    let not = if at_end { "" } else { "!" };
-    write!(w, "guard {not}{container}.isAtEnd else ")?;
-    indent::block(w, |w| {
-        writeln!(
-            w,
-            "throw {}.dataCorruptedError(in: {container}, debugDescription: {})",
-            names.decoding_error.as_str(),
-            string_literal(message),
-        )
-    })
+/// A guard that the unkeyed container `container` is at its end, if `at_end`,
+/// or is not at its end. It throws with `message` if not.
+fn length_check(container: &Code, at_end: bool, message: &str, names: &Names) -> Code {
+    let not = Code::raw(if at_end { "" } else { "!" });
+    let message = literal(message);
+    code! {
+        guard $not$container.isAtEnd else {
+            throw $(names.decoding_error).dataCorruptedError(in: $container, debugDescription: $message)
+        }
+    }
 }
 
-/// Writes a closure returning `ty`, called in place, whose body `body` writes.
-fn write_closure(
-    w: &mut dyn IndentWrite,
-    ty: &str,
-    body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-) -> io::Result<()> {
-    write!(w, "try ")?;
-    indent::lambda(w, &format!("() throws -> {ty} in"), |w| body(w))?;
-    write!(w, "()")
+/// A closure with the statements `body`, which returns `ty`, called in place.
+fn closure(ty: &Code, body: &Code) -> Code {
+    code! {
+        try { () throws -> $ty in
+            $body
+        }()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -851,13 +807,13 @@ fn unit_struct(names: &Names) -> Code {
 }
 
 /// Rust writes a newtype struct as the value it wraps.
-fn newtype_struct(format: &Format, names: &Names) -> io::Result<Code> {
-    let value = Code::from_writer(|w| write_decode(w, format, Slot::Whole("decoder"), 0, names))?;
-    let write_value = Code::from_writer(|w| {
-        write_encode(w, format, "self.value", Slot::Whole("encoder"), 0, names)
-    })?;
+fn newtype_struct(format: &Format, names: &Names) -> Code {
+    let (decoder, encoder) = (code! { decoder }, code! { encoder });
+    let value = decode(format, Slot::Whole(&decoder), 0, names);
+    let property = code! { self.value };
+    let write_value = encode(format, &property, Slot::Whole(&encoder), 0, names);
 
-    Ok(code! {
+    code! {
         public init(from decoder: $(names.decoder)) throws {
             self.value = $value
         }
@@ -865,11 +821,11 @@ fn newtype_struct(format: &Format, names: &Names) -> io::Result<Code> {
         public func encode(to encoder: $(names.encoder)) throws {
             $write_value
         }
-    })
+    }
 }
 
 /// Rust writes a tuple struct as an array.
-fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> io::Result<Code> {
+fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> Code {
     let members = Shape::Tuple(formats).member_refs();
     // With no elements to read or write, the container is never mutated.
     let (read_container, write_container) = if formats.is_empty() {
@@ -877,25 +833,26 @@ fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> io::Result<Cod
     } else {
         (Code::raw("var container"), Code::raw("var container"))
     };
-    let read_members = members
+    let container = code! { container };
+    let slot = Slot::Unkeyed(&container);
+    let read_members: Vec<Code> = members
         .iter()
         .map(|(member, format)| {
             let property = code::field_name(member);
-            let value = Code::from_writer(|w| {
-                write_decode(w, format, Slot::Unkeyed("container"), 0, names)
-            })?;
-            Ok(code! { self.$property = $value })
+            let value = decode(format, slot, 0, names);
+            code! { self.$property = $value }
         })
-        .collect::<io::Result<Vec<_>>>()?;
-    let end_check = Code::from_writer(|w| write_end_check(w, "container", name, names))?;
-    let write_members = Code::from_writer(|w| {
-        members.iter().try_for_each(|(member, format)| {
-            let value = format!("self.{}", field_name(member));
-            write_encode(w, format, &value, Slot::Unkeyed("container"), 0, names)
+        .collect();
+    let end_check = end_check(&container, name, names);
+    let write_members: Vec<Code> = members
+        .iter()
+        .map(|(member, format)| {
+            let property = code::field_name(member);
+            encode(format, &code! { self.$property }, slot, 0, names)
         })
-    })?;
+        .collect();
 
-    Ok(code! {
+    code! {
         public init(from decoder: $(names.decoder)) throws {
             $read_container = try decoder.unkeyedContainer()
             $read_members
@@ -906,7 +863,7 @@ fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> io::Result<Cod
             $write_container = encoder.unkeyedContainer()
             $write_members
         }
-    })
+    }
 }
 
 /// The `CodingKey` enum `keys`, with a case per field, each raw value the
@@ -939,10 +896,10 @@ fn coding_key_case(case: &Code, wire: &str) -> Code {
 /// `Indirect` is not `Codable`. So if the emitter writes a field with
 /// `@Indirect` (see [`EmitContext::is_indirect`]), the struct gets
 /// hand-written coding.
-fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> io::Result<Code> {
+fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> Code {
     if fields.is_empty() {
         // Synthesized coding writes and reads `{}`, as Rust does.
-        return Ok(Code::default());
+        return Code::default();
     }
     let coding_keys = coding_keys(&Code::raw("CodingKeys"), fields, names);
 
@@ -952,22 +909,24 @@ fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> io::Re
             && !ctx.is_indirect(&field.name)
     });
     if synthesized {
-        return Ok(coding_keys);
+        return coding_keys;
     }
 
-    let read_fields = fields
+    let container = code! { container };
+    let read_fields: Vec<Code> = fields
         .iter()
         .map(|field| {
             let property = code::field_name(&field.name);
-            let value = decode_field(field, "container", names)?;
-            Ok(code! { self.$property = $value })
+            let value = decode_field(field, &container, names);
+            code! { self.$property = $value }
         })
-        .collect::<io::Result<Vec<_>>>()?;
-    let write_fields = encode_fields(fields, "container", names, |i| {
-        format!("self.{}", field_name(&fields[i].name))
-    })?;
+        .collect();
+    let write_fields = encode_fields(fields, &container, names, |i| {
+        let property = code::field_name(&fields[i].name);
+        code! { self.$property }
+    });
 
-    Ok(code! {
+    code! {
         $coding_keys
 
         public init(from decoder: $(names.decoder)) throws {
@@ -979,30 +938,34 @@ fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> io::Re
             var container = encoder.container(keyedBy: CodingKeys.self)
             $write_fields
         }
-    })
+    }
 }
 
 /// The expression that decodes `field` from the keyed container `container`.
-fn decode_field(field: &Named<Format>, container: &str, names: &Names) -> io::Result<Code> {
-    let key = &format!(".{}", field_name(&field.name));
-    Code::from_writer(|w| write_decode(w, &field.value, Slot::Keyed { container, key }, 0, names))
+fn decode_field(field: &Named<Format>, container: &Code, names: &Names) -> Code {
+    let property = code::field_name(&field.name);
+    let key = &code! { .$property };
+    decode(&field.value, Slot::Keyed { container, key }, 0, names)
 }
 
 /// The statements that encode `fields` into the keyed container `container`.
 /// `value` gives the Swift expression for the field at an index.
 fn encode_fields(
     fields: &[Named<Format>],
-    container: &str,
+    container: &Code,
     names: &Names,
-    value: impl Fn(usize) -> String,
-) -> io::Result<Code> {
-    Code::from_writer(|w| {
-        fields.iter().enumerate().try_for_each(|(i, field)| {
-            let key = &format!(".{}", field_name(&field.name));
+    value: impl Fn(usize) -> Code,
+) -> Vec<Code> {
+    fields
+        .iter()
+        .enumerate()
+        .map(|(i, field)| {
+            let property = code::field_name(&field.name);
+            let key = &code! { .$property };
             let slot = Slot::Keyed { container, key };
-            write_encode(w, &field.value, &value(i), slot, 0, names)
+            encode(&field.value, &value(i), slot, 0, names)
         })
-    })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1027,8 +990,8 @@ fn variant_keys_type(variant: &Named<VariantFormat>, fields: &[Named<Format>]) -
 
 /// The local that a variant's `case` pattern binds to the payload at `index`:
 /// `payload0`, ….
-fn payload(index: usize) -> String {
-    format!("payload{index}")
+fn payload(index: usize) -> Code {
+    local("payload", index)
 }
 
 /// `.name(let payload0, …)`, the pattern of a `case` that binds every payload
@@ -1048,7 +1011,7 @@ fn case_pattern(variant: &Named<VariantFormat>) -> Code {
             if matches!(unwrap_single(format), Format::Unit) {
                 return Code::raw("_");
             }
-            let payload = Code::raw(payload(i));
+            let payload = payload(i);
             code! { let $payload }
         })
         .collect();
@@ -1093,11 +1056,11 @@ fn enum_(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     names: &Names,
-) -> io::Result<Code> {
+) -> Code {
     let variants: Vec<&Named<VariantFormat>> = variants.values().collect();
 
     if variants.is_empty() {
-        return Ok(empty_enum(name, names));
+        return empty_enum(name, names);
     }
 
     let mut keys = vec![];
@@ -1123,17 +1086,17 @@ fn enum_(
     // A blank line comes after each enum of keys.
     let keys = code! { $(keys "\n\n") }.with_suffix("\n");
     let coding = match tagging {
-        EnumTagging::External => external_enum(name, &variants, names)?,
-        EnumTagging::Internal { tag } => internal_enum(name, &variants, tag, names)?,
+        EnumTagging::External => external_enum(name, &variants, names),
+        EnumTagging::Internal { tag } => internal_enum(name, &variants, tag, names),
         EnumTagging::Adjacent { tag, content } => {
-            adjacent_enum(name, &variants, tag, content, names)?
+            adjacent_enum(name, &variants, tag, content, names)
         }
     };
 
-    Ok(code! {
+    code! {
         $keys
         $coding
-    })
+    }
 }
 
 /// An enum with no variants has no values to write, and nothing to read.
@@ -1152,18 +1115,14 @@ fn empty_enum(name: &str, names: &Names) -> Code {
 }
 
 /// `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`, `{"Struct": {…}}`.
-fn external_enum(
-    name: &str,
-    variants: &[&Named<VariantFormat>],
-    names: &Names,
-) -> io::Result<Code> {
+fn external_enum(name: &str, variants: &[&Named<VariantFormat>], names: &Names) -> Code {
     let read_unit = read_external_unit(name, variants, names);
     let expected_one = literal(&format!("Expected exactly one variant of {name}"));
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
         let case_name = code::case_name(&variant.name);
         let key = code! { .$case_name };
-        let decode = payload_decode(name, variant, &key, names)?;
+        let decode = payload_decode(name, variant, &key, names);
         decode_cases.push(code! {
             case $key:
                 $decode
@@ -1178,7 +1137,7 @@ fn external_enum(
                     try container.encode($wire)
             }
         } else {
-            let encode = payload_encode(variant, &key, names)?;
+            let encode = payload_encode(variant, &key, names);
             code! {
                 case $pattern:
                     var container = encoder.container(keyedBy: CodingKeys.self)
@@ -1187,7 +1146,7 @@ fn external_enum(
         });
     }
 
-    Ok(code! {
+    code! {
         public init(from decoder: $(names.decoder)) throws {
             $read_unit
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -1204,7 +1163,7 @@ fn external_enum(
             $encode_cases
             }
         }
-    })
+    }
 }
 
 /// The statement that reads a unit variant of an externally tagged enum, which
@@ -1246,53 +1205,42 @@ fn read_external_unit(name: &str, variants: &[&Named<VariantFormat>], names: &Na
 /// The statements that decode a variant's payload from under `key` in the keyed
 /// container `container`, and assign the variant to `self`.
 /// `name` is the name of the enum, for error messages.
-fn payload_decode(
-    name: &str,
-    variant: &Named<VariantFormat>,
-    key: &Code,
-    names: &Names,
-) -> io::Result<Code> {
+fn payload_decode(name: &str, variant: &Named<VariantFormat>, key: &Code, names: &Names) -> Code {
     match &variant.value {
-        VariantFormat::Unit => Ok(construct(variant, vec![])),
+        VariantFormat::Unit => construct(variant, vec![]),
         VariantFormat::NewType(format) => {
-            let slot = Slot::Keyed {
-                container: "container",
-                key: key.as_str(),
-            };
-            let value = Code::from_writer(|w| write_decode(w, format, slot, 0, names))?;
-            Ok(construct(variant, vec![value]))
+            let container = &code! { container };
+            let value = decode(format, Slot::Keyed { container, key }, 0, names);
+            construct(variant, vec![value])
         }
         VariantFormat::Tuple(formats) => {
             // With no elements to read, the container is never mutated.
             let keyword = Code::raw(if formats.is_empty() { "let" } else { "var" });
+            let nested = code! { nested };
             let values = formats
                 .iter()
-                .map(|format| {
-                    Code::from_writer(|w| {
-                        write_decode(w, format, Slot::Unkeyed("nested"), 0, names)
-                    })
-                })
-                .collect::<io::Result<_>>()?;
+                .map(|format| decode(format, Slot::Unkeyed(&nested), 0, names))
+                .collect();
             let construct = construct(variant, values);
             let label = format!("{name}.{}", variant.name);
-            let end_check = Code::from_writer(|w| write_end_check(w, "nested", &label, names))?;
+            let end_check = end_check(&nested, &label, names);
 
-            Ok(code! {
+            code! {
                 $keyword nested = try container.nestedUnkeyedContainer(forKey: $key)
                 $construct
                 $end_check
-            })
+            }
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
             let nested = if fields.is_empty() { "_" } else { "let nested" };
             let nested = Code::raw(nested);
-            let construct = construct_struct_variant(variant, fields, names)?;
+            let construct = construct_struct_variant(variant, fields, names);
 
-            Ok(code! {
+            code! {
                 $nested = try container.nestedContainer(keyedBy: $keys.self, forKey: $key)
                 $construct
-            })
+            }
         }
     }
 }
@@ -1303,25 +1251,29 @@ fn construct_struct_variant(
     variant: &Named<VariantFormat>,
     fields: &[Named<Format>],
     names: &Names,
-) -> io::Result<Code> {
+) -> Code {
+    let nested = code! { nested };
     let values = fields
         .iter()
-        .map(|field| decode_field(field, "nested", names))
-        .collect::<io::Result<_>>()?;
-    Ok(construct(variant, values))
+        .map(|field| decode_field(field, &nested, names))
+        .collect();
+    construct(variant, values)
 }
 
 /// The statements that encode a (non-unit) variant's bound payloads under `key`
 /// in the keyed container `container`. It is empty for a unit variant.
-fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> io::Result<Code> {
+fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> Code {
     match &variant.value {
-        VariantFormat::Unit => Ok(Code::default()),
+        VariantFormat::Unit => Code::default(),
         VariantFormat::NewType(format) => {
-            let slot = Slot::Keyed {
-                container: "container",
-                key: key.as_str(),
-            };
-            Code::from_writer(|w| write_encode(w, format, &payload(0), slot, 0, names))
+            let container = &code! { container };
+            encode(
+                format,
+                &payload(0),
+                Slot::Keyed { container, key },
+                0,
+                names,
+            )
         }
         VariantFormat::Tuple(formats) => {
             let nested = if formats.is_empty() {
@@ -1330,27 +1282,28 @@ fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> 
                 "var nested"
             };
             let nested = Code::raw(nested);
-            let encode = Code::from_writer(|w| {
-                formats.iter().enumerate().try_for_each(|(i, format)| {
-                    write_encode(w, format, &payload(i), Slot::Unkeyed("nested"), 0, names)
-                })
-            })?;
+            let container = code! { nested };
+            let encode: Vec<Code> = formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| encode(format, &payload(i), Slot::Unkeyed(&container), 0, names))
+                .collect();
 
-            Ok(code! {
+            code! {
                 $nested = container.nestedUnkeyedContainer(forKey: $key)
                 $encode
-            })
+            }
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
             let nested = if fields.is_empty() { "_" } else { "var nested" };
             let nested = Code::raw(nested);
-            let encode = encode_fields(fields, "nested", names, payload)?;
+            let encode = encode_fields(fields, &code! { nested }, names, payload);
 
-            Ok(code! {
+            code! {
                 $nested = container.nestedContainer(keyedBy: $keys.self, forKey: $key)
                 $encode
-            })
+            }
         }
     }
 }
@@ -1390,17 +1343,12 @@ fn unit_newtypes(format: &Format, names: &Names) -> Option<usize> {
 }
 
 /// `{"tag": "Name", …fields}` — `#[facet(tag = "…")]`.
-fn internal_enum(
-    name: &str,
-    variants: &[&Named<VariantFormat>],
-    tag: &str,
-    names: &Names,
-) -> io::Result<Code> {
+fn internal_enum(name: &str, variants: &[&Named<VariantFormat>], tag: &str, names: &Names) -> Code {
     let tag_key = json_key(tag);
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
         let wire = literal(&variant.name);
-        let decode = internal_variant_decode(name, variant, tag, &tag_key, names)?;
+        let decode = internal_variant_decode(name, variant, tag, &tag_key, names);
         decode_cases.push(code! {
             case $wire:
                 $decode
@@ -1415,7 +1363,7 @@ fn internal_enum(
             }
         } else {
             let pattern = case_pattern(variant);
-            let encode = internal_payload_encode(variant, names)?;
+            let encode = internal_payload_encode(variant, names);
             code! {
                 case $pattern:
                     var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
@@ -1427,7 +1375,7 @@ fn internal_enum(
     }
     let unknown_tag = unknown_tag(name, &tag_key, "tagContainer", names);
 
-    Ok(code! {
+    code! {
         public init(from decoder: $(names.decoder)) throws {
             let tagContainer = try decoder.container(keyedBy: Serde.JsonKey.self)
             let tag = try tagContainer.decode($(names.string).self, forKey: $tag_key)
@@ -1443,7 +1391,7 @@ fn internal_enum(
             $encode_cases
             }
         }
-    })
+    }
 }
 
 /// Whether Rust can't write `variant` with an internal tag, because its payload
@@ -1470,8 +1418,8 @@ fn internal_variant_decode(
     tag: &str,
     tag_key: &Code,
     names: &Names,
-) -> io::Result<Code> {
-    Ok(match &variant.value {
+) -> Code {
+    match &variant.value {
         VariantFormat::Unit => construct(variant, vec![]),
         // Rust writes `()`, and a newtype struct over `()`, as nothing in the
         // object, and reads it only from an object that holds the tag alone.
@@ -1496,16 +1444,13 @@ fn internal_variant_decode(
         }
         // The tag is not an entry of a map payload.
         VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
-            let value = Code::from_writer(|w| {
-                write_closure(w, &names.render(format), |w| {
-                    write_map_decode(w, format, Slot::Whole("decoder"), 0, Some(tag), names)
-                })
-            })?;
-            construct(variant, vec![value])
+            let decoder = code! { decoder };
+            let body = decode_map(format, Slot::Whole(&decoder), 0, Some(tag), names);
+            construct(variant, vec![closure(&names.render(format), &body)])
         }
         // The tag is not a field or an entry of a named payload.
         VariantFormat::NewType(format) if is_object_like(format, names) => {
-            let ty = Code::raw(names.render(format));
+            let ty = names.render(format);
             let tag = literal(tag);
             let value = code! { try $ty(from: Serde.jsonUntagged(decoder, tag: $tag)) };
             construct(variant, vec![value])
@@ -1519,30 +1464,30 @@ fn internal_variant_decode(
         VariantFormat::Struct(fields) if fields.is_empty() => construct(variant, vec![]),
         VariantFormat::Struct(fields) => {
             let keys = variant_keys(variant);
-            let construct = construct_struct_variant(variant, fields, names)?;
+            let construct = construct_struct_variant(variant, fields, names);
             code! {
                 let nested = try decoder.container(keyedBy: $keys.self)
                 $construct
             }
         }
-    })
+    }
 }
 
 /// The statements that encode the bound payloads of an internally tagged
 /// variant into `encoder`, in the object that holds the tag. It is empty for a
 /// variant that has no payload.
-fn internal_payload_encode(variant: &Named<VariantFormat>, names: &Names) -> io::Result<Code> {
+fn internal_payload_encode(variant: &Named<VariantFormat>, names: &Names) -> Code {
     match &variant.value {
         VariantFormat::NewType(format) => internal_newtype_encode(format, names),
         VariantFormat::Struct(fields) if !fields.is_empty() => {
             let keys = variant_keys(variant);
-            let encode = encode_fields(fields, "nested", names, payload)?;
-            Ok(code! {
+            let encode = encode_fields(fields, &code! { nested }, names, payload);
+            code! {
                 var nested = encoder.container(keyedBy: $keys.self)
                 $encode
-            })
+            }
         }
-        _ => Ok(Code::default()),
+        _ => Code::default(),
     }
 }
 
@@ -1554,10 +1499,10 @@ fn internal_payload_encode(variant: &Named<VariantFormat>, names: &Names) -> io:
 /// cannot join the object. So in the object, `serde` writes the unit variant as
 /// `{"Name":null}`, and the code here writes that key itself. The code does the
 /// same for a newtype struct that wraps such an enum.
-fn internal_newtype_encode(format: &Format, names: &Names) -> io::Result<Code> {
+fn internal_newtype_encode(format: &Format, names: &Names) -> Code {
     // Rust writes `()` as nothing in the object.
     if matches!(format, Format::Unit) {
-        return Ok(Code::default());
+        return Code::default();
     }
     let units = match format {
         Format::TypeName(name) => names.config.external_unit_variants(name),
@@ -1584,17 +1529,23 @@ fn internal_newtype_encode(format: &Format, names: &Names) -> io::Result<Code> {
                     try payload0.encode(to: encoder)
             }
         });
-        return Ok(code! {
+        return code! {
             switch $value {
             $cases
             $default
             }
-        });
+        };
     }
     if is_native(format) {
-        return Ok(code! { try payload0.encode(to: encoder) });
+        return code! { try payload0.encode(to: encoder) };
     }
-    Code::from_writer(|w| write_encode(w, format, &payload(0), Slot::Whole("encoder"), 0, names))
+    encode(
+        format,
+        &payload(0),
+        Slot::Whole(&code! { encoder }),
+        0,
+        names,
+    )
 }
 
 /// `{"tag": "Name", "content": …}` — `#[facet(tag = "…", content = "…")]`.
@@ -1604,20 +1555,20 @@ fn adjacent_enum(
     tag: &str,
     content: &str,
     names: &Names,
-) -> io::Result<Code> {
+) -> Code {
     let tag_key = json_key(tag);
     let content_key = json_key(content);
     let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
     for variant in variants {
         let wire = literal(&variant.name);
-        let decode = payload_decode(name, variant, &content_key, names)?;
+        let decode = payload_decode(name, variant, &content_key, names);
         decode_cases.push(code! {
             case $wire:
                 $decode
         });
 
         let pattern = case_pattern(variant);
-        let encode = payload_encode(variant, &content_key, names)?;
+        let encode = payload_encode(variant, &content_key, names);
         encode_cases.push(code! {
             case $pattern:
                 var container = encoder.container(keyedBy: Serde.JsonKey.self)
@@ -1627,7 +1578,7 @@ fn adjacent_enum(
     }
     let unknown_tag = unknown_tag(name, &tag_key, "container", names);
 
-    Ok(code! {
+    code! {
         public init(from decoder: $(names.decoder)) throws {
             let container = try decoder.container(keyedBy: Serde.JsonKey.self)
             let tag = try container.decode($(names.string).self, forKey: $tag_key)
@@ -1643,7 +1594,7 @@ fn adjacent_enum(
             $encode_cases
             }
         }
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------
