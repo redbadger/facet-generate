@@ -31,6 +31,9 @@ pub fn type_name(name: &str) -> Code {
 
 /// The key of the property `name` in a class declaration or an object
 /// literal. The key has quotes if `name` is not an identifier.
+///
+/// The key of `__proto__` is `["__proto__"]`, because `__proto__: value` in an
+/// object literal sets the prototype and does not make a property.
 #[must_use]
 pub fn property_key(name: &str) -> Code {
     Code::raw(naming::property_key(name))
