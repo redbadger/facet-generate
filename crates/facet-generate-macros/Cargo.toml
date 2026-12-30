@@ -2,7 +2,6 @@
 name = "facet-generate-macros"
 description = "The `code!` macro of facet_generate"
 version = "0.1.0"
-publish = false
 authors.workspace = true
 repository.workspace = true
 license.workspace = true
@@ -17,7 +16,9 @@ proc-macro = true
 workspace = true
 
 [dependencies]
-# `span-locations` gives the position of each hole in a block of bare code.
-proc-macro2 = { version = "1.0.95", features = ["span-locations"] }
+# `span-locations` gives the position of each hole in a block of bare code. On
+# stable Rust, the positions are real only from version 1.0.100. Before that,
+# each one is line 0, and a block with a hole does not compile.
+proc-macro2 = { version = "1.0.100", features = ["span-locations"] }
 quote = "1.0"
 syn = { version = "3.0", default-features = false, features = ["parsing", "proc-macro"] }
