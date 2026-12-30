@@ -754,14 +754,11 @@ fn decode_elements(name: &Code, source: &Code, formats: &[Format], names: &Names
             $name
         };
     }
-    let len = Code::raw(formats.len().to_string());
+    let len = formats.len();
     let args: Vec<Code> = formats
         .iter()
         .enumerate()
-        .map(|(index, format)| {
-            let index = Code::raw(index.to_string());
-            decode(format, &code! { items[$index] }, names)
-        })
+        .map(|(index, format)| decode(format, &code! { items[$index] }, names))
         .collect();
     let value = call(name, &args);
 

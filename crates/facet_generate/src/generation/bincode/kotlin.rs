@@ -384,7 +384,7 @@ fn serialize_lambda(format: &Format, level: usize) -> Code {
             }
         };
     }
-    let item = Code::raw(format!("level{level}"));
+    let item = code! { level$level };
     let write_item = serialize_statements(&item, format, level);
     code! {
         { $item ->
@@ -405,15 +405,15 @@ fn tuple_names(len: usize) -> (Code, Vec<(Code, Code)>) {
     let type_name = match len {
         2 => code! { Pair },
         3 => code! { Triple },
-        _ => Code::raw(format!("Tuple{len}")),
+        _ => code! { Tuple$len },
     };
     let elements = (0..len)
         .map(|i| {
             if len <= NAMES.len() {
                 (Code::raw(NAMES[i]), Code::raw(NAMES[i]))
             } else {
-                let property = Code::raw(format!("component{}()", i + 1));
-                (property, Code::raw(format!("v{i}")))
+                let number = i + 1;
+                (code! { component$number() }, code! { v$i })
             }
         })
         .collect();
@@ -504,7 +504,6 @@ fn deserialize_expr(format: &Format) -> Code {
             }
         },
         Format::TupleArray { content, size } => {
-            let size = Code::raw(size.to_string());
             let mut item = deserialize_expr(content);
             // The `)` comes on the line after a block.
             if ends_with_block(content) {
@@ -538,10 +537,8 @@ fn serialize_method(fields: &[Named<Format>], variant_index: Option<usize>) -> C
         return code! { fun serialize(serializer: Serializer) {} };
     }
     let modifier = variant_index.map(|_| Code::raw("override "));
-    let write_index = variant_index.map(|index| {
-        let index = Code::raw(index.to_string());
-        code! { serializer.serialize_variant_index($index) }
-    });
+    let write_index =
+        variant_index.map(|index| code! { serializer.serialize_variant_index($index) });
     let write_fields: Vec<Code> = fields
         .iter()
         .map(|field| serialize_statements(&code::field_name(&field.name), &field.value, 0))
@@ -658,7 +655,6 @@ fn enum_class_body(
     let throws = builtin("Throws", cfg);
     let branches: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let read = Code::raw(read.to_string());
             let constant = Code::raw(enum_constant_name(&variant.name));
             code! { $read -> $constant }
         })
@@ -705,7 +701,6 @@ fn sealed_interface_body(
     let throws = builtin("Throws", cfg);
     let branches: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let read = Code::raw(read.to_string());
             let class = naming::RULES.variant_identifier(name.as_str(), &variant.name, false);
             let class = Code::raw(class);
             code! { $read -> $class.deserialize(deserializer) }

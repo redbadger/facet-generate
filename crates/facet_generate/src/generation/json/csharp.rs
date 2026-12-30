@@ -491,7 +491,6 @@ impl<'a> Converter<'a> {
             .iter()
             .enumerate()
             .map(|(index, (ty, expr))| {
-                let index = number(index);
                 code! { private static readonly $json_converter<$ty> _$index = $expr; }
             })
             .collect();
@@ -591,10 +590,7 @@ impl<'a> Converter<'a> {
         let assignments: Vec<Code> = properties
             .iter()
             .enumerate()
-            .map(|(index, property)| {
-                let index = number(index);
-                code! { $property = e$index }
-            })
+            .map(|(index, property)| code! { $property = e$index })
             .collect();
         let read_elements = self.read_elements(0, formats.len(), self.name);
         let write_elements = write_elements("writer", 0, &properties, "value");
@@ -665,9 +661,8 @@ impl<'a> Converter<'a> {
         let json = &self.json_helpers;
         let label = string_literal(label);
         let elements: Vec<Code> = (0..count)
-            .map(|i| {
-                let index = number(i);
-                let converter = number(first + i);
+            .map(|index| {
+                let converter = first + index;
                 code! { var e$index = $json.Element(_$converter, ref reader, options, $label); }
             })
             .collect();
@@ -689,7 +684,6 @@ impl<'a> Converter<'a> {
             .iter()
             .enumerate()
             .map(|(index, field)| {
-                let index = number(index);
                 let ty = self.render(&field.value);
                 if is_optional(&field.value) {
                     code! { $ty f$index = default; }
@@ -707,9 +701,8 @@ impl<'a> Converter<'a> {
             let cases: Vec<Code> = fields
                 .iter()
                 .enumerate()
-                .map(|(i, field)| {
-                    let index = number(i);
-                    let converter = number(first + i);
+                .map(|(index, field)| {
+                    let converter = first + index;
                     let key = string_literal(&field.name);
                     let set_has = (!is_optional(&field.value)).then(|| code! { has$index = true; });
                     code! {
@@ -750,7 +743,6 @@ impl<'a> Converter<'a> {
             .iter()
             .enumerate()
             .map(|(index, field)| {
-                let index = number(index);
                 if is_optional(&field.value) {
                     code! { f$index }
                 } else {
@@ -781,7 +773,7 @@ impl<'a> Converter<'a> {
             .enumerate()
             .map(|(i, (field, property))| {
                 let key = string_literal(&field.name);
-                let converter = number(first + i);
+                let converter = first + i;
                 code! { $json.WriteField($writer, $key, _$converter, $value.$property, options); }
             })
             .collect()
@@ -934,10 +926,9 @@ impl<'a> Converter<'a> {
                     }
                     _ => "WriteVariant",
                 });
-                let converter = number(first);
                 let property = &properties[0];
                 code! {
-                    _enum.$method(writer, $wire, w => _$converter.Write(w, v.$property, options));
+                    _enum.$method(writer, $wire, w => _$first.Write(w, v.$property, options));
                 }
             }
             VariantFormat::Tuple(_) => {
@@ -1000,32 +991,26 @@ impl<'a> Converter<'a> {
                     && self.is_unit_payload(format) =>
             {
                 let read_unit = self.read_internal_unit(&label);
-                let converter = number(first);
                 code! {
                     case $wire:
                     {
                         _enum.Payload(hasPayload, $wire);
                         $read_unit
-                        return new $ty.$name($json.Read(_$converter, ref unit, options));
+                        return new $ty.$name($json.Read(_$first, ref unit, options));
                     }
                 }
             }
             VariantFormat::NewType(_) => {
-                let converter = number(first);
                 code! {
                     case $wire:
                         _enum.Payload(hasPayload, $wire);
-                        return new $ty.$name($json.Read(_$converter, ref reader, options));
+                        return new $ty.$name($json.Read(_$first, ref reader, options));
                 }
             }
             VariantFormat::Tuple(formats) => {
                 let read_elements = self.read_elements(first, formats.len(), &label);
-                let elements: Vec<Code> = (0..formats.len())
-                    .map(|index| {
-                        let index = number(index);
-                        code! { e$index }
-                    })
-                    .collect();
+                let elements: Vec<Code> =
+                    (0..formats.len()).map(|index| code! { e$index }).collect();
                 code! {
                     case $wire:
                     {
@@ -1109,7 +1094,7 @@ fn write_elements(
         .iter()
         .enumerate()
         .map(|(i, property)| {
-            let converter = number(first + i);
+            let converter = first + i;
             code! { _$converter.Write($writer, $value.$property, options); }
         })
         .collect();
@@ -1119,12 +1104,6 @@ fn write_elements(
         $elements
         $writer.WriteEndArray();
     }
-}
-
-/// The number at the end of a generated name, such as the converter `_0` or
-/// the local `e0`.
-fn number(index: usize) -> Code {
-    Code::raw(index.to_string())
 }
 
 /// `name`, one of the runtime's or `System.Text.Json`'s types, qualified

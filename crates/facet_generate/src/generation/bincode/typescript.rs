@@ -507,7 +507,6 @@ fn serialize_case(
     config: &CodeGeneratorConfig,
 ) -> Code {
     let tag = code::string_literal(&variant.name);
-    let index = Code::raw(index.to_string());
     let write_members = serialize_members(tagging, &variant.value, config);
 
     code! {
@@ -569,10 +568,7 @@ fn serialize_members(
                 Shape::Tuple(formats) => formats
                     .iter()
                     .enumerate()
-                    .map(|(i, format)| {
-                        let index = Code::raw(i.to_string());
-                        (code! { $holder[$index] }, format)
-                    })
+                    .map(|(i, format)| (code! { $holder[$i] }, format))
                     .collect(),
                 Shape::Struct(fields) => fields
                     .iter()
@@ -660,7 +656,6 @@ fn deserialize_case(
         }
     }
 
-    let index = Code::raw(index.to_string());
     code! {
         case $index: {
             $read_members
@@ -758,10 +753,7 @@ fn serialize_statements(expr: &Code, format: &Format, config: &CodeGeneratorConf
             let write_elements: Vec<Code> = formats
                 .iter()
                 .enumerate()
-                .map(|(i, format)| {
-                    let index = Code::raw(i.to_string());
-                    serialize_statements(&code! { $expr[$index] }, format, config)
-                })
+                .map(|(i, format)| serialize_statements(&code! { $expr[$i] }, format, config))
                 .collect();
             code! { $write_elements }
         }
@@ -888,7 +880,6 @@ fn deserialize_statements(
             code! { [$(elements ", ")] as [$(types ", ")] }
         }
         Format::TupleArray { content, size } => {
-            let size = Code::raw(size.to_string());
             let mut locals = Locals::new(["item".to_string()]);
             let read_item = deserialize_statements(Some("item"), content, &mut locals, config);
             // Typed as a one-element tuple, which `[item]` alone is not

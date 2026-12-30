@@ -529,7 +529,6 @@ fn record_bincode_helpers(
         .collect::<io::Result<Vec<_>>>()?;
     let arms: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let read = Code::raw(read.to_string());
             let record = Code::raw(naming::variant_record_name(enum_name, &variant.name));
             code! { $read => Deserialize$record(deserializer), }
         })
@@ -576,7 +575,6 @@ fn variant_bincode_helpers(
     scope: &Scope<'_>,
 ) -> io::Result<Code> {
     let record = Code::raw(naming::variant_record_name(enum_name, &variant.name));
-    let index = Code::raw(index.to_string());
 
     // Each member is read into a local with the lower camel case name of the
     // member, and the locals are passed to the record in order.
@@ -634,7 +632,6 @@ fn variant_bincode_helpers(
 fn enum_bincode_helpers(enum_name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
     let arms: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let read = Code::raw(read.to_string());
             let member = Code::raw(variant.name.to_upper_camel_case());
             code! { $read => $enum_name.$member, }
         })
