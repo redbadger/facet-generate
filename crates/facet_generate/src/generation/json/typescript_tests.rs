@@ -3,7 +3,10 @@
 //! helpers and the map and object keys.
 
 use super::*;
-use crate::generation::{Feature, indent::IndentConfig};
+use crate::generation::{
+    Feature,
+    indent::{IndentConfig, IndentedWriter},
+};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())

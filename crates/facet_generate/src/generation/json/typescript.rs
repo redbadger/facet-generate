@@ -44,10 +44,11 @@ use heck::ToUpperCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, SERDE_NAMESPACE,
-    indent::{self, IndentWrite, IndentedWriter},
+    code::{Code, code},
+    indent::IndentWrite,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    typescript::{TypeScript, naming, render_type, tag_field_name},
+    typescript::{TypeScript, code, naming, render_type, tag_field_name},
 };
 use crate::reflection::format::{
     ContainerFormat, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
@@ -86,7 +87,7 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         let codec = Codec { config: ctx.config };
         match ctx.container.format {
             ContainerFormat::Enum(..) => Ok(()),
-            format => codec.write_class_methods(w, ctx.name(), format),
+            format => codec.class_methods(ctx.name(), format).write(w),
         }
     }
 
@@ -101,7 +102,9 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
             let codec = Codec { config: ctx.config };
             let variants: Vec<_> = variants.values().collect();
-            codec.write_enum_functions(w, ctx.name(), &variants, tagging)?;
+            codec
+                .enum_functions(ctx.name(), &variants, tagging)
+                .write(w)?;
         }
         Ok(())
     }
@@ -362,143 +365,111 @@ impl Codec<'_> {
 
     /// The `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize`
     /// static methods of the class `name`.
-    fn write_class_methods(
-        &self,
-        w: &mut dyn IndentWrite,
-        name: &str,
-        format: &ContainerFormat,
-    ) -> io::Result<()> {
-        writeln!(w)?;
-        write!(w, "static toJson(value: {name}): {JSON}.JsonValue ")?;
-        indent::block(w, |w| match format {
-            ContainerFormat::UnitStruct(_) => writeln!(w, "return null;"),
+    ///
+    /// They start with a blank line, which comes after the constructor.
+    fn class_methods(&self, name: &str, format: &ContainerFormat) -> Code {
+        let json = runtime();
+        let to_json = self.class_to_json(format);
+        let from_json = self.class_from_json(name, format);
+        let name = Code::raw(name);
+
+        code! {
+
+            static toJson(value: $name): $json.JsonValue {
+                return $to_json;
+            }
+
+            static fromJson(json: unknown): $name {
+                $from_json
+            }
+
+            static jsonSerialize(value: $name): string {
+                return $json.stringify($name.toJson(value));
+            }
+
+            static jsonDeserialize(text: string): $name {
+                return $name.fromJson($json.parse(text));
+            }
+        }
+    }
+
+    /// The JSON of the class instance `value`, whose container is `format`.
+    fn class_to_json(&self, format: &ContainerFormat) -> Code {
+        match format {
+            ContainerFormat::UnitStruct(_) => code! { null },
             ContainerFormat::NewTypeStruct(inner, _) => {
-                writeln!(w, "return {};", self.write_json(inner, "value.value", 0))
+                Code::raw(self.write_json(inner, "value.value", 0))
             }
             ContainerFormat::TupleStruct(formats, _) => {
-                let array = self.write_json_array(
-                    Shape::Tuple(formats)
-                        .member_refs()
-                        .into_iter()
-                        .map(|(member, f)| (f, format!("value.{member}"))),
-                    0,
-                );
-                writeln!(w, "return {array};")
+                let elements = Shape::Tuple(formats)
+                    .member_refs()
+                    .into_iter()
+                    .map(|(member, f)| (f, format!("value.{member}")));
+                Code::raw(self.write_json_array(elements, 0))
             }
-            ContainerFormat::Struct(fields, _) => {
-                write!(w, "return ")?;
-                self.write_object(w, &[], fields, "value")?;
-                writeln!(w, ";")
-            }
+            ContainerFormat::Struct(fields, _) => object(&self.json_entries(fields, "value")),
             ContainerFormat::Enum(..) => unreachable!("an enum is not a class"),
-        })?;
+        }
+    }
 
-        writeln!(w)?;
-        write!(w, "static fromJson(json: unknown): {name} ")?;
-        indent::block(w, |w| match format {
+    /// The statements that read an instance of the class `name` from `json`.
+    fn class_from_json(&self, name: &str, format: &ContainerFormat) -> Code {
+        let what = code::string_literal(name);
+        let class = Code::raw(name);
+        match format {
             ContainerFormat::UnitStruct(_) => {
-                writeln!(
-                    w,
-                    "{JSON}.readUnitStruct(json, {});",
-                    naming::string_literal(name)
-                )?;
-                writeln!(w, "return new {name}();")
+                let json = runtime();
+                code! {
+                    $json.readUnitStruct(json, $what);
+                    return new $class();
+                }
             }
             ContainerFormat::NewTypeStruct(inner, _) => {
-                writeln!(
-                    w,
-                    "return new {name}({});",
-                    self.read_json(inner, "json", 0)
-                )
+                let value = Code::raw(self.read_json(inner, "json", 0));
+                code! { return new $class($value); }
             }
             ContainerFormat::TupleStruct(formats, _) => {
-                writeln!(
-                    w,
-                    "return new {name}(...{});",
-                    self.read_tuple(formats, "json", 0)
-                )
+                let items = Code::raw(self.read_tuple(formats, "json", 0));
+                code! { return new $class(...$items); }
             }
             ContainerFormat::Struct(fields, _) => {
-                write_read_object(w, fields, "json", &naming::string_literal(name))?;
-                self.write_new(w, name, fields, "obj")
+                let read_object = read_object(fields, "json", &what);
+                if fields.is_empty() {
+                    return code! {
+                        $read_object
+                        return new $class();
+                    };
+                }
+                let arguments: Vec<Code> =
+                    fields.iter().map(|f| self.read_field("obj", f)).collect();
+                code! {
+                    $read_object
+                    return new $class(
+                        $(arguments ",\n"),
+                    );
+                }
             }
             ContainerFormat::Enum(..) => unreachable!("an enum is not a class"),
-        })?;
-
-        writeln!(w)?;
-        write!(w, "static jsonSerialize(value: {name}): string ")?;
-        indent::block(w, |w| {
-            writeln!(w, "return {JSON}.stringify({name}.toJson(value));")
-        })?;
-
-        writeln!(w)?;
-        write!(w, "static jsonDeserialize(text: string): {name} ")?;
-        indent::block(w, |w| {
-            writeln!(w, "return {name}.fromJson({JSON}.parse(text));")
-        })?;
-        Ok(())
+        }
     }
 
-    /// An object literal: the `(key, expression)` entries of `prefix`, then
-    /// each of `fields` of `owner` under its wire name.
-    fn write_object(
-        &self,
-        w: &mut dyn IndentWrite,
-        prefix: &[(&str, String)],
-        fields: &[Named<Format>],
-        owner: &str,
-    ) -> io::Result<()> {
-        if prefix.is_empty() && fields.is_empty() {
-            return write!(w, "{{}}");
-        }
-        indent::expr_block(w, |w| {
-            for (key, expr) in prefix {
-                writeln!(w, "{}: {expr},", json_key(key))?;
-            }
-            for field in fields {
-                let expr = naming::member(owner, &field.name);
-                writeln!(
-                    w,
-                    "{}: {},",
-                    json_key(&field.name),
-                    self.write_json(&field.value, &expr, 0)
-                )?;
-            }
-            Ok(())
-        })
-    }
-
-    /// `return new name(…)`, reading each of `fields` from the object `obj`.
-    fn write_new(
-        &self,
-        w: &mut dyn IndentWrite,
-        name: &str,
-        fields: &[Named<Format>],
-        obj: &str,
-    ) -> io::Result<()> {
-        if fields.is_empty() {
-            return writeln!(w, "return new {name}();");
-        }
-        writeln!(w, "return new {name}(")?;
-        indent::indent(w, |w| {
-            for field in fields {
-                writeln!(w, "{},", self.read_field(obj, field))?;
-            }
-            Ok(())
-        })?;
-        writeln!(w, ");")
+    /// The entry of a JSON object for each of `fields` of `owner`, under its
+    /// wire name.
+    fn json_entries(&self, fields: &[Named<Format>], owner: &str) -> Vec<Code> {
+        fields
+            .iter()
+            .map(|field| {
+                let value = naming::member(owner, &field.name);
+                json_entry(&field.name, &self.write_json(&field.value, &value, 0))
+            })
+            .collect()
     }
 
     /// The expression reading `field` from the object `obj`.
-    fn read_field(&self, obj: &str, field: &Named<Format>) -> String {
-        self.read_json(
-            &field.value,
-            &format!(
-                "{JSON}.field({obj}, {})",
-                naming::string_literal(&field.name)
-            ),
-            0,
-        )
+    fn read_field(&self, obj: &str, field: &Named<Format>) -> Code {
+        let key = naming::string_literal(&field.name);
+        let value = format!("{JSON}.field({obj}, {key})");
+        Code::raw(self.read_json(&field.value, &value, 0))
     }
 
     // -----------------------------------------------------------------------
@@ -507,117 +478,144 @@ impl Codec<'_> {
 
     /// `toJson{Enum}` / `fromJson{Enum}` and `jsonSerialize{Enum}` /
     /// `jsonDeserialize{Enum}`.
-    fn write_enum_functions(
+    ///
+    /// They start with a blank line, which comes after the declarations of the
+    /// enum.
+    fn enum_functions(
         &self,
-        w: &mut dyn IndentWrite,
         name: &str,
         variants: &[&Named<VariantFormat>],
         tagging: &EnumTagging,
-    ) -> io::Result<()> {
-        let tag_field = tag_field_name(tagging);
-        let what = naming::string_literal(name);
-        let to_json = naming::enum_function_name(naming::TO_JSON, name);
-        let from_json = naming::enum_function_name(naming::FROM_JSON, name);
-        let json_serialize = naming::enum_function_name(naming::JSON_SERIALIZE, name);
-        let json_deserialize = naming::enum_function_name(naming::JSON_DESERIALIZE, name);
+    ) -> Code {
+        let json = runtime();
+        let function = |prefix| Code::raw(naming::enum_function_name(prefix, name));
+        let to_json = function(naming::TO_JSON);
+        let from_json = function(naming::FROM_JSON);
+        let json_serialize = function(naming::JSON_SERIALIZE);
+        let json_deserialize = function(naming::JSON_DESERIALIZE);
+        let to_json_body = self.enum_to_json(name, variants, tagging);
+        let from_json_body = self.enum_from_json(name, variants, tagging);
+        let name = Code::raw(name);
 
-        writeln!(w)?;
-        write!(
-            w,
-            "export function {to_json}(value: {name}): {JSON}.JsonValue "
-        )?;
-        indent::block(w, |w| {
-            if variants.is_empty() {
-                return writeln!(w, "throw {JSON}.unknownVariant({what}, value);");
+        code! {
+
+            export function $to_json(value: $name): $json.JsonValue {
+                $to_json_body
             }
-            write!(w, "switch ({}) ", naming::member("value", tag_field))?;
-            indent::block(w, |w| {
-                for variant in variants {
-                    write!(w, "case {}: ", naming::string_literal(&variant.name))?;
-                    self.write_variant_to_json(w, variant, tagging)?;
-                }
-                writeln!(w, "default: throw {JSON}.unknownVariant({what}, value);")
-            })
-        })?;
 
-        writeln!(w)?;
-        write!(w, "export function {from_json}(json: unknown): {name} ")?;
-        indent::block(w, |w| {
-            let units: Vec<String> = variants
-                .iter()
-                .filter(|v| matches!(v.value, VariantFormat::Unit))
-                .map(|v| naming::string_literal(&v.name))
-                .collect();
-            let units = format!("[{}]", units.join(", "));
-            let (content, read) = match tagging {
-                EnumTagging::External => (
-                    "content",
-                    format!("{JSON}.readExternal(json, {what}, {units})"),
-                ),
-                EnumTagging::Internal { tag } => (
-                    "obj",
-                    format!(
-                        "{JSON}.readInternal(json, {}, {what})",
-                        naming::string_literal(tag)
-                    ),
-                ),
-                EnumTagging::Adjacent { tag, content } => (
-                    "content",
-                    format!(
-                        "{JSON}.readAdjacent(json, {}, {}, {what}, {units})",
-                        naming::string_literal(tag),
-                        naming::string_literal(content)
-                    ),
-                ),
-            };
-            if variants
-                .iter()
-                .all(|v| matches!(v.value, VariantFormat::Unit))
-            {
-                writeln!(w, "const [variant] = {read};")?;
-            } else {
-                writeln!(w, "const [variant, {content}] = {read};")?;
+            export function $from_json(json: unknown): $name {
+                $from_json_body
             }
-            if variants.is_empty() {
-                return writeln!(w, "throw {JSON}.unknownVariant({what}, variant);");
+
+            export function $json_serialize(value: $name): string {
+                return $json.stringify($to_json(value));
             }
-            write!(w, "switch (variant) ")?;
-            indent::block(w, |w| {
-                for variant in variants {
-                    write!(w, "case {}: ", naming::string_literal(&variant.name))?;
-                    self.write_variant_from_json(w, name, variant, tagging, tag_field, content)?;
-                }
-                writeln!(w, "default: throw {JSON}.unknownVariant({what}, variant);")
-            })
-        })?;
 
-        writeln!(w)?;
-        write!(
-            w,
-            "export function {json_serialize}(value: {name}): string "
-        )?;
-        indent::block(w, |w| {
-            writeln!(w, "return {JSON}.stringify({to_json}(value));")
-        })?;
-
-        writeln!(w)?;
-        write!(
-            w,
-            "export function {json_deserialize}(text: string): {name} "
-        )?;
-        indent::block(w, |w| {
-            writeln!(w, "return {from_json}({JSON}.parse(text));")
-        })
+            export function $json_deserialize(text: string): $name {
+                return $from_json($json.parse(text));
+            }
+        }
     }
 
-    /// `return …;`, the JSON of the variant `variant` held in `value`.
-    fn write_variant_to_json(
+    /// The statements that return the JSON of `value`, a value of the enum
+    /// `name`.
+    fn enum_to_json(
         &self,
-        w: &mut dyn IndentWrite,
-        variant: &Named<VariantFormat>,
+        name: &str,
+        variants: &[&Named<VariantFormat>],
         tagging: &EnumTagging,
-    ) -> io::Result<()> {
-        let vname = variant.name.as_str();
+    ) -> Code {
+        let json = runtime();
+        let what = code::string_literal(name);
+        let throw = code! { throw $json.unknownVariant($what, value); };
+        if variants.is_empty() {
+            return throw;
+        }
+        let tag = code::member(&code! { value }, tag_field_name(tagging));
+        let cases: Vec<Code> = variants
+            .iter()
+            .map(|variant| {
+                let name = code::string_literal(&variant.name);
+                let value = self.variant_to_json(variant, tagging);
+                code! { case $name: return $value; }
+            })
+            .collect();
+
+        code! {
+            switch ($tag) {
+                $cases
+                default: $throw
+            }
+        }
+    }
+
+    /// The statements that read a value of the enum `name` from `json`.
+    fn enum_from_json(
+        &self,
+        name: &str,
+        variants: &[&Named<VariantFormat>],
+        tagging: &EnumTagging,
+    ) -> Code {
+        let json = runtime();
+        let what = code::string_literal(name);
+        let units: Vec<Code> = variants
+            .iter()
+            .filter(|v| matches!(v.value, VariantFormat::Unit))
+            .map(|v| code::string_literal(&v.name))
+            .collect();
+        // The local that holds the content of the variant, and the call that
+        // reads it.
+        let (content, read) = match tagging {
+            EnumTagging::External => (
+                "content",
+                code! { $json.readExternal(json, $what, [$(units ", ")]) },
+            ),
+            EnumTagging::Internal { tag } => {
+                let tag = code::string_literal(tag);
+                ("obj", code! { $json.readInternal(json, $tag, $what) })
+            }
+            EnumTagging::Adjacent { tag, content } => {
+                let (tag, content) = (code::string_literal(tag), code::string_literal(content));
+                (
+                    "content",
+                    code! { $json.readAdjacent(json, $tag, $content, $what, [$(units ", ")]) },
+                )
+            }
+        };
+        let read_variant = if units.len() == variants.len() {
+            code! { const [variant] = $read; }
+        } else {
+            let content = Code::raw(content);
+            code! { const [variant, $content] = $read; }
+        };
+        let throw = code! { throw $json.unknownVariant($what, variant); };
+        if variants.is_empty() {
+            return code! {
+                $read_variant
+                $throw
+            };
+        }
+        let cases: Vec<Code> = variants
+            .iter()
+            .map(|variant| {
+                let tag = code::string_literal(&variant.name);
+                let read = self.variant_from_json(name, variant, tagging, content);
+                code! { case $tag: $read }
+            })
+            .collect();
+
+        code! {
+            $read_variant
+            switch (variant) {
+                $cases
+                default: $throw
+            }
+        }
+    }
+
+    /// The JSON of the variant `variant` held in `value`.
+    fn variant_to_json(&self, variant: &Named<VariantFormat>, tagging: &EnumTagging) -> Code {
+        let name = naming::string_literal(&variant.name);
         // The TypeScript value holding the variant's content. An adjacently
         // tagged tuple variant holds its elements in an array.
         let (holder, adjacent) = match tagging {
@@ -641,170 +639,148 @@ impl Codec<'_> {
                 }
                 (_, f) => self.write_json(f, "value.value", 0),
             }),
-            VariantFormat::Tuple(formats) => Some(
-                self.write_json_array(
-                    Shape::Tuple(formats)
-                        .member_refs()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, (member, f))| {
-                            let element = if adjacent {
-                                format!("{holder}[{i}]")
-                            } else {
-                                format!("{holder}.{member}")
-                            };
-                            (f, element)
-                        }),
-                    0,
-                ),
-            ),
+            VariantFormat::Tuple(formats) => {
+                let elements = Shape::Tuple(formats)
+                    .member_refs()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (member, f))| {
+                        let element = if adjacent {
+                            format!("{holder}[{i}]")
+                        } else {
+                            format!("{holder}.{member}")
+                        };
+                        (f, element)
+                    });
+                Some(self.write_json_array(elements, 0))
+            }
             VariantFormat::Struct(fields) => {
+                let mut entries = self.json_entries(fields, &holder);
                 if let EnumTagging::Internal { tag } = tagging {
-                    write!(w, "return ")?;
-                    self.write_object(w, &[(tag, naming::string_literal(vname))], fields, "value")?;
-                    return writeln!(w, ";");
+                    entries.insert(0, json_entry(tag, &name));
+                    return object(&entries);
                 }
-                let mut buf = Vec::new();
-                {
-                    let mut inner = IndentedWriter::new(&mut buf, self.config.indent());
-                    self.write_object(&mut inner, &[], fields, &holder)?;
-                }
-                Some(String::from_utf8(buf).expect("generated code is UTF-8"))
+                Some(object(&entries).as_str().to_string())
             }
         };
 
         match (tagging, content) {
-            (EnumTagging::External, None) => {
-                writeln!(w, "return {};", naming::string_literal(vname))
+            (EnumTagging::External, None) => Code::raw(name),
+            (EnumTagging::External, Some(content)) => {
+                compact_object(&[json_entry(&variant.name, &content)])
             }
-            (EnumTagging::External, Some(content)) => write_return_object(w, &[(vname, content)]),
             (EnumTagging::Internal { tag } | EnumTagging::Adjacent { tag, .. }, None) => {
-                write_return_object(w, &[(tag, naming::string_literal(vname))])
+                compact_object(&[json_entry(tag, &name)])
             }
-            (EnumTagging::Internal { tag }, Some(content)) => writeln!(
-                w,
-                "return {JSON}.writeTagged({}, {}, {content});",
-                naming::string_literal(tag),
-                naming::string_literal(vname)
-            ),
+            (EnumTagging::Internal { tag }, Some(content)) => {
+                let json = runtime();
+                let tag = code::string_literal(tag);
+                let (name, content) = (Code::raw(name), Code::raw(content));
+                code! { $json.writeTagged($tag, $name, $content) }
+            }
             (EnumTagging::Adjacent { tag, content: key }, Some(content)) => {
-                write_return_object(w, &[(tag, naming::string_literal(vname)), (key, content)])
+                compact_object(&[json_entry(tag, &name), json_entry(key, &content)])
             }
         }
     }
 
-    /// `return …;`, the variant `variant` read from the local `content`,
-    /// the variant's JSON content (or, internally tagged, the whole object).
-    fn write_variant_from_json(
+    /// The statement or the block that returns the variant `variant`, read
+    /// from the local `content`: the variant's JSON content, or the whole
+    /// object if the enum is internally tagged.
+    fn variant_from_json(
         &self,
-        w: &mut dyn IndentWrite,
         enum_name: &str,
         variant: &Named<VariantFormat>,
         tagging: &EnumTagging,
-        tag_field: &str,
         content: &str,
-    ) -> io::Result<()> {
-        let vname = variant.name.as_str();
-        let tag_entry = format!(
-            "{}: {}",
-            naming::property_key(tag_field),
-            naming::string_literal(vname)
-        );
-        let internal = match tagging {
-            EnumTagging::Internal { tag } => Some(tag.as_str()),
-            _ => None,
+    ) -> Code {
+        let tag_key = code::property_key(tag_field_name(tagging));
+        let tag_value = code::string_literal(&variant.name);
+        let tag_entry = code! { $tag_key: $tag_value };
+        let (internal, adjacent) = match tagging {
+            EnumTagging::External => (None, None),
+            EnumTagging::Internal { tag } => (Some(naming::string_literal(tag)), None),
+            EnumTagging::Adjacent { content, .. } => (None, Some(code::property_key(content))),
         };
         // The JSON content, which an internally tagged variant shares with
         // its tag.
-        let untagged = |content: &str| {
-            internal.map_or_else(
-                || content.to_string(),
-                |tag| format!("{JSON}.untag({content}, {})", naming::string_literal(tag)),
-            )
-        };
-        let adjacent = match tagging {
-            EnumTagging::Adjacent { content, .. } => Some(content.as_str()),
-            _ => None,
-        };
+        let untagged = internal.as_ref().map_or_else(
+            || content.to_string(),
+            |tag| format!("{JSON}.untag({content}, {tag})"),
+        );
 
         match &variant.value {
-            VariantFormat::Unit => writeln!(w, "return {{ {tag_entry} }};"),
+            VariantFormat::Unit => code! { return { $tag_entry }; },
             VariantFormat::NewType(inner) if internal.is_some() && self.is_unit_payload(inner) => {
-                let tag = internal.unwrap_or_default();
-                self.write_internal_unit_from_json(w, enum_name, variant, &tag_entry, tag, content)
+                let untagged = Code::raw(untagged);
+                self.internal_unit_from_json(enum_name, &variant.name, inner, &tag_entry, &untagged)
             }
-            VariantFormat::NewType(inner) => match (internal, adjacent, inner.as_ref()) {
-                (Some(_), _, f @ Format::TypeName(_)) => writeln!(
-                    w,
-                    "return {{ {tag_entry}, ...{} }};",
-                    self.read_json(f, &untagged(content), 0)
-                ),
-                (_, Some(key), f) => writeln!(
-                    w,
-                    "return {{ {tag_entry}, {}: {} }};",
-                    naming::property_key(key),
-                    self.read_json(f, content, 0)
-                ),
-                (_, None, f) => writeln!(
-                    w,
-                    "return {{ {tag_entry}, value: {} }};",
-                    self.read_json(f, &untagged(content), 0)
-                ),
-            },
-            VariantFormat::Tuple(formats) => {
-                let items = self.read_tuple(formats, &untagged(content), 0);
-                if let Some(key) = adjacent {
-                    return writeln!(
-                        w,
-                        "return {{ {tag_entry}, {}: {items} }};",
-                        naming::property_key(key)
-                    );
+            VariantFormat::NewType(inner) => {
+                let value = Code::raw(self.read_json(inner, &untagged, 0));
+                match (adjacent, inner.as_ref()) {
+                    (Some(key), _) => code! { return { $tag_entry, $key: $value }; },
+                    (None, Format::TypeName(_)) if internal.is_some() => {
+                        code! { return { $tag_entry, ...$value }; }
+                    }
+                    (None, _) => code! { return { $tag_entry, value: $value }; },
                 }
-                indent::block(w, |w| {
-                    writeln!(w, "const items = {items};")?;
-                    let fields: Vec<String> = Shape::Tuple(formats)
-                        .member_refs()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, (member, _))| format!("{member}: items[{i}]"))
-                        .collect();
-                    writeln!(w, "return {{ {tag_entry}, {} }};", fields.join(", "))
-                })
+            }
+            VariantFormat::Tuple(formats) => {
+                let items = Code::raw(self.read_tuple(formats, &untagged, 0));
+                if let Some(key) = adjacent {
+                    return code! { return { $tag_entry, $key: $items }; };
+                }
+                let members: Vec<Code> = Shape::Tuple(formats)
+                    .member_refs()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (member, _))| Code::raw(format!("{member}: items[{i}]")))
+                    .collect();
+                code! {
+                    {
+                        const items = $items;
+                        return { $tag_entry, $(members ", ") };
+                    }
+                }
             }
             VariantFormat::Struct(fields) => {
-                let write_return = |w: &mut dyn IndentWrite, obj: &str| -> io::Result<()> {
-                    let write_fields = |w: &mut dyn IndentWrite| -> io::Result<()> {
-                        for field in fields {
-                            writeln!(
-                                w,
-                                "{}: {},",
-                                naming::property_key(&field.name),
-                                self.read_field(obj, field)
-                            )?;
-                        }
-                        Ok(())
-                    };
-                    write!(w, "return ")?;
-                    indent::expr_block(w, |w| {
-                        writeln!(w, "{tag_entry},")?;
-                        if let Some(key) = adjacent {
-                            write!(w, "{}: ", naming::property_key(key))?;
-                            indent::expr_block(w, |w| write_fields(w))?;
-                            writeln!(w, ",")
-                        } else {
-                            write_fields(w)
-                        }
-                    })?;
-                    writeln!(w, ";")
+                let obj = if internal.is_some() { content } else { "obj" };
+                let properties: Vec<Code> = fields
+                    .iter()
+                    .map(|field| {
+                        let key = code::property_key(&field.name);
+                        let value = self.read_field(obj, field);
+                        code! { $key: $value, }
+                    })
+                    .collect();
+                let return_variant = if let Some(key) = adjacent {
+                    code! {
+                        return {
+                            $tag_entry,
+                            $key: {
+                                $properties
+                            },
+                        };
+                    }
+                } else {
+                    code! {
+                        return {
+                            $tag_entry,
+                            $properties
+                        };
+                    }
                 };
                 if internal.is_some() {
-                    return write_return(w, content);
+                    return return_variant;
                 }
-                indent::block(w, |w| {
-                    let what = naming::string_literal(&format!("{enum_name}::{vname}"));
-                    write_read_object(w, fields, content, &what)?;
-                    write_return(w, "obj")
-                })
+                let what = code::string_literal(&format!("{enum_name}::{}", variant.name));
+                let read_object = read_object(fields, content, &what);
+                code! {
+                    {
+                        $read_object
+                        $return_variant
+                    }
+                }
             }
         }
     }
@@ -821,92 +797,86 @@ impl Codec<'_> {
         }
     }
 
-    /// `{ … }`, which reads `variant` of the internally tagged enum
-    /// `enum_name` from the object `content`, when its payload is `()` or a
-    /// chain of newtype structs over `()` (see [`Self::is_unit_payload`]). The
-    /// block checks that the object holds only the tag `tag`. Then the
-    /// payload's reader reads `null` as `()`, through each newtype struct in
-    /// the chain.
+    /// `{ … }`, which reads the variant `variant_name` of the internally tagged
+    /// enum `enum_name`, when its payload `inner` is `()` or a chain of newtype
+    /// structs over `()` (see [`Self::is_unit_payload`]). The block checks that
+    /// `untagged`, the object without its tag, is empty. Then the payload's
+    /// reader reads `null` as `()`, through each newtype struct in the chain.
     ///
     /// The block names the globals through `globalThis`, because a type of the
     /// module can hide them. It uses only the runtime calls of 0.23.0, so the
     /// code also builds with a runtime that 0.23.0 generated.
-    fn write_internal_unit_from_json(
+    fn internal_unit_from_json(
         &self,
-        w: &mut dyn IndentWrite,
         enum_name: &str,
-        variant: &Named<VariantFormat>,
-        tag_entry: &str,
-        tag: &str,
-        content: &str,
-    ) -> io::Result<()> {
-        let VariantFormat::NewType(inner) = &variant.value else {
-            unreachable!("only a newtype variant holds a payload");
+        variant_name: &str,
+        inner: &Format,
+        tag_entry: &Code,
+        untagged: &Code,
+    ) -> Code {
+        let message = code::string_literal(&format!(
+            "{enum_name}.{variant_name} holds (): its object must hold only the tag"
+        ));
+        let value = Code::raw(self.read_json(inner, "null", 0));
+        let payload = match inner {
+            Format::TypeName(_) => code! { ...$value },
+            _ => code! { value: $value },
         };
-        indent::block(w, |w| {
-            write!(
-                w,
-                "if (globalThis.Object.keys({JSON}.untag({content}, {})).length !== 0) ",
-                naming::string_literal(tag),
-            )?;
-            indent::block(w, |w| {
-                writeln!(
-                    w,
-                    "throw new globalThis.Error({});",
-                    naming::string_literal(&format!(
-                        "{enum_name}.{} holds (): its object must hold only the tag",
-                        variant.name
-                    )),
-                )
-            })?;
-            match inner.as_ref() {
-                f @ Format::TypeName(_) => writeln!(
-                    w,
-                    "return {{ {tag_entry}, ...{} }};",
-                    self.read_json(f, "null", 0)
-                ),
-                f => writeln!(
-                    w,
-                    "return {{ {tag_entry}, value: {} }};",
-                    self.read_json(f, "null", 0)
-                ),
+
+        code! {
+            {
+                if (globalThis.Object.keys($untagged).length !== 0) {
+                    throw new globalThis.Error($message);
+                }
+                return { $tag_entry, $payload };
             }
-        })
+        }
     }
+}
+
+/// The binding of the runtime, [`JSON`]. In a block, a `$json` hole for it
+/// looks the same as the code that it generates.
+fn runtime() -> Code {
+    Code::raw(JSON)
 }
 
 /// Reads the object `source` into the local `obj`, or, when there are no
 /// `fields` to read from it, only checks that `source` is an object.
-fn write_read_object(
-    w: &mut dyn IndentWrite,
-    fields: &[Named<Format>],
-    source: &str,
-    what: &str,
-) -> io::Result<()> {
+fn read_object(fields: &[Named<Format>], source: &str, what: &Code) -> Code {
+    let json = runtime();
+    let source = Code::raw(source);
     if fields.is_empty() {
-        writeln!(w, "{JSON}.readObject({source}, {what});")
+        code! { $json.readObject($source, $what); }
     } else {
-        writeln!(w, "const obj = {JSON}.readObject({source}, {what});")
+        code! { const obj = $json.readObject($source, $what); }
     }
 }
 
-/// `return { "key": expr, … };`, on one line when every expression is.
-fn write_return_object(w: &mut dyn IndentWrite, entries: &[(&str, String)]) -> io::Result<()> {
-    let entries: Vec<String> = entries
-        .iter()
-        .map(|(key, expr)| format!("{}: {expr}", json_key(key)))
-        .collect();
-    if entries.iter().all(|entry| !entry.contains('\n')) {
-        return writeln!(w, "return {{ {} }};", entries.join(", "));
+/// The entry of an object literal that holds the expression `value` under the
+/// wire name `name`.
+fn json_entry(name: &str, value: &str) -> Code {
+    let (key, value) = (Code::raw(json_key(name)), Code::raw(value));
+    code! { $key: $value }
+}
+
+/// An object literal with each of `entries` on its own line.
+fn object(entries: &[Code]) -> Code {
+    if entries.is_empty() {
+        return code! { {} };
     }
-    write!(w, "return ")?;
-    indent::expr_block(w, |w| {
-        for entry in entries {
-            writeln!(w, "{entry},")?;
+    code! {
+        {
+            $(entries ",\n"),
         }
-        Ok(())
-    })?;
-    writeln!(w, ";")
+    }
+}
+
+/// An object literal, on one line when every one of `entries` is.
+fn compact_object(entries: &[Code]) -> Code {
+    if entries.iter().any(|entry| entry.as_str().contains('\n')) {
+        return object(entries);
+    }
+    code! { { $(entries ", ") } }
 }
 
 #[cfg(test)]
