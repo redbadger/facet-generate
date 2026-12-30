@@ -48,15 +48,15 @@ use std::collections::BTreeMap;
 use std::io;
 
 use heck::{ToLowerCamelCase as _, ToUpperCamelCase as _};
-use indoc::writedoc;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
+    code::{Code, code},
     indent::{self, IndentWrite},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    swift::{Swift, case_name, field_name, naming, render_type, string_literal},
+    swift::{Swift, code, field_name, naming, render_type, string_literal},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -128,22 +128,28 @@ impl EmitterPlugin<Swift> for JsonPlugin {
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let name = ctx.name();
         let names = Names::new(ctx.config);
-        match ctx.container.format {
-            ContainerFormat::UnitStruct(_) => write_unit_struct(w, &names)?,
-            ContainerFormat::NewTypeStruct(format, _) => {
-                write_newtype_struct(w, format, &names)?;
-            }
-            ContainerFormat::TupleStruct(formats, _) => {
-                write_tuple_struct(w, name, formats, &names)?;
-            }
-            ContainerFormat::Struct(fields, _) => write_struct(w, ctx, fields, &names)?,
+        let coding = match ctx.container.format {
+            ContainerFormat::UnitStruct(_) => unit_struct(&names),
+            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(format, &names)?,
+            ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx.name(), formats, &names)?,
+            ContainerFormat::Struct(fields, _) => struct_(ctx, fields, &names)?,
             ContainerFormat::Enum(variants, tagging, _) => {
-                write_enum(w, name, variants, tagging, &names)?;
+                enum_(ctx.name(), variants, tagging, &names)?
             }
+        };
+        // A blank line comes after the coding members, if there are any.
+        let coding = coding.with_suffix("\n");
+        let wrappers = wrappers(ctx.name(), &names);
+
+        // The body starts with a blank line, which comes after the initializer
+        // or the cases.
+        code! {
+
+            $coding
+            $wrappers
         }
-        write_wrappers(w, name, &names)
+        .write(w)
     }
 }
 
@@ -155,17 +161,17 @@ impl EmitterPlugin<Swift> for JsonPlugin {
 /// qualified where the module shadows them.
 struct Names<'a> {
     config: &'a CodeGeneratorConfig,
-    coding_key: String,
-    decoder: String,
-    decoding_error: String,
-    encoder: String,
-    encoding_error: String,
-    string: String,
+    coding_key: Code,
+    decoder: Code,
+    decoding_error: Code,
+    encoder: Code,
+    encoding_error: Code,
+    string: Code,
 }
 
 impl<'a> Names<'a> {
     fn new(config: &'a CodeGeneratorConfig) -> Self {
-        let builtin = |name| naming::builtin(name, config).into_owned();
+        let builtin = |name| Code::raw(naming::builtin(name, config));
         Self {
             config,
             coding_key: builtin("CodingKey"),
@@ -230,8 +236,14 @@ const FEATURE_CHAR: &str = r#"extension Serde.JsonChar {
 const JSON_KEY: &str = "Serde.JsonKey";
 
 /// `Serde.JsonKey("…")`, the key spelled `name`.
-fn json_key(name: &str) -> String {
-    format!("{JSON_KEY}({})", string_literal(name))
+fn json_key(name: &str) -> Code {
+    let name = literal(name);
+    code! { Serde.JsonKey($name) }
+}
+
+/// The Swift string literal for `text`, from [`string_literal`].
+fn literal(text: &str) -> Code {
+    Code::raw(string_literal(text))
 }
 
 // ---------------------------------------------------------------------------
@@ -474,7 +486,7 @@ fn write_map_encode(
         return writeln!(
             w,
             "throw {}.invalidValue({expr}, .init(codingPath: {}, debugDescription: {}))",
-            names.encoding_error,
+            names.encoding_error.as_str(),
             slot.coding_path(),
             string_literal(&format!(
                 "A JSON object key cannot be a {}",
@@ -685,7 +697,7 @@ fn write_map_decode(
         return writeln!(
             w,
             "throw {}.dataCorrupted(.init(codingPath: {}, debugDescription: {}))",
-            names.decoding_error,
+            names.decoding_error.as_str(),
             slot.coding_path(),
             string_literal(&format!(
                 "A JSON object key cannot be a {}",
@@ -797,7 +809,7 @@ fn write_length_check(
         writeln!(
             w,
             "throw {}.dataCorruptedError(in: {container}, debugDescription: {})",
-            names.decoding_error,
+            names.decoding_error.as_str(),
             string_literal(message),
         )
     })
@@ -818,122 +830,106 @@ fn write_closure(
 // Structs
 // ---------------------------------------------------------------------------
 
-/// Writes `public init(from decoder: Decoder) throws { … }`.
-fn write_init_from(
-    w: &mut dyn IndentWrite,
-    names: &Names,
-    body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(w, "public init(from decoder: {}) throws ", names.decoder)?;
-    indent::block(w, |w| body(w))
-}
-
-/// Writes `public func encode(to encoder: Encoder) throws { … }`.
-fn write_encode_to(
-    w: &mut dyn IndentWrite,
-    names: &Names,
-    body: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(
-        w,
-        "public func encode(to encoder: {}) throws ",
-        names.encoder
-    )?;
-    indent::block(w, |w| body(w))
-}
-
 /// Rust writes a unit struct as `null`. The reader also accepts `{}`.
 ///
 /// A braced struct with no fields left is an empty `Struct` in the registry,
 /// not a unit struct, and is written as `{}`.
-fn write_unit_struct(w: &mut dyn IndentWrite, names: &Names) -> io::Result<()> {
-    write_init_from(w, names, |w| {
-        write!(w, "if try decoder.singleValueContainer().decodeNil() ")?;
-        indent::block(w, |w| writeln!(w, "return"))?;
-        writeln!(w, "_ = try decoder.container(keyedBy: {JSON_KEY}.self)")
-    })?;
-    write_encode_to(w, names, |w| {
-        writeln!(w, "var container = encoder.singleValueContainer()")?;
-        writeln!(w, "try container.encodeNil()")
-    })
+fn unit_struct(names: &Names) -> Code {
+    code! {
+        public init(from decoder: $(names.decoder)) throws {
+            if try decoder.singleValueContainer().decodeNil() {
+                return
+            }
+            _ = try decoder.container(keyedBy: Serde.JsonKey.self)
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            var container = encoder.singleValueContainer()
+            try container.encodeNil()
+        }
+    }
 }
 
 /// Rust writes a newtype struct as the value it wraps.
-fn write_newtype_struct(w: &mut dyn IndentWrite, format: &Format, names: &Names) -> io::Result<()> {
-    write_init_from(w, names, |w| {
-        write!(w, "self.value = ")?;
-        write_decode(w, format, Slot::Whole("decoder"), 0, names)?;
-        writeln!(w)
-    })?;
-    write_encode_to(w, names, |w| {
+fn newtype_struct(format: &Format, names: &Names) -> io::Result<Code> {
+    let value = Code::from_writer(|w| write_decode(w, format, Slot::Whole("decoder"), 0, names))?;
+    let write_value = Code::from_writer(|w| {
         write_encode(w, format, "self.value", Slot::Whole("encoder"), 0, names)
+    })?;
+
+    Ok(code! {
+        public init(from decoder: $(names.decoder)) throws {
+            self.value = $value
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            $write_value
+        }
     })
 }
 
 /// Rust writes a tuple struct as an array.
-fn write_tuple_struct(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    formats: &[Format],
-    names: &Names,
-) -> io::Result<()> {
-    write_init_from(w, names, |w| {
-        // With no elements to read, the container is never mutated.
-        let keyword = if formats.is_empty() { "let" } else { "var" };
-        writeln!(w, "{keyword} container = try decoder.unkeyedContainer()")?;
-        for (member, format) in Shape::Tuple(formats).member_refs() {
-            write!(w, "self.{} = ", field_name(&member))?;
-            write_decode(w, format, Slot::Unkeyed("container"), 0, names)?;
-            writeln!(w)?;
-        }
-        write_end_check(w, "container", name, names)
-    })?;
-    write_encode_to(w, names, |w| {
-        let keyword = if formats.is_empty() {
-            "_ ="
-        } else {
-            "var container ="
-        };
-        writeln!(w, "{keyword} encoder.unkeyedContainer()")?;
-        for (member, format) in Shape::Tuple(formats).member_refs() {
-            write_encode(
-                w,
-                format,
-                &format!("self.{}", field_name(&member)),
-                Slot::Unkeyed("container"),
-                0,
-                names,
-            )?;
-        }
-        Ok(())
-    })
-}
-
-/// Writes `enum <keys>: String, CodingKey` with a case per field, each
-/// raw value the field's wire name.
-fn write_coding_keys(
-    w: &mut dyn IndentWrite,
-    keys: &str,
-    fields: &[Named<Format>],
-    names: &Names,
-) -> io::Result<()> {
-    writeln!(w)?;
-    write!(w, "enum {keys}: {}, {} ", names.string, names.coding_key)?;
-    indent::block(w, |w| {
-        for field in fields {
-            write_coding_key_case(w, &field_name(&field.name), &field.name)?;
-        }
-        Ok(())
-    })
-}
-
-fn write_coding_key_case(w: &mut dyn IndentWrite, case: &str, wire: &str) -> io::Result<()> {
-    if case.trim_matches('`') == wire {
-        writeln!(w, "case {case}")
+fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> io::Result<Code> {
+    let members = Shape::Tuple(formats).member_refs();
+    // With no elements to read or write, the container is never mutated.
+    let (read_container, write_container) = if formats.is_empty() {
+        (Code::raw("let container"), Code::raw("_"))
     } else {
-        writeln!(w, "case {case} = {}", string_literal(wire))
+        (Code::raw("var container"), Code::raw("var container"))
+    };
+    let read_members = members
+        .iter()
+        .map(|(member, format)| {
+            let property = code::field_name(member);
+            let value = Code::from_writer(|w| {
+                write_decode(w, format, Slot::Unkeyed("container"), 0, names)
+            })?;
+            Ok(code! { self.$property = $value })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let end_check = Code::from_writer(|w| write_end_check(w, "container", name, names))?;
+    let write_members = Code::from_writer(|w| {
+        members.iter().try_for_each(|(member, format)| {
+            let value = format!("self.{}", field_name(member));
+            write_encode(w, format, &value, Slot::Unkeyed("container"), 0, names)
+        })
+    })?;
+
+    Ok(code! {
+        public init(from decoder: $(names.decoder)) throws {
+            $read_container = try decoder.unkeyedContainer()
+            $read_members
+            $end_check
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            $write_container = encoder.unkeyedContainer()
+            $write_members
+        }
+    })
+}
+
+/// The `CodingKey` enum `keys`, with a case per field, each raw value the
+/// field's wire name.
+fn coding_keys(keys: &Code, fields: &[Named<Format>], names: &Names) -> Code {
+    let cases: Vec<Code> = fields
+        .iter()
+        .map(|field| coding_key_case(&code::field_name(&field.name), &field.name))
+        .collect();
+
+    code! {
+        enum $keys: $(names.string), $(names.coding_key) {
+            $cases
+        }
+    }
+}
+
+fn coding_key_case(case: &Code, wire: &str) -> Code {
+    if case.as_str().trim_matches('`') == wire {
+        code! { case $case }
+    } else {
+        let wire = literal(wire);
+        code! { case $case = $wire }
     }
 }
 
@@ -943,17 +939,12 @@ fn write_coding_key_case(w: &mut dyn IndentWrite, case: &str, wire: &str) -> io:
 /// `Indirect` is not `Codable`. So if the emitter writes a field with
 /// `@Indirect` (see [`EmitContext::is_indirect`]), the struct gets
 /// hand-written coding.
-fn write_struct(
-    w: &mut dyn IndentWrite,
-    ctx: &EmitContext,
-    fields: &[Named<Format>],
-    names: &Names,
-) -> io::Result<()> {
+fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> io::Result<Code> {
     if fields.is_empty() {
         // Synthesized coding writes and reads `{}`, as Rust does.
-        return Ok(());
+        return Ok(Code::default());
     }
-    write_coding_keys(w, "CodingKeys", fields, names)?;
+    let coding_keys = coding_keys(&Code::raw("CodingKeys"), fields, names);
 
     let synthesized = fields.iter().all(|field| {
         decodes_natively(&field.value)
@@ -961,53 +952,56 @@ fn write_struct(
             && !ctx.is_indirect(&field.name)
     });
     if synthesized {
-        return Ok(());
+        return Ok(coding_keys);
     }
 
-    write_init_from(w, names, |w| {
-        writeln!(
-            w,
-            "let container = try decoder.container(keyedBy: CodingKeys.self)"
-        )?;
-        for field in fields {
-            let property = field_name(&field.name);
-            let key = format!(".{property}");
-            write!(w, "self.{property} = ")?;
-            write_decode(
-                w,
-                &field.value,
-                Slot::Keyed {
-                    container: "container",
-                    key: &key,
-                },
-                0,
-                names,
-            )?;
-            writeln!(w)?;
-        }
-        Ok(())
+    let read_fields = fields
+        .iter()
+        .map(|field| {
+            let property = code::field_name(&field.name);
+            let value = decode_field(field, "container", names)?;
+            Ok(code! { self.$property = $value })
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let write_fields = encode_fields(fields, "container", names, |i| {
+        format!("self.{}", field_name(&fields[i].name))
     })?;
-    write_encode_to(w, names, |w| {
-        writeln!(
-            w,
-            "var container = encoder.container(keyedBy: CodingKeys.self)"
-        )?;
-        for field in fields {
-            let property = field_name(&field.name);
-            let key = format!(".{property}");
-            write_encode(
-                w,
-                &field.value,
-                &format!("self.{property}"),
-                Slot::Keyed {
-                    container: "container",
-                    key: &key,
-                },
-                0,
-                names,
-            )?;
+
+    Ok(code! {
+        $coding_keys
+
+        public init(from decoder: $(names.decoder)) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            $read_fields
         }
-        Ok(())
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            $write_fields
+        }
+    })
+}
+
+/// The expression that decodes `field` from the keyed container `container`.
+fn decode_field(field: &Named<Format>, container: &str, names: &Names) -> io::Result<Code> {
+    let key = &format!(".{}", field_name(&field.name));
+    Code::from_writer(|w| write_decode(w, &field.value, Slot::Keyed { container, key }, 0, names))
+}
+
+/// The statements that encode `fields` into the keyed container `container`.
+/// `value` gives the Swift expression for the field at an index.
+fn encode_fields(
+    fields: &[Named<Format>],
+    container: &str,
+    names: &Names,
+    value: impl Fn(usize) -> String,
+) -> io::Result<Code> {
+    Code::from_writer(|w| {
+        fields.iter().enumerate().try_for_each(|(i, field)| {
+            let key = &format!(".{}", field_name(&field.name));
+            let slot = Slot::Keyed { container, key };
+            write_encode(w, &field.value, &value(i), slot, 0, names)
+        })
     })
 }
 
@@ -1016,403 +1010,360 @@ fn write_struct(
 // ---------------------------------------------------------------------------
 
 /// The name of the `CodingKey` enum holding a struct variant's field keys.
-fn variant_keys(variant: &Named<VariantFormat>) -> String {
-    format!("{}CodingKeys", variant.name.to_upper_camel_case())
+fn variant_keys(variant: &Named<VariantFormat>) -> Code {
+    Code::raw(format!("{}CodingKeys", variant.name.to_upper_camel_case()))
 }
 
 /// The keys type a struct variant's fields are coded with: its own
 /// `CodingKey` enum, or `Serde.JsonKey` when it has no fields (an enum with
 /// no cases cannot have a raw type).
-fn variant_keys_type(variant: &Named<VariantFormat>, fields: &[Named<Format>]) -> String {
+fn variant_keys_type(variant: &Named<VariantFormat>, fields: &[Named<Format>]) -> Code {
     if fields.is_empty() {
-        JSON_KEY.to_string()
+        Code::raw(JSON_KEY)
     } else {
         variant_keys(variant)
     }
 }
 
-/// The payload bindings of a variant's `case` pattern: `payload0`, ….
-fn payloads(count: usize) -> Vec<String> {
-    (0..count).map(|i| format!("payload{i}")).collect()
+/// The local that a variant's `case` pattern binds to the payload at `index`:
+/// `payload0`, ….
+fn payload(index: usize) -> String {
+    format!("payload{index}")
 }
 
 /// `.name(let payload0, …)`, the pattern of a `case` that binds every payload
 /// (but `()`, which is written without its value).
-fn case_pattern(variant: &Named<VariantFormat>) -> String {
-    let name = case_name(&variant.name);
+fn case_pattern(variant: &Named<VariantFormat>) -> Code {
+    let name = code::case_name(&variant.name);
     let formats: Vec<&Format> = match &variant.value {
         VariantFormat::Unit => vec![],
         VariantFormat::NewType(format) => vec![format.as_ref()],
         VariantFormat::Tuple(formats) => formats.iter().collect(),
         VariantFormat::Struct(fields) => fields.iter().map(|f| &f.value).collect(),
     };
-    if formats.is_empty() {
-        format!(".{name}")
-    } else {
-        let bindings = formats
-            .iter()
-            .zip(payloads(formats.len()))
-            .map(|(format, p)| {
-                if matches!(unwrap_single(format), Format::Unit) {
-                    "_".to_string()
-                } else {
-                    format!("let {p}")
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        format!(".{name}({bindings})")
-    }
+    let bindings: Vec<Code> = formats
+        .iter()
+        .enumerate()
+        .map(|(i, format)| {
+            if matches!(unwrap_single(format), Format::Unit) {
+                return Code::raw("_");
+            }
+            let payload = Code::raw(payload(i));
+            code! { let $payload }
+        })
+        .collect();
+    let bindings = code! { $(bindings ", ") }.with_prefix("(").with_suffix(")");
+
+    code! { .$name$bindings }
 }
 
-/// Writes `self = .name(…)` with each argument written by `arg`.
-fn write_construct(
-    w: &mut dyn IndentWrite,
-    variant: &Named<VariantFormat>,
-    mut arg: impl FnMut(&mut dyn IndentWrite, usize, &Format) -> io::Result<()>,
-) -> io::Result<()> {
-    let name = case_name(&variant.name);
-    let (formats, labels): (Vec<&Format>, Vec<Option<String>>) = match &variant.value {
-        VariantFormat::Unit => return writeln!(w, "self = .{name}"),
-        VariantFormat::NewType(format) => (vec![format.as_ref()], vec![None]),
-        VariantFormat::Tuple(formats) => (formats.iter().collect(), vec![None; formats.len()]),
-        VariantFormat::Struct(fields) => (
-            fields.iter().map(|f| &f.value).collect(),
-            // The argument label is the bare name: Swift warns that a keyword
-            // does not need escaping in an argument list.
-            fields
-                .iter()
-                .map(|f| Some(f.name.to_lower_camel_case()))
-                .collect(),
-        ),
-    };
+/// The statement `self = .name(…)`, with one of `values` for each payload of
+/// `variant`.
+fn construct(variant: &Named<VariantFormat>, values: Vec<Code>) -> Code {
+    let name = code::case_name(&variant.name);
     // A variant with no members, such as an empty tuple, is a case without
     // associated values.
-    if formats.is_empty() {
-        return writeln!(w, "self = .{name}");
+    if values.is_empty() {
+        return code! { self = .$name };
     }
-    writeln!(w, "self = .{name}(")?;
-    indent::indent(w, |w| {
-        for (i, (format, label)) in formats.iter().zip(&labels).enumerate() {
-            if let Some(label) = label {
-                write!(w, "{label}: ")?;
-            }
-            arg(w, i, format)?;
-            writeln!(w, "{}", if i + 1 < formats.len() { "," } else { "" })?;
-        }
-        Ok(())
-    })?;
-    writeln!(w, ")")
+    let arguments = if let VariantFormat::Struct(fields) = &variant.value {
+        fields
+            .iter()
+            .zip(&values)
+            .map(|(field, value)| {
+                // The argument label is the bare name: Swift warns that a
+                // keyword does not need escaping in an argument list.
+                let label = Code::raw(field.name.to_lower_camel_case());
+                code! { $label: $value }
+            })
+            .collect()
+    } else {
+        values
+    };
+
+    code! {
+        self = .$name(
+            $(arguments ",\n")
+        )
+    }
 }
 
-fn write_enum(
-    w: &mut dyn IndentWrite,
+fn enum_(
     name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     names: &Names,
-) -> io::Result<()> {
+) -> io::Result<Code> {
     let variants: Vec<&Named<VariantFormat>> = variants.values().collect();
 
     if variants.is_empty() {
-        write_init_from(w, names, |w| {
-            writeln!(
-                w,
-                "throw {}.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: {}))",
-                names.decoding_error,
-                string_literal(&format!("{name} has no variants")),
-            )
-        })?;
-        return write_encode_to(w, names, |w| writeln!(w, "switch self {{}}"));
+        return Ok(empty_enum(name, names));
     }
 
+    let mut keys = vec![];
     // The keys of the variants' names, for externally tagged enums.
     if matches!(tagging, EnumTagging::External) {
-        writeln!(w)?;
-        write!(
-            w,
-            "enum CodingKeys: {}, {} ",
-            names.string, names.coding_key
-        )?;
-        indent::block(w, |w| {
-            for variant in &variants {
-                write_coding_key_case(w, &case_name(&variant.name), &variant.name)?;
+        let cases: Vec<Code> = variants
+            .iter()
+            .map(|variant| coding_key_case(&code::case_name(&variant.name), &variant.name))
+            .collect();
+        keys.push(code! {
+            enum CodingKeys: $(names.string), $(names.coding_key) {
+                $cases
             }
-            Ok(())
-        })?;
+        });
     }
     for variant in &variants {
         if let VariantFormat::Struct(fields) = &variant.value
             && !fields.is_empty()
         {
-            write_coding_keys(w, &variant_keys(variant), fields, names)?;
+            keys.push(coding_keys(&variant_keys(variant), fields, names));
         }
     }
-
-    match tagging {
-        EnumTagging::External => write_external_enum(w, name, &variants, names),
-        EnumTagging::Internal { tag } => write_internal_enum(w, name, &variants, tag, names),
+    // A blank line comes after each enum of keys.
+    let keys = code! { $(keys "\n\n") }.with_suffix("\n");
+    let coding = match tagging {
+        EnumTagging::External => external_enum(name, &variants, names)?,
+        EnumTagging::Internal { tag } => internal_enum(name, &variants, tag, names)?,
         EnumTagging::Adjacent { tag, content } => {
-            write_adjacent_enum(w, name, &variants, tag, content, names)
+            adjacent_enum(name, &variants, tag, content, names)?
+        }
+    };
+
+    Ok(code! {
+        $keys
+        $coding
+    })
+}
+
+/// An enum with no variants has no values to write, and nothing to read.
+fn empty_enum(name: &str, names: &Names) -> Code {
+    let no_variants = literal(&format!("{name} has no variants"));
+
+    code! {
+        public init(from decoder: $(names.decoder)) throws {
+            throw $(names.decoding_error).dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: $no_variants))
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            switch self {}
         }
     }
 }
 
 /// `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`, `{"Struct": {…}}`.
-fn write_external_enum(
-    w: &mut dyn IndentWrite,
+fn external_enum(
     name: &str,
     variants: &[&Named<VariantFormat>],
     names: &Names,
-) -> io::Result<()> {
-    write_init_from(w, names, |w| {
-        let units: Vec<_> = variants
-            .iter()
-            .filter(|v| matches!(v.value, VariantFormat::Unit))
-            .collect();
-        if !units.is_empty() {
-            // A unit variant is written as its name alone.
-            write!(
-                w,
-                "if let container = try? decoder.singleValueContainer(), let name = try? container.decode({}.self) ",
-                names.string
-            )?;
-            indent::block(w, |w| {
-                with_switch(w, "name", |w| {
-                    for variant in &units {
-                        indent::case(w, string_literal(&variant.name), |w| {
-                            writeln!(w, "self = .{}", case_name(&variant.name))
-                        })?;
-                    }
-                    indent::default_case(w, |w| {
-                        writeln!(
-                            w,
-                            r#"throw {}.dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for {name}")"#,
-                            names.decoding_error,
-                        )
-                    })
-                })?;
-                writeln!(w, "return")
-            })?;
+) -> io::Result<Code> {
+    let read_unit = read_external_unit(name, variants, names);
+    let expected_one = literal(&format!("Expected exactly one variant of {name}"));
+    let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
+    for variant in variants {
+        let case_name = code::case_name(&variant.name);
+        let key = code! { .$case_name };
+        let decode = payload_decode(name, variant, &key, names)?;
+        decode_cases.push(code! {
+            case $key:
+                $decode
+        });
+
+        let pattern = case_pattern(variant);
+        encode_cases.push(if variant.value == VariantFormat::Unit {
+            let wire = literal(&variant.name);
+            code! {
+                case $pattern:
+                    var container = encoder.singleValueContainer()
+                    try container.encode($wire)
+            }
+        } else {
+            let encode = payload_encode(variant, &key, names)?;
+            code! {
+                case $pattern:
+                    var container = encoder.container(keyedBy: CodingKeys.self)
+                    $encode
+            }
+        });
+    }
+
+    Ok(code! {
+        public init(from decoder: $(names.decoder)) throws {
+            $read_unit
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            guard container.allKeys.count == 1, let key = container.allKeys.first else {
+                throw $(names.decoding_error).dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: $expected_one))
+            }
+            switch key {
+            $decode_cases
+            }
         }
-        writeln!(
-            w,
-            "let container = try decoder.container(keyedBy: CodingKeys.self)"
-        )?;
-        write!(
-            w,
-            "guard container.allKeys.count == 1, let key = container.allKeys.first else "
-        )?;
-        indent::block(w, |w| {
-            writeln!(
-                w,
-                "throw {}.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: {}))",
-                names.decoding_error,
-                string_literal(&format!("Expected exactly one variant of {name}")),
-            )
-        })?;
-        with_switch(w, "key", |w| {
-            for variant in variants {
-                let key = format!(".{}", case_name(&variant.name));
-                indent::case(w, &key, |w| {
-                    write_payload_decode(w, name, variant, "container", &key, names)
-                })?;
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            switch self {
+            $encode_cases
             }
-            Ok(())
-        })
-    })?;
-    write_encode_to(w, names, |w| {
-        with_switch(w, "self", |w| {
-            for variant in variants {
-                indent::case(w, case_pattern(variant), |w| {
-                    if variant.value == VariantFormat::Unit {
-                        writeln!(w, "var container = encoder.singleValueContainer()")?;
-                        writeln!(w, "try container.encode({})", string_literal(&variant.name))
-                    } else {
-                        writeln!(
-                            w,
-                            "var container = encoder.container(keyedBy: CodingKeys.self)"
-                        )?;
-                        let key = format!(".{}", case_name(&variant.name));
-                        write_payload_encode(w, variant, "container", &key, names)
-                    }
-                })?;
-            }
-            Ok(())
-        })
+        }
     })
 }
 
-/// Writes statements decoding a variant's payload from under `key` in the
-/// keyed container `container`, and assigning the variant to `self`.
+/// The statement that reads a unit variant of an externally tagged enum, which
+/// is written as its name alone. It is empty if the enum has no unit variant.
+fn read_external_unit(name: &str, variants: &[&Named<VariantFormat>], names: &Names) -> Code {
+    let cases: Vec<Code> = variants
+        .iter()
+        .filter(|variant| matches!(variant.value, VariantFormat::Unit))
+        .map(|variant| {
+            let wire = literal(&variant.name);
+            let name = code::case_name(&variant.name);
+            code! {
+                case $wire:
+                    self = .$name
+            }
+        })
+        .collect();
+    if cases.is_empty() {
+        return Code::default();
+    }
+    let name = Code::raw(name);
+    // Swift replaces the `\(name)` in the message.
+    let unknown_name = code!(
+        r#"throw «names.decoding_error».dataCorruptedError(in: container, debugDescription: "Unknown variant \(name) for «name»")"#
+    );
+
+    code! {
+        if let container = try? decoder.singleValueContainer(), let name = try? container.decode($(names.string).self) {
+            switch name {
+            $cases
+            default:
+                $unknown_name
+            }
+            return
+        }
+    }
+}
+
+/// The statements that decode a variant's payload from under `key` in the keyed
+/// container `container`, and assign the variant to `self`.
 /// `name` is the name of the enum, for error messages.
-fn write_payload_decode(
-    w: &mut dyn IndentWrite,
+fn payload_decode(
     name: &str,
     variant: &Named<VariantFormat>,
-    container: &str,
-    key: &str,
+    key: &Code,
     names: &Names,
-) -> io::Result<()> {
+) -> io::Result<Code> {
     match &variant.value {
-        VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
-        VariantFormat::NewType(_) => write_construct(w, variant, |w, _, format| {
-            write_decode(w, format, Slot::Keyed { container, key }, 0, names)
-        }),
+        VariantFormat::Unit => Ok(construct(variant, vec![])),
+        VariantFormat::NewType(format) => {
+            let slot = Slot::Keyed {
+                container: "container",
+                key: key.as_str(),
+            };
+            let value = Code::from_writer(|w| write_decode(w, format, slot, 0, names))?;
+            Ok(construct(variant, vec![value]))
+        }
         VariantFormat::Tuple(formats) => {
             // With no elements to read, the container is never mutated.
-            let keyword = if formats.is_empty() { "let" } else { "var" };
-            writeln!(
-                w,
-                "{keyword} nested = try {container}.nestedUnkeyedContainer(forKey: {key})"
-            )?;
-            write_construct(w, variant, |w, _, format| {
-                write_decode(w, format, Slot::Unkeyed("nested"), 0, names)
-            })?;
-            write_end_check(w, "nested", &format!("{name}.{}", variant.name), names)
+            let keyword = Code::raw(if formats.is_empty() { "let" } else { "var" });
+            let values = formats
+                .iter()
+                .map(|format| {
+                    Code::from_writer(|w| {
+                        write_decode(w, format, Slot::Unkeyed("nested"), 0, names)
+                    })
+                })
+                .collect::<io::Result<_>>()?;
+            let construct = construct(variant, values);
+            let label = format!("{name}.{}", variant.name);
+            let end_check = Code::from_writer(|w| write_end_check(w, "nested", &label, names))?;
+
+            Ok(code! {
+                $keyword nested = try container.nestedUnkeyedContainer(forKey: $key)
+                $construct
+                $end_check
+            })
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
-            if fields.is_empty() {
-                writeln!(
-                    w,
-                    "_ = try {container}.nestedContainer(keyedBy: {keys}.self, forKey: {key})"
-                )?;
-            } else {
-                writeln!(
-                    w,
-                    "let nested = try {container}.nestedContainer(keyedBy: {keys}.self, forKey: {key})"
-                )?;
-            }
-            write_struct_variant_construct(w, variant, fields, "nested", names)
+            let nested = if fields.is_empty() { "_" } else { "let nested" };
+            let nested = Code::raw(nested);
+            let construct = construct_struct_variant(variant, fields, names)?;
+
+            Ok(code! {
+                $nested = try container.nestedContainer(keyedBy: $keys.self, forKey: $key)
+                $construct
+            })
         }
     }
 }
 
-/// Writes `self = .name(field: …, …)`, each field decoded from the keyed
-/// container `container`.
-fn write_struct_variant_construct(
-    w: &mut dyn IndentWrite,
+/// The statement `self = .name(field: …, …)`, with each field decoded from the
+/// keyed container `nested`.
+fn construct_struct_variant(
     variant: &Named<VariantFormat>,
     fields: &[Named<Format>],
-    container: &str,
     names: &Names,
-) -> io::Result<()> {
-    write_construct(w, variant, |w, i, format| {
-        let key = format!(".{}", field_name(&fields[i].name));
-        write_decode(
-            w,
-            format,
-            Slot::Keyed {
-                container,
-                key: &key,
-            },
-            0,
-            names,
-        )
-    })
+) -> io::Result<Code> {
+    let values = fields
+        .iter()
+        .map(|field| decode_field(field, "nested", names))
+        .collect::<io::Result<_>>()?;
+    Ok(construct(variant, values))
 }
 
-/// Writes statements encoding a (non-unit) variant's bound payloads under
-/// `key` in the keyed container `container`.
-fn write_payload_encode(
-    w: &mut dyn IndentWrite,
-    variant: &Named<VariantFormat>,
-    container: &str,
-    key: &str,
-    names: &Names,
-) -> io::Result<()> {
+/// The statements that encode a (non-unit) variant's bound payloads under `key`
+/// in the keyed container `container`. It is empty for a unit variant.
+fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> io::Result<Code> {
     match &variant.value {
-        VariantFormat::Unit => Ok(()),
-        VariantFormat::NewType(format) => write_encode(
-            w,
-            format,
-            "payload0",
-            Slot::Keyed { container, key },
-            0,
-            names,
-        ),
-        VariantFormat::Tuple(formats) => {
-            let keyword = if formats.is_empty() {
-                "_ ="
-            } else {
-                "var nested ="
+        VariantFormat::Unit => Ok(Code::default()),
+        VariantFormat::NewType(format) => {
+            let slot = Slot::Keyed {
+                container: "container",
+                key: key.as_str(),
             };
-            writeln!(
-                w,
-                "{keyword} {container}.nestedUnkeyedContainer(forKey: {key})"
-            )?;
-            for (format, payload) in formats.iter().zip(payloads(formats.len())) {
-                write_encode(w, format, &payload, Slot::Unkeyed("nested"), 0, names)?;
-            }
-            Ok(())
+            Code::from_writer(|w| write_encode(w, format, &payload(0), slot, 0, names))
+        }
+        VariantFormat::Tuple(formats) => {
+            let nested = if formats.is_empty() {
+                "_"
+            } else {
+                "var nested"
+            };
+            let nested = Code::raw(nested);
+            let encode = Code::from_writer(|w| {
+                formats.iter().enumerate().try_for_each(|(i, format)| {
+                    write_encode(w, format, &payload(i), Slot::Unkeyed("nested"), 0, names)
+                })
+            })?;
+
+            Ok(code! {
+                $nested = container.nestedUnkeyedContainer(forKey: $key)
+                $encode
+            })
         }
         VariantFormat::Struct(fields) => {
             let keys = variant_keys_type(variant, fields);
-            let keyword = if fields.is_empty() {
-                "_ ="
-            } else {
-                "var nested ="
-            };
-            writeln!(
-                w,
-                "{keyword} {container}.nestedContainer(keyedBy: {keys}.self, forKey: {key})"
-            )?;
-            write_struct_variant_fields_encode(w, fields, "nested", names)
+            let nested = if fields.is_empty() { "_" } else { "var nested" };
+            let nested = Code::raw(nested);
+            let encode = encode_fields(fields, "nested", names, payload)?;
+
+            Ok(code! {
+                $nested = container.nestedContainer(keyedBy: $keys.self, forKey: $key)
+                $encode
+            })
         }
     }
 }
 
-/// Writes statements encoding a struct variant's bound fields into the keyed
-/// container `container`.
-fn write_struct_variant_fields_encode(
-    w: &mut dyn IndentWrite,
-    fields: &[Named<Format>],
-    container: &str,
-    names: &Names,
-) -> io::Result<()> {
-    for (field, payload) in fields.iter().zip(payloads(fields.len())) {
-        let key = format!(".{}", field_name(&field.name));
-        write_encode(
-            w,
-            &field.value,
-            &payload,
-            Slot::Keyed {
-                container,
-                key: &key,
-            },
-            0,
-            names,
-        )?;
-    }
-    Ok(())
-}
-
-/// Writes `switch subject { … }`, with `body` writing the cases.
-/// Swift style puts each case label at the indent of `switch`.
-fn with_switch<F>(w: &mut dyn IndentWrite, subject: &str, body: F) -> io::Result<()>
-where
-    F: FnOnce(&mut dyn IndentWrite) -> io::Result<()>,
-{
-    write!(w, "switch {subject} ")?;
-    indent::switch(w, |w| body(w))
-}
-
-/// Writes the `default:` case of a switch over a decoded tag.
-fn write_unknown_tag(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    tag_key: &str,
-    container: &str,
-    names: &Names,
-) -> io::Result<()> {
-    indent::default_case(w, |w| {
-        writeln!(
-            w,
-            r#"throw {}.dataCorruptedError(forKey: {tag_key}, in: {container}, debugDescription: "Unknown variant \(tag) for {name}")"#,
-            names.decoding_error,
-        )
-    })
+/// The statement that throws for a decoded tag that is not a variant of the
+/// enum `name`. The tag is read from `container` under `tag_key`. Swift
+/// replaces the `\(tag)` in the message.
+fn unknown_tag(name: &str, tag_key: &Code, container: &str, names: &Names) -> Code {
+    let name = Code::raw(name);
+    let container = Code::raw(container);
+    code!(
+        r#"throw «names.decoding_error».dataCorruptedError(forKey: «tag_key», in: «container», debugDescription: "Unknown variant \(tag) for «name»")"#
+    )
 }
 
 /// Whether a newtype variant's payload can share an internally tagged object
@@ -1439,214 +1390,69 @@ fn unit_newtypes(format: &Format, names: &Names) -> Option<usize> {
 }
 
 /// `{"tag": "Name", …fields}` — `#[facet(tag = "…")]`.
-fn write_internal_enum(
-    w: &mut dyn IndentWrite,
+fn internal_enum(
     name: &str,
     variants: &[&Named<VariantFormat>],
     tag: &str,
     names: &Names,
-) -> io::Result<()> {
+) -> io::Result<Code> {
     let tag_key = json_key(tag);
-    write_init_from(w, names, |w| {
-        writeln!(
-            w,
-            "let tagContainer = try decoder.container(keyedBy: {JSON_KEY}.self)"
-        )?;
-        writeln!(
-            w,
-            "let tag = try tagContainer.decode({}.self, forKey: {tag_key})",
-            names.string
-        )?;
-        with_switch(w, "tag", |w| {
-            for variant in variants {
-                indent::case(w, string_literal(&variant.name), |w| {
-                    write_internal_variant_decode(w, name, variant, tag, &tag_key, names)
-                })?;
+    let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
+    for variant in variants {
+        let wire = literal(&variant.name);
+        let decode = internal_variant_decode(name, variant, tag, &tag_key, names)?;
+        decode_cases.push(code! {
+            case $wire:
+                $decode
+        });
+
+        let encode_case = if is_unsupported_internal(variant, names) {
+            let case_name = code::case_name(&variant.name);
+            let message = literal(&unsupported_internal(name, &variant.name));
+            code! {
+                case .$case_name:
+                    throw $(names.encoding_error).invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: $message))
             }
-            write_unknown_tag(w, name, &tag_key, "tagContainer", names)
-        })
-    })?;
-    write_encode_to(w, names, |w| {
-        with_switch(w, "self", |w| {
-            for variant in variants {
-                let unsupported = match &variant.value {
-                    VariantFormat::NewType(format) => !is_object_like(format, names),
-                    VariantFormat::Tuple(_) => true,
-                    _ => false,
-                };
-                let label = if unsupported {
-                    format!(".{}", case_name(&variant.name))
-                } else {
-                    case_pattern(variant)
-                };
-                indent::case(w, &label, |w| {
-                    write_internal_variant_encode(w, name, variant, &tag_key, names)
-                })?;
+        } else {
+            let pattern = case_pattern(variant);
+            let encode = internal_payload_encode(variant, names)?;
+            code! {
+                case $pattern:
+                    var tagContainer = encoder.container(keyedBy: Serde.JsonKey.self)
+                    try tagContainer.encode($wire, forKey: $tag_key)
+                    $encode
             }
-            Ok(())
-        })
+        };
+        encode_cases.push(encode_case);
+    }
+    let unknown_tag = unknown_tag(name, &tag_key, "tagContainer", names);
+
+    Ok(code! {
+        public init(from decoder: $(names.decoder)) throws {
+            let tagContainer = try decoder.container(keyedBy: Serde.JsonKey.self)
+            let tag = try tagContainer.decode($(names.string).self, forKey: $tag_key)
+            switch tag {
+            $decode_cases
+            default:
+                $unknown_tag
+            }
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            switch self {
+            $encode_cases
+            }
+        }
     })
 }
 
-/// Writes statements decoding an internally tagged variant from `decoder`,
-/// and assigning the variant to `self`. The tag `tag` is already read from
-/// `tagContainer` under `tag_key`. `name` is the name of the enum, for error
-/// messages.
-fn write_internal_variant_decode(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    variant: &Named<VariantFormat>,
-    tag: &str,
-    tag_key: &str,
-    names: &Names,
-) -> io::Result<()> {
+/// Whether Rust can't write `variant` with an internal tag, because its payload
+/// is not written as an object. The generated code throws for such a variant.
+fn is_unsupported_internal(variant: &Named<VariantFormat>, names: &Names) -> bool {
     match &variant.value {
-        VariantFormat::Unit => writeln!(w, "self = .{}", case_name(&variant.name)),
-        // Rust writes `()`, and a newtype struct over `()`, as nothing in the
-        // object, and reads it only from an object that holds the tag alone.
-        VariantFormat::NewType(format) if unit_newtypes(format, names).is_some() => {
-            let newtypes = unit_newtypes(format, names).unwrap_or_default();
-            write!(w, "guard tagContainer.allKeys.count == 1 else ")?;
-            indent::block(w, |w| {
-                writeln!(
-                    w,
-                    "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
-                    names.decoding_error,
-                    string_literal(&format!(
-                        "{name}.{} holds (): its object must hold only the tag",
-                        variant.name
-                    )),
-                )
-            })?;
-            write_construct(w, variant, |w, _, _| {
-                write!(
-                    w,
-                    "{}(){}",
-                    ".init(value: ".repeat(newtypes),
-                    ")".repeat(newtypes)
-                )
-            })
-        }
-        // The tag is not an entry of a map payload.
-        VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
-            write_construct(w, variant, |w, _, format| {
-                write_closure(w, &names.render(format), |w| {
-                    write_map_decode(w, format, Slot::Whole("decoder"), 0, Some(tag), names)
-                })
-            })
-        }
-        // The tag is not a field or an entry of a named payload.
-        VariantFormat::NewType(format) if is_object_like(format, names) => {
-            write_construct(w, variant, |w, _, format| {
-                write!(
-                    w,
-                    "try {}(from: Serde.jsonUntagged(decoder, tag: {}))",
-                    names.render(format),
-                    string_literal(tag)
-                )
-            })
-        }
-        VariantFormat::NewType(_) | VariantFormat::Tuple(_) => writeln!(
-            w,
-            "throw {}.dataCorruptedError(forKey: {tag_key}, in: tagContainer, debugDescription: {})",
-            names.decoding_error,
-            string_literal(&unsupported_internal(name, &variant.name)),
-        ),
-        VariantFormat::Struct(fields) => {
-            let keys = variant_keys_type(variant, fields);
-            if !fields.is_empty() {
-                writeln!(
-                    w,
-                    "let nested = try decoder.container(keyedBy: {keys}.self)"
-                )?;
-            }
-            write_struct_variant_construct(w, variant, fields, "nested", names)
-        }
-    }
-}
-
-/// Writes statements encoding an internally tagged variant, with its payloads
-/// bound, into `encoder`: the tag under `tag_key`, and then the payload in the
-/// same object. A payload that is not written as an object throws instead.
-/// `name` is the name of the enum, for error messages.
-fn write_internal_variant_encode(
-    w: &mut dyn IndentWrite,
-    name: &str,
-    variant: &Named<VariantFormat>,
-    tag_key: &str,
-    names: &Names,
-) -> io::Result<()> {
-    match &variant.value {
-        VariantFormat::NewType(format) if !is_object_like(format, names) => {
-            write_unsupported_internal_encode(w, name, variant, names)
-        }
-        VariantFormat::Tuple(_) => write_unsupported_internal_encode(w, name, variant, names),
-        format => {
-            writeln!(
-                w,
-                "var tagContainer = encoder.container(keyedBy: {JSON_KEY}.self)"
-            )?;
-            writeln!(
-                w,
-                "try tagContainer.encode({}, forKey: {tag_key})",
-                string_literal(&variant.name)
-            )?;
-            match format {
-                VariantFormat::NewType(format) => write_internal_payload_encode(w, format, names),
-                VariantFormat::Struct(fields) if !fields.is_empty() => {
-                    writeln!(
-                        w,
-                        "var nested = encoder.container(keyedBy: {}.self)",
-                        variant_keys(variant)
-                    )?;
-                    write_struct_variant_fields_encode(w, fields, "nested", names)
-                }
-                _ => Ok(()),
-            }
-        }
-    }
-}
-
-/// Writes the payload `payload0` of an internally tagged newtype variant into
-/// the object that holds the tag, in `tagContainer`. The payload's fields join
-/// the tag in its object.
-///
-/// An externally tagged enum writes a unit variant as its name alone, which
-/// cannot join the object. So in the object, `serde` writes the unit variant as
-/// `{"Name":null}`, and the code here writes that key itself. The code does the
-/// same for a newtype struct that wraps such an enum.
-fn write_internal_payload_encode(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    names: &Names,
-) -> io::Result<()> {
-    // Rust writes `()` as nothing in the object.
-    if matches!(format, Format::Unit) {
-        return Ok(());
-    }
-    let units = match format {
-        Format::TypeName(name) => names.config.external_unit_variants(name),
-        _ => None,
-    };
-    if let Some(units) = units {
-        // A newtype struct holds the enum in its `value` property.
-        let value = format!("payload0{}", ".value".repeat(units.newtypes));
-        return with_switch(w, &value, |w| {
-            for unit in &units.names {
-                indent::case(w, format_args!(".{}", case_name(unit)), |w| {
-                    writeln!(w, "try tagContainer.encodeNil(forKey: {})", json_key(unit))
-                })?;
-            }
-            if !units.all_unit {
-                indent::default_case(w, |w| writeln!(w, "try payload0.encode(to: encoder)"))?;
-            }
-            Ok(())
-        });
-    }
-    if is_native(format) {
-        writeln!(w, "try payload0.encode(to: encoder)")
-    } else {
-        write_encode(w, format, "payload0", Slot::Whole("encoder"), 0, names)
+        VariantFormat::NewType(format) => !is_object_like(format, names),
+        VariantFormat::Tuple(_) => true,
+        VariantFormat::Unit | VariantFormat::Struct(_) => false,
     }
 }
 
@@ -1654,68 +1460,189 @@ fn unsupported_internal(name: &str, variant: &str) -> String {
     format!("{name}.{variant} cannot be internally tagged: its payload is not written as an object")
 }
 
-fn write_unsupported_internal_encode(
-    w: &mut dyn IndentWrite,
+/// The statements that decode an internally tagged variant from `decoder`, and
+/// assign the variant to `self`. The tag `tag` is already read from
+/// `tagContainer` under `tag_key`. `name` is the name of the enum, for error
+/// messages.
+fn internal_variant_decode(
     name: &str,
     variant: &Named<VariantFormat>,
+    tag: &str,
+    tag_key: &Code,
     names: &Names,
-) -> io::Result<()> {
-    writeln!(
-        w,
-        "throw {}.invalidValue(self, .init(codingPath: encoder.codingPath, debugDescription: {}))",
-        names.encoding_error,
-        string_literal(&unsupported_internal(name, &variant.name)),
-    )
+) -> io::Result<Code> {
+    Ok(match &variant.value {
+        VariantFormat::Unit => construct(variant, vec![]),
+        // Rust writes `()`, and a newtype struct over `()`, as nothing in the
+        // object, and reads it only from an object that holds the tag alone.
+        VariantFormat::NewType(format) if unit_newtypes(format, names).is_some() => {
+            let newtypes = unit_newtypes(format, names).unwrap_or_default();
+            let message = literal(&format!(
+                "{name}.{} holds (): its object must hold only the tag",
+                variant.name
+            ));
+            let value = Code::raw(format!(
+                "{}(){}",
+                ".init(value: ".repeat(newtypes),
+                ")".repeat(newtypes)
+            ));
+            let construct = construct(variant, vec![value]);
+            code! {
+                guard tagContainer.allKeys.count == 1 else {
+                    throw $(names.decoding_error).dataCorruptedError(forKey: $tag_key, in: tagContainer, debugDescription: $message)
+                }
+                $construct
+            }
+        }
+        // The tag is not an entry of a map payload.
+        VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
+            let value = Code::from_writer(|w| {
+                write_closure(w, &names.render(format), |w| {
+                    write_map_decode(w, format, Slot::Whole("decoder"), 0, Some(tag), names)
+                })
+            })?;
+            construct(variant, vec![value])
+        }
+        // The tag is not a field or an entry of a named payload.
+        VariantFormat::NewType(format) if is_object_like(format, names) => {
+            let ty = Code::raw(names.render(format));
+            let tag = literal(tag);
+            let value = code! { try $ty(from: Serde.jsonUntagged(decoder, tag: $tag)) };
+            construct(variant, vec![value])
+        }
+        VariantFormat::NewType(_) | VariantFormat::Tuple(_) => {
+            let message = literal(&unsupported_internal(name, &variant.name));
+            code! {
+                throw $(names.decoding_error).dataCorruptedError(forKey: $tag_key, in: tagContainer, debugDescription: $message)
+            }
+        }
+        VariantFormat::Struct(fields) if fields.is_empty() => construct(variant, vec![]),
+        VariantFormat::Struct(fields) => {
+            let keys = variant_keys(variant);
+            let construct = construct_struct_variant(variant, fields, names)?;
+            code! {
+                let nested = try decoder.container(keyedBy: $keys.self)
+                $construct
+            }
+        }
+    })
+}
+
+/// The statements that encode the bound payloads of an internally tagged
+/// variant into `encoder`, in the object that holds the tag. It is empty for a
+/// variant that has no payload.
+fn internal_payload_encode(variant: &Named<VariantFormat>, names: &Names) -> io::Result<Code> {
+    match &variant.value {
+        VariantFormat::NewType(format) => internal_newtype_encode(format, names),
+        VariantFormat::Struct(fields) if !fields.is_empty() => {
+            let keys = variant_keys(variant);
+            let encode = encode_fields(fields, "nested", names, payload)?;
+            Ok(code! {
+                var nested = encoder.container(keyedBy: $keys.self)
+                $encode
+            })
+        }
+        _ => Ok(Code::default()),
+    }
+}
+
+/// The statements that encode the payload `payload0` of an internally tagged
+/// newtype variant into the object that holds the tag, in `tagContainer`. The
+/// payload's fields join the tag in its object.
+///
+/// An externally tagged enum writes a unit variant as its name alone, which
+/// cannot join the object. So in the object, `serde` writes the unit variant as
+/// `{"Name":null}`, and the code here writes that key itself. The code does the
+/// same for a newtype struct that wraps such an enum.
+fn internal_newtype_encode(format: &Format, names: &Names) -> io::Result<Code> {
+    // Rust writes `()` as nothing in the object.
+    if matches!(format, Format::Unit) {
+        return Ok(Code::default());
+    }
+    let units = match format {
+        Format::TypeName(name) => names.config.external_unit_variants(name),
+        _ => None,
+    };
+    if let Some(units) = units {
+        // A newtype struct holds the enum in its `value` property.
+        let value = Code::raw(format!("payload0{}", ".value".repeat(units.newtypes)));
+        let cases: Vec<Code> = units
+            .names
+            .iter()
+            .map(|unit| {
+                let name = code::case_name(unit);
+                let key = json_key(unit);
+                code! {
+                    case .$name:
+                        try tagContainer.encodeNil(forKey: $key)
+                }
+            })
+            .collect();
+        let default = (!units.all_unit).then(|| {
+            code! {
+                default:
+                    try payload0.encode(to: encoder)
+            }
+        });
+        return Ok(code! {
+            switch $value {
+            $cases
+            $default
+            }
+        });
+    }
+    if is_native(format) {
+        return Ok(code! { try payload0.encode(to: encoder) });
+    }
+    Code::from_writer(|w| write_encode(w, format, &payload(0), Slot::Whole("encoder"), 0, names))
 }
 
 /// `{"tag": "Name", "content": …}` — `#[facet(tag = "…", content = "…")]`.
-fn write_adjacent_enum(
-    w: &mut dyn IndentWrite,
+fn adjacent_enum(
     name: &str,
     variants: &[&Named<VariantFormat>],
     tag: &str,
     content: &str,
     names: &Names,
-) -> io::Result<()> {
+) -> io::Result<Code> {
     let tag_key = json_key(tag);
     let content_key = json_key(content);
-    write_init_from(w, names, |w| {
-        writeln!(
-            w,
-            "let container = try decoder.container(keyedBy: {JSON_KEY}.self)"
-        )?;
-        writeln!(
-            w,
-            "let tag = try container.decode({}.self, forKey: {tag_key})",
-            names.string
-        )?;
-        with_switch(w, "tag", |w| {
-            for variant in variants {
-                indent::case(w, string_literal(&variant.name), |w| {
-                    write_payload_decode(w, name, variant, "container", &content_key, names)
-                })?;
+    let (mut decode_cases, mut encode_cases) = (vec![], vec![]);
+    for variant in variants {
+        let wire = literal(&variant.name);
+        let decode = payload_decode(name, variant, &content_key, names)?;
+        decode_cases.push(code! {
+            case $wire:
+                $decode
+        });
+
+        let pattern = case_pattern(variant);
+        let encode = payload_encode(variant, &content_key, names)?;
+        encode_cases.push(code! {
+            case $pattern:
+                var container = encoder.container(keyedBy: Serde.JsonKey.self)
+                try container.encode($wire, forKey: $tag_key)
+                $encode
+        });
+    }
+    let unknown_tag = unknown_tag(name, &tag_key, "container", names);
+
+    Ok(code! {
+        public init(from decoder: $(names.decoder)) throws {
+            let container = try decoder.container(keyedBy: Serde.JsonKey.self)
+            let tag = try container.decode($(names.string).self, forKey: $tag_key)
+            switch tag {
+            $decode_cases
+            default:
+                $unknown_tag
             }
-            write_unknown_tag(w, name, &tag_key, "container", names)
-        })
-    })?;
-    write_encode_to(w, names, |w| {
-        with_switch(w, "self", |w| {
-            for variant in variants {
-                indent::case(w, case_pattern(variant), |w| {
-                    writeln!(
-                        w,
-                        "var container = encoder.container(keyedBy: {JSON_KEY}.self)"
-                    )?;
-                    writeln!(
-                        w,
-                        "try container.encode({}, forKey: {tag_key})",
-                        string_literal(&variant.name)
-                    )?;
-                    write_payload_encode(w, variant, "container", &content_key, names)
-                })?;
+        }
+
+        public func encode(to encoder: $(names.encoder)) throws {
+            switch self {
+            $encode_cases
             }
-            Ok(())
-        })
+        }
     })
 }
 
@@ -1723,21 +1650,19 @@ fn write_adjacent_enum(
 // Serialization wrappers
 // ---------------------------------------------------------------------------
 
-fn write_wrappers(w: &mut dyn IndentWrite, name: &str, names: &Names) -> io::Result<()> {
-    let byte = naming::builtin("UInt8", names.config);
-    writeln!(w)?;
-    writedoc!(
-        w,
-        r"
-        public func jsonSerialize() throws -> [{byte}] {{
-            return try Serde.jsonSerialize(self)
-        }}
+fn wrappers(name: &str, names: &Names) -> Code {
+    let name = Code::raw(name);
+    let byte = Code::raw(naming::builtin("UInt8", names.config));
 
-        public static func jsonDeserialize(input: [{byte}]) throws -> {name} {{
-            return try Serde.jsonDeserialize({name}.self, from: input)
-        }}
-        "
-    )
+    code! {
+        public func jsonSerialize() throws -> [$byte] {
+            return try Serde.jsonSerialize(self)
+        }
+
+        public static func jsonDeserialize(input: [$byte]) throws -> $name {
+            return try Serde.jsonDeserialize($name.self, from: input)
+        }
+    }
 }
 
 #[cfg(test)]
