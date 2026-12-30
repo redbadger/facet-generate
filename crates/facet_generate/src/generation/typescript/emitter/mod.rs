@@ -542,7 +542,7 @@ fn class(
         code! { constructor ($(parameters ", ")) }
     };
     let doc = code::doc(doc.comments());
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
     Ok(code! {
@@ -631,7 +631,7 @@ fn union_type(
     lang: &TypeScript,
 ) -> Code {
     let doc = code::doc(doc.comments());
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     if variants.is_empty() {
         // An enum with no variants left has no values (#383).
         return code! {
@@ -817,7 +817,7 @@ fn variant_constructor(
 
     let doc = code::doc(doc.comments());
     let name = Code::raw(naming::RULES.variant_identifier(enum_name, variant_name, all_unit));
-    let enum_name = Code::raw(enum_name);
+    let enum_name = code::type_name(enum_name);
 
     code! {
         $doc
@@ -831,7 +831,7 @@ fn match_function(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tag_field: &str,
 ) -> Code {
-    let name = Code::raw(name);
+    let name = code::type_name(name);
     let tag_key = code::property_key(tag_field);
     let cases: Vec<Code> = variants
         .values()

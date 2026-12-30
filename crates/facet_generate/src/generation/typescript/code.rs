@@ -21,6 +21,14 @@ use crate::{
     reflection::format::Format,
 };
 
+/// The TypeScript name of the type `name`, as the emitter declares it: `name` without
+/// a change. The emitter doesn't escape the name of a type, so this function
+/// doesn't either.
+#[must_use]
+pub fn type_name(name: &str) -> Code {
+    Code::raw(name)
+}
+
 /// The key of the property `name` in a class declaration or an object
 /// literal. The key has quotes if `name` is not an identifier.
 #[must_use]
@@ -71,6 +79,12 @@ pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
 mod tests {
     use super::*;
     use crate::generation::code::code;
+
+    #[test]
+    fn a_type_has_the_name_that_the_emitter_declares() {
+        let name = type_name("Event");
+        assert_eq!(code! { class $name {} }.as_str(), "class Event {}");
+    }
 
     #[test]
     fn a_field_has_a_spelling_for_each_place() {

@@ -7,7 +7,17 @@
 //! This module is hidden, and it does not follow semver. See
 //! [`generation::code`](crate::generation::code).
 
+use heck::ToLowerCamelCase as _;
+
 use crate::generation::code::Code;
+
+/// The Swift name of the type `name`, as the emitter declares it: `name` without
+/// a change. The emitter doesn't escape the name of a type, so this function
+/// doesn't either.
+#[must_use]
+pub fn type_name(name: &str) -> Code {
+    Code::raw(name)
+}
 
 /// The Swift property name of the field `name`, from
 /// [`swift::field_name`](super::field_name).
@@ -23,6 +33,15 @@ pub fn case_name(variant_name: &str) -> Code {
     Code::raw(super::case_name(variant_name))
 }
 
+/// The label of the argument for the field `name`, in a call.
+///
+/// It is [`field_name`] without backticks, because a keyword does not need them
+/// as a label, and Swift warns about them.
+#[must_use]
+pub fn argument_label(name: &str) -> Code {
+    Code::raw(name.to_lower_camel_case())
+}
+
 /// A `///` comment that holds `lines`, from
 /// [`swift::write_doc`](super::write_doc). It is empty if `lines` has no
 /// text, so a hole that is alone on its line then removes the line.
@@ -35,6 +54,13 @@ pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
 mod tests {
     use super::*;
     use crate::generation::code::code;
+
+    #[test]
+    fn a_label_has_no_backticks() {
+        let name = type_name("Event");
+        let (label, field) = (argument_label("in"), field_name("in"));
+        assert_eq!(code! { $name($label: $field) }.as_str(), "Event(in: `in`)");
+    }
 
     #[test]
     fn each_name_is_escaped_and_each_doc_is_indented() {
