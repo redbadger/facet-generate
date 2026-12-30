@@ -2239,3 +2239,231 @@ fn test_typescript_json_runtime_internal_tagging_rejects_unit_payloads_with_othe
         );
     }
 }
+
+/// Types with a field, a tag and a content property named `__proto__`, which
+/// is a special name in JavaScript: `{ __proto__: value }` sets the prototype
+/// of an object, and does not make a property (#470).
+mod proto_names {
+    #![allow(
+        clippy::unsafe_derive_deserialize,
+        reason = "The unsafe code is in the `Facet` derive."
+    )]
+
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Record {
+        __proto__: u8,
+        other: u8,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Field {
+        Struct { __proto__: u8, other: u8 },
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "__proto__", content = "c")]
+    #[serde(tag = "__proto__", content = "c")]
+    pub enum Tag {
+        Unit,
+        NewType(u8),
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "t", content = "__proto__")]
+    #[serde(tag = "t", content = "__proto__")]
+    pub enum Content {
+        NewType(u8),
+        Tuple(u8, u8),
+        Struct { __proto__: u8 },
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Holder {
+        record: Record,
+        fields: Vec<Field>,
+        tags: Vec<Tag>,
+        contents: Vec<Content>,
+    }
+
+    /// Bincode can't read this enum in Rust, so only the JSON test has it.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    #[facet(tag = "__proto__")]
+    #[serde(tag = "__proto__")]
+    pub enum Internal {
+        Unit,
+        NewType(Point),
+        Struct { x: u8 },
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Point {
+        x: u8,
+    }
+
+    pub fn sample() -> Holder {
+        Holder {
+            record: Record {
+                __proto__: 1,
+                other: 2,
+            },
+            fields: vec![Field::Struct {
+                __proto__: 3,
+                other: 4,
+            }],
+            tags: vec![Tag::Unit, Tag::NewType(5)],
+            contents: vec![
+                Content::NewType(6),
+                Content::Tuple(7, 8),
+                Content::Struct { __proto__: 9 },
+            ],
+        }
+    }
+
+    pub fn internal() -> Vec<Internal> {
+        vec![
+            Internal::Unit,
+            Internal::NewType(Point { x: 10 }),
+            Internal::Struct { x: 11 },
+        ]
+    }
+
+    /// TypeScript that defines `check`, which records each value that is not
+    /// as expected, and `checkHolder`, which checks a [`Holder`]. The expected
+    /// values are text, because an object that lost its `__proto__` property
+    /// can be equal to another one that lost it.
+    pub const CHECKS: &str = r#"
+const failures: string[] = [];
+function check(name: string, actual: unknown, expected: string) {
+    const text = JSON.stringify(actual);
+    if (text !== expected) failures.push(`${name}: ${text} is not ${expected}`);
+}
+function checkHolder(name: string, holder: M.Holder) {
+    check(`${name} record`, holder.record, '{"__proto__":1,"other":2}');
+    check(`${name} fields`, holder.fields, '[{"kind":"Struct","__proto__":3,"other":4}]');
+    check(`${name} tags`, holder.tags, '[{"__proto__":"Unit"},{"__proto__":"NewType","c":5}]');
+    check(
+        `${name} contents`,
+        holder.contents,
+        '[{"t":"NewType","__proto__":6},{"t":"Tuple","__proto__":[7,8]},{"t":"Struct","__proto__":{"__proto__":9}}]',
+    );
+}
+const built = new M.Holder(
+    new M.Record(1, 2),
+    [M.fieldStruct(3, 4)],
+    [M.tagUnit(), M.tagNewType(5)],
+    [M.contentNewType(6), M.contentTuple(7, 8), M.contentStruct(9)],
+);
+checkHolder("built", built);
+"#;
+}
+
+/// A field, a tag and a content property named `__proto__` round-trip through
+/// JSON between `serde_json` and the generated TypeScript (#470).
+#[test]
+#[ignore = "#470"]
+fn test_typescript_json_runtime_proto_names_round_trip() {
+    use proto_names::{CHECKS, Holder, Internal, internal, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Holder, Internal).unwrap())
+        .unwrap();
+
+    let outputs = run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import * as M from "./example";
+{PRELUDE}{CHECKS}
+const [holderJson, internalJson] = input.split("\n");
+const holder = M.Holder.jsonDeserialize(holderJson);
+checkHolder("read", holder);
+
+const internalText = '[{{"__proto__":"Unit"}},{{"__proto__":"NewType","x":10}},{{"__proto__":"Struct","x":11}}]';
+const internal = (JSON.parse(internalJson) as unknown[])
+    .map((value) => M.jsonDeserializeInternal(JSON.stringify(value)));
+check("read internal", internal, internalText);
+const builtInternal = [M.internalUnit(), M.internalNewType(new M.Point(10)), M.internalStruct(11)];
+check("built internal", builtInternal, internalText);
+assert.deepStrictEqual(failures, []);
+
+const matched = internal.map((value) => M.matchInternal(value, {{
+    Unit: (v) => v.__proto__,
+    NewType: (v) => `${{v.__proto__}} ${{v.x}}`,
+    Struct: (v) => `${{v.__proto__}} ${{v.x}}`,
+}}));
+assert.deepStrictEqual(matched, ["Unit", "NewType 10", "Struct 11"]);
+
+console.log("JSON:" + M.Holder.jsonSerialize(holder));
+console.log("JSON:" + M.Holder.jsonSerialize(built));
+for (const values of [internal, builtInternal]) {{
+    console.log("JSON:[" + values.map((value) => M.jsonSerializeInternal(value)).join() + "]");
+}}
+"#
+        ),
+        format!(
+            "{}\n{}",
+            serde_json::to_string(&sample()).unwrap(),
+            serde_json::to_string(&internal()).unwrap()
+        )
+        .as_bytes(),
+    );
+
+    let [holders @ .., read, built] = outputs.as_slice() else {
+        panic!("{outputs:?}");
+    };
+    assert_eq!(holders.len(), 2, "{outputs:?}");
+    for output in holders {
+        assert_eq!(serde_json::from_str::<Holder>(output).unwrap(), sample());
+    }
+    for output in [read, built] {
+        assert_eq!(
+            serde_json::from_str::<Vec<Internal>>(output).unwrap(),
+            internal()
+        );
+    }
+}
+
+/// A field, a tag and a content property named `__proto__` round-trip through
+/// bincode between Rust and the generated TypeScript (#470).
+#[test]
+#[ignore = "#470"]
+fn test_typescript_runtime_bincode_proto_names_roundtrip() {
+    use proto_names::{CHECKS, Holder, sample};
+
+    let dir = tempdir().unwrap();
+    typescript::Installer::new("example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&facet_generate::reflect!(Holder).unwrap())
+        .unwrap();
+
+    let bytes = to_byte_list(&bincode::serialize(&sample()).unwrap());
+
+    run_typescript_json_main(
+        dir.path(),
+        &format!(
+            r#"import * as M from "./example";
+import {{ BincodeDeserializer, BincodeSerializer }} from "./bincode/index.ts";
+{PRELUDE}{CHECKS}
+const expected = new Uint8Array([{bytes}]);
+const holder = M.Holder.deserialize(new BincodeDeserializer(expected));
+checkHolder("read", holder);
+assert.deepStrictEqual(failures, []);
+
+for (const value of [holder, built]) {{
+    const serializer = new BincodeSerializer();
+    value.serialize(serializer);
+    assert.deepStrictEqual(serializer.getBytes(), expected);
+}}
+"#
+        ),
+        b"",
+    );
+}
