@@ -29,6 +29,8 @@ use std::{
 };
 
 use derive_builder::Builder;
+#[cfg(any(feature = "typescript", feature = "csharp"))]
+use heck::ToUpperCamelCase;
 use serde::Serialize;
 use thiserror::Error;
 
@@ -153,7 +155,7 @@ pub struct CodeGeneratorConfig {
     /// the generated code would otherwise write bare (`Set`, `Map`, `String`,
     /// …) is shadowed by a declaration and must be written fully qualified.
     /// Read it with [`declared_type_names()`](Self::declared_type_names()).
-    declared_type_names: BTreeSet<String>,
+    declared_type_names: TypeNames<String>,
     /// Every container in the registry this module was split from, in raw
     /// registry spelling (unlike the enum sets, these keys are not respelled).
     ///
@@ -163,7 +165,7 @@ pub struct CodeGeneratorConfig {
     /// module sees those of every module it imports — to decide whether it
     /// shadows a builtin type name.
     /// Read it with [`registry_type_names()`](Self::registry_type_names()).
-    registry_type_names: BTreeSet<QualifiedTypeName>,
+    registry_type_names: TypeNames<QualifiedTypeName>,
     /// Every container in the registry that `serde` does not write as a map
     /// or a struct: a tuple struct, or a newtype struct that wraps such a
     /// type or a format that is not a map. Filled and keyed like
@@ -187,6 +189,54 @@ pub struct CodeGeneratorConfig {
     /// [`unit_variant_enums`](Self::unit_variant_enums). Ask it with
     /// [`unit_newtypes`](Self::unit_newtypes).
     unit_newtypes: BTreeMap<QualifiedTypeName, usize>,
+}
+
+/// A set of type names in registry spelling. For the languages that write a
+/// type name in `UpperCamelCase`, it also holds the names in that form, so that
+/// the lookup of such a name does not convert each name in the set.
+///
+/// The [`Debug`] form is that of the names in registry spelling.
+#[derive(Clone)]
+struct TypeNames<T> {
+    names: BTreeSet<T>,
+    #[cfg(any(feature = "typescript", feature = "csharp"))]
+    upper_camel: BTreeSet<String>,
+}
+
+impl<T> TypeNames<T> {
+    const fn new() -> Self {
+        Self {
+            names: BTreeSet::new(),
+            #[cfg(any(feature = "typescript", feature = "csharp"))]
+            upper_camel: BTreeSet::new(),
+        }
+    }
+}
+
+impl TypeNames<String> {
+    fn insert(&mut self, name: &str) {
+        #[cfg(any(feature = "typescript", feature = "csharp"))]
+        self.upper_camel.insert(name.to_upper_camel_case());
+        self.names.insert(name.to_string());
+    }
+}
+
+impl TypeNames<QualifiedTypeName> {
+    /// Adds `name`. Only a ROOT name gets an `UpperCamelCase` form, because
+    /// only C# asks for one, and only for the ROOT types.
+    fn insert(&mut self, name: &QualifiedTypeName) {
+        #[cfg(feature = "csharp")]
+        if name.namespace == Namespace::Root {
+            self.upper_camel.insert(name.name.to_upper_camel_case());
+        }
+        self.names.insert(name.clone());
+    }
+}
+
+impl<T: std::fmt::Debug> std::fmt::Debug for TypeNames<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.names.fmt(f)
+    }
 }
 
 /// The unit variants of an externally tagged enum, which a type either is or
@@ -317,8 +367,8 @@ impl CodeGeneratorConfig {
             declared_formats: Vec::new(),
             unit_variant_enums: BTreeSet::new(),
             enum_type_names: BTreeSet::new(),
-            declared_type_names: BTreeSet::new(),
-            registry_type_names: BTreeSet::new(),
+            declared_type_names: TypeNames::new(),
+            registry_type_names: TypeNames::new(),
             non_object_types: BTreeSet::new(),
             nullable_newtypes: BTreeSet::new(),
             external_unit_variants: BTreeMap::new(),
@@ -553,7 +603,7 @@ impl CodeGeneratorConfig {
                 entry.push(name.name.clone());
             }
 
-            self.declared_type_names.insert(name.name.clone());
+            self.declared_type_names.insert(&name.name);
 
             if let ContainerFormat::Enum(variants, _, _) = format
                 && !is_unit_only(format)
@@ -562,7 +612,7 @@ impl CodeGeneratorConfig {
                 // record per variant, so each variant name is a declared
                 // type too.
                 for variant in variants.values() {
-                    self.declared_type_names.insert(variant.name.clone());
+                    self.declared_type_names.insert(&variant.name);
                 }
             }
         }
@@ -735,7 +785,7 @@ impl CodeGeneratorConfig {
     /// registry for each module it produces.
     pub(crate) fn index_types(&mut self, registry: &Registry) {
         for (name, format) in registry {
-            self.registry_type_names.insert(name.clone());
+            self.registry_type_names.insert(name);
             if let ContainerFormat::Enum(..) = format {
                 self.enum_type_names.insert(name.clone());
                 if is_unit_only(format) {
@@ -1019,7 +1069,21 @@ impl CodeGeneratorConfig {
     /// those variants as classes and records.
     #[must_use]
     pub const fn declared_type_names(&self) -> &BTreeSet<String> {
-        &self.declared_type_names
+        &self.declared_type_names.names
+    }
+
+    /// Whether the `UpperCamelCase` form of one of the
+    /// [`declared_type_names()`](Self::declared_type_names()) is `name`.
+    #[cfg(any(feature = "typescript", feature = "csharp"))]
+    pub(crate) fn declares_upper_camel(&self, name: &str) -> bool {
+        self.declared_type_names.upper_camel.contains(name)
+    }
+
+    /// Whether the `UpperCamelCase` form of the name of a ROOT type in the
+    /// [`registry_type_names()`](Self::registry_type_names()) is `name`.
+    #[cfg(feature = "csharp")]
+    pub(crate) fn has_upper_camel_root_type(&self, name: &str) -> bool {
+        self.registry_type_names.upper_camel.contains(name)
     }
 
     /// Every container in the registry from which the module was split, in
@@ -1027,7 +1091,7 @@ impl CodeGeneratorConfig {
     /// takes, these names are not respelled.
     #[must_use]
     pub const fn registry_type_names(&self) -> &BTreeSet<QualifiedTypeName> {
-        &self.registry_type_names
+        &self.registry_type_names.names
     }
 }
 
@@ -1327,7 +1391,7 @@ mod tests {
         config.update_from(&registry);
 
         let names: Vec<&str> = config
-            .declared_type_names
+            .declared_type_names()
             .iter()
             .map(String::as_str)
             .collect();
