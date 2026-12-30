@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### ⚡ Performance
 
 - **C#, Swift and TypeScript: a large module generates faster.** The generators of these languages compare the name of each builtin type that they write with the names of the types of the module. Each comparison read every type name, and C# and TypeScript also changed each one to `UpperCamelCase`. So the time grew with the square of the number of types. Now each comparison is a lookup in a set. The TypeScript check for two values with one name read every enum for each function of a plugin, and now it does a lookup too. For 800 types with the JSON plugin, C# took 3.3 s and now takes 18 ms. The output does not change [#469](https://github.com/redbadger/facet-generate/issues/469)
+- **Kotlin, Swift and TypeScript: `render_type` does not clone the configuration.** `render_type` cloned the whole `CodeGeneratorConfig` on each call, and the configuration holds the name of every type in the registry. The JSON plugins and the TypeScript bincode plugin call it for the fields of each type, so the time grew with the square of the number of types. Now `render_type` borrows the configuration, as it already did in C#. This also applies to a plugin outside this crate that calls it. For 800 types with the JSON plugin, Kotlin took 90 ms and now takes 10 ms. The output does not change [#467](https://github.com/redbadger/facet-generate/issues/467)
 
 ## [0.23.3] - 2026-12-28
 

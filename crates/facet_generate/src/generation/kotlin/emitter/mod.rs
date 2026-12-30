@@ -513,19 +513,13 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
     reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
 )]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    let lang = Kotlin {
-        config: config.clone(),
-        plugins: vec![],
-    };
     let mut buf = Vec::new();
     {
         let mut w = crate::generation::indent::IndentedWriter::new(
             &mut buf,
             crate::generation::indent::IndentConfig::Space(0),
         );
-        format
-            .write(&mut w, &lang)
-            .expect("writing to a Vec cannot fail");
+        write_type(&mut w, format, config).expect("writing to a Vec cannot fail");
     }
     String::from_utf8(buf).expect("type expression should be valid UTF-8")
 }
@@ -729,95 +723,105 @@ pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
 
 impl Emitter<Kotlin> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        match &self {
-            Self::TypeName(qualified_type_name) => {
-                write!(
-                    w,
-                    "{ty}",
-                    ty = qualified_type_name.format(ToString::to_string, ".")
-                )
-            }
-            Self::Unit => write!(w, "{}", builtin("Unit", &lang.config)),
-            Self::Bool => write!(w, "{}", builtin("Boolean", &lang.config)),
-            Self::I8 => write!(w, "{}", builtin("Byte", &lang.config)),
-            Self::I16 => write!(w, "{}", builtin("Short", &lang.config)),
-            Self::I32 => write!(w, "{}", builtin("Int", &lang.config)),
-            Self::I64 => write!(w, "{}", builtin("Long", &lang.config)),
-            Self::U8 => write!(w, "{}", builtin("UByte", &lang.config)),
-            Self::U16 => write!(w, "{}", builtin("UShort", &lang.config)),
-            Self::U32 => write!(w, "{}", builtin("UInt", &lang.config)),
-            Self::U64 => write!(w, "{}", builtin("ULong", &lang.config)),
-            Self::I128 | Self::U128 => write!(w, "BigInteger"),
-            Self::F32 => write!(w, "{}", builtin("Float", &lang.config)),
-            Self::F64 => write!(w, "{}", builtin("Double", &lang.config)),
-            Self::Char | Self::Str => write!(w, "{}", builtin("String", &lang.config)),
-            Self::Bytes => write!(w, "Bytes"),
-            Self::Uuid => write!(w, "UUID"),
+        write_type(w, self, &lang.config)
+    }
+}
 
-            Self::Option(format) => {
-                format.write(w, lang)?;
-                write!(w, "?")
-            }
-            Self::Seq(format) => {
-                write!(w, "{}<", builtin("List", &lang.config))?;
-                format.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Set(format) => {
-                write!(w, "{}<", builtin("Set", &lang.config))?;
-                format.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Map { key, value } => {
-                write!(w, "{}<", builtin("Map", &lang.config))?;
-                key.write(w, lang)?;
-                write!(w, ", ")?;
-                value.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Tuple(formats) => {
-                let len = formats.len();
-                match len {
-                    0 => write!(w, "{}", builtin("Unit", &lang.config)),
-                    1 => {
-                        // A single-element tuple is just the element itself
-                        formats[0].write(w, lang)
-                    }
-                    2 => {
-                        write!(w, "{}<", builtin("Pair", &lang.config))?;
-                        formats[0].write(w, lang)?;
-                        write!(w, ", ")?;
-                        formats[1].write(w, lang)?;
-                        write!(w, ">")
-                    }
-                    3 => {
-                        write!(w, "{}<", builtin("Triple", &lang.config))?;
-                        formats[0].write(w, lang)?;
-                        write!(w, ", ")?;
-                        formats[1].write(w, lang)?;
-                        write!(w, ", ")?;
-                        formats[2].write(w, lang)?;
-                        write!(w, ">")
-                    }
-                    _ => {
-                        // The serde runtime's `TupleN`, which the plugins
-                        // import; `check_tuple_sizes` rejects a longer one.
-                        write!(w, "Tuple{len}<")?;
-                        for (i, format) in formats.iter().enumerate() {
-                            if i > 0 {
-                                write!(w, ", ")?;
-                            }
-                            format.write(w, lang)?;
+/// Writes `format` as a Kotlin type expression. The [`Emitter`] of a
+/// [`Format`] and [`render_type`] both use it.
+fn write_type<W: IndentWrite>(
+    w: &mut W,
+    format: &Format,
+    config: &CodeGeneratorConfig,
+) -> Result<()> {
+    match format {
+        Format::TypeName(qualified_type_name) => {
+            write!(
+                w,
+                "{ty}",
+                ty = qualified_type_name.format(ToString::to_string, ".")
+            )
+        }
+        Format::Unit => write!(w, "{}", builtin("Unit", config)),
+        Format::Bool => write!(w, "{}", builtin("Boolean", config)),
+        Format::I8 => write!(w, "{}", builtin("Byte", config)),
+        Format::I16 => write!(w, "{}", builtin("Short", config)),
+        Format::I32 => write!(w, "{}", builtin("Int", config)),
+        Format::I64 => write!(w, "{}", builtin("Long", config)),
+        Format::U8 => write!(w, "{}", builtin("UByte", config)),
+        Format::U16 => write!(w, "{}", builtin("UShort", config)),
+        Format::U32 => write!(w, "{}", builtin("UInt", config)),
+        Format::U64 => write!(w, "{}", builtin("ULong", config)),
+        Format::I128 | Format::U128 => write!(w, "BigInteger"),
+        Format::F32 => write!(w, "{}", builtin("Float", config)),
+        Format::F64 => write!(w, "{}", builtin("Double", config)),
+        Format::Char | Format::Str => write!(w, "{}", builtin("String", config)),
+        Format::Bytes => write!(w, "Bytes"),
+        Format::Uuid => write!(w, "UUID"),
+
+        Format::Option(format) => {
+            write_type(w, format, config)?;
+            write!(w, "?")
+        }
+        Format::Seq(format) => {
+            write!(w, "{}<", builtin("List", config))?;
+            write_type(w, format, config)?;
+            write!(w, ">")
+        }
+        Format::Set(format) => {
+            write!(w, "{}<", builtin("Set", config))?;
+            write_type(w, format, config)?;
+            write!(w, ">")
+        }
+        Format::Map { key, value } => {
+            write!(w, "{}<", builtin("Map", config))?;
+            write_type(w, key, config)?;
+            write!(w, ", ")?;
+            write_type(w, value, config)?;
+            write!(w, ">")
+        }
+        Format::Tuple(formats) => {
+            let len = formats.len();
+            match len {
+                0 => write!(w, "{}", builtin("Unit", config)),
+                1 => {
+                    // A single-element tuple is just the element itself
+                    write_type(w, &formats[0], config)
+                }
+                2 => {
+                    write!(w, "{}<", builtin("Pair", config))?;
+                    write_type(w, &formats[0], config)?;
+                    write!(w, ", ")?;
+                    write_type(w, &formats[1], config)?;
+                    write!(w, ">")
+                }
+                3 => {
+                    write!(w, "{}<", builtin("Triple", config))?;
+                    write_type(w, &formats[0], config)?;
+                    write!(w, ", ")?;
+                    write_type(w, &formats[1], config)?;
+                    write!(w, ", ")?;
+                    write_type(w, &formats[2], config)?;
+                    write!(w, ">")
+                }
+                _ => {
+                    // The serde runtime's `TupleN`, which the plugins
+                    // import; `check_tuple_sizes` rejects a longer one.
+                    write!(w, "Tuple{len}<")?;
+                    for (i, format) in formats.iter().enumerate() {
+                        if i > 0 {
+                            write!(w, ", ")?;
                         }
-                        write!(w, ">")
+                        write_type(w, format, config)?;
                     }
+                    write!(w, ">")
                 }
             }
-            Self::TupleArray { content, size: _ } => {
-                write!(w, "{}<", builtin("List", &lang.config))?;
-                content.write(w, lang)?;
-                write!(w, ">")
-            }
+        }
+        Format::TupleArray { content, size: _ } => {
+            write!(w, "{}<", builtin("List", config))?;
+            write_type(w, content, config)?;
+            write!(w, ">")
         }
     }
 }

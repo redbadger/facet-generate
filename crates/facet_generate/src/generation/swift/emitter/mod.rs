@@ -208,16 +208,6 @@ impl Swift {
 }
 
 // ---------------------------------------------------------------------------
-// Hashability helpers
-// ---------------------------------------------------------------------------
-
-/// Returns `true` if the Swift type produced by `format` can conform to
-/// `Hashable`.
-pub fn is_hashable(format: &Format, lang: &Swift) -> bool {
-    conformance::is_hashable(format, &|name| lang.is_hashable_type(name))
-}
-
-// ---------------------------------------------------------------------------
 // Usage — field / case rendering context
 // ---------------------------------------------------------------------------
 
@@ -353,22 +343,16 @@ impl Emitter<Swift> for Container<'_> {
 /// an error, so such a registry never reaches code generation.
 #[must_use]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    let lang = Swift {
-        config: config.clone(),
-        decided_types: BTreeSet::new(),
-        hashable_types: BTreeSet::new(),
-        equatable_types: BTreeSet::new(),
-        indirection: Arc::default(),
-        plugins: vec![],
-    };
+    // Only the generator decides which types conform to `Hashable`, so each
+    // named type counts as one that does.
+    let is_hashable_type = |_: &QualifiedTypeName| true;
     let mut buf = Vec::new();
     {
         let mut w = crate::generation::indent::IndentedWriter::new(
             &mut buf,
             crate::generation::indent::IndentConfig::Space(0),
         );
-        format
-            .write(&mut w, &lang)
+        write_type(&mut w, format, config, &is_hashable_type)
             .expect("Swift type expression is not renderable");
     }
     String::from_utf8(buf).expect("type expression should be valid UTF-8")
@@ -513,80 +497,94 @@ fn render_type_name(qtn: &QualifiedTypeName, config: &CodeGeneratorConfig) -> St
 
 impl Emitter<Swift> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        match &self {
-            Self::TypeName(qualified_type_name) => {
-                write!(w, "{}", render_type_name(qualified_type_name, &lang.config))
-            }
-            Self::Unit => write!(w, "{}", builtin("Void", &lang.config)),
-            Self::Bool => write!(w, "{}", builtin("Bool", &lang.config)),
-            Self::I8 => write!(w, "{}", builtin("Int8", &lang.config)),
-            Self::I16 => write!(w, "{}", builtin("Int16", &lang.config)),
-            Self::I32 => write!(w, "{}", builtin("Int32", &lang.config)),
-            Self::I64 => write!(w, "{}", builtin("Int64", &lang.config)),
-            Self::I128 => write!(w, "Int128"),
-            Self::U8 => write!(w, "{}", builtin("UInt8", &lang.config)),
-            Self::U16 => write!(w, "{}", builtin("UInt16", &lang.config)),
-            Self::U32 => write!(w, "{}", builtin("UInt32", &lang.config)),
-            Self::U64 => write!(w, "{}", builtin("UInt64", &lang.config)),
-            Self::U128 => write!(w, "UInt128"),
-            Self::F32 => write!(w, "{}", builtin("Float", &lang.config)),
-            Self::F64 => write!(w, "{}", builtin("Double", &lang.config)),
-            Self::Char => write!(w, "{}", builtin("Character", &lang.config)),
-            Self::Str => write!(w, "{}", builtin("String", &lang.config)),
-            Self::Bytes => write!(w, "[{}]", builtin("UInt8", &lang.config)),
-            Self::Uuid => write!(w, "{}", builtin("UUID", &lang.config)),
+        write_type(w, self, &lang.config, &|name| lang.is_hashable_type(name))
+    }
+}
 
-            Self::Option(format) => {
-                format.write(w, lang)?;
-                write!(w, "?")
+/// Writes `format` as a Swift type expression. The [`Emitter`] of a [`Format`]
+/// and [`render_type`] both use it.
+///
+/// `is_hashable_type` says whether a type, in the emitter's spelling, conforms
+/// to `Hashable`. A `Set` element or a `Map` key that does not is an error.
+fn write_type<W: IndentWrite>(
+    w: &mut W,
+    format: &Format,
+    config: &CodeGeneratorConfig,
+    is_hashable_type: conformance::Conforms,
+) -> Result<()> {
+    match format {
+        Format::TypeName(qualified_type_name) => {
+            write!(w, "{}", render_type_name(qualified_type_name, config))
+        }
+        Format::Unit => write!(w, "{}", builtin("Void", config)),
+        Format::Bool => write!(w, "{}", builtin("Bool", config)),
+        Format::I8 => write!(w, "{}", builtin("Int8", config)),
+        Format::I16 => write!(w, "{}", builtin("Int16", config)),
+        Format::I32 => write!(w, "{}", builtin("Int32", config)),
+        Format::I64 => write!(w, "{}", builtin("Int64", config)),
+        Format::I128 => write!(w, "Int128"),
+        Format::U8 => write!(w, "{}", builtin("UInt8", config)),
+        Format::U16 => write!(w, "{}", builtin("UInt16", config)),
+        Format::U32 => write!(w, "{}", builtin("UInt32", config)),
+        Format::U64 => write!(w, "{}", builtin("UInt64", config)),
+        Format::U128 => write!(w, "UInt128"),
+        Format::F32 => write!(w, "{}", builtin("Float", config)),
+        Format::F64 => write!(w, "{}", builtin("Double", config)),
+        Format::Char => write!(w, "{}", builtin("Character", config)),
+        Format::Str => write!(w, "{}", builtin("String", config)),
+        Format::Bytes => write!(w, "[{}]", builtin("UInt8", config)),
+        Format::Uuid => write!(w, "{}", builtin("UUID", config)),
+
+        Format::Option(format) => {
+            write_type(w, format, config, is_hashable_type)?;
+            write!(w, "?")
+        }
+        Format::Seq(format)
+        | Format::TupleArray {
+            content: format,
+            size: _,
+        } => {
+            write!(w, "[")?;
+            write_type(w, format, config, is_hashable_type)?;
+            write!(w, "]")
+        }
+        Format::Set(format) => {
+            if !conformance::is_hashable(format, is_hashable_type) {
+                return Err(invalid(format!(
+                    "Set element type is not Hashable in Swift; {NOT_HASHABLE}"
+                )));
             }
-            Self::Seq(format)
-            | Self::TupleArray {
-                content: format,
-                size: _,
-            } => {
-                write!(w, "[")?;
-                format.write(w, lang)?;
-                write!(w, "]")
+            write!(w, "{}<", builtin("Set", config))?;
+            write_type(w, format, config, is_hashable_type)?;
+            write!(w, ">")
+        }
+        Format::Map { key, value } => {
+            if !conformance::is_hashable(key, is_hashable_type) {
+                return Err(invalid(format!(
+                    "Map key type is not Hashable in Swift; {NOT_HASHABLE}"
+                )));
             }
-            Self::Set(format) => {
-                if !is_hashable(format, lang) {
-                    return Err(invalid(format!(
-                        "Set element type is not Hashable in Swift; {NOT_HASHABLE}"
-                    )));
-                }
-                write!(w, "{}<", builtin("Set", &lang.config))?;
-                format.write(w, lang)?;
-                write!(w, ">")
-            }
-            Self::Map { key, value } => {
-                if !is_hashable(key, lang) {
-                    return Err(invalid(format!(
-                        "Map key type is not Hashable in Swift; {NOT_HASHABLE}"
-                    )));
-                }
-                // Swift requires K: Hashable for [K: V] to compile, but V need not be Hashable.
-                // If the containing type requires Hashable, that is gated by the all_hashable check.
-                write!(w, "[")?;
-                key.write(w, lang)?;
-                write!(w, ": ")?;
-                value.write(w, lang)?;
-                write!(w, "]")
-            }
-            Self::Tuple(formats) => {
-                let len = formats.len();
-                if len == 1 {
-                    formats[0].write(w, lang)
-                } else {
-                    write!(w, "(")?;
-                    for (i, format) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        format.write(w, lang)?;
+            // Swift requires K: Hashable for [K: V] to compile, but V need not be Hashable.
+            // If the containing type requires Hashable, that is gated by the all_hashable check.
+            write!(w, "[")?;
+            write_type(w, key, config, is_hashable_type)?;
+            write!(w, ": ")?;
+            write_type(w, value, config, is_hashable_type)?;
+            write!(w, "]")
+        }
+        Format::Tuple(formats) => {
+            let len = formats.len();
+            if len == 1 {
+                write_type(w, &formats[0], config, is_hashable_type)
+            } else {
+                write!(w, "(")?;
+                for (i, format) in formats.iter().enumerate() {
+                    if i > 0 {
+                        write!(w, ", ")?;
                     }
-                    write!(w, ")")
+                    write_type(w, format, config, is_hashable_type)?;
                 }
+                write!(w, ")")
             }
         }
     }
