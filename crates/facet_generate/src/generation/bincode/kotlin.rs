@@ -8,15 +8,17 @@
 //! generate the correct import statements are computed on-the-fly from the
 //! [`CodeGeneratorConfig`] passed to every [`EmitterPlugin`] method.
 
-use std::io::{self, Result, Write};
-
-use indoc::writedoc;
+use std::{
+    collections::BTreeMap,
+    io::{self, Result},
+};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
+    code::{Code, code},
     indent::{self, IndentWrite, IndentedWriter},
-    kotlin::{Kotlin, enum_constant_name, field_name, naming, serde_runtime_files},
+    kotlin::{Kotlin, code, enum_constant_name, field_name, naming, serde_runtime_files},
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
@@ -227,44 +229,41 @@ fun Deserializer.deserializeUuid(): UUID {
 }
 "#;
 
-fn write_bincode_serialize<W: Write>(w: &mut W, cfg: &CodeGeneratorConfig) -> Result<()> {
-    let byte_array = naming::builtin("ByteArray", cfg);
-    writedoc!(
-        w,
-        r"
-        fun bincodeSerialize(): {byte_array} {{
+/// The Kotlin spelling of the builtin type `name`, from [`naming::builtin`].
+fn builtin(name: &str, cfg: &CodeGeneratorConfig) -> Code {
+    Code::raw(naming::builtin(name, cfg))
+}
+
+fn bincode_serialize(cfg: &CodeGeneratorConfig) -> Code {
+    let byte_array = builtin("ByteArray", cfg);
+
+    code! {
+        fun bincodeSerialize(): $byte_array {
             val serializer = BincodeSerializer()
             serialize(serializer)
             return serializer.get_bytes()
-        }}
-        "
-    )
+        }
+    }
 }
 
-fn write_bincode_deserialize<W: Write>(
-    w: &mut W,
-    name: &str,
-    cfg: &CodeGeneratorConfig,
-) -> Result<()> {
-    let byte_array = naming::builtin("ByteArray", cfg);
-    let throws = naming::builtin("Throws", cfg);
-    writedoc!(
-        w,
-        r#"
-        @{throws}(DeserializationError::class)
-        fun bincodeDeserialize(input: {byte_array}?): {name} {{
-            if (input == null) {{
+fn bincode_deserialize(name: &Code, cfg: &CodeGeneratorConfig) -> Code {
+    let byte_array = builtin("ByteArray", cfg);
+    let throws = builtin("Throws", cfg);
+
+    code! {
+        @$throws(DeserializationError::class)
+        fun bincodeDeserialize(input: $byte_array?): $name {
+            if (input == null) {
                 throw DeserializationError("Cannot deserialize null array")
-            }}
+            }
             val deserializer = BincodeDeserializer(input)
             val value = deserialize(deserializer)
-            if (deserializer.get_buffer_offset() < input.size) {{
+            if (deserializer.get_buffer_offset() < input.size) {
                 throw DeserializationError("Some input bytes were not read")
-            }}
+            }
             return value
-        }}
-        "#
-    )
+        }
+    }
 }
 
 /// Write the bincode serialization statement(s) for `value_expr`, a Kotlin
@@ -570,202 +569,219 @@ fn write_map_deserialize_lambda<W: IndentWrite>(
     })
 }
 
-fn push_serializer<W: Write>(w: &mut W) -> Result<()> {
-    writeln!(w, "serializer.increase_container_depth()")
-}
-
-fn pop_serializer<W: Write>(w: &mut W) -> Result<()> {
-    writeln!(w, "serializer.decrease_container_depth()")
-}
-
-fn push_deserializer<W: Write>(w: &mut W) -> Result<()> {
-    writeln!(w, "deserializer.increase_container_depth()")
-}
-
-fn pop_deserializer<W: Write>(w: &mut W) -> Result<()> {
-    writeln!(w, "deserializer.decrease_container_depth()")
-}
-
-/// Write `serialize`: an `override` with the variant index for a variant, and
-/// a plain method for a top-level type.
+/// The `serialize` method: an `override` with the variant index for a variant,
+/// and a plain method for a top-level type.
 ///
 /// A top-level type with no fields has an empty body.
-fn write_serialize_method<W: IndentWrite>(
-    w: &mut W,
-    fields: &[Named<Format>],
-    variant_index: Option<usize>,
-) -> Result<()> {
-    if variant_index.is_some() {
-        write!(w, "override ")?;
-    }
-    write!(w, "fun serialize(serializer: Serializer) ")?;
+fn serialize_method(fields: &[Named<Format>], variant_index: Option<usize>) -> Result<Code> {
     if fields.is_empty() && variant_index.is_none() {
-        writeln!(w, "{{}}")?;
-    } else {
-        indent::block(w, |w| {
-            push_serializer(w)?;
-            if let Some(variant_index) = variant_index {
-                writeln!(w, "serializer.serialize_variant_index({variant_index})")?;
-            }
-            for field in fields {
-                write_serialize(w, &field_name(&field.name), &field.value, 0)?;
-            }
-            pop_serializer(w)
-        })?;
+        return Ok(code! { fun serialize(serializer: Serializer) {} });
     }
-    writeln!(w)
-}
+    let modifier = variant_index.map(|_| Code::raw("override "));
+    let write_index = variant_index.map(|index| {
+        let index = Code::raw(index.to_string());
+        code! { serializer.serialize_variant_index($index) }
+    });
+    let write_fields = Code::from_writer(|w| {
+        let w = &mut indented(w);
+        fields
+            .iter()
+            .try_for_each(|field| write_serialize(w, &field_name(&field.name), &field.value, 0))
+    })?;
 
-/// Write `deserialize`, which reads `fields` and builds a `name`.
-///
-/// A type with no fields is a `data object`, which returns itself.
-fn write_deserialize_method<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    fields: &[Named<Format>],
-) -> Result<()> {
-    write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-    indent::block(w, |w| {
-        if fields.is_empty() {
-            writeln!(w, "return {name}")
-        } else {
-            push_deserializer(w)?;
-            for field in fields {
-                write_deserialize(w, Some(&field_name(&field.name)), &field.value, true)?;
-            }
-            pop_deserializer(w)?;
-            let names: Vec<String> = fields.iter().map(|f| field_name(&f.name)).collect();
-            writeln!(w, "return {name}({})", names.join(", "))
+    Ok(code! {
+        $(modifier)fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            $write_index
+            $write_fields
+            serializer.decrease_container_depth()
         }
     })
 }
 
-/// Write the bincode type body for a top-level `data class`, or for a
-/// `data object` (a unit struct or an empty struct) when `fields` is empty.
+/// The `deserialize` method, which reads `fields` and builds a `name`.
+///
+/// A type with no fields is a `data object`, which returns itself.
+fn deserialize_method(name: &Code, fields: &[Named<Format>]) -> Result<Code> {
+    if fields.is_empty() {
+        return Ok(code! {
+            fun deserialize(deserializer: Deserializer): $name {
+                return $name
+            }
+        });
+    }
+    let read_fields = Code::from_writer(|w| {
+        let w = &mut indented(w);
+        fields.iter().try_for_each(|field| {
+            write_deserialize(w, Some(&field_name(&field.name)), &field.value, true)
+        })
+    })?;
+    let names: Vec<Code> = fields.iter().map(|f| code::field_name(&f.name)).collect();
+
+    Ok(code! {
+        fun deserialize(deserializer: Deserializer): $name {
+            deserializer.increase_container_depth()
+            $read_fields
+            deserializer.decrease_container_depth()
+            return $name($(names ", "))
+        }
+    })
+}
+
+/// The bincode type body for a top-level `data class`, or for a `data object`
+/// (a unit struct or an empty struct) when `fields` is empty.
 ///
 /// A `data object` declares `deserialize` itself. A `data class` declares it
 /// in its `companion object`.
-fn write_top_level_body<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
+fn top_level_body(
+    name: &Code,
     fields: &[Named<Format>],
     cfg: &CodeGeneratorConfig,
-) -> Result<()> {
-    write_serialize_method(w, fields, None)?;
-    write_bincode_serialize(w, cfg)?;
-    writeln!(w)?;
-    if fields.is_empty() {
-        write_deserialize_method(w, name, fields)?;
-        writeln!(w)?;
-        write_bincode_deserialize(w, name, cfg)
+) -> Result<Code> {
+    let serialize = serialize_method(fields, None)?;
+    let bincode_serialize = bincode_serialize(cfg);
+    let deserialize = deserialize_method(name, fields)?;
+    let bincode_deserialize = bincode_deserialize(name, cfg);
+
+    Ok(if fields.is_empty() {
+        code! {
+            $serialize
+
+            $bincode_serialize
+
+            $deserialize
+
+            $bincode_deserialize
+        }
     } else {
-        write!(w, "companion object ")?;
-        indent::block(w, |w| {
-            write_deserialize_method(w, name, fields)?;
-            writeln!(w)?;
-            write_bincode_deserialize(w, name, cfg)
-        })
-    }
+        code! {
+            $serialize
+
+            $bincode_serialize
+
+            companion object {
+                $deserialize
+
+                $bincode_deserialize
+            }
+        }
+    })
 }
 
-/// Write the bincode type body for a variant inside a sealed interface: a
+/// The bincode type body for a variant inside a sealed interface: a
 /// `data class`, or a `data object` when `fields` is empty.
 ///
 /// A variant has no `bincodeDeserialize`. The sealed interface has it.
-fn write_variant_body<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    fields: &[Named<Format>],
-    variant_index: usize,
-) -> Result<()> {
-    write_serialize_method(w, fields, Some(variant_index))?;
-    if fields.is_empty() {
-        write_deserialize_method(w, name, fields)
+fn variant_body(name: &Code, fields: &[Named<Format>], variant_index: usize) -> Result<Code> {
+    let serialize = serialize_method(fields, Some(variant_index))?;
+    let deserialize = deserialize_method(name, fields)?;
+
+    Ok(if fields.is_empty() {
+        code! {
+            $serialize
+
+            $deserialize
+        }
     } else {
-        write!(w, "companion object ")?;
-        indent::block(w, |w| write_deserialize_method(w, name, fields))
+        code! {
+            $serialize
+
+            companion object {
+                $deserialize
+            }
+        }
+    })
+}
+
+/// The bincode type body for an all-unit `enum class`.
+///
+/// It starts with a blank line, which comes after the constants.
+fn enum_class_body(
+    name: &Code,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
+    cfg: &CodeGeneratorConfig,
+) -> Code {
+    let bincode_serialize = bincode_serialize(cfg);
+    let throws = builtin("Throws", cfg);
+    let branches: Vec<Code> = wire_indexes(variants)
+        .map(|(_, read, variant)| {
+            let read = Code::raw(read.to_string());
+            let constant = Code::raw(enum_constant_name(&variant.name));
+            code! { $read -> $constant }
+        })
+        .collect();
+    let unknown_index = unknown_index(name);
+    let bincode_deserialize = bincode_deserialize(name, cfg);
+
+    code! {
+
+        fun serialize(serializer: Serializer) {
+            serializer.increase_container_depth()
+            serializer.serialize_variant_index(ordinal)
+            serializer.decrease_container_depth()
+        }
+
+        $bincode_serialize
+
+        companion object {
+            @$throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): $name {
+                deserializer.increase_container_depth()
+                val index = deserializer.deserialize_variant_index()
+                deserializer.decrease_container_depth()
+                return when (index) {
+                    $branches
+                    $unknown_index
+                }
+            }
+
+            $bincode_deserialize
+        }
     }
 }
 
-/// Write the bincode type body for an all-unit `enum class`.
-fn write_enum_class_body<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    variants: &std::collections::BTreeMap<u32, Named<VariantFormat>>,
+/// The bincode type body (companion object) for a `sealed interface`, emitted
+/// after all variants.
+///
+/// It starts with a blank line, which comes after the last variant.
+fn sealed_interface_body(
+    name: &Code,
+    variants: &BTreeMap<u32, Named<VariantFormat>>,
     cfg: &CodeGeneratorConfig,
-) -> Result<()> {
-    writeln!(w)?;
-    write!(w, "fun serialize(serializer: Serializer) ")?;
-    indent::block(w, |w| {
-        push_serializer(w)?;
-        writeln!(w, "serializer.serialize_variant_index(ordinal)")?;
-        pop_serializer(w)
-    })?;
-    writeln!(w)?;
+) -> Code {
+    let throws = builtin("Throws", cfg);
+    let branches: Vec<Code> = wire_indexes(variants)
+        .map(|(_, read, variant)| {
+            let read = Code::raw(read.to_string());
+            let class = naming::RULES.variant_identifier(name.as_str(), &variant.name, false);
+            let class = Code::raw(class);
+            code! { $read -> $class.deserialize(deserializer) }
+        })
+        .collect();
+    let unknown_index = unknown_index(name);
+    let bincode_deserialize = bincode_deserialize(name, cfg);
 
-    write_bincode_serialize(w, cfg)?;
-    writeln!(w)?;
+    code! {
 
-    write!(w, "companion object ")?;
-    indent::block(w, |w| {
-        let throws = naming::builtin("Throws", cfg);
-        writeln!(w, "@{throws}(DeserializationError::class)")?;
-        write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        indent::block(w, |w| {
-            push_deserializer(w)?;
-            writeln!(w, "val index = deserializer.deserialize_variant_index()")?;
-            pop_deserializer(w)?;
-            write!(w, "return when (index) ")?;
-            indent::block(w, |w| {
-                for (_, read, variant) in wire_indexes(variants) {
-                    let upper = enum_constant_name(&variant.name);
-                    writeln!(w, "{read} -> {upper}")?;
+        companion object {
+            @$throws(DeserializationError::class)
+            fun deserialize(deserializer: Deserializer): $name {
+                val index = deserializer.deserialize_variant_index()
+                return when (index) {
+                    $branches
+                    $unknown_index
                 }
-                writeln!(
-                    w,
-                    r#"else -> throw DeserializationError("Unknown variant index for {name}: $index")"#
-                )
-            })
-        })?;
-        writeln!(w)?;
-        write_bincode_deserialize(w, name, cfg)
-    })?;
-    Ok(())
+            }
+
+            $bincode_deserialize
+        }
+    }
 }
 
-/// Write the bincode type body (companion object) for a `sealed interface`,
-/// emitted after all variants.
-fn write_sealed_interface_body<W: IndentWrite>(
-    w: &mut W,
-    name: &str,
-    variants: &std::collections::BTreeMap<u32, Named<VariantFormat>>,
-    cfg: &CodeGeneratorConfig,
-) -> Result<()> {
-    writeln!(w)?;
-    write!(w, "companion object ")?;
-    indent::block(w, |w| {
-        let throws = naming::builtin("Throws", cfg);
-        writeln!(w, "@{throws}(DeserializationError::class)")?;
-        write!(w, "fun deserialize(deserializer: Deserializer): {name} ")?;
-        indent::block(w, |w| {
-            writeln!(w, "val index = deserializer.deserialize_variant_index()")?;
-            write!(w, "return when (index) ")?;
-            indent::block(w, |w| {
-                for (_, read, variant) in wire_indexes(variants) {
-                    let vname = naming::RULES.variant_identifier(name, &variant.name, false);
-                    writeln!(w, "{read} -> {vname}.deserialize(deserializer)")?;
-                }
-                writeln!(
-                    w,
-                    r#"else -> throw DeserializationError("Unknown variant index for {name}: $index")"#
-                )
-            })
-        })?;
-
-        writeln!(w)?;
-        write_bincode_deserialize(w, name, cfg)
-    })?;
-    Ok(())
+/// The `else` branch of the `when` that reads a variant index of the enum
+/// `name`. Kotlin replaces the `$index` in the message.
+fn unknown_index(name: &Code) -> Code {
+    code!(r#"else -> throw DeserializationError("Unknown variant index for «name»: $index")"#)
 }
 
 // ---------------------------------------------------------------------------
@@ -904,12 +920,16 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
 
         let shape = Shape::of_container(ctx.container.format);
         if matches!(shape, Shape::Enum(_)) && !shape.all_unit() {
-            // Sealed interface preamble
-            let mut iw = indented(w);
-            writeln!(iw, "fun serialize(serializer: Serializer)")?;
-            writeln!(iw)?;
-            write_bincode_serialize(&mut iw, ctx.config)?;
-            writeln!(iw)?;
+            // Sealed interface preamble. It ends with a blank line, which comes
+            // before the first variant.
+            let bincode_serialize = bincode_serialize(ctx.config);
+            code! {
+                fun serialize(serializer: Serializer)
+
+                $bincode_serialize
+
+            }
+            .write(w)?;
         }
 
         Ok(())
@@ -921,35 +941,29 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// every kind of Kotlin entity: `data object`, `data class`,
     /// `enum class`, and `sealed interface`.
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        let name = ctx.name();
+        let name = &Code::raw(ctx.name());
         let fields = ctx.fields();
 
-        // ---- Variant inside a sealed interface ----
-        //
-        // Check variant first, because the container of a variant context is
-        // the enum. The class of the variant has the Kotlin identifier, not
-        // the registry name.
-        if let Some(variant_info) = &ctx.variant {
-            return write_variant_body(
-                &mut indented(w),
-                variant_info.identifier,
-                &fields,
-                variant_info.index,
-            );
-        }
-
-        // ---- Top-level enum (enum class / sealed interface) ----
-        if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
-            let mut iw = indented(w);
-            return if Shape::of_container(ctx.container.format).all_unit() {
-                write_enum_class_body(&mut iw, name, variants, ctx.config)
+        let body = if let Some(variant_info) = &ctx.variant {
+            // ---- Variant inside a sealed interface ----
+            //
+            // Check variant first, because the container of a variant context
+            // is the enum. The class of the variant has the Kotlin identifier,
+            // not the registry name.
+            let name = &Code::raw(variant_info.identifier);
+            variant_body(name, &fields, variant_info.index)?
+        } else if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
+            // ---- Top-level enum (enum class / sealed interface) ----
+            if Shape::of_container(ctx.container.format).all_unit() {
+                enum_class_body(name, variants, ctx.config)
             } else {
-                write_sealed_interface_body(&mut iw, name, variants, ctx.config)
-            };
-        }
-
-        // ---- Non-enum containers (data object / data class) ----
-        write_top_level_body(&mut indented(w), name, &fields, ctx.config)
+                sealed_interface_body(name, variants, ctx.config)
+            }
+        } else {
+            // ---- Non-enum containers (data object / data class) ----
+            top_level_body(name, &fields, ctx.config)?
+        };
+        body.write(w)
     }
 }
 
