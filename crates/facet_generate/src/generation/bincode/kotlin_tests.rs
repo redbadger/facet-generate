@@ -3,7 +3,7 @@
 //! predicates and the public `write_serialize_value`.
 
 use super::*;
-use crate::generation::CodeGeneratorConfig;
+use crate::generation::{CodeGeneratorConfig, indent::IndentedWriter};
 use crate::reflection::format::EnumTagging;
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {

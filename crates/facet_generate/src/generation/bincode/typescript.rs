@@ -27,11 +27,11 @@ use heck::ToUpperCamelCase;
 use crate::generation::{
     CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
     code::{Code, code},
-    indent::{self, IndentWrite},
+    indent::IndentWrite,
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    typescript::{TypeScript, code, naming, param_name, render_type, tag_field_name},
+    typescript::{TypeScript, code, naming, param_name, tag_field_name},
 };
 use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
 
@@ -370,7 +370,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
             // Enums are union types; serialize/deserialize are emitted via after_type
             return Ok(());
         }
-        class_methods(ctx.name(), &ctx.fields(), ctx.config)?.write(w)
+        class_methods(ctx.name(), &ctx.fields(), ctx.config).write(w)
     }
 
     /// `serialize{Enum}` and `deserialize{Enum}` for each enum of the module,
@@ -383,7 +383,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
-            enum_functions(ctx.name(), variants, tagging, ctx.config)?.write(w)?;
+            enum_functions(ctx.name(), variants, tagging, ctx.config).write(w)?;
         }
         Ok(())
     }
@@ -402,28 +402,27 @@ fn builtin(name: &str, config: &CodeGeneratorConfig) -> Code {
 /// The `serialize` and `deserialize` methods of the class `name`.
 ///
 /// They start with a blank line, which comes after the constructor.
-fn class_methods(
-    name: &str,
-    fields: &[Named<Format>],
-    config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
-    let write_fields = Code::from_writer(|w| {
-        fields.iter().try_for_each(|field| {
-            let property = naming::member("this", &field.name);
-            write_serialize(w, &property, &field.value, config)
+fn class_methods(name: &str, fields: &[Named<Format>], config: &CodeGeneratorConfig) -> Code {
+    let this = code! { this };
+    let write_fields: Vec<Code> = fields
+        .iter()
+        .map(|field| {
+            let property = code::member(&this, &field.name);
+            serialize_statements(&property, &field.value, config)
         })
-    })?;
-    let read_fields = Code::from_writer(|w| {
-        let mut locals = Locals::new(fields.iter().map(|f| param_name(&f.name).into_owned()));
-        fields.iter().try_for_each(|field| {
+        .collect();
+    let mut locals = Locals::new(fields.iter().map(|f| param_name(&f.name).into_owned()));
+    let read_fields: Vec<Code> = fields
+        .iter()
+        .map(|field| {
             let local = param_name(&field.name);
-            write_deserialize(w, Some(&local), &field.value, &mut locals, config)
+            deserialize_statements(Some(&local), &field.value, &mut locals, config)
         })
-    })?;
+        .collect();
     let name = Code::raw(name);
     let arguments: Vec<Code> = fields.iter().map(|f| code::param_name(&f.name)).collect();
 
-    Ok(code! {
+    code! {
 
         public serialize(serializer: Serializer): void {
             $write_fields
@@ -433,7 +432,7 @@ fn class_methods(
             $read_fields
             return new $name($(arguments ","));
         }
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -449,16 +448,16 @@ fn enum_functions(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
-    let serialize = serialize_function(name, variants, tagging, config)?;
-    let deserialize = deserialize_function(name, variants, tagging, config)?;
+) -> Code {
+    let serialize = serialize_function(name, variants, tagging, config);
+    let deserialize = deserialize_function(name, variants, tagging, config);
 
-    Ok(code! {
+    code! {
 
         $serialize
 
         $deserialize
-    })
+    }
 }
 
 /// The function `serialize{Enum}`.
@@ -467,7 +466,7 @@ fn serialize_function(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
+) -> Code {
     let function = Code::raw(naming::enum_function_name(naming::SERIALIZE, name));
     let name = Code::raw(name);
     let tag_field = tag_field_name(tagging);
@@ -480,24 +479,24 @@ fn serialize_function(
     // `null`. So `serializeOption` gives this function a `null`, and the
     // parameter must accept it. A `never` has no tag to switch on (#383).
     if variants.is_empty() {
-        return Ok(code! {
+        return code! {
             export function $function(value: unknown, serializer: Serializer): void {
                 $throw
             }
-        });
+        };
     }
-    let cases = wire_indexes(variants)
+    let cases: Vec<Code> = wire_indexes(variants)
         .map(|(write, _, variant)| serialize_case(write, variant, tagging, config))
-        .collect::<io::Result<Vec<Code>>>()?;
+        .collect();
 
-    Ok(code! {
+    code! {
         export function $function(value: $name, serializer: Serializer): void {
             switch ($tag) {
                 $cases
                 default: $throw
             }
         }
-    })
+    }
 }
 
 /// The `case` that writes `variant` with the variant index `index`.
@@ -506,19 +505,18 @@ fn serialize_case(
     variant: &Named<VariantFormat>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
+) -> Code {
     let tag = code::string_literal(&variant.name);
     let index = Code::raw(index.to_string());
-    let write_members =
-        Code::from_writer(|w| write_serialize_variant_fields(w, tagging, &variant.value, config))?;
+    let write_members = serialize_members(tagging, &variant.value, config);
 
-    Ok(code! {
+    code! {
         case $tag: {
             serializer.serializeVariantIndex($index);
             $write_members
             break;
         }
-    })
+    }
 }
 
 /// The function `deserialize{Enum}`.
@@ -527,15 +525,15 @@ fn deserialize_function(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
+) -> Code {
     let function = Code::raw(naming::enum_function_name(naming::DESERIALIZE, name));
     let name = Code::raw(name);
-    let cases = wire_indexes(variants)
+    let cases: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| deserialize_case(read, variant, tagging, config))
-        .collect::<io::Result<Vec<Code>>>()?;
+        .collect();
     let unknown_index = unknown_index(&name, config);
 
-    Ok(code! {
+    code! {
         export function $function(deserializer: Deserializer): $name {
             const index = deserializer.deserializeVariantIndex();
             switch (index) {
@@ -543,7 +541,7 @@ fn deserialize_function(
                 $unknown_index
             }
         }
-    })
+    }
 }
 
 /// The `default` of the `switch` that reads a variant index of the enum `name`.
@@ -552,30 +550,33 @@ fn unknown_index(name: &Code, config: &CodeGeneratorConfig) -> Code {
     code!(r#"default: throw new «error»("Unknown variant index for «name»: " + index);"#)
 }
 
-/// Emit serialize statements for a single variant's payload fields.
-fn write_serialize_variant_fields(
-    w: &mut dyn IndentWrite,
+/// The statements that write each member of a variant.
+fn serialize_members(
     tagging: &EnumTagging,
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
+) -> Vec<Code> {
+    let value = code! { value };
     let shape = Shape::of_variant(variant);
     // The expression for each member of the variant, and its format.
-    let members: Vec<(String, &Format)> = match tagging {
+    let members: Vec<(Code, &Format)> = match tagging {
         // The content property holds the value of a newtype, the array of a
         // tuple, or the object of a struct.
         EnumTagging::Adjacent { content, .. } => {
-            let holder = naming::member("value", content);
+            let holder = code::member(&value, content);
             match shape {
                 Shape::NewType(format) => vec![(holder, format)],
                 Shape::Tuple(formats) => formats
                     .iter()
                     .enumerate()
-                    .map(|(i, format)| (format!("{holder}[{i}]"), format))
+                    .map(|(i, format)| {
+                        let index = Code::raw(i.to_string());
+                        (code! { $holder[$index] }, format)
+                    })
                     .collect(),
                 Shape::Struct(fields) => fields
                     .iter()
-                    .map(|field| (naming::member(&holder, &field.name), &field.value))
+                    .map(|field| (code::member(&holder, &field.name), &field.value))
                     .collect(),
                 Shape::Unit | Shape::Enum(_) => vec![],
             }
@@ -584,13 +585,13 @@ fn write_serialize_variant_fields(
         _ => shape
             .member_refs()
             .into_iter()
-            .map(|(member, format)| (naming::member("value", &member), format))
+            .map(|(member, format)| (code::member(&value, &member), format))
             .collect(),
     };
-    for (expr, format) in members {
-        write_serialize(w, &expr, format, config)?;
-    }
-    Ok(())
+    members
+        .iter()
+        .map(|(expr, format)| serialize_statements(expr, format, config))
+        .collect()
 }
 
 /// The object-literal entry for a struct-variant field: shorthand normally,
@@ -611,7 +612,7 @@ fn deserialize_case(
     variant: &Named<VariantFormat>,
     tagging: &EnumTagging,
     config: &CodeGeneratorConfig,
-) -> io::Result<Code> {
+) -> Code {
     let content = match tagging {
         EnumTagging::Adjacent { content, .. } => Some(code::property_key(content)),
         _ => None,
@@ -629,13 +630,12 @@ fn deserialize_case(
             .map(|f| (param_name(&f.name).into_owned(), &f.value))
             .collect(),
     };
-    let read_members = Code::from_writer(|w| {
-        // Each `case` block is a scope of its own.
-        let mut scope = Locals::new(locals.iter().map(|(local, _)| local.clone()));
-        locals.iter().try_for_each(|(local, format)| {
-            write_deserialize(w, Some(local), format, &mut scope, config)
-        })
-    })?;
+    // Each `case` block is a scope of its own.
+    let mut scope = Locals::new(locals.iter().map(|(local, _)| local.clone()));
+    let read_members: Vec<Code> = locals
+        .iter()
+        .map(|(local, format)| deserialize_statements(Some(local), format, &mut scope, config))
+        .collect();
 
     // The entries of the object that the members make.
     let entries: Vec<Code> = match &variant.value {
@@ -661,12 +661,12 @@ fn deserialize_case(
     }
 
     let index = Code::raw(index.to_string());
-    Ok(code! {
+    code! {
         case $index: {
             $read_members
             return { $(properties ", ") };
         }
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -703,79 +703,67 @@ pub fn write_serialize_value(
     format: &Format,
     config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    write_serialize(w, value_expr, format, config)
+    serialize_statements(&Code::raw(value_expr), format, config).write(w)
 }
 
-fn write_serialize(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
-    format: &Format,
-    config: &CodeGeneratorConfig,
-) -> io::Result<()> {
+/// The statements that write `expr`, a value of `format`.
+fn serialize_statements(expr: &Code, format: &Format, config: &CodeGeneratorConfig) -> Code {
     if let Some(leaf) = leaf(format) {
         return match leaf {
-            Leaf::Plain(name) => writeln!(w, "serializer.serialize{name}({value_expr});"),
-            Leaf::Char => writeln!(w, "writeChar({value_expr}, serializer);"),
-            Leaf::Uuid => writeln!(w, "serializeUuid({value_expr}, serializer);"),
+            Leaf::Plain(name) => {
+                let name = Code::raw(name);
+                code! { serializer.serialize$name($expr); }
+            }
+            Leaf::Char => code! { writeChar($expr, serializer); },
+            Leaf::Uuid => code! { serializeUuid($expr, serializer); },
         };
     }
     match format {
-        Format::TypeName(qualified_name) => {
-            if config.is_enum(qualified_name) {
-                let function = naming::enum_function(naming::SERIALIZE, qualified_name);
-                writeln!(w, "{function}({value_expr}, serializer);")
-            } else {
-                writeln!(w, "{value_expr}.serialize(serializer);")
+        Format::TypeName(name) if config.is_enum(name) => {
+            let function = Code::raw(naming::enum_function(naming::SERIALIZE, name));
+            code! { $function($expr, serializer); }
+        }
+        Format::TypeName(_) => code! { $expr.serialize(serializer); },
+        Format::Option(inner)
+        | Format::Seq(inner)
+        | Format::Set(inner)
+        | Format::TupleArray { content: inner, .. } => {
+            // The runtime function, the parameter of its callback, and the
+            // value in that parameter.
+            let (function, item, value) = match format {
+                Format::Option(_) => ("serializeOption", "value", "value"),
+                Format::Seq(_) => ("serializeArray", "item", "item"),
+                Format::Set(_) => ("serializeSet", "item", "item"),
+                _ => ("serializeTupleArray", "item", "item[0]"),
+            };
+            let (function, item) = (Code::raw(function), Code::raw(item));
+            let write_item = serialize_statements(&Code::raw(value), inner, config);
+            code! {
+                $function($expr, serializer, ($item, serializer) => {
+                    $write_item
+                });
             }
-        }
-        Format::Option(inner) => {
-            write!(
-                w,
-                "serializeOption({value_expr}, serializer, (value, serializer) => "
-            )?;
-            indent::expr_block(w, |w| write_serialize(w, "value", inner, config))?;
-            writeln!(w, ");")
-        }
-        Format::Seq(inner) => {
-            write!(
-                w,
-                "serializeArray({value_expr}, serializer, (item, serializer) => "
-            )?;
-            indent::expr_block(w, |w| write_serialize(w, "item", inner, config))?;
-            writeln!(w, ");")
-        }
-        Format::Set(inner) => {
-            write!(
-                w,
-                "serializeSet({value_expr}, serializer, (item, serializer) => "
-            )?;
-            indent::expr_block(w, |w| write_serialize(w, "item", inner, config))?;
-            writeln!(w, ");")
         }
         Format::Map { key, value } => {
-            write!(
-                w,
-                "serializeMap({value_expr}, serializer, (key, value, serializer) => "
-            )?;
-            indent::expr_block(w, |w| {
-                write_serialize(w, "key", key, config)?;
-                write_serialize(w, "value", value, config)
-            })?;
-            writeln!(w, ");")
+            let write_key = serialize_statements(&code! { key }, key, config);
+            let write_value = serialize_statements(&code! { value }, value, config);
+            code! {
+                serializeMap($expr, serializer, (key, value, serializer) => {
+                    $write_key
+                    $write_value
+                });
+            }
         }
         Format::Tuple(formats) => {
-            for (i, fmt) in formats.iter().enumerate() {
-                write_serialize(w, &format!("{value_expr}[{i}]"), fmt, config)?;
-            }
-            Ok(())
-        }
-        Format::TupleArray { content, .. } => {
-            write!(
-                w,
-                "serializeTupleArray({value_expr}, serializer, (item, serializer) => "
-            )?;
-            indent::expr_block(w, |w| write_serialize(w, "item[0]", content, config))?;
-            writeln!(w, ");")
+            let write_elements: Vec<Code> = formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| {
+                    let index = Code::raw(i.to_string());
+                    serialize_statements(&code! { $expr[$index] }, format, config)
+                })
+                .collect();
+            code! { $write_elements }
         }
         _ => unreachable!("leaf formats are handled above"),
     }
@@ -785,26 +773,28 @@ fn write_serialize(
 // Deserialize helpers
 // ---------------------------------------------------------------------------
 
-/// The deserialize expression for a leaf or a named type, or `None` for any
-/// other format.
-fn deserialize_simple_expr(format: &Format, config: &CodeGeneratorConfig) -> Option<String> {
+/// The expression that reads a leaf or a named type.
+fn deserialize_simple_expr(format: &Format, config: &CodeGeneratorConfig) -> Code {
     if let Some(leaf) = leaf(format) {
-        return Some(match leaf {
-            Leaf::Plain(name) => format!("deserializer.deserialize{name}()"),
-            Leaf::Char => "readChar(deserializer)".to_string(),
-            Leaf::Uuid => "deserializeUuid(deserializer)".to_string(),
-        });
+        return match leaf {
+            Leaf::Plain(name) => {
+                let name = Code::raw(name);
+                code! { deserializer.deserialize$name() }
+            }
+            Leaf::Char => code! { readChar(deserializer) },
+            Leaf::Uuid => code! { deserializeUuid(deserializer) },
+        };
     }
-    let Format::TypeName(qualified_name) = format else {
-        return None;
+    let Format::TypeName(name) = format else {
+        unreachable!("the caller handles each container")
     };
-    Some(if config.is_enum(qualified_name) {
-        let function = naming::enum_function(naming::DESERIALIZE, qualified_name);
-        format!("{function}(deserializer)")
+    if config.is_enum(name) {
+        let function = Code::raw(naming::enum_function(naming::DESERIALIZE, name));
+        code! { $function(deserializer) }
     } else {
-        let type_name = qualified_name.format(ToUpperCamelCase::to_upper_camel_case, ".");
-        format!("{type_name}.deserialize(deserializer)")
-    })
+        let class = Code::raw(name.format(ToUpperCamelCase::to_upper_camel_case, "."));
+        code! { $class.deserialize(deserializer) }
+    }
 }
 
 /// The names bound by `const` in one scope of a generated `deserialize`, so
@@ -840,98 +830,92 @@ impl Locals {
     }
 }
 
-/// Write a deserialize statement for `format`.
+/// The statements that read a value of `format`: `const <name> = <expr>;`, or
+/// `return <expr>;` if `name` is `None`.
 ///
-/// When `field_name` is `Some`, emits `const <name> = <expr>;`.
-/// When `field_name` is `None`, emits `return <expr>;`.
-///
-/// `locals` holds the names already bound in the current scope, `field_name`
-/// among them. A tuple's elements are bound as fresh locals in that scope.
-fn write_deserialize(
-    w: &mut dyn IndentWrite,
-    field_name: Option<&str>,
+/// `locals` holds the names already bound in the current scope, `name` among
+/// them. A tuple's elements are bound as fresh locals in that scope.
+fn deserialize_statements(
+    name: Option<&str>,
     format: &Format,
     locals: &mut Locals,
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    // The start of the statement: a binding, or a return.
-    let lead = field_name.map_or_else(|| "return ".to_string(), |name| format!("const {name} = "));
-    // A leaf or a named type is one expression.
-    if let Some(expr) = deserialize_simple_expr(format, config) {
-        return writeln!(w, "{lead}{expr};");
-    }
-    match format {
-        Format::Option(inner) => {
-            write!(
-                w,
-                "{lead}deserializeOption(deserializer, (deserializer) => "
-            )?;
-            indent::expr_block(w, |w| {
-                write_deserialize(w, None, inner, &mut Locals::default(), config)
-            })?;
-            writeln!(w, ");")
+) -> Code {
+    // The elements of a tuple are read before the statement.
+    let mut read_elements = vec![];
+    let value = match format {
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => {
+            let function = Code::raw(match format {
+                Format::Option(_) => "deserializeOption",
+                Format::Seq(_) => "deserializeArray",
+                _ => "deserializeSet",
+            });
+            let read_item = deserialize_statements(None, inner, &mut Locals::default(), config);
+            code! {
+                $function(deserializer, (deserializer) => {
+                    $read_item
+                })
+            }
         }
-
-        Format::Seq(inner) => {
-            write!(w, "{lead}deserializeArray(deserializer, (deserializer) => ")?;
-            indent::expr_block(w, |w| {
-                write_deserialize(w, None, inner, &mut Locals::default(), config)
-            })?;
-            writeln!(w, ");")
-        }
-
-        Format::Set(inner) => {
-            write!(w, "{lead}deserializeSet(deserializer, (deserializer) => ")?;
-            indent::expr_block(w, |w| {
-                write_deserialize(w, None, inner, &mut Locals::default(), config)
-            })?;
-            writeln!(w, ");")
-        }
-
         Format::Map { key, value } => {
-            write!(w, "{lead}deserializeMap(deserializer, (deserializer) => ")?;
-            indent::expr_block(w, |w| {
-                let mut locals = Locals::new(["key".to_string(), "value".to_string()]);
-                write_deserialize(w, Some("key"), key, &mut locals, config)?;
-                write_deserialize(w, Some("value"), value, &mut locals, config)?;
-                writeln!(w, "return [key, value];")
-            })?;
-            writeln!(w, ");")
+            let mut locals = Locals::new(["key".to_string(), "value".to_string()]);
+            let read_key = deserialize_statements(Some("key"), key, &mut locals, config);
+            let read_value = deserialize_statements(Some("value"), value, &mut locals, config);
+            code! {
+                deserializeMap(deserializer, (deserializer) => {
+                    $read_key
+                    $read_value
+                    return [key, value];
+                })
+            }
         }
-
         Format::Tuple(formats) => {
             // Every element is named before any is read, so a nested tuple's
             // elements take the names after them.
             let elements: Vec<String> = formats.iter().map(|_| locals.element()).collect();
-            for (element, f) in elements.iter().zip(formats) {
-                write_deserialize(w, Some(element), f, locals, config)?;
-            }
-            let fields_joined = elements.join(", ");
-            let type_str = formats
+            read_elements = elements
                 .iter()
-                .map(|f| render_type(f, config))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(w, "{lead}[{fields_joined}] as [{type_str}];")
+                .zip(formats)
+                .map(|(element, format)| {
+                    deserialize_statements(Some(element), format, locals, config)
+                })
+                .collect();
+            let elements: Vec<Code> = elements.into_iter().map(Code::raw).collect();
+            let types: Vec<Code> = formats
+                .iter()
+                .map(|format| code::render_type(format, config))
+                .collect();
+            code! { [$(elements ", ")] as [$(types ", ")] }
         }
-
         Format::TupleArray { content, size } => {
-            write!(
-                w,
-                "{lead}deserializeTupleArray(deserializer, {size}, (deserializer) => "
-            )?;
+            let size = Code::raw(size.to_string());
+            let mut locals = Locals::new(["item".to_string()]);
+            let read_item = deserialize_statements(Some("item"), content, &mut locals, config);
             // Typed as a one-element tuple, which `[item]` alone is not
             // inferred as.
-            let item_type = render_type(content, config);
-            indent::expr_block(w, |w| {
-                let mut locals = Locals::new(["item".to_string()]);
-                write_deserialize(w, Some("item"), content, &mut locals, config)?;
-                writeln!(w, "return [item] as [{item_type}];")
-            })?;
-            writeln!(w, ");")
+            let item_type = code::render_type(content, config);
+            code! {
+                deserializeTupleArray(deserializer, $size, (deserializer) => {
+                    $read_item
+                    return [item] as [$item_type];
+                })
+            }
         }
-
-        _ => unreachable!("leaf and named formats are handled above"),
+        _ => deserialize_simple_expr(format, config),
+    };
+    let statement = if let Some(name) = name {
+        let name = Code::raw(name);
+        code! { const $name = $value; }
+    } else {
+        code! { return $value; }
+    };
+    // Most formats have no elements, so don't copy the statement for them.
+    if read_elements.is_empty() {
+        return statement;
+    }
+    code! {
+        $read_elements
+        $statement
     }
 }
 

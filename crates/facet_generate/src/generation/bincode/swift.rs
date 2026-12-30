@@ -32,10 +32,10 @@ use heck::ToLowerCamelCase as _;
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     code::{Code, code},
-    indent::{self, IndentWrite},
+    indent::IndentWrite,
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
-    swift::{Swift, case_format, code, escape_identifier, field_name, naming},
+    swift::{Swift, case_format, code, escape_identifier, naming},
 };
 use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
 
@@ -330,9 +330,9 @@ impl EmitterPlugin<Swift> for BincodePlugin {
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         let name = &Code::raw(ctx.name());
         let body = if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
-            enum_body(name, variants, ctx.config)?
+            enum_body(name, variants, ctx.config)
         } else {
-            struct_body(name, &ctx.fields(), ctx.config)?
+            struct_body(name, &ctx.fields(), ctx.config)
         };
         body.write(w)
     }
@@ -345,27 +345,23 @@ impl EmitterPlugin<Swift> for BincodePlugin {
 /// The bincode type body for a struct.
 ///
 /// It starts with a blank line, which comes after the initializer.
-fn struct_body(
-    name: &Code,
-    fields: &[Named<Format>],
-    cfg: &CodeGeneratorConfig,
-) -> io::Result<Code> {
-    let write_fields = Code::from_writer(|w| {
-        fields.iter().try_for_each(|field| {
-            let property = format!("self.{}", field_name(&field.name));
-            write_format_serialize(w, &field.value, &property)
+fn struct_body(name: &Code, fields: &[Named<Format>], cfg: &CodeGeneratorConfig) -> Code {
+    let write_fields: Vec<Code> = fields
+        .iter()
+        .map(|field| {
+            let property = code::field_name(&field.name);
+            serialize_statements(&code! { self.$property }, &field.value)
         })
-    })?;
+        .collect();
     let bincode_serialize = bincode_serialize(cfg);
-    let read_fields = Code::from_writer(|w| {
-        fields.iter().try_for_each(|field| {
-            write_format_deserialize(w, &field.value, &field.name.to_lower_camel_case())
-        })
-    })?;
+    let read_fields: Vec<Code> = fields
+        .iter()
+        .map(|field| deserialize_statements(&field.name.to_lower_camel_case(), &field.value))
+        .collect();
     let arguments = labelled_arguments(fields);
     let bincode_deserialize = bincode_deserialize(name, cfg);
 
-    Ok(code! {
+    code! {
 
         public func serialize<S: Serializer>(serializer: S) throws {
             try serializer.increase_container_depth()
@@ -383,7 +379,7 @@ fn struct_body(
         }
 
         $bincode_deserialize
-    })
+    }
 }
 
 /// The `label: local` of each field, for a call that makes a struct or a case
@@ -412,18 +408,18 @@ fn enum_body(
     name: &Code,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     cfg: &CodeGeneratorConfig,
-) -> io::Result<Code> {
-    let serialize_cases = wire_indexes(variants)
+) -> Code {
+    let serialize_cases: Vec<Code> = wire_indexes(variants)
         .map(|(write, _, variant)| serialize_case(variant, write))
-        .collect::<io::Result<Vec<_>>>()?;
+        .collect();
     let bincode_serialize = bincode_serialize(cfg);
-    let deserialize_cases = wire_indexes(variants)
+    let deserialize_cases: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| deserialize_case(variant, read))
-        .collect::<io::Result<Vec<_>>>()?;
+        .collect();
     let unknown_index = unknown_index(name);
     let bincode_deserialize = bincode_deserialize(name, cfg);
 
-    Ok(code! {
+    code! {
 
         public func serialize<S: Serializer>(serializer: S) throws {
             try serializer.increase_container_depth()
@@ -445,7 +441,7 @@ fn enum_body(
         }
 
         $bincode_deserialize
-    })
+    }
 }
 
 /// The `default` case of the `switch` that reads a variant index of the enum
@@ -479,7 +475,7 @@ fn associated_values(format: &VariantFormat) -> Vec<(String, &Format)> {
 }
 
 /// The case of the `switch` in `serialize` that writes `variant`.
-fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> io::Result<Code> {
+fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> Code {
     let name = code::case_name(&variant.name);
     let index = Code::raw(index.to_string());
     let values = associated_values(&variant.value);
@@ -492,29 +488,27 @@ fn serialize_case(variant: &Named<VariantFormat>, index: usize) -> io::Result<Co
         .collect();
     // A case without associated values has no list of bindings.
     let bindings = code! { $(bindings ", ") }.with_prefix("(").with_suffix(")");
-    let write_values = Code::from_writer(|w| {
-        values.iter().try_for_each(|(local, format)| {
-            write_format_serialize(w, format, &escape_identifier(local))
-        })
-    })?;
+    let write_values: Vec<Code> = values
+        .iter()
+        .map(|(local, format)| serialize_statements(&Code::raw(escape_identifier(local)), format))
+        .collect();
 
-    Ok(code! {
+    code! {
         case .$name$bindings:
             try serializer.serialize_variant_index(value: $index)
             $write_values
-    })
+    }
 }
 
 /// The case of the `switch` in `deserialize` that reads `variant`.
-fn deserialize_case(variant: &Named<VariantFormat>, index: u32) -> io::Result<Code> {
+fn deserialize_case(variant: &Named<VariantFormat>, index: u32) -> Code {
     let index = Code::raw(index.to_string());
     let name = code::case_name(&variant.name);
     let values = associated_values(&variant.value);
-    let read_values = Code::from_writer(|w| {
-        values
-            .iter()
-            .try_for_each(|(local, format)| write_format_deserialize(w, format, local))
-    })?;
+    let read_values: Vec<Code> = values
+        .iter()
+        .map(|(local, format)| deserialize_statements(local, format))
+        .collect();
     let arguments = if let VariantFormat::Struct(fields) = &variant.value {
         labelled_arguments(fields)
     } else {
@@ -527,12 +521,12 @@ fn deserialize_case(variant: &Named<VariantFormat>, index: u32) -> io::Result<Co
         .with_prefix("(")
         .with_suffix(")");
 
-    Ok(code! {
+    code! {
         case $index:
             $read_values
             try deserializer.decrease_container_depth()
             return .$name$arguments
-    })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -602,185 +596,162 @@ pub fn write_serialize_value(
     format: &Format,
     _config: &CodeGeneratorConfig,
 ) -> io::Result<()> {
-    write_format_serialize(w, format, value_expr)
+    serialize_statements(&Code::raw(value_expr), format).write(w)
 }
 
-fn write_format_serialize(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    value_expr: &str,
-) -> io::Result<()> {
+/// The statements that write `expr`, a value of `format`.
+fn serialize_statements(expr: &Code, format: &Format) -> Code {
     if let Some(leaf) = leaf(format) {
         return match leaf {
-            Leaf::Plain(name) => writeln!(
-                w,
-                "try serializer.serialize_{}(value: {value_expr})",
-                name.to_lowercase()
-            ),
-            Leaf::Char => writeln!(w, "try serializer.serializeChar(value: {value_expr})"),
-            Leaf::Uuid => writeln!(
-                w,
-                "try serializeUuid(value: {value_expr}, serializer: serializer)"
-            ),
+            Leaf::Plain(name) => {
+                let method = Code::raw(format!("serialize_{}", name.to_lowercase()));
+                code! { try serializer.$method(value: $expr) }
+            }
+            Leaf::Char => code! { try serializer.serializeChar(value: $expr) },
+            Leaf::Uuid => code! { try serializeUuid(value: $expr, serializer: serializer) },
         };
     }
     match format {
-        Format::TypeName(_) => writeln!(w, "try {value_expr}.serialize(serializer: serializer)"),
-        Format::Option(inner) => {
-            write!(
-                w,
-                "try serializeOption(value: {value_expr}, serializer: serializer) "
-            )?;
-            indent::lambda(w, "value, serializer in", |w| {
-                write_format_serialize(w, inner, "value")
-            })?;
-            writeln!(w)
-        }
-        Format::Seq(inner) => {
-            write!(
-                w,
-                "try serializeArray(value: {value_expr}, serializer: serializer) "
-            )?;
-            indent::lambda(w, "item, serializer in", |w| {
-                write_format_serialize(w, inner, "item")
-            })?;
-            writeln!(w)
-        }
-        Format::Set(inner) => {
-            write!(
-                w,
-                "try serializeSet(value: {value_expr}, serializer: serializer) "
-            )?;
-            indent::lambda(w, "item, serializer in", |w| {
-                write_format_serialize(w, inner, "item")
-            })?;
-            writeln!(w)
+        Format::TypeName(_) => code! { try $expr.serialize(serializer: serializer) },
+        Format::Option(inner)
+        | Format::Seq(inner)
+        | Format::Set(inner)
+        | Format::TupleArray { content: inner, .. } => {
+            let (function, item) = match format {
+                Format::Option(_) => ("serializeOption", "value"),
+                Format::Seq(_) => ("serializeArray", "item"),
+                Format::Set(_) => ("serializeSet", "item"),
+                _ => ("serializeTupleArray", "item"),
+            };
+            let (function, item) = (Code::raw(function), Code::raw(item));
+            let write_item = serialize_statements(&item, inner);
+            code! {
+                try $function(value: $expr, serializer: serializer) { $item, serializer in
+                    $write_item
+                }
+            }
         }
         Format::Map { key, value } => {
-            write!(
-                w,
-                "try serializeMap(value: {value_expr}, serializer: serializer) "
-            )?;
-            indent::lambda(w, "key, value, serializer in", |w| {
-                write_format_serialize(w, key, "key")?;
-                write_format_serialize(w, value, "value")
-            })?;
-            writeln!(w)
+            let write_key = serialize_statements(&code! { key }, key);
+            let write_value = serialize_statements(&code! { value }, value);
+            code! {
+                try serializeMap(value: $expr, serializer: serializer) { key, value, serializer in
+                    $write_key
+                    $write_value
+                }
+            }
         }
         // A one-element tuple is declared as its element.
-        Format::Tuple(formats) if formats.len() == 1 => {
-            write_format_serialize(w, &formats[0], value_expr)
-        }
+        Format::Tuple(formats) if formats.len() == 1 => serialize_statements(expr, &formats[0]),
         Format::Tuple(formats) => {
-            for (i, fmt) in formats.iter().enumerate() {
-                write_format_serialize(w, fmt, &format!("{value_expr}.{i}"))?;
-            }
-            Ok(())
-        }
-        Format::TupleArray { content, .. } => {
-            write!(
-                w,
-                "try serializeTupleArray(value: {value_expr}, serializer: serializer) "
-            )?;
-            indent::lambda(w, "item, serializer in", |w| {
-                write_format_serialize(w, content, "item")
-            })?;
-            writeln!(w)
+            let write_elements: Vec<Code> = formats
+                .iter()
+                .enumerate()
+                .map(|(i, format)| {
+                    let index = Code::raw(i.to_string());
+                    serialize_statements(&code! { $expr.$index }, format)
+                })
+                .collect();
+            code! { $write_elements }
         }
         _ => unreachable!("leaf formats are handled above"),
     }
 }
 
-fn write_format_deserialize(w: &mut dyn IndentWrite, format: &Format, var: &str) -> io::Result<()> {
+/// The statements that read a value of `format` into the local `name`, which is
+/// not escaped.
+///
+/// Each element of a tuple is read into a local of its own first.
+fn deserialize_statements(name: &str, format: &Format) -> Code {
+    let local = Code::raw(escape_identifier(name));
     match format {
         Format::Tuple(formats) if formats.len() > 1 => {
-            for (i, fmt) in formats.iter().enumerate() {
-                write_format_deserialize(w, fmt, &format!("{var}Field{i}"))?;
+            let (read_elements, elements) = deserialize_elements(&format!("{name}Field"), formats);
+            code! {
+                $read_elements
+                let $local = ($(elements ", "))
             }
-            write!(w, "let {} = (", escape_identifier(var))?;
-            for i in 0..formats.len() {
-                if i > 0 {
-                    write!(w, ", ")?;
-                }
-                write!(w, "{var}Field{i}")?;
-            }
-            writeln!(w, ")")
         }
         _ => {
-            write!(w, "let {} = ", escape_identifier(var))?;
-            write_deserialize_expr(w, format)?;
-            writeln!(w)
+            let value = deserialize_expr(format);
+            code! { let $local = $value }
         }
     }
 }
 
-fn write_deserialize_expr(w: &mut dyn IndentWrite, format: &Format) -> io::Result<()> {
+/// The statements that read each element of a tuple into a local, and the names
+/// of these locals: `prefix` and the index of the element.
+fn deserialize_elements(prefix: &str, formats: &[Format]) -> (Vec<Code>, Vec<Code>) {
+    formats
+        .iter()
+        .enumerate()
+        .map(|(i, format)| {
+            let name = format!("{prefix}{i}");
+            (deserialize_statements(&name, format), Code::raw(name))
+        })
+        .unzip()
+}
+
+/// The expression that reads a value of `format`.
+///
+/// For a tuple, it is the body of a closure: the statements that read the
+/// elements, and a `return`.
+fn deserialize_expr(format: &Format) -> Code {
     if let Some(leaf) = leaf(format) {
         return match leaf {
             Leaf::Plain(name) => {
-                write!(w, "try deserializer.deserialize_{}()", name.to_lowercase())
+                let method = Code::raw(format!("deserialize_{}", name.to_lowercase()));
+                code! { try deserializer.$method() }
             }
-            Leaf::Char => write!(w, "try deserializer.deserializeChar()"),
-            Leaf::Uuid => write!(w, "try deserializeUuid(deserializer: deserializer)"),
+            Leaf::Char => code! { try deserializer.deserializeChar() },
+            Leaf::Uuid => code! { try deserializeUuid(deserializer: deserializer) },
         };
     }
     match format {
-        Format::TypeName(qtn) => {
-            let type_name = qtn.format(|ns| heck::AsUpperCamelCase(ns).to_string(), ".");
-            write!(w, "try {type_name}.deserialize(deserializer: deserializer)")
+        Format::TypeName(name) => {
+            let ty = Code::raw(name.format(|ns| heck::AsUpperCamelCase(ns).to_string(), "."));
+            code! { try $ty.deserialize(deserializer: deserializer) }
         }
-        Format::Option(inner) => {
-            write!(w, "try deserializeOption(deserializer: deserializer) ")?;
-            indent::lambda(w, "deserializer in", |w| {
-                write_deserialize_expr(w, inner)?;
-                writeln!(w)
-            })
-        }
-        Format::Seq(inner) => {
-            write!(w, "try deserializeArray(deserializer: deserializer) ")?;
-            indent::lambda(w, "deserializer in", |w| {
-                write_deserialize_expr(w, inner)?;
-                writeln!(w)
-            })
-        }
-        Format::Set(inner) => {
-            write!(w, "try deserializeSet(deserializer: deserializer) ")?;
-            indent::lambda(w, "deserializer in", |w| {
-                write_deserialize_expr(w, inner)?;
-                writeln!(w)
-            })
+        Format::Option(inner) | Format::Seq(inner) | Format::Set(inner) => {
+            let function = Code::raw(match format {
+                Format::Option(_) => "deserializeOption",
+                Format::Seq(_) => "deserializeArray",
+                _ => "deserializeSet",
+            });
+            let read_item = deserialize_expr(inner);
+            code! {
+                try $function(deserializer: deserializer) { deserializer in
+                    $read_item
+                }
+            }
         }
         Format::Map { key, value } => {
-            write!(w, "try deserializeMap(deserializer: deserializer) ")?;
-            indent::lambda(w, "deserializer in", |w| {
-                write_format_deserialize(w, key, "key")?;
-                write_format_deserialize(w, value, "value")?;
-                writeln!(w, "return (key, value)")
-            })
-        }
-        Format::Tuple(formats) if formats.len() == 1 => write_deserialize_expr(w, &formats[0]),
-        Format::Tuple(formats) => {
-            for (i, fmt) in formats.iter().enumerate() {
-                write_format_deserialize(w, fmt, &format!("field{i}"))?;
-            }
-            write!(w, "return (")?;
-            for i in 0..formats.len() {
-                if i > 0 {
-                    write!(w, ", ")?;
+            let read_key = deserialize_statements("key", key);
+            let read_value = deserialize_statements("value", value);
+            code! {
+                try deserializeMap(deserializer: deserializer) { deserializer in
+                    $read_key
+                    $read_value
+                    return (key, value)
                 }
-                write!(w, "field{i}")?;
             }
-            write!(w, ")")
+        }
+        Format::Tuple(formats) if formats.len() == 1 => deserialize_expr(&formats[0]),
+        Format::Tuple(formats) => {
+            let (read_elements, elements) = deserialize_elements("field", formats);
+            code! {
+                $read_elements
+                return ($(elements ", "))
+            }
         }
         Format::TupleArray { content, size } => {
-            write!(
-                w,
-                "try deserializeTupleArray(deserializer: deserializer, size: {size}) "
-            )?;
-            indent::lambda(w, "deserializer in", |w| {
-                write_deserialize_expr(w, content)?;
-                writeln!(w)
-            })
+            let size = Code::raw(size.to_string());
+            let read_item = deserialize_expr(content);
+            code! {
+                try deserializeTupleArray(deserializer: deserializer, size: $size) { deserializer in
+                    $read_item
+                }
+            }
         }
         _ => unreachable!("leaf formats are handled above"),
     }
