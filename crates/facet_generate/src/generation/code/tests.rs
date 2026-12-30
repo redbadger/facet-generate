@@ -1,6 +1,7 @@
 use std::io::Write as _;
 
 use super::*;
+use crate::generation::indent;
 
 /// Writes `code` at level 0.
 fn write(code: &Code, config: IndentConfig) -> String {
