@@ -1397,3 +1397,44 @@ fn module_footer_default_changes_nothing() {
         render(&config, vec![], &registry),
     );
 }
+
+#[test]
+fn test_only_bincode_writes_the_build_list_polyfill() {
+    use crate::generation::{
+        bincode::BincodePlugin, json::JsonPlugin, kotlin::KotlinCodeGenerator,
+    };
+    use std::sync::Arc;
+
+    let config = CodeGeneratorConfig::new("com.example".to_string());
+    let fixed = Named {
+        name: "fixed".to_string(),
+        doc: Doc::new(),
+        value: Format::TupleArray {
+            content: Box::new(Format::U8),
+            size: 4,
+        },
+    };
+    let mut registry = Registry::new();
+    registry.insert(
+        QualifiedTypeName::root("TestStruct".to_string()),
+        ContainerFormat::Struct(vec![fixed], Doc::new()),
+    );
+    let generate = |plugins| {
+        let mut output = Vec::new();
+        KotlinCodeGenerator::new(&config)
+            .with_plugins(plugins)
+            .output(&mut output, &registry)
+            .unwrap();
+        String::from_utf8(output).unwrap()
+    };
+
+    // The code that Bincode writes to read a fixed-size array calls `buildList`.
+    let bincode = generate(vec![Arc::new(BincodePlugin)]);
+    assert!(bincode.contains("inline fun <T> buildList("), "{bincode}");
+
+    let json = generate(vec![Arc::new(JsonPlugin)]);
+    assert!(!json.contains("buildList"), "{json}");
+
+    let plain = generate(vec![]);
+    assert!(!plain.contains("buildList"), "{plain}");
+}

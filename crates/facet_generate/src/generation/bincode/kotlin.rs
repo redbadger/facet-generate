@@ -47,6 +47,29 @@ fn resolve_package(config: &CodeGeneratorConfig, namespace: &str, default: &str)
         .unwrap_or_else(|| default.to_string())
 }
 
+const FEATURE_TUPLE_ARRAY: &str = r"/**
+ * Compatibility functions for buildList, ensuring support for Kotlin versions < 1.6.0
+ *
+ * These functions provide the same functionality as the standard library buildList functions
+ * introduced in Kotlin 1.6.0. On Kotlin 1.6+, the compiler will prefer the standard library
+ * versions due to better overload resolution, so these serve as fallbacks for older versions.
+ *
+ * The functions are inline and generate efficient bytecode equivalent to the standard library
+ * implementations, so there's no performance penalty when included.
+ */
+inline fun <T> buildList(capacity: Int, builderAction: MutableList<T>.() -> Unit): List<T> {
+    val list = ArrayList<T>(capacity)
+    list.builderAction()
+    return list
+}
+
+inline fun <T> buildList(builderAction: MutableList<T>.() -> Unit): List<T> {
+    val list = mutableListOf<T>()
+    list.builderAction()
+    return list
+}
+";
+
 // Bincode container helper snippets — inlined Kotlin source fragments
 // (extension functions on `Serializer` / `Deserializer`) that teach the serde
 // runtime how to handle generic containers.  Written into the module header
@@ -811,6 +834,13 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
+        // The code that reads a fixed-size array calls `buildList`, so its
+        // polyfill comes first.
+        if config.has_feature(Feature::TupleArray) {
+            write!(w, "{}", qualified(FEATURE_TUPLE_ARRAY, config))?;
+            writeln!(w)?;
+        }
+
         for feature in config.features() {
             match feature {
                 Feature::ListOfT => {
@@ -841,12 +871,22 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
                     write!(w, "{}", qualified(FEATURE_CHAR, config))?;
                     writeln!(w)?;
                 }
-                // Bytes adds an import (handled above); TupleArray is
-                // encoding-independent and stays in the emitter.
+                // Bytes adds an import (handled above); TupleArray is written
+                // first, above.
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    /// The `buildList` polyfill from [`module_helpers`](Self::module_helpers),
+    /// so that no import hides it.
+    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+        if config.has_feature(Feature::TupleArray) {
+            vec!["buildList".to_string()]
+        } else {
+            vec![]
+        }
     }
 
     /// Bincode always contributes a type body (serialize/deserialize methods).
