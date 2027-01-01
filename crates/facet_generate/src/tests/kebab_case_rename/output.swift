@@ -1,6 +1,6 @@
 
 /// This is a comment.
-public struct Things {
+public struct Things: Hashable, Equatable, Sendable {
     public var bla: String
     public var label: String?
     public var labelLeft: String?

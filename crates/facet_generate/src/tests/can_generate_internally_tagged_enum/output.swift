@@ -1,5 +1,5 @@
 
-public struct ExplicitlyNamedStruct {
+public struct ExplicitlyNamedStruct: Hashable, Equatable, Sendable {
     public var aField: String
     public var anotherField: UInt32
 
@@ -9,7 +9,7 @@ public struct ExplicitlyNamedStruct {
     }
 }
 
-indirect public enum SomeEnum {
+indirect public enum SomeEnum: Hashable, Equatable, Sendable {
     case a
     case b(field1: String)
     case c(field1: UInt32, field2: Float)

@@ -319,9 +319,10 @@ imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. The ins
 [`imports`](crate::generation::plugin::EmitterPlugin::imports). If the code of your plugin uses a
 `Serde` type, in `after_type`, in a companion file or anywhere else, return `"Serde"` from
 `imports`. A `"Serde"` in a companion file's `imports` alone does not add the dependency. If your
-plugin is the only plugin, it does not need runtime files. With a plugin attached, the Swift emitter also derives
-`Hashable` and `Equatable` where it can, even if the plugin adds nothing ([#231](https://github.com/redbadger/facet-generate/issues/231)).
-It also declares `Sendable` on every type.
+plugin is the only plugin, it does not need runtime files.
+
+The Swift emitter declares `Hashable` and `Equatable` where it can, and `Sendable` on every type.
+These conformances do not depend on a plugin.
 
 ## Naming references correctly
 

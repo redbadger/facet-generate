@@ -1,6 +1,6 @@
 
 /// This is a comment.
-public struct Foo {
+public struct Foo: Hashable, Equatable, Sendable {
     public var a: Int8
     public var b: Int16
     public var c: Int32

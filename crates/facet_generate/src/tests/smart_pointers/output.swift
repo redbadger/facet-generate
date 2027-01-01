@@ -1,6 +1,6 @@
 
 /// This is a comment.
-public struct ArcyColors {
+public struct ArcyColors: Hashable, Equatable, Sendable {
     public var blue: String
     public var green: [String]
 
@@ -11,14 +11,14 @@ public struct ArcyColors {
 }
 
 /// This is a comment.
-indirect public enum BoxyColors {
+indirect public enum BoxyColors: Hashable, Equatable, Sendable {
     case red
     case blue
     case green(String)
 }
 
 /// This is a comment.
-public struct CowyColors {
+public struct CowyColors: Hashable, Equatable, Sendable {
     public var lifetime: String
 
     public init(lifetime: String) {
@@ -27,7 +27,7 @@ public struct CowyColors {
 }
 
 /// This is a comment.
-public struct RcyColors {
+public struct RcyColors: Hashable, Equatable, Sendable {
     public var blue: [String]
     public var green: String
 

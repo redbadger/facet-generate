@@ -1811,7 +1811,6 @@ func check() {
 /// `Segment` and `Path` hold native tuples, so they are not `Hashable`, and
 /// their `==` is written by the emitter.
 #[test]
-#[ignore = "#237"]
 fn test_that_swift_types_conform_with_no_plugin() {
     use std::collections::BTreeSet;
 

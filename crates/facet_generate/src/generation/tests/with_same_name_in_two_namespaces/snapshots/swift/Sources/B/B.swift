@@ -1,6 +1,6 @@
 import A
 
-public struct Child {
+public struct Child: Hashable, Equatable, Sendable {
     public var y: UInt8
 
     public init(y: UInt8) {
@@ -8,7 +8,7 @@ public struct Child {
     }
 }
 
-public struct Parent {
+public struct Parent: Hashable, Equatable, Sendable {
     public var first: A.Child
     public var second: Child
 

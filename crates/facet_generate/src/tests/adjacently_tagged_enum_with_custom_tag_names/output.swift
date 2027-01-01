@@ -1,5 +1,5 @@
 
-indirect public enum AdvancedColors {
+indirect public enum AdvancedColors: Hashable, Equatable, Sendable {
     case str(String)
     case number(Int32)
     case numberArray([Int32])
@@ -8,7 +8,7 @@ indirect public enum AdvancedColors {
     case dictionaryReallyCoolType([String: ItemDetailsFieldValue])
 }
 
-public struct ItemDetailsFieldValue {
+public struct ItemDetailsFieldValue: Hashable, Equatable, Sendable {
     public var hello: String
 
     public init(hello: String) {

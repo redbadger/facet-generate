@@ -1,5 +1,5 @@
 
-public struct OtherChild {
+public struct OtherChild: Hashable, Equatable, Sendable {
     public var name: String
 
     public init(name: String) {
@@ -7,6 +7,6 @@ public struct OtherChild {
     }
 }
 
-indirect public enum OtherParent {
+indirect public enum OtherParent: Hashable, Equatable, Sendable {
     case child(OtherChild)
 }

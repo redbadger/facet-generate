@@ -1,5 +1,5 @@
 
-public struct FooBar {
+public struct FooBar: Hashable, Equatable, Sendable {
     public var foo: UInt32?
     public var bar: OptionalU16
 
@@ -9,7 +9,7 @@ public struct FooBar {
     }
 }
 
-public struct OptionalU16 {
+public struct OptionalU16: Hashable, Equatable, Sendable {
     public var value: UInt16?
 
     public init(value: UInt16?) {

@@ -1,5 +1,5 @@
 
-public struct UnitStruct {
+public struct UnitStruct: Hashable, Equatable, Sendable {
     public init() {
     }
 }

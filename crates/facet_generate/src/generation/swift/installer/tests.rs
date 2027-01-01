@@ -1649,16 +1649,8 @@ fn a_plugin_s_target_dependencies_with_no_root_types() {
     "#);
 }
 
-/// A plugin with no output of its own: with it, the generated types declare
-/// their `Hashable`, `Equatable` and `Sendable` conformance, and nothing else.
-#[derive(Debug)]
-struct DeclaresConformance;
-
-impl EmitterPlugin<Swift> for DeclaresConformance {}
-
-/// Generates `registry` as the package `Example` with
-/// [`DeclaresConformance`] and the given external packages, returning the
-/// line declaring each type, keyed by module.
+/// Generates `registry` as the package `Example` with no plugin and the given
+/// external packages, returning the line declaring each type, keyed by module.
 fn declarations(
     registry: &crate::Registry,
     external_packages: &[ExternalPackage],
@@ -1666,7 +1658,6 @@ fn declarations(
     let install_dir = tempfile::tempdir().unwrap();
     Installer::new("Example", install_dir.path())
         .external_packages(external_packages)
-        .plugin(DeclaresConformance)
         .generate(registry)
         .unwrap();
 

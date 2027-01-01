@@ -245,7 +245,7 @@ and a `matchData` function, not shown).
 
 **Swift**
 ```swift
-indirect public enum Data {
+indirect public enum Data: Hashable, Equatable, Sendable {
     case unit
     case newtype(UInt32)
     case tuple(UInt32, String)
@@ -482,7 +482,6 @@ These are accepted by reflection and generation, but the generated code does not
 - Kotlin with no plugin: a `#[facet(fg::bytes)]` field or a tuple of 4 to 12 elements. `Bytes`
   and `Tuple4` to `Tuple12` come from the serde runtime, which is only written with a plugin
   ([#130](https://github.com/redbadger/facet-generate/issues/130)).
-- Swift with no plugin: a struct or enum used as a map key or set element, or a struct that
-  refers to itself. Without a plugin no type declares `Hashable`, `Equatable` or
-  `Sendable`, and no field is `@Indirect`
+- Swift with no plugin: a struct that refers to itself. Such a struct needs a field that is
+  `@Indirect`, and no field is `@Indirect` without a plugin
   ([#237](https://github.com/redbadger/facet-generate/issues/237)).

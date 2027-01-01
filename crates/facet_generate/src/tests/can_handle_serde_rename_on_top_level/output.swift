@@ -1,11 +1,11 @@
 
-public struct OtherType {
+public struct OtherType: Hashable, Equatable, Sendable {
     public init() {
     }
 }
 
 /// This is a comment.
-public struct PersonTwo {
+public struct PersonTwo: Hashable, Equatable, Sendable {
     public var name: String
     public var age: UInt8
     public var extraSpecialFieldOne: Int32

@@ -1,5 +1,5 @@
 
-indirect public enum KeywordEnum {
+indirect public enum KeywordEnum: Hashable, Equatable, Sendable {
     case `default`
     case `case`
     case `switch`(String)
@@ -10,7 +10,7 @@ indirect public enum KeywordEnum {
 /// Each language escapes only its own reserved words: `import` is escaped in
 /// Swift and TypeScript but is a soft keyword in Kotlin, and `type` is
 /// contextual everywhere, so both come through bare where they are legal.
-public struct KeywordFields {
+public struct KeywordFields: Equatable, Sendable {
     public var `default`: String
     public var `in`: Int32
     public var `class`: Bool
@@ -44,11 +44,28 @@ public struct KeywordFields {
         self.function = function
         self.`where` = `where`
     }
+
+    public static func == (lhs: KeywordFields, rhs: KeywordFields) -> Bool {
+        return lhs.`default` == rhs.`default`
+            && lhs.`in` == rhs.`in`
+            && lhs.`class` == rhs.`class`
+            && lhs.object == rhs.object
+            && lhs.`static` == rhs.`static`
+            && lhs.`let` == rhs.`let`
+            && lhs.when == rhs.when
+            && lhs.`is` == rhs.`is`
+            && lhs.fun == rhs.fun
+            && lhs.`operator` == rhs.`operator`
+            && lhs.`import` == rhs.`import`
+            && lhs.type == rhs.type
+            && lhs.function == rhs.function
+            && lhs.`where` == rhs.`where`
+    }
 }
 
 /// Newtype struct — its member is named `value`, a Kotlin soft keyword that
 /// must not be escaped.
-public struct KeywordNewType {
+public struct KeywordNewType: Hashable, Equatable, Sendable {
     public var value: String
 
     public init(value: String) {
@@ -58,7 +75,7 @@ public struct KeywordNewType {
 
 /// Tuple struct — its members are named `field0`, `field1`, which are never
 /// keywords.
-public struct KeywordTuple {
+public struct KeywordTuple: Hashable, Equatable, Sendable {
     public var field0: String
     public var field1: Int32
 
