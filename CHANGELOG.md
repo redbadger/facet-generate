@@ -60,6 +60,18 @@ All notable changes to this project will be documented in this file.
 
 ### 🚀 Features
 
+- **A plugin can belong to the module of one type.** Return that type from the new hook `EmitterPlugin::module_of`. The hooks for a module and for a type are then called only in the module that generates the type, so the plugin does not have to call `config.generates`. The hooks for the package (`runtime_files`, `runtime_declarations` and `manifest_dependencies`) are still called. If the type is not in the registry, or if an external package supplies it, the installer returns an error before it writes anything. The default is `None`, so a plugin without this hook works as before. If your code calls a method `module_of` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::module_of(&plugin)` instead [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Rust**
+  ```rust
+  fn module_of(&self) -> Option<&QualifiedTypeName> {
+      Some(&self.effect)
+  }
+  ```
+
+- **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It does not find an error that a plugin returns from a hook that writes code, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
   - `Code::into_string` is new. It returns the text without a copy.
   - `Code` is `#[must_use]`, so Rust gives a warning if you make a block and do not write it.

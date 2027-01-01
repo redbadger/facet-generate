@@ -21,6 +21,7 @@
 //! | Method | When it's called | Example use |
 //! |---|---|---|
 //! | `name` | When an error message refers to the plugin | `BincodePlugin` |
+//! | `module_of` | Before the hooks for a module and its types, to find out if the plugin belongs to that module | the type that the plugin writes code for |
 //! | `imports` | Module header | `import kotlinx.serialization.*` |
 //! | `type_annotations` | Before a type declaration | `@Serializable` |
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
@@ -427,6 +428,73 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         short_type_name(std::any::type_name::<Self>())
     }
 
+    /// The type to whose module this plugin belongs, or `None` if the plugin
+    /// belongs to every module. Give the registry name of the type.
+    ///
+    /// If this hook returns a type, the hooks for a module and for a type are
+    /// called only in the module that generates that type. So the plugin does
+    /// not have to check in which module it is. To write into more than one
+    /// module, but not into all of them, return `None` and ask
+    /// [`CodeGeneratorConfig::generates`](super::CodeGeneratorConfig::generates).
+    ///
+    /// | Hooks | Called |
+    /// |---|---|
+    /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_footer`](Self::module_footer), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`companion_files`](Self::companion_files), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
+    /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`has_type_body`](Self::has_type_body), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`after_type`](Self::after_type), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
+    /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
+    ///
+    /// The hook must return the same type each time.
+    ///
+    /// # Errors from an installer
+    ///
+    /// An installer returns an error before it writes anything if the type is
+    /// not in the registry, or if an external package supplies it:
+    ///
+    /// **Error message**
+    /// ```text
+    /// Kotlin: plugin `MyPlugin` belongs to the module of type `Missing` in the root namespace, which is not in the registry
+    /// Kotlin: plugin `MyPlugin` belongs to the module of type `Row` in namespace "kit", which an external package supplies, so the plugin would not write anything
+    /// ```
+    ///
+    /// # Without an installer
+    ///
+    /// A generator that you call directly calls the plugin only if its registry
+    /// has the type. It has the registry of one module, so it cannot know
+    /// whether the type is in another module or is missing. It does not return
+    /// an error in either case.
+    ///
+    /// A language tag, such as [`Kotlin`](super::kotlin::Kotlin), does not
+    /// read this hook. If you add a plugin to a tag and give the tag to an
+    /// [`Emitter`](super::Emitter), the plugin is always called.
+    ///
+    /// # Examples
+    ///
+    /// **Rust**
+    /// ```
+    /// # #[cfg(feature = "kotlin")]
+    /// # {
+    /// use facet_generate::{
+    ///     generation::{kotlin::Kotlin, plugin::EmitterPlugin},
+    ///     reflection::format::QualifiedTypeName,
+    /// };
+    ///
+    /// /// Writes the code for one effect type into the module of that type.
+    /// #[derive(Debug)]
+    /// struct HandlerPlugin {
+    ///     effect: QualifiedTypeName,
+    /// }
+    ///
+    /// impl EmitterPlugin<Kotlin> for HandlerPlugin {
+    ///     fn module_of(&self) -> Option<&QualifiedTypeName> {
+    ///         Some(&self.effect)
+    ///     }
+    /// }
+    /// # }
+    /// ```
+    fn module_of(&self) -> Option<&QualifiedTypeName> {
+        None
+    }
+
     // ----- module-level hooks -----
 
     /// Extra import statements to include in the module header.
@@ -476,10 +544,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Called once per module, including a namespaced one, after the last
     /// type and after every [`after_type`](Self::after_type) output, in the
-    /// order the plugins were registered. A plugin decides whether to write
-    /// anything for the module from [`config`](CodeGeneratorConfig), for
-    /// example with [`generates`](CodeGeneratorConfig::generates) or
-    /// [`namespace`](CodeGeneratorConfig::namespace).
+    /// order the plugins were registered. To write into the module of one type
+    /// only, implement [`module_of`](Self::module_of).
     ///
     /// Use this for code that must follow the types it uses, such as a
     /// TypeScript class that can't be used before its declaration has run.
@@ -777,6 +843,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 
     /// Extra dependency entries for the package manifest.
     ///
+    /// If two plugins return the same entry, the installer writes it one time.
+    ///
     /// The format of each string is language-specific — a Gradle dependency
     /// line for Kotlin, a `NuGet` `<PackageReference ... />` element for C#, an
     /// SPM `.package(...)` entry (unindented) for Swift, or a `package.json`
@@ -806,11 +874,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Called once per module, with that module's config — a type in a
     /// namespace is generated into a module of its own, and each gets its own
-    /// SPM target. A plugin whose edge belongs to one module in particular
-    /// (the app's, say) asks [`CodeGeneratorConfig::generates`] about a type
-    /// it knows lives there, and returns nothing for the rest; a plugin whose
-    /// edge every target needs
-    /// ignores the argument. Contrast
+    /// SPM target. If only the module of one type needs the dependency, implement
+    /// [`module_of`](Self::module_of). Contrast
     /// [`manifest_dependencies`](Self::manifest_dependencies), which takes no
     /// config because the manifest's `dependencies:` are the *package*'s and
     /// are asked for once.
@@ -880,26 +945,20 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// that uses them. Then the two lists cannot differ.
     ///
     /// The generator calls this hook once for each module, with the config of
-    /// that module. To return formats for one module only, ask
-    /// [`CodeGeneratorConfig::generates`] if it is the module that generates a
-    /// type that you know is in that module. Do not compare the name of the
-    /// module, because it is different in each language. The config holds
-    /// everything that comes from the module's registry, but not the formats
-    /// and the types that the plugins declare.
+    /// that module. To return formats for one module only, implement
+    /// [`module_of`](Self::module_of). The config holds everything that comes
+    /// from the module's registry, but not the formats and the types that the
+    /// plugins declare.
     ///
     /// # Examples
     ///
     /// ```text
-    /// // The app's module serializes an `Option<u64>` and refers to the type
-    /// // `Presence` of the namespace `kit` in code that the plugin writes.
-    /// if config.generates(&QualifiedTypeName::root("Effect".into())) {
-    ///     vec![
-    ///         Format::Option(Box::new(Format::U64)),
-    ///         Format::TypeName(QualifiedTypeName::namespaced("kit".into(), "Presence".into())),
-    ///     ]
-    /// } else {
-    ///     vec![]
-    /// }
+    /// // The plugin writes code that serializes an `Option<u64>` and refers to
+    /// // the type `Presence` of the namespace `kit`.
+    /// vec![
+    ///     Format::Option(Box::new(Format::U64)),
+    ///     Format::TypeName(QualifiedTypeName::namespaced("kit".into(), "Presence".into())),
+    /// ]
     /// ```
     fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         vec![]
@@ -1267,6 +1326,88 @@ where
     F: Fn(&dyn EmitterPlugin<L>) -> Vec<String>,
 {
     plugins.iter().flat_map(|p| f(p.as_ref())).collect()
+}
+
+/// The plugins that write into the module whose registry is `registry`: those
+/// that belong to every module, and those that belong to the module of a type
+/// of `registry` (see [`EmitterPlugin::module_of`]).
+///
+/// This function reads the registry and not the namespace of the module,
+/// because a caller of a generator can give the config any name.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn plugins_of_module<L>(
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    registry: &Registry,
+) -> Vec<Arc<dyn EmitterPlugin<L>>> {
+    plugins
+        .iter()
+        .filter(|plugin| {
+            plugin
+                .module_of()
+                .is_none_or(|name| registry.contains_key(name))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The entries of every plugin for the package manifest, in order, each one
+/// time. The same kind of plugin can be added for each of two modules, and
+/// then both plugins return the same entry.
+#[cfg(any(feature = "swift", feature = "kotlin"))]
+pub(crate) fn manifest_dependencies<L>(plugins: &[Arc<dyn EmitterPlugin<L>>]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    plugins
+        .iter()
+        .flat_map(|plugin| plugin.manifest_dependencies())
+        .filter(|entry| seen.insert(entry.clone()))
+        .collect()
+}
+
+/// Fails if a plugin belongs to the module of a type for which the installer
+/// does not generate a module (see [`EmitterPlugin::module_of`]). The type is
+/// not in the registry, or an external package supplies it.
+///
+/// `modules` are the modules split from the registry, and `language` is the
+/// language name at the start of the message.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn check_modules_of_plugins<L>(
+    language: &str,
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    modules: &BTreeMap<super::module::Module, Registry>,
+    external_packages: &super::ExternalPackages,
+) -> io::Result<()> {
+    for plugin in plugins {
+        let Some(name) = plugin.module_of() else {
+            continue;
+        };
+        let module = modules
+            .iter()
+            .find(|(_, registry)| registry.contains_key(name))
+            .map(|(module, _)| module);
+        let reason = match module {
+            None => "which is not in the registry",
+            Some(module) if super::install::is_external(external_packages, module.config()) => {
+                "which an external package supplies, so the plugin would not write anything"
+            }
+            Some(_) => continue,
+        };
+        return Err(super::invalid(format!(
+            "{language}: plugin `{}` belongs to the module of {}, {reason}",
+            plugin.name(),
+            super::collision::TypeName(name)
+        )));
+    }
+    Ok(())
 }
 
 /// The references that the plugins declare for one module, with

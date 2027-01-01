@@ -54,12 +54,20 @@ pub(crate) struct ModulePlan<'r> {
     /// The module's registry with every type reference requalified. The
     /// declarations are written from it, and the language tag reads it.
     requalified: Registry,
+    /// The generator's plugins that write into the module (see
+    /// [`plugins_of_module`](plugin::plugins_of_module)).
+    plugins: Vec<Arc<dyn EmitterPlugin<CSharp>>>,
 }
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
     pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
         &self.config
+    }
+
+    /// The plugins that write into the module.
+    pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<CSharp>>] {
+        &self.plugins
     }
 }
 
@@ -101,6 +109,11 @@ impl<'a> CSharpCodeGenerator<'a> {
     }
 
     /// Set pre-built plugins, returning the modified generator.
+    ///
+    /// The generator calls a plugin that has a
+    /// [`module_of`](EmitterPlugin::module_of) type only if the registry of the
+    /// module has that type. If it does not, the generator does not return an
+    /// error, because the type can be in another module.
     #[must_use]
     pub fn with_plugins(mut self, plugins: Vec<Arc<dyn EmitterPlugin<CSharp>>>) -> Self {
         self.plugins = plugins;
@@ -125,7 +138,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// name of a class that a plugin declares in the namespace.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
-        self.validate(&plan)?;
+        Self::validate(&plan)?;
         self.write_module(out, &plan)
     }
 
@@ -143,7 +156,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// if a plugin declares a reference to a type that is not in the registry.
     pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
         let plan = self.plan(registry)?;
-        self.render_companion_files(&plan)
+        Self::render_companion_files(&plan)
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -160,7 +173,8 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// maps a namespace that this module generates. It also returns an error
     /// if a plugin declares a reference to a type that is not in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
-        let config = self.module_config(registry)?;
+        let plugins = plugin::plugins_of_module(&self.plugins, registry);
+        let config = self.module_config(registry, &plugins)?;
         let requalified = plugin::requalify_registry(registry, |name| {
             self.csharp_config.requalify(&config, name)
         });
@@ -168,6 +182,7 @@ impl<'a> CSharpCodeGenerator<'a> {
             config,
             original: registry,
             requalified,
+            plugins,
         })
     }
 
@@ -189,7 +204,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     ///
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault.
-    pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
+    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
         check_reserved_names(
             plan.original,
             plan.config.declared_formats(),
@@ -197,8 +212,8 @@ impl<'a> CSharpCodeGenerator<'a> {
         )?;
         check_nested_options(plan.original, &plan.config)?;
         check_member_names(plan.original)?;
-        check_json_tuple_sizes(plan.original, &self.plugins)?;
-        naming::check_plugin_declarations(plan.original, &plan.config, &self.plugins)
+        check_json_tuple_sizes(plan.original, &plan.plugins)?;
+        naming::check_plugin_declarations(plan.original, &plan.config, &plan.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's
@@ -214,12 +229,16 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// Returns an error if an external namespace mapping is not valid, or
     /// maps a namespace that this module generates. It also returns an error
     /// if a plugin declares a reference to a type that is not in the registry.
-    fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
+    fn module_config(
+        &self,
+        registry: &Registry,
+        plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
+    ) -> Result<CodeGeneratorConfig> {
         self.csharp_config.check(self.config, registry)?;
         let mut config = self.config.clone();
         config.update_from(registry);
         self.csharp_config.requalify_enums(&mut config, registry);
-        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         Ok(config)
     }
@@ -233,7 +252,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
-        let lang = self.lang(plan);
+        let lang = Self::lang(plan);
 
         Module::new(config).write(w, &lang)?;
 
@@ -257,9 +276,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// # Errors
     ///
     /// Returns an error if rendering a header fails.
-    pub(crate) fn render_companion_files(&self, plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+    pub(crate) fn render_companion_files(plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
         let config = &plan.config;
-        let lang = self.lang(plan);
+        let lang = Self::lang(plan);
 
         render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();
@@ -274,9 +293,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     }
 
     /// The language tag the module of `plan` is written with. It carries
-    /// this generator's plugins. It reads the requalified registry.
-    fn lang(&self, plan: &ModulePlan) -> CSharp {
-        CSharp::new(&plan.config, &plan.requalified).with_plugins(&self.plugins)
+    /// the plugins of the plan. It reads the requalified registry.
+    fn lang(plan: &ModulePlan) -> CSharp {
+        CSharp::new(&plan.config, &plan.requalified).with_plugins(&plan.plugins)
     }
 
     /// Rewrites every type reference in `holder` with

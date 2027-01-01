@@ -46,7 +46,7 @@ use crate::{
         collision::{self, Origin, TypeName},
         install, invalid,
         module::{self, Module},
-        plugin::EmitterPlugin,
+        plugin::{self, EmitterPlugin},
         swift::{
             Swift,
             conformance::Conformance,
@@ -196,6 +196,10 @@ impl Installer {
     }
 
     /// Add a plugin to be used during code generation.
+    ///
+    /// If the plugin has a [`module_of`](EmitterPlugin::module_of) type, it
+    /// writes only into the module of that type. To add a plugin that depends on
+    /// a condition, use [`maybe_plugin`](Self::maybe_plugin).
     #[must_use]
     pub fn plugin<P: crate::generation::plugin::EmitterPlugin<Swift> + 'static>(
         mut self,
@@ -203,6 +207,28 @@ impl Installer {
     ) -> Self {
         self.plugins.push(std::sync::Arc::new(plugin));
         self
+    }
+
+    /// Add `plugin` if there is one.
+    ///
+    /// With `None`, the installer does not change. Use it for a plugin that
+    /// depends on a condition, and keep one chain of calls:
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet_generate::generation::{bincode::BincodePlugin, swift};
+    ///
+    /// let serialize = true;
+    /// let installer = swift::Installer::new("Example", "output")
+    ///     .maybe_plugin(serialize.then_some(BincodePlugin));
+    /// # let _ = installer;
+    /// ```
+    #[must_use]
+    pub fn maybe_plugin<P: EmitterPlugin<Swift> + 'static>(self, plugin: Option<P>) -> Self {
+        match plugin {
+            Some(plugin) => self.plugin(plugin),
+            None => self,
+        }
     }
 
     /// Set external packages to reference.
@@ -266,6 +292,10 @@ impl Installer {
     /// # Errors
     ///
     /// Returns an error if any file operation or code generation step fails.
+    /// Also fails before writing anything when a plugin belongs to the module of
+    /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
+    /// registry, or that an external package supplies.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     ///
@@ -299,6 +329,71 @@ impl Installer {
         self.write(&planned)
     }
 
+    /// Runs every check that [`generate`](Self::generate) runs before it writes,
+    /// and does not write anything.
+    ///
+    /// Call it before you delete the output of an earlier run. Then you still have
+    /// that output if a check fails. You do not have to call it only to generate,
+    /// because `generate` runs the same checks.
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet::Facet;
+    /// use facet_generate::{generation::swift, reflect};
+    ///
+    /// #[derive(Facet)]
+    /// struct Point {
+    ///     x: u32,
+    /// }
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let tmp = tempfile::tempdir()?;
+    /// # let output = tmp.path().join("output");
+    /// # std::fs::create_dir(&output)?;
+    /// let registry = reflect!(Point)?;
+    /// let installer = swift::Installer::new("Example", &output);
+    ///
+    /// installer.check(&registry)?;
+    /// std::fs::remove_dir_all(&output)?;
+    /// installer.generate(&registry)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that [`generate`](Self::generate) returns before it
+    /// writes. `generate` can also fail later, with an error that this method
+    /// does not find:
+    ///
+    /// - a file operation that fails
+    /// - an error that a plugin returns from a hook that writes code:
+    ///   `module_helpers`, `type_body`, `after_type` or `module_footer`. This
+    ///   method does not call those hooks
+    pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
+        let modules = module::split(&self.package_name, registry);
+        self.copy().prepare(registry, &modules)?;
+        Ok(())
+    }
+
+    /// A copy of this installer. [`check`](Self::check) gives it to
+    /// [`prepare`](Self::prepare), which records data in the installer.
+    fn copy(&self) -> Self {
+        Self {
+            package_name: self.package_name.clone(),
+            install_dir: self.install_dir.clone(),
+            targets: self.targets.clone(),
+            modules: self.modules.clone(),
+            plugin_target_dependencies: self.plugin_target_dependencies.clone(),
+            target_references: self.target_references.clone(),
+            external_packages: self.external_packages.clone(),
+            platforms: self.platforms.clone(),
+            plugins: self.plugins.clone(),
+            package_manifest: self.package_manifest,
+            conformance: self.conformance.clone(),
+        }
+    }
+
     /// Builds the plan of each module that the installer generates, and runs
     /// every check. `registry` is the whole registry, and `modules` are the
     /// modules split from it.
@@ -311,6 +406,12 @@ impl Installer {
         registry: &Registry,
         modules: &'m BTreeMap<Module, Registry>,
     ) -> Result<Vec<Planned<'m>>, GenerationError> {
+        plugin::check_modules_of_plugins(
+            LANGUAGE,
+            &self.plugins,
+            modules,
+            &self.external_packages,
+        )?;
         self.check_targets(modules)?;
 
         // Decide conformance over the whole registry, because a module's types
@@ -344,7 +445,7 @@ impl Installer {
         // a cycle between them fails with the output directory untouched.
         for p in &planned {
             let module_name = p.split.module_name().to_upper_camel_case();
-            self.record_dependencies(&module_name, p.split, p.plan.config());
+            self.record_dependencies(&module_name, p.split, &p.plan);
         }
         self.check_acyclic()?;
 
@@ -491,7 +592,7 @@ impl Installer {
             // scope in the modules that import it.
             let imports: Vec<String> = base_imports(module_config)
                 .into_iter()
-                .chain(self.plugins.iter().flat_map(|p| p.imports(module_config)))
+                .chain(plan.plugins().iter().flat_map(|p| p.imports(module_config)))
                 .collect();
             // Every module this one imports, by the name it qualifies their
             // types with.
@@ -544,11 +645,12 @@ impl Installer {
     /// plan of each module that the installer generates.
     fn check_module_names(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         let imports_serde = planned.iter().any(|p| {
-            self.plugins
+            p.plan
+                .plugins()
                 .iter()
                 .any(|plugin| plugin.imports(p.plan.config()).iter().any(|i| i == "Serde"))
         });
-        let imports_foundation = Self::modules_importing_foundation(&self.plugins, planned);
+        let imports_foundation = Self::modules_importing_foundation(planned);
         for p in planned {
             let name = p.split.module_name();
             let target = name.to_upper_camel_case();
@@ -594,17 +696,19 @@ impl Installer {
 
     /// The generated modules that import `Foundation`, directly, through the
     /// Serde runtime, or through a module they import.
-    fn modules_importing_foundation<'a>(
-        plugins: &[Arc<dyn EmitterPlugin<Swift>>],
-        planned: &[Planned<'a>],
-    ) -> BTreeSet<&'a str> {
+    fn modules_importing_foundation<'a>(planned: &[Planned<'a>]) -> BTreeSet<&'a str> {
         let mut importing: BTreeSet<&str> = planned
             .iter()
             .filter(|p| {
                 let config = p.plan.config();
                 base_imports(config)
                     .into_iter()
-                    .chain(plugins.iter().flat_map(|plugin| plugin.imports(config)))
+                    .chain(
+                        p.plan
+                            .plugins()
+                            .iter()
+                            .flat_map(|plugin| plugin.imports(config)),
+                    )
                     .any(|i| i == "Foundation" || i == "Serde")
             })
             .map(|p| p.split.module_name())
@@ -665,7 +769,7 @@ impl Installer {
 
         // Companion files live beside the module's own source file, whether or
         // not the serde runtime is external.
-        for companion in generator.render_companion_files(plan)? {
+        for companion in SwiftCodeGenerator::render_companion_files(plan)? {
             std::fs::write(dir_path.join(&companion.file_name), companion.contents)?;
         }
 
@@ -673,15 +777,16 @@ impl Installer {
     }
 
     /// Records the dependencies of the target `module_name`, split from the
-    /// registry as `config` and generated with `module_config`: the targets
+    /// registry as `config` and generated from `plan`: the targets
     /// whose types it references, the `Serde` runtime when a plugin imports
     /// it, and the edges the plugins add.
     fn record_dependencies(
         &mut self,
         module_name: &str,
         config: &CodeGeneratorConfig,
-        module_config: &CodeGeneratorConfig,
+        plan: &ModulePlan,
     ) {
+        let module_config = plan.config();
         let targets = self.targets.entry(module_name.to_string()).or_default();
         let references = self
             .target_references
@@ -697,8 +802,8 @@ impl Installer {
 
         // Depend on the Serde target only when a plugin imports it. A plugin
         // that imports no `Serde` writes no `Serde` target either (#231).
-        if self
-            .plugins
+        if plan
+            .plugins()
             .iter()
             .any(|p| p.imports(module_config).iter().any(|i| i == "Serde"))
         {
@@ -707,8 +812,8 @@ impl Installer {
 
         // Plugin-provided target edges (e.g. `.product(name: "Shared", …)`)
         // belong to this module's target, not to the runtime targets.
-        let plugin_target_dependencies: Vec<String> = self
-            .plugins
+        let plugin_target_dependencies: Vec<String> = plan
+            .plugins()
             .iter()
             .flat_map(|p| p.target_dependencies(config))
             .collect();
@@ -1046,10 +1151,9 @@ impl Installer {
             .cloned()
             .map(|d| ExternalPackage::to_swift(d, 2))
             .chain(
-                self.plugins
+                plugin::manifest_dependencies(&self.plugins)
                     .iter()
-                    .flat_map(|p| p.manifest_dependencies())
-                    .map(|d| install::indent_lines("        ", &d)),
+                    .map(|d| install::indent_lines("        ", d)),
             )
             .collect();
 
@@ -1158,7 +1262,7 @@ impl Installer {
         let generator = self.generator(&updated_config);
         let plan = generator.plan(registry)?;
 
-        self.record_dependencies(&module_name, config, plan.config());
+        self.record_dependencies(&module_name, config, &plan);
 
         SwiftCodeGenerator::validate(&plan)?;
         self.write_module(&module_name, &updated_config, &plan)

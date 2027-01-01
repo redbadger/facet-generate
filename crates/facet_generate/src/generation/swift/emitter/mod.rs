@@ -210,6 +210,9 @@ impl Swift {
     }
 
     /// Add a plugin to this language tag (builder-style).
+    ///
+    /// The tag always calls `plugin`. It does not read
+    /// [`module_of`](EmitterPlugin::module_of).
     #[must_use]
     pub fn with_plugin(mut self, plugin: Arc<dyn EmitterPlugin<Self>>) -> Self {
         self.plugins.push(plugin);

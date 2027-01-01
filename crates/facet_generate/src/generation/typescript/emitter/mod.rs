@@ -115,6 +115,9 @@ impl TypeScript {
     /// Add a plugin to this language tag, returning the modified tag.
     ///
     /// Plugins are invoked in the order they were added.
+    ///
+    /// The tag always calls `plugin`. It does not read
+    /// [`module_of`](EmitterPlugin::module_of).
     #[must_use]
     pub fn with_plugin(mut self, plugin: Arc<dyn EmitterPlugin<Self>>) -> Self {
         self.plugins.push(plugin);
