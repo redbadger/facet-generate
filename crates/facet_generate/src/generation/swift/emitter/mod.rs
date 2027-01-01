@@ -31,7 +31,10 @@
 //!   [`EmitterPlugin::type_conformances`], which the emitter appends after
 //!   `Sendable`), the coding members `serde_json`'s format needs, and
 //!   `jsonSerialize` / `jsonDeserialize` wrappers.
-//! - With no plugins, only plain type declarations are emitted.
+//! - With no plugins, only type declarations are emitted, with the same
+//!   conformances and `==` as with a plugin that adds nothing. But no property
+//!   is `@Indirect`, because that wrapper is in the runtime, which only a plugin
+//!   installs.
 //!
 //! # Feature helpers
 //!
@@ -54,10 +57,10 @@
 //! # Sendable
 //!
 //! Each struct and enum declares [`Sendable`](https://developer.apple.com/documentation/swift/sendable),
-//! after `Hashable` and `Equatable`, if there is at least one plugin. The
-//! conformance does not depend on the fields, because each type expression that
-//! the emitter writes is `Sendable`, including a native tuple and `Void`. A
-//! type from an external package is assumed to be `Sendable`.
+//! after `Hashable` and `Equatable`. The conformance does not depend on the
+//! fields, because each type expression that the emitter writes is `Sendable`,
+//! including a native tuple and `Void`. A type from an external package is
+//! assumed to be `Sendable`.
 
 use super::{code, naming::builtin};
 use std::{
@@ -690,8 +693,8 @@ impl Emitter<Swift> for Doc {
 // ---------------------------------------------------------------------------
 
 /// Emit a `public struct` with optional `Hashable` / `Equatable` conformance,
-/// `Sendable` conformance (with a plugin), a memberwise initializer, and (via
-/// plugins) `serialize` / `deserialize` methods.
+/// `Sendable` conformance, a memberwise initializer, and (via plugins)
+/// `serialize` / `deserialize` methods.
 fn struct_(
     container: &Container<'_>,
     fields: &[Named<Format>],
@@ -721,7 +724,7 @@ fn struct_(
 
     let doc = code::doc(doc.comments());
     let name = code::type_name(&container.name.name);
-    let conformances = conformance_list(implements, lang);
+    let conformances = conformance_list(implements);
     let properties = fields
         .iter()
         .map(|field| property(field, has_plugins && ctx.is_indirect(&field.name), lang))
@@ -738,8 +741,8 @@ fn struct_(
     // A manual `==`, for when Swift can't synthesize one (because one or more
     // fields are native tuples) but each field can still be compared with
     // Swift's built-in tuple `==` operator.
-    let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
-        .then(|| struct_eq(&name, fields));
+    let equality =
+        (!all_hashable && !all_equatable_auto && all_can_eq).then(|| struct_eq(&name, fields));
 
     Ok(code! {
         $doc
@@ -779,15 +782,14 @@ fn struct_eq(name: &Code, fields: &[Named<Format>]) -> Code {
 // ---------------------------------------------------------------------------
 
 /// Emit an `indirect public enum` with optional `Hashable` / `Equatable`
-/// conformance, `Sendable` conformance (with a plugin), case declarations, and
-/// (via plugins) `serialize` / `deserialize` methods.
+/// conformance, `Sendable` conformance, case declarations, and (via plugins)
+/// `serialize` / `deserialize` methods.
 fn enum_(
     container: &Container<'_>,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &Swift,
 ) -> Result<Code> {
-    let has_plugins = !lang.plugins().is_empty();
     let hashable = |name: &QualifiedTypeName| lang.is_hashable_type(name);
     let equatable = |name: &QualifiedTypeName| lang.is_equatable_type(name);
     let all_hashable =
@@ -812,15 +814,15 @@ fn enum_(
 
     let doc = code::doc(doc.comments());
     let name = code::type_name(&container.name.name);
-    let conformances = conformance_list(implements, lang);
+    let conformances = conformance_list(implements);
     let cases = variants
         .values()
         .map(|variant| enum_case(variant, lang))
         .collect::<Result<Vec<_>>>()?;
     let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
     // A manual `==`, for when Swift can't synthesize one.
-    let equality = (has_plugins && !all_hashable && !all_equatable_auto && all_can_eq)
-        .then(|| enum_eq(&name, variants));
+    let equality =
+        (!all_hashable && !all_equatable_auto && all_can_eq).then(|| enum_eq(&name, variants));
 
     Ok(code! {
         $doc
@@ -908,11 +910,8 @@ fn with_plugin_conformances<'a>(
 }
 
 /// The `: A, B` after the name of a type, or an empty value if there are no
-/// plugins or no conformances.
-fn conformance_list(implements: Vec<Cow<'_, str>>, lang: &Swift) -> Code {
-    if lang.plugins().is_empty() {
-        return Code::default();
-    }
+/// conformances.
+fn conformance_list(implements: Vec<Cow<'_, str>>) -> Code {
     let implements: Vec<Code> = implements.into_iter().map(Code::raw).collect();
     code! { $(implements ", ") }.with_prefix(": ")
 }

@@ -1,10 +1,10 @@
 
-indirect public enum BoolResult {
+indirect public enum BoolResult: Hashable, Equatable, Sendable {
     case ok(Bool)
     case err(String)
 }
 
-public struct Delete {
+public struct Delete: Hashable, Equatable, Sendable {
     public var key: String
 
     public init(key: String) {
@@ -12,7 +12,7 @@ public struct Delete {
     }
 }
 
-public struct Exists {
+public struct Exists: Hashable, Equatable, Sendable {
     public var key: String
 
     public init(key: String) {
@@ -20,7 +20,7 @@ public struct Exists {
     }
 }
 
-public struct Get {
+public struct Get: Hashable, Equatable, Sendable {
     public var key: String
 
     public init(key: String) {
@@ -28,7 +28,7 @@ public struct Get {
     }
 }
 
-public struct Keys {
+public struct Keys: Hashable, Equatable, Sendable {
     public var items: [String]
     public var nextCursor: UInt64
 
@@ -38,12 +38,12 @@ public struct Keys {
     }
 }
 
-indirect public enum KeysResult {
+indirect public enum KeysResult: Hashable, Equatable, Sendable {
     case ok(Keys)
     case err(String)
 }
 
-public struct ListKeys {
+public struct ListKeys: Hashable, Equatable, Sendable {
     public var prefix: String
     public var cursor: UInt64
 
@@ -53,7 +53,7 @@ public struct ListKeys {
     }
 }
 
-public struct Set {
+public struct Set: Hashable, Equatable, Sendable {
     public var key: String
     public var value: [UInt8]
 
@@ -63,7 +63,7 @@ public struct Set {
     }
 }
 
-public struct Store {
+public struct Store: Equatable, Sendable {
     public var tags: Swift.Set<String>
     public var entries: [String: String]
     public var blob: [UInt8]
@@ -75,9 +75,16 @@ public struct Store {
         self.blob = blob
         self.pair = pair
     }
+
+    public static func == (lhs: Store, rhs: Store) -> Bool {
+        return lhs.tags == rhs.tags
+            && lhs.entries == rhs.entries
+            && lhs.blob == rhs.blob
+            && lhs.pair == rhs.pair
+    }
 }
 
-indirect public enum ValueResult {
+indirect public enum ValueResult: Hashable, Equatable, Sendable {
     case ok([UInt8]?)
     case err(String)
 }

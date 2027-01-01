@@ -1,6 +1,6 @@
 
 /// Enum keeping track of who autofilled a field
-indirect public enum AutofilledBy {
+indirect public enum AutofilledBy: Hashable, Equatable, Sendable {
     /// This field was autofilled by us
     ///
     /// - Parameters:
@@ -15,7 +15,7 @@ indirect public enum AutofilledBy {
 }
 
 /// This is a comment (yareek sameek wuz here)
-indirect public enum EnumWithManyVariants {
+indirect public enum EnumWithManyVariants: Hashable, Equatable, Sendable {
     case unitVariant
     case tupleVariantString(String)
     case anonVariant(uuid: String)

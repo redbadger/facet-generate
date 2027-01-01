@@ -1,12 +1,12 @@
 
-indirect public enum AdjacentlyTaggedEnum {
+indirect public enum AdjacentlyTaggedEnum: Hashable, Equatable, Sendable {
     case someVariant(variantField: Bool)
 }
 
-indirect public enum ExternallyTaggedEnum {
+indirect public enum ExternallyTaggedEnum: Hashable, Equatable, Sendable {
     case someVariant(variantField: Bool)
 }
 
-indirect public enum InternallyTaggedEnum {
+indirect public enum InternallyTaggedEnum: Hashable, Equatable, Sendable {
     case someVariant(variantField: Bool)
 }

@@ -1,6 +1,6 @@
 import Other
 
-public struct Child {
+public struct Child: Hashable, Equatable, Sendable {
     public var external: Other.OtherParent
 
     public init(external: Other.OtherParent) {
@@ -8,6 +8,6 @@ public struct Child {
     }
 }
 
-indirect public enum Parent {
+indirect public enum Parent: Hashable, Equatable, Sendable {
     case child(Child)
 }

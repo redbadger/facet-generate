@@ -1,5 +1,5 @@
 
-public struct A {
+public struct A: Hashable, Equatable, Sendable {
     public var field: UInt32
 
     public init(field: UInt32) {
@@ -7,7 +7,7 @@ public struct A {
     }
 }
 
-public struct AB {
+public struct AB: Hashable, Equatable, Sendable {
     public var field: UInt32
 
     public init(field: UInt32) {
@@ -15,7 +15,7 @@ public struct AB {
     }
 }
 
-public struct ABC {
+public struct ABC: Hashable, Equatable, Sendable {
     public var field: UInt32
 
     public init(field: UInt32) {
@@ -23,7 +23,7 @@ public struct ABC {
     }
 }
 
-public struct OutsideOfModules {
+public struct OutsideOfModules: Hashable, Equatable, Sendable {
     public var field: UInt32
 
     public init(field: UInt32) {

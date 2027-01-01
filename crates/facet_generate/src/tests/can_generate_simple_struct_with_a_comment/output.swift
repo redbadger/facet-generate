@@ -1,11 +1,11 @@
 
-public struct Location {
+public struct Location: Hashable, Equatable, Sendable {
     public init() {
     }
 }
 
 /// This is a comment.
-public struct Person {
+public struct Person: Hashable, Equatable, Sendable {
     /// This is another comment
     public var name: String
     public var age: UInt8

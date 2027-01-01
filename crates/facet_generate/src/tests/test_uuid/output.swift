@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Foo {
+public struct Foo: Hashable, Equatable, Sendable {
     public var id: UUID
     public var maybeId: UUID?
 

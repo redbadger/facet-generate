@@ -1,5 +1,5 @@
 
-public struct MyStruct {
+public struct MyStruct: Hashable, Equatable, Sendable {
     public var a: Int32
     public var c: Int32
     public var d: Int32

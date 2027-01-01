@@ -4,9 +4,10 @@
 //! runs them through the [`emit!`] macro with no plugins, and asserts the
 //! generated Swift source against an [`insta`] inline snapshot.
 //!
-//! Because no plugins are configured, the output contains only plain type declarations
-//! (`public struct`, `indirect public enum`) with no `serialize`/`deserialize`
-//! methods and no `Hashable` conformance.
+//! Because no plugins are configured, the output contains only type declarations
+//! (`public struct`, `indirect public enum`) with their `Hashable`, `Equatable` and
+//! `Sendable` conformances, and a manual `==` where Swift cannot synthesize one. It
+//! does not contain `serialize`/`deserialize` methods.
 //!
 //! # Coverage
 //!
@@ -48,7 +49,7 @@ fn unit_struct_1() {
 
     /// line 1
     /// line 2
-    public struct UnitStruct {
+    public struct UnitStruct: Hashable, Equatable, Sendable {
         public init() {
         }
     }
@@ -67,7 +68,7 @@ fn unit_struct_2() {
 
     /// line 1
     /// line 2
-    public struct UnitStruct {
+    public struct UnitStruct: Hashable, Equatable, Sendable {
         public init() {
         }
     }
@@ -86,7 +87,7 @@ fn newtype_struct() {
 
     /// line 1
     /// line 2
-    public struct NewType {
+    public struct NewType: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -114,12 +115,12 @@ fn empty_tuple_struct_and_variant() {
     let actual = emit!(Skipped, MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case gone
         case kept(UInt8)
     }
 
-    public struct Skipped {
+    public struct Skipped: Hashable, Equatable, Sendable {
         public init() {
         }
     }
@@ -157,19 +158,19 @@ fn empty_struct_and_variants() {
     let actual = emit!(Skipped, NoFields, MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case kept(UInt8)
         case v
         case t
         case s
     }
 
-    public struct NoFields {
+    public struct NoFields: Hashable, Equatable, Sendable {
         public init() {
         }
     }
 
-    public struct Skipped {
+    public struct Skipped: Hashable, Equatable, Sendable {
         public init() {
         }
     }
@@ -188,7 +189,7 @@ fn tuple_struct() {
 
     /// line 1
     /// line 2
-    public struct TupleStruct {
+    public struct TupleStruct: Hashable, Equatable, Sendable {
         public var field0: String
         public var field1: Int32
 
@@ -232,7 +233,7 @@ fn struct_with_fields_of_primitive_types() {
 
     /// line 1
     /// line 2
-    public struct StructWithFields {
+    public struct StructWithFields: Sendable {
         /// unit type
         public var unit: Void
         public var phantom: Void
@@ -299,7 +300,7 @@ fn struct_with_fields_of_user_types() {
     let actual = emit!(Outer as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct Inner1 {
+    public struct Inner1: Hashable, Equatable, Sendable {
         public var field1: String
 
         public init(field1: String) {
@@ -307,7 +308,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Inner2 {
+    public struct Inner2: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -315,7 +316,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Inner3 {
+    public struct Inner3: Hashable, Equatable, Sendable {
         public var field0: String
         public var field1: Int32
 
@@ -325,7 +326,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Outer {
+    public struct Outer: Hashable, Equatable, Sendable {
         public var one: Inner1
         public var two: Inner2
         public var three: Inner3
@@ -349,11 +350,15 @@ fn struct_with_field_that_is_a_2_tuple() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32)
 
         public init(one: (String, Int32)) {
             self.one = one
+        }
+
+        public static func == (lhs: MyStruct, rhs: MyStruct) -> Bool {
+            return lhs.one == rhs.one
         }
     }
     ");
@@ -369,11 +374,15 @@ fn struct_with_field_that_is_a_3_tuple() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32, UInt16)
 
         public init(one: (String, Int32, UInt16)) {
             self.one = one
+        }
+
+        public static func == (lhs: MyStruct, rhs: MyStruct) -> Bool {
+            return lhs.one == rhs.one
         }
     }
     ");
@@ -389,11 +398,15 @@ fn struct_with_field_that_is_a_4_tuple() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32, UInt16, Float)
 
         public init(one: (String, Int32, UInt16, Float)) {
             self.one = one
+        }
+
+        public static func == (lhs: MyStruct, rhs: MyStruct) -> Bool {
+            return lhs.one == rhs.one
         }
     }
     ");
@@ -419,7 +432,7 @@ fn enum_with_unit_variants() {
 
     /// line one
     /// line two
-    indirect public enum EnumWithUnitVariants {
+    indirect public enum EnumWithUnitVariants: Hashable, Equatable, Sendable {
         /// variant one
         case variant1
         case variant2
@@ -441,7 +454,7 @@ fn enum_with_unit_struct_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1
     }
     ");
@@ -459,7 +472,7 @@ fn enum_with_1_tuple_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String)
     }
     ");
@@ -478,7 +491,7 @@ fn enum_with_newtype_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String)
         case variant2(Int32)
     }
@@ -498,7 +511,7 @@ fn enum_with_tuple_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String, Int32)
         case variant2(Bool, Double, UInt8)
     }
@@ -517,7 +530,7 @@ fn enum_with_struct_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(field1: String, field2: Int32)
     }
     ");
@@ -538,7 +551,7 @@ fn enum_with_mixed_variants() {
     let actual = emit!(MyEnum as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum MyEnum {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case unit
         case newType(String)
         case tuple(String, Int32)
@@ -559,7 +572,7 @@ fn struct_with_vec_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var items: [String]
         public var numbers: [Int32]
         public var nestedItems: [[String]]
@@ -586,7 +599,7 @@ fn struct_with_option_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var optionalString: String?
         public var optionalNumber: Int32?
         public var optionalBool: Bool?
@@ -611,7 +624,7 @@ fn struct_with_hashmap_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringToInt: [String: Int32]
         public var intToBool: [Int32: Bool]
 
@@ -637,7 +650,7 @@ fn struct_with_nested_generics() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var optionalList: [String]?
         public var listOfOptions: [Int32?]
         public var mapToList: [String: [Bool]]
@@ -668,7 +681,7 @@ fn struct_with_array_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var fixedArray: [Int32]
         public var byteArray: [UInt8]
         public var stringArray: [String]
@@ -693,7 +706,7 @@ fn struct_with_map_fields() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringToInt: [String: Int32]
         public var intToBool: [Int32: Bool]
 
@@ -717,7 +730,7 @@ fn struct_with_map_field_with_non_hashable_value_generates_without_hashable() {
 
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @r"
-    public struct MyStruct {
+    public struct MyStruct: Sendable {
         public var map: [String: (Int32, Int32)]
 
         public init(map: [String: (Int32, Int32)]) {
@@ -740,7 +753,7 @@ fn struct_with_hashset_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringSet: Set<String>
         public var intSet: Set<Int32>
 
@@ -765,7 +778,7 @@ fn struct_with_set_fields() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringSet: Set<String>
         public var intSet: Set<Int32>
 
@@ -789,7 +802,7 @@ fn struct_with_box_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var boxedString: String
         public var boxedInt: Int32
 
@@ -812,7 +825,7 @@ fn struct_with_rc_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var rcString: String
         public var rcInt: Int32
 
@@ -835,7 +848,7 @@ fn struct_with_arc_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var arcString: String
         public var arcInt: Int32
 
@@ -862,7 +875,7 @@ fn struct_with_mixed_collections_and_pointers() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var vecOfSets: [Set<String>]
         public var optionalBtree: [String: Int32]?
         public var boxedVec: [String]
@@ -894,7 +907,7 @@ fn struct_with_bytes_field() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var data: [UInt8]
         public var name: String
         public var header: [UInt8]
@@ -923,7 +936,7 @@ fn struct_with_bytes_field_and_slice() {
     let actual = emit!(MyStruct as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct MyStruct {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var data: [UInt8]
         public var name: String
         public var header: [UInt8]
@@ -955,7 +968,7 @@ fn namespaced_child() {
     let actual = emit!(Parent as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct Parent {
+    public struct Parent: Hashable, Equatable, Sendable {
         public var child: Test.Child
 
         public init(child: Test.Child) {
@@ -963,7 +976,7 @@ fn namespaced_child() {
         }
     }
 
-    public struct Child {
+    public struct Child: Hashable, Equatable, Sendable {
         public var test: String
 
         public init(test: String) {
@@ -1000,7 +1013,7 @@ fn type_in_root_and_named_namespace() {
     let (other, root) = emit_two_modules!(SwiftCodeGenerator, Parent, "root");
     insta::assert_snapshot!(other, @"
 
-    public struct Child {
+    public struct Child: Hashable, Equatable, Sendable {
         public var value: Int32
 
         public init(value: Int32) {
@@ -1012,7 +1025,7 @@ fn type_in_root_and_named_namespace() {
     insta::assert_snapshot!(root, @"
     import Other
 
-    public struct Child {
+    public struct Child: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -1020,7 +1033,7 @@ fn type_in_root_and_named_namespace() {
         }
     }
 
-    public struct Parent {
+    public struct Parent: Hashable, Equatable, Sendable {
         public var child: Child
         public var otherChild: Other.Child
 
@@ -1065,7 +1078,7 @@ fn type_in_root_and_map_in_named_namespace() {
 
     // Snapshot the "other" module - types in named namespace should render with bare names internally
     insta::assert_snapshot!(other_module, @r"
-    public struct Child {
+    public struct Child: Hashable, Equatable, Sendable {
         public var value: [Key: Value]
 
         public init(value: [Key: Value]) {
@@ -1073,7 +1086,7 @@ fn type_in_root_and_map_in_named_namespace() {
         }
     }
 
-    public struct Key {
+    public struct Key: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -1081,7 +1094,7 @@ fn type_in_root_and_map_in_named_namespace() {
         }
     }
 
-    public struct Value {
+    public struct Value: Hashable, Equatable, Sendable {
         public var value: Int32
 
         public init(value: Int32) {
@@ -1094,7 +1107,7 @@ fn type_in_root_and_map_in_named_namespace() {
     insta::assert_snapshot!(root_module, @r"
     import Other
 
-    public struct Parent {
+    public struct Parent: Hashable, Equatable, Sendable {
         public var otherMap: Other.Child
 
         public init(otherMap: Other.Child) {
@@ -1276,6 +1289,164 @@ fn sendable_is_qualified_beside_a_type_of_that_name() {
 }
 
 // ---------------------------------------------------------------------------
+// Conformances with no plugin (#237)
+// ---------------------------------------------------------------------------
+
+/// The declarations are the same with no plugin as with a plugin that adds
+/// nothing.
+#[test]
+fn each_type_declares_its_conformances_with_no_plugin() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    struct Pair(String, (i32, i32));
+
+    #[derive(Facet)]
+    struct Nothing {
+        unit: (),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Simple {
+        Plain(Plain),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Plain(Plain),
+        Pair(Pair),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Maybe {
+        Nothing(Nothing),
+    }
+
+    let actual = emit!(Plain, Pair, Nothing, Simple, Choice, Maybe as Swift).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Equatable, Sendable {",
+            "indirect public enum Maybe: Sendable {",
+            "public struct Nothing: Sendable {",
+            "public struct Pair: Equatable, Sendable {",
+            "public struct Plain: Hashable, Equatable, Sendable {",
+            "indirect public enum Simple: Hashable, Equatable, Sendable {",
+        ]
+    );
+
+    let with_plugin =
+        emit!(Plain, Pair, Nothing, Simple, Choice, Maybe as Swift with ConformancesProbe(&[]))
+            .unwrap();
+    assert_eq!(actual, with_plugin);
+}
+
+/// A type named `Hashable` or `Sendable` does not capture the conformance with
+/// no plugin.
+#[test]
+fn conformances_are_qualified_beside_types_of_those_names_with_no_plugin() {
+    #[derive(Facet)]
+    struct Hashable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    struct Sendable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Hashable(Hashable),
+        Sendable(Sendable),
+    }
+
+    let actual = emit!(Choice as Swift).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Swift.Hashable, Equatable, Swift.Sendable {",
+            "public struct Hashable: Swift.Hashable, Equatable, Swift.Sendable {",
+            "public struct Sendable: Swift.Hashable, Equatable, Swift.Sendable {",
+        ]
+    );
+}
+
+/// Swift does not synthesize `==` for a struct with a native tuple field, so
+/// the emitter writes it with no plugin too.
+#[test]
+fn struct_with_a_tuple_field_has_a_manual_eq_with_no_plugin() {
+    #[derive(Facet)]
+    struct Segment {
+        name: String,
+        ends: (i32, i32),
+    }
+
+    let actual = emit!(Segment as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Segment: Equatable, Sendable {
+        public var name: String
+        public var ends: (Int32, Int32)
+
+        public init(name: String, ends: (Int32, Int32)) {
+            self.name = name
+            self.ends = ends
+        }
+
+        public static func == (lhs: Segment, rhs: Segment) -> Bool {
+            return lhs.name == rhs.name
+                && lhs.ends == rhs.ends
+        }
+    }
+    ");
+}
+
+/// Swift does not synthesize `==` for an enum with a native tuple in a case, so
+/// the emitter writes it with no plugin too.
+#[test]
+fn enum_with_a_tuple_value_has_a_manual_eq_with_no_plugin() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Path {
+        Empty,
+        Step((i32, i32)),
+        Line { from: (i32, i32), to: (i32, i32) },
+    }
+
+    let actual = emit!(Path as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    indirect public enum Path: Equatable, Sendable {
+        case empty
+        case step((Int32, Int32))
+        case line(from: (Int32, Int32), to: (Int32, Int32))
+
+        public static func == (lhs: Path, rhs: Path) -> Bool {
+            switch (lhs, rhs) {
+            case (.empty, .empty): return true
+            case (.step(let l), .step(let r)): return l == r
+            case (.line(from: let l0, to: let l1), .line(from: let r0, to: let r1)): return l0 == r0 && l1 == r1
+            default: return false
+            }
+        }
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
 // `EmitContext::is_indirect` (#309)
 // ---------------------------------------------------------------------------
 
@@ -1446,7 +1617,7 @@ fn declared_string_qualifies_the_swift_standard_library_type() {
     let actual = emit!(Holder as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct Holder {
+    public struct Holder: Hashable, Equatable, Sendable {
         public var label: Swift.String
         public var inner: String
 
@@ -1456,7 +1627,7 @@ fn declared_string_qualifies_the_swift_standard_library_type() {
         }
     }
 
-    public struct String {
+    public struct String: Hashable, Equatable, Sendable {
         public var text: Swift.String
 
         public init(text: Swift.String) {
@@ -1494,7 +1665,7 @@ fn doc_comments_on_enum_variants() {
     insta::assert_snapshot!(actual, @"
 
     /// An enum.
-    indirect public enum DocumentedEnum {
+    indirect public enum DocumentedEnum: Hashable, Equatable, Sendable {
         /// A unit variant.
         case unit
         /// A struct variant.
@@ -1529,7 +1700,7 @@ fn doc_comments_drop_outer_blank_lines() {
     let actual = emit!(Trailing as Swift).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum Trailing {
+    indirect public enum Trailing: Hashable, Equatable, Sendable {
         /// A struct variant.
         ///
         /// - Parameters:
@@ -1567,7 +1738,7 @@ fn doc_comments_with_links() {
     /// Holds a `Value::None` or a `DataResult`.
     ///
     /// See [the guide](https://example.com/guide) and [`serde`](https://serde.rs). A `[u8; 32]` key stays.
-    indirect public enum Linked {
+    indirect public enum Linked: Hashable, Equatable, Sendable {
         /// The unit variant, not `Linked::Other`.
         case unit
         /// - Parameters:

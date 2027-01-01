@@ -906,24 +906,18 @@ fn test_named_namespace_map_struct_implements_hashable_with_plugin() {
     );
 }
 
+/// The conformances do not depend on a plugin (#237).
 #[test]
-fn test_named_namespace_map_struct_omits_conformance_without_plugin() {
+fn test_named_namespace_map_struct_has_conformance_without_plugin() {
     let config = CodeGeneratorConfig::new("other".to_string());
     let registry = other_namespace_map_registry();
 
     let output = generate(&config, vec![], &registry);
 
-    // Conformance display is intentionally gated on an active serialization
-    // plugin: plain generation emits bare declarations even for types that
-    // qualify. Changing this should be a deliberate decision, not silent drift.
-    assert!(
-        output.contains("public struct Child {"),
-        "without a plugin, Child should render bare (no conformance suffix):\n{output}"
-    );
-    assert!(
-        !output.contains("public struct Child: "),
-        "without a plugin, Child should not declare any conformance:\n{output}"
-    );
+    for name in ["Child", "Key", "Value"] {
+        let declaration = format!("public struct {name}: Hashable, Equatable, Sendable {{");
+        assert!(output.contains(&declaration), "{declaration}\n{output}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1235,25 +1229,11 @@ fn module_footer_comes_once_after_every_type_and_after_type() {
 
 #[test]
 fn module_footer_default_changes_nothing() {
-    // Any plugin makes Swift add `Hashable` conformances, so compare the
-    // plugin's output with the same output minus the probe's footer instead.
     let config = CodeGeneratorConfig::new("MyPackage".to_string());
     let registry = two_struct_registry();
-    let with_default = generate(&config, vec![Arc::new(NoFooter)], &registry);
-    let with_footer = generate(
-        &config,
-        vec![Arc::new(NoFooter), Arc::new(FooterProbe)],
-        &registry,
-    );
-    let footer = "// module_footer: MyPackage\n";
-    assert!(with_footer.ends_with(footer), "{with_footer}");
-    assert!(!with_default.contains("module_footer"), "{with_default}");
     assert_eq!(
-        with_footer
-            .replace(footer, "")
-            .replace("// after_type: First\n", "")
-            .replace("// after_type: Second\n", ""),
-        with_default,
+        generate(&config, vec![Arc::new(NoFooter)], &registry),
+        generate(&config, vec![], &registry),
     );
 }
 

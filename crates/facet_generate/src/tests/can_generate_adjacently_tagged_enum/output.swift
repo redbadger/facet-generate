@@ -1,6 +1,6 @@
 
 /// Enum comment
-indirect public enum AdvancedColors {
+indirect public enum AdvancedColors: Hashable, Equatable, Sendable {
     case unit
     /// This is a case comment
     case str(String)
@@ -12,7 +12,7 @@ indirect public enum AdvancedColors {
     case testWithExplicitlyNamedStruct(ExplicitlyNamedStruct)
 }
 
-indirect public enum AdvancedColors2 {
+indirect public enum AdvancedColors2: Hashable, Equatable, Sendable {
     /// This is a case comment
     case str(String)
     case number(Int32)
@@ -22,7 +22,7 @@ indirect public enum AdvancedColors2 {
 }
 
 /// Struct comment
-public struct ExplicitlyNamedStruct {
+public struct ExplicitlyNamedStruct: Hashable, Equatable, Sendable {
     /// Field comment
     public var a: UInt32
     public var b: UInt32

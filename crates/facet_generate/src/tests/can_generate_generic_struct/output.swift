@@ -1,10 +1,10 @@
 
-indirect public enum EnumUsingGenericStruct {
+indirect public enum EnumUsingGenericStruct: Hashable, Equatable, Sendable {
     case variantA(GenericStruct)
     case variantB(GenericStructUsingGenericStruct)
 }
 
-public struct GenericStruct {
+public struct GenericStruct: Hashable, Equatable, Sendable {
     public var fieldA: String
     public var fieldB: [Float]
 
@@ -14,7 +14,7 @@ public struct GenericStruct {
     }
 }
 
-public struct GenericStructUsingGenericStruct {
+public struct GenericStructUsingGenericStruct: Hashable, Equatable, Sendable {
     public var structField: GenericStruct
     public var secondStructField: [Float]
 

@@ -1,6 +1,6 @@
 
 /// This is a Person struct with camelCase rename
-public struct Person {
+public struct Person: Hashable, Equatable, Sendable {
     public var firstName: String
     public var lastName: String
     public var age: UInt8
@@ -17,7 +17,7 @@ public struct Person {
 }
 
 /// This is a Person2 struct with `SCREAMING_SNAKE_CASE` rename
-public struct Person2 {
+public struct Person2: Hashable, Equatable, Sendable {
     public var firstName: String
     public var lastName: String
     public var age: UInt8

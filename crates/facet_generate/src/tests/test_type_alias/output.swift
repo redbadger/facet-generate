@@ -1,5 +1,5 @@
 
-public struct Bar {
+public struct Bar: Hashable, Equatable, Sendable {
     public var value: String
 
     public init(value: String) {
@@ -7,7 +7,7 @@ public struct Bar {
     }
 }
 
-public struct Foo {
+public struct Foo: Hashable, Equatable, Sendable {
     public var bar: Bar
 
     public init(bar: Bar) {

@@ -1,10 +1,10 @@
 
-public struct CustomType {
+public struct CustomType: Hashable, Equatable, Sendable {
     public init() {
     }
 }
 
-public struct Types {
+public struct Types: Hashable, Equatable, Sendable {
     public var s: String
     public var staticS: String
     public var int8: Int8
