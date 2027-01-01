@@ -31,10 +31,11 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig,
         bincode::BincodePlugin,
+        code::{Code, code},
         indent,
         json::JsonPlugin,
         kotlin::{self, Kotlin},
-        plugin::{CompanionFile, EmitterPlugin},
+        plugin::{EmitterPlugin, Item, ModuleView},
     },
     reflect,
 };
@@ -322,25 +323,24 @@ fn test_that_kotlin_code_with_a_variant_named_like_its_enum_compiles() {
     }
 }
 
-/// A plugin whose companion file imports `Bytes` at the top of its contents,
-/// as the module does.
+/// A plugin with an item in its own file, which imports `Bytes` as the module
+/// does.
 #[derive(Debug)]
 struct BytesHandlerPlugin;
 
 impl EmitterPlugin<Kotlin> for BytesHandlerPlugin {
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile::new(
-            "Handler.kt",
-            vec![],
-            "import com.novi.serde.Bytes\n\nclass Handler(val data: Bytes)\n",
-        )]
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let handler = code! { class Handler(val data: Bytes) };
+        Ok(vec![
+            Item::class("Handler", handler).in_own_file(["import com.novi.serde.Bytes"]),
+        ])
     }
 }
 
-/// A companion file that imports a name the module also imports compiles:
+/// An item file that imports a name the module also imports compiles:
 /// the header has one import of `Bytes`, not two (#135).
 #[test]
-fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
+fn test_that_kotlin_item_file_with_its_own_imports_compiles() {
     #[derive(Facet)]
     struct Payload {
         #[facet(fg::bytes)]
@@ -357,7 +357,7 @@ fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
         .generate(&registry)
         .unwrap();
 
-    assert_gradle_project_compiles(&dir, "a companion file with its own imports");
+    assert_gradle_project_compiles(&dir, "an item file with its own imports");
 }
 
 /// A plugin that serializes, in the root module, a value of each format of
@@ -378,29 +378,31 @@ impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
         }
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
-            return Ok(());
+            return Ok(vec![]);
         }
-        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-            kotlin::requalify_format(config, &mut format);
-            let ty = kotlin::render_type(&format, config);
-            writeln!(w)?;
-            write!(
-                w,
-                "fun serializeDeclared{index}(value: {ty}, serializer: Serializer) "
-            )?;
-            indent::block(w, |w| {
-                facet_generate::generation::bincode::kotlin::write_serialize_value(
-                    w, "value", &format, config,
-                )
-            })?;
-        }
-        Ok(())
+        common::plugin_formats::formats()
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut format)| {
+                kotlin::requalify_format(config, &mut format);
+                let ty = kotlin::render_type(&format, config);
+                let code = Code::from_writer(|w| {
+                    write!(
+                        w,
+                        "fun serializeDeclared{index}(value: {ty}, serializer: Serializer) "
+                    )?;
+                    indent::block(w, |w| {
+                        facet_generate::generation::bincode::kotlin::write_serialize_value(
+                            w, "value", &format, config,
+                        )
+                    })
+                })?;
+                Ok(Item::function(format!("serializeDeclared{index}"), code))
+            })
+            .collect()
     }
 }
 

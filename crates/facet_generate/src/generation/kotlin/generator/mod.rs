@@ -12,18 +12,18 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter,
+        checked_plan::{CheckedPlan, Plan},
         config::PackageLocation,
         indent::IndentedWriter,
         kotlin::{
-            emitter::{
-                Kotlin, check_identifiers, check_tuple_sizes, split_leading_imports,
-                write_module_header,
-            },
+            emitter::{Kotlin, check_identifiers, check_tuple_sizes, write_module_header},
             naming,
         },
         module::Module,
+        module_view::ModuleView,
         naming::check_reserved_names,
-        plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files_with},
+        plugin::{self, EmitterPlugin, Requalify},
+        plugin_items::{self, ItemFile, PluginItem},
     },
     reflection::format::{FormatHolder, Namespace, QualifiedTypeName},
 };
@@ -37,8 +37,9 @@ pub struct KotlinCodeGenerator<'a> {
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<Kotlin>>>,
 }
 
-/// What the generator needs to check and write one module.
-/// [`KotlinCodeGenerator::plan`] builds it.
+/// What the generator needs to check and write one module, without the items of
+/// the plugins. [`KotlinCodeGenerator::plan`] builds it, and [`CheckedPlan`] checks it
+/// and adds the items.
 pub(crate) struct ModulePlan<'r> {
     /// The config the module is written with, as
     /// [`module_config`](KotlinCodeGenerator::module_config) returns it.
@@ -52,6 +53,41 @@ pub(crate) struct ModulePlan<'r> {
     /// The generator's plugins that write into the module (see
     /// [`plugins_of_module`](plugin::plugins_of_module)).
     plugins: Vec<Arc<dyn EmitterPlugin<Kotlin>>>,
+}
+
+impl ModulePlan<'_> {
+    /// The config the module is written with.
+    pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
+        &self.config
+    }
+}
+
+impl Plan for ModulePlan<'_> {
+    /// Fails if the module has a name that the generated code cannot use, or a
+    /// tuple of more than twelve elements.
+    ///
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also reads the formats that the plugins declare.
+    fn check(&self) -> Result<()> {
+        check_reserved_names(
+            self.original,
+            self.config.declared_formats(),
+            &naming::RULES,
+        )?;
+        check_tuple_sizes(self.original, &self.config)?;
+        check_identifiers(self.original)
+    }
+
+    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+    }
+
+    /// Fails if an item has the name of a type, of another item or of a module
+    /// declaration.
+    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+        plugin_items::check_items(self.original, &naming::RULES, items)?;
+        plugin_items::check_items_with_declarations(&self.plugins, &self.config, items)
+    }
 }
 
 #[cfg(all(
@@ -109,40 +145,29 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// such a tuple with
     /// [`references`](EmitterPlugin::references) also gets
     /// this error.
+    ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry. This function also returns an error, before it
+    /// writes anything, if a plugin cannot make its items, if an item has the
+    /// name of a type, or if an item goes in its own file. Only the
+    /// installer writes such a file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
-        let plan = self.plan(registry)?;
-        Self::validate(&plan)?;
+        let plan = CheckedPlan::of_module(self.plan(registry)?)?;
+        plugin_items::reject_item_files(
+            naming::RULES.language,
+            plan.items(),
+            "`output` writes one file. Use the installer",
+        )?;
         self.write_module(out, &plan)
-    }
-
-    /// Render the companion files contributed by the plugins for `registry`.
-    ///
-    /// Each returned [`CompanionFile`] carries the file's final contents: the
-    /// same module header [`output`](Self::output) writes (minus the module
-    /// helpers), merged with the file's own imports, followed by the plugin's
-    /// body. The installer writes them into the module's package directory.
-    ///
-    /// The `import` lines at the top of the body also go into the header,
-    /// so that an import occurs only once. Only blank lines and `//` comments
-    /// can come before them. If the file imports a class with the same name as
-    /// a module import, the header keeps only the import of the file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if rendering a header fails, or if a plugin declares a
-    /// reference to a type that is not in the registry.
-    pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
-        let plan = self.plan(registry)?;
-        Self::render_companion_files(&plan)
     }
 
     /// The plan of the module for `registry`. It holds the module's config
     /// (see [`module_config`](Self::module_config)) and the registry in its two
     /// spellings.
     ///
-    /// This function writes nothing. It does not run the checks of
-    /// [`validate`](Self::validate), because the installer runs its own
-    /// checks on the plan first.
+    /// This function does not run the checks, and does not ask the plugins for
+    /// their items. [`CheckedPlan`] does both, after the installer runs its own
+    /// checks on the plans of all the modules.
     ///
     /// # Errors
     ///
@@ -159,26 +184,6 @@ impl<'a> KotlinCodeGenerator<'a> {
             requalified,
             plugins,
         })
-    }
-
-    /// Fails if the module of `plan` has a name that the generated code
-    /// cannot use, or a tuple of more than twelve elements.
-    ///
-    /// The checks read the registry in registry spelling. The check for
-    /// reserved names also reads the formats that the plugins declare.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
-    /// that names the first fault.
-    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(
-            plan.original,
-            plan.config.declared_formats(),
-            &naming::RULES,
-        )?;
-        check_tuple_sizes(plan.original, &plan.config)?;
-        check_identifiers(plan.original)
     }
 
     /// The config the module for `registry` is written with: this generator's
@@ -206,13 +211,16 @@ impl<'a> KotlinCodeGenerator<'a> {
         Ok(config)
     }
 
-    /// Write the module of `plan`. This function does not run the checks of
-    /// [`validate`](Self::validate). The caller must run them first.
+    /// Write the module of `plan`.
     ///
     /// # Errors
     ///
     /// Returns an error if writing to `out` fails.
-    pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
+    pub(crate) fn write_module(
+        &self,
+        out: &mut impl Write,
+        plan: &CheckedPlan<ModulePlan>,
+    ) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);
@@ -226,41 +234,36 @@ impl<'a> KotlinCodeGenerator<'a> {
             container.write(w, &lang)?;
         }
 
-        // Plugin module footers, once after every type.
-        for plugin in lang.plugins() {
-            plugin.module_footer(w as &mut dyn crate::generation::IndentWrite, config)?;
-        }
-        Ok(())
+        plugin_items::write_items(w, plan.items())
     }
 
-    /// Render the companion files of the module of `plan`.
+    /// Renders the files of the items that go in their own file (see
+    /// [`Item::in_own_file`](plugin::Item::in_own_file)). Each file has the
+    /// header of the module without the module helpers, which the file of the
+    /// module declares.
     ///
     /// # Errors
     ///
-    /// Returns an error if rendering a header fails.
-    pub(crate) fn render_companion_files(plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+    /// Returns an error if an item cannot go in its own file.
+    pub(crate) fn render_item_files(plan: &CheckedPlan<ModulePlan>) -> Result<Vec<ItemFile>> {
         let config = &plan.config;
         let lang = Self::lang(plan);
 
-        render_companion_files_with(lang.plugins(), config, |file| {
-            let (body_imports, body) = split_leading_imports(&file.contents);
-            let imports: Vec<String> = file.imports.iter().cloned().chain(body_imports).collect();
-            let mut header = Vec::new();
-            write_module_header(
-                &mut IndentedWriter::new(&mut header, config.indent()),
-                config,
-                &lang,
-                &imports,
-            )?;
-            let header = String::from_utf8(header).map_err(std::io::Error::other)?;
-            Ok(plugin::join_header(&header, &body))
-        })
+        plugin_items::item_files(
+            naming::RULES.language,
+            plan.items(),
+            &module_file(config),
+            config,
+            |w, imports| write_module_header(w, config, &lang, imports),
+        )
     }
 
     /// The language tag the module of `plan` is written with. It carries
     /// the plugins of the plan. It reads the registry in registry spelling.
-    fn lang(plan: &ModulePlan) -> Kotlin {
-        Kotlin::new(&plan.config, plan.original).with_plugins(&plan.plugins)
+    fn lang(plan: &CheckedPlan<ModulePlan>) -> Kotlin {
+        Kotlin::new(&plan.config, plan.original)
+            .with_plugins(&plan.plugins)
+            .with_items(plan.items())
     }
 
     /// Rewrites every type reference in `holder` with
@@ -353,6 +356,14 @@ impl<'a> KotlinCodeGenerator<'a> {
             }
         }
     }
+}
+
+/// The name of the source file of the module that `config` describes, without
+/// its directory.
+pub(crate) fn module_file(config: &CodeGeneratorConfig) -> String {
+    let name = config.module_name();
+    let leaf = name.rsplit('.').next().unwrap_or(name);
+    format!("{}.kt", heck::AsPascalCase(leaf))
 }
 
 #[cfg(test)]

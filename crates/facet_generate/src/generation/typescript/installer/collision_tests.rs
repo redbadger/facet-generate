@@ -3,20 +3,23 @@
 //! fails to type-check, or loses a module, when generated without the check,
 //! and every allowed one type-checks.
 
+use std::sync::LazyLock;
+
 use facet::Facet;
 
 use crate as fg;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, IndentWrite, PackageLocation,
         bincode::BincodePlugin,
+        code::Code,
         json::JsonPlugin,
-        plugin::EmitterPlugin,
+        plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
         typescript::{TypeScript, installer::Installer},
     },
     reflect,
-    reflection::format::Format,
+    reflection::format::{Format, QualifiedTypeName},
 };
 
 /// The error generating `registry` fails with, after checking that nothing
@@ -425,6 +428,108 @@ fn rejects_a_namespace_named_like_a_plugin_import() {
          same as `Serializer`, which `Example.ts` imports from `./serde`. Choose a different \
          namespace"
     );
+}
+
+/// Declares a class `Kit` after each type, and gives its name in
+/// `module_declarations`.
+#[derive(Debug)]
+struct KitDeclaration;
+
+impl EmitterPlugin<TypeScript> for KitDeclaration {
+    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+        if config.module_name() == "Example" {
+            vec!["Kit".to_string()]
+        } else {
+            vec![]
+        }
+    }
+
+    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
+        if ctx.name() == "App" {
+            writeln!(w, "export class Kit {{}}")?;
+        }
+        Ok(())
+    }
+}
+
+/// "TS2440: Import declaration conflicts with local declaration of 'Kit'".
+#[test]
+fn rejects_a_namespace_named_like_a_module_declaration() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    struct Thing {
+        x: u32,
+    }
+
+    #[derive(Facet)]
+    struct App {
+        thing: Thing,
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let error = Installer::new("Example", dir.path())
+        .plugin(KitDeclaration)
+        .generate(&reflect!(App).unwrap())
+        .unwrap_err();
+    assert!(dir.path().read_dir().unwrap().next().is_none());
+    assert_eq!(
+        error.to_string(),
+        "TypeScript: namespace \"kit\" is imported as `Kit` in `Example.ts`, the same as `Kit`, \
+         which `KitDeclaration` declares. Choose a different namespace"
+    );
+}
+
+/// An item is a declaration too. "TS2395: Individual declarations in merged
+/// declaration 'Kit' must be all exported or all local". An interface that is
+/// not exported merges with the import.
+#[rstest::rstest]
+#[case::class("export class Kit {}", Item::class, false)]
+#[case::local_class("class Kit {}", Item::class, false)]
+#[case::exported_interface("export interface Kit {}", Item::interface, false)]
+#[case::local_interface("interface Kit {}", Item::interface, true)]
+fn rejects_a_namespace_named_like_an_item(
+    #[case] code: &'static str,
+    #[case] constructor: fn(&'static str, Code) -> Item,
+    #[case] allowed: bool,
+) {
+    #[derive(Debug)]
+    struct KitItem(Item);
+
+    impl EmitterPlugin<TypeScript> for KitItem {
+        fn module_of(&self) -> Option<&QualifiedTypeName> {
+            static APP: LazyLock<QualifiedTypeName> =
+                LazyLock::new(|| QualifiedTypeName::root("App".to_string()));
+            Some(&APP)
+        }
+
+        fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+            Ok(vec![self.0.clone()])
+        }
+    }
+
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    struct Thing {
+        x: u32,
+    }
+
+    #[derive(Facet)]
+    struct App {
+        thing: Thing,
+    }
+
+    let result = Installer::new("Example", "")
+        .plugin(KitItem(constructor("Kit", Code::raw(code))))
+        .check(&reflect!(App).unwrap());
+    if allowed {
+        result.unwrap();
+    } else {
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "TypeScript: namespace \"kit\" is imported as `Kit` in `Example.ts`, the same as \
+             `Kit`, which `KitItem` declares. Choose a different namespace"
+        );
+    }
 }
 
 /// A module with a `Uuid` field exports the `Uuid` alias: "TS2395:

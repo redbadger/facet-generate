@@ -17,9 +17,9 @@
 //!    serve as Swift's module-level namespacing. Cross-module type references
 //!    use `Module.Type` syntax (e.g. `Foo.Tree`).
 //!
-//! 3. **Companion files** — writes any file a plugin contributes through
-//!    [`companion_files`](crate::generation::plugin::EmitterPlugin::companion_files)
-//!    into the module's own directory, next to the generated source file.
+//! 3. **Files of items** — writes each plugin item that goes
+//!    [in its own file](crate::generation::plugin::Item::in_own_file) into the
+//!    directory of the module, next to the generated source file.
 //!
 //! 4. **`Package.swift`** — generates an SPM manifest with library products,
 //!    targets (one per namespace plus `Serde` runtime), deployment
@@ -43,16 +43,18 @@ use crate::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE,
         bincode::BincodePlugin,
+        checked_plan::CheckedPlan,
         collision::{self, Origin, TypeName},
         install, invalid,
         module::{self, Module},
         plugin::{self, EmitterPlugin},
+        plugin_items::ItemFile,
         swift::{
             Swift,
             conformance::Conformance,
             emitter::base_imports,
             foundation_types::FOUNDATION_TYPES,
-            generator::{ModulePlan, SwiftCodeGenerator},
+            generator::{ModulePlan, SwiftCodeGenerator, module_file},
             naming, string_literal,
         },
     },
@@ -159,17 +161,23 @@ pub struct Installer {
     conformance: Option<Arc<Conformance>>,
 }
 
-/// A module that [`Installer::generate`] generates, with its plan.
+/// A module that the installer generates, with its plan. The checks that do not
+/// need the items of the plugins read it.
 struct Planned<'m> {
     /// The module's config as [`module::split`] gives it.
     split: &'m CodeGeneratorConfig,
     /// The module's registry.
     registry: &'m Registry,
-    /// The config that the module's generator borrows, as
-    /// [`Installer::module_config`] returns it.
-    config: CodeGeneratorConfig,
     /// The module's plan.
     plan: ModulePlan<'m>,
+}
+
+/// A module that passed every check, which the installer can write.
+struct Ready<'m> {
+    /// The module's plan, with the items of the plugins.
+    plan: CheckedPlan<ModulePlan<'m>>,
+    /// The files of the items that go in their own file.
+    item_files: Vec<ItemFile>,
 }
 
 impl Installer {
@@ -296,6 +304,12 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry, for every module. This method also fails before
+    /// writing anything when a plugin cannot make its items, when an item has the
+    /// same name as a type or another declaration, or when an item
+    /// goes in a file that the module cannot have.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     ///
@@ -325,8 +339,8 @@ impl Installer {
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
     pub fn generate(mut self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
-        let planned = self.prepare(registry, &modules)?;
-        self.write(&planned)
+        let modules = self.prepare(registry, &modules)?;
+        self.write(&modules)
     }
 
     /// Runs every check that [`generate`](Self::generate) runs before it writes,
@@ -368,8 +382,9 @@ impl Installer {
     ///
     /// - a file operation that fails
     /// - an error that a plugin returns from a hook that writes code:
-    ///   `module_helpers`, `type_body`, `after_type` or `module_footer`. This
-    ///   method does not call those hooks
+    ///   `module_helpers`, `type_body` or `after_type`. This method does not call
+    ///   those hooks. It does call `module_items`, so it finds an error from the
+    ///   items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.copy().prepare(registry, &modules)?;
@@ -405,7 +420,7 @@ impl Installer {
         &mut self,
         registry: &Registry,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, GenerationError> {
+    ) -> Result<Vec<Ready<'m>>, GenerationError> {
         plugin::check_modules_of_plugins(
             LANGUAGE,
             &self.plugins,
@@ -430,7 +445,6 @@ impl Installer {
             planned.push(Planned {
                 split: m.config(),
                 registry: module_registry,
-                config,
                 plan,
             });
         }
@@ -449,18 +463,25 @@ impl Installer {
         }
         self.check_acyclic()?;
 
-        // The checks of each module, before anything is written.
-        for p in &planned {
-            SwiftCodeGenerator::validate(&p.plan)?;
-        }
+        // The checks of each module, and then the items of the plugins. Every
+        // check above, which does not need the items, comes before this line.
+        let checked = CheckedPlan::of_modules(planned.into_iter().map(|p| p.plan))?;
 
-        Ok(planned)
+        // An item can have a file that the module cannot have, so render the
+        // files before anything is written.
+        checked
+            .into_iter()
+            .map(|plan| {
+                let item_files = SwiftCodeGenerator::render_item_files(&plan)?;
+                Ok(Ready { plan, item_files })
+            })
+            .collect()
     }
 
-    /// Writes the runtime files, each module of `planned` and the package
+    /// Writes the runtime files, each module of `modules` and the package
     /// manifest. This function runs no check. The caller must call
-    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&mut self, planned: &[Planned]) -> Result<(), GenerationError> {
+    /// [`prepare`](Self::prepare) first, and give its result as `modules`.
+    fn write(&mut self, modules: &[Ready]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             let written = install::write_runtime_files(
                 &self.install_dir,
@@ -470,10 +491,10 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in planned {
-            let module_name = p.split.module_name().to_upper_camel_case();
+        for Ready { plan, item_files } in modules {
+            let module_name = plan.config().module_name().to_upper_camel_case();
             self.modules.insert(module_name.clone());
-            self.write_module(&module_name, &p.config, &p.plan)?;
+            self.write_module(&module_name, plan, item_files)?;
         }
 
         // Write the package manifest
@@ -749,28 +770,27 @@ impl Installer {
         generator
     }
 
-    /// Writes the source file and the companion files of the target
-    /// `module_name` from `plan`. `config` is the config that the module's
-    /// generator borrows, as [`module_config`](Self::module_config) returns
-    /// it. The caller must validate `plan` first.
+    /// Writes the source file and the files of the items of the target
+    /// `module_name` from `plan`.
     fn write_module(
         &self,
         module_name: &str,
-        config: &CodeGeneratorConfig,
-        plan: &ModulePlan,
+        plan: &CheckedPlan<ModulePlan>,
+        item_files: &[ItemFile],
     ) -> Result<(), GenerationError> {
+        let config = plan.config();
         let generator = self.generator(config);
 
         let dir_path = self.install_dir.join("Sources").join(module_name);
         std::fs::create_dir_all(&dir_path)?;
-        let source_path = dir_path.join(format!("{module_name}.swift"));
+        let source_path = dir_path.join(module_file(config));
 
         install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
-        // Companion files live beside the module's own source file, whether or
-        // not the serde runtime is external.
-        for companion in SwiftCodeGenerator::render_companion_files(plan)? {
-            std::fs::write(dir_path.join(&companion.file_name), companion.contents)?;
+        // The files of the items are written beside the file of the module,
+        // whether or not the serde runtime is external.
+        for file in item_files {
+            std::fs::write(dir_path.join(&file.file_name), &file.contents)?;
         }
 
         Ok(())
@@ -1264,8 +1284,9 @@ impl Installer {
 
         self.record_dependencies(&module_name, config, &plan);
 
-        SwiftCodeGenerator::validate(&plan)?;
-        self.write_module(&module_name, &updated_config, &plan)
+        let plan = CheckedPlan::of_module(plan)?;
+        let item_files = SwiftCodeGenerator::render_item_files(&plan)?;
+        self.write_module(&module_name, &plan, &item_files)
     }
 
     /// Write `Package.swift` to the output directory root.

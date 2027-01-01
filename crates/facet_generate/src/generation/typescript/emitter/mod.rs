@@ -50,9 +50,12 @@
 //!   (functions beside an enum) that match `serde_json`.
 //! - With no plugins, only plain type declarations are emitted.
 
-#[cfg(test)]
-use std::collections::BTreeSet;
-use std::{borrow::Cow, collections::BTreeMap, io::Result, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    io::Result,
+    sync::Arc,
+};
 
 use heck::ToUpperCamelCase;
 
@@ -69,6 +72,7 @@ use crate::{
         module::Module,
         naming::{Owner, qualify_helper},
         plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
+        plugin_items::{self, DeclaredName, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{
@@ -144,9 +148,13 @@ impl Module {
 impl Emitter<TypeScript> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
         // Plugin imports (e.g. `import type { Serializer, Deserializer }` from the
-        // bincode or json plugin).
+        // bincode or json plugin). Two plugins can return the same import, and
+        // TypeScript rejects the second one (TS2300).
+        let mut seen = BTreeSet::new();
         for import in collect_from_plugins(lang.plugins(), |p| p.imports(self.config())) {
-            writeln!(w, "{import}")?;
+            if seen.insert(import.clone()) {
+                writeln!(w, "{import}")?;
+            }
         }
 
         // Write namespace imports (e.g. `import * as Foo from "./foo";`)
@@ -191,9 +199,10 @@ fn type_aliases(config: &CodeGeneratorConfig) -> Vec<String> {
 }
 
 /// The names that a module's header adds to its scope besides its namespace
-/// imports: what its plugins import, its type aliases, and its plugins'
-/// module helpers. Each comes with the clause that says where it is from, for
-/// the file `file`.
+/// imports: what its plugins import, its type aliases, its plugins' module
+/// helpers, and the names that its plugins declare (see
+/// [`declared_names`](plugin_items::declared_names)). Each comes with the
+/// clause that says where it is from, for the file `file`.
 ///
 /// Only a name a namespace import collides with is listed: an import of any
 /// kind (TS2300), an exported declaration (TS2395), or a value (TS2440). A
@@ -205,6 +214,7 @@ fn type_aliases(config: &CodeGeneratorConfig) -> Vec<String> {
 pub(crate) fn module_scope(
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+    items: &[PluginItem],
     file: &str,
 ) -> Result<Vec<(String, String)>> {
     let mut helpers = Vec::new();
@@ -216,8 +226,23 @@ pub(crate) fn module_scope(
     }
     let imports = collect_from_plugins(plugins, |p| p.imports(config));
     let declarations = type_aliases(config).join("\n") + "\n" + &String::from_utf8_lossy(&helpers);
+    // An interface that is not exported merges with a namespace import.
+    let merges = |declared: &DeclaredName| {
+        declared.item.is_some_and(|item| {
+            !item.is_value()
+                && !naming::scope_names(item.code(), file).any(|(name, _)| name == declared.name)
+        })
+    };
+    let declared = plugin_items::declared_names(plugins, config, items)
+        .into_iter()
+        .filter(|declared| !merges(declared))
+        .map(|declared| {
+            let clause = declared.describe(plugins);
+            (declared.name, clause)
+        });
     Ok(naming::scope_names(&imports.join("\n"), file)
         .chain(naming::scope_names(&declarations, file))
+        .chain(declared)
         .collect())
 }
 

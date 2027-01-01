@@ -43,7 +43,8 @@ Java callers of Kotlin methods that take `Bytes` see a new signature. See
 [Changes to the generated code](#changes-to-the-generated-code).
 
 **If you write a plugin or read the registry.** `enum_variant_annotations` takes an
-`EmitContext`, not a name. Make a `RuntimeFile` or a `CompanionFile` with `new`. Use the
+`EmitContext`, not a name. Make a `RuntimeFile` or a `CompanionFile` with `new`. (0.24
+removes `CompanionFile`.) Use the
 functions of the `indent` module in place of `block` and `Newlines`. Remove the `?` after `visit`
 and `visit_mut`, and the arms for `Format::Variable`. Use the position of a variant, not its key,
 as its index. See [Plugin and tool authors](#plugin-and-tool-authors).
@@ -833,18 +834,21 @@ impl EmitterPlugin<Kotlin> for SerialNames {
 ### Plugin types with private construction
 
 [`RuntimeFile`](crate::generation::plugin::RuntimeFile),
-[`CompanionFile`](crate::generation::plugin::CompanionFile),
+`CompanionFile`,
 [`EmitContext`](crate::generation::plugin::EmitContext) and
 [`VariantInfo`](crate::generation::plugin::VariantInfo) are `#[non_exhaustive]`
 ([#313](https://github.com/redbadger/facet-generate/issues/313)). You can read each field, but you
 can't make one with a struct literal. Use the constructors:
 
 - [`RuntimeFile::new(relative_path, contents)`](crate::generation::plugin::RuntimeFile::new)
-- [`CompanionFile::new(file_name, imports, contents)`](crate::generation::plugin::CompanionFile::new)
+- `CompanionFile::new(file_name, imports, contents)`
 - [`EmitContext::top_level`](crate::generation::plugin::EmitContext::top_level) and
   [`EmitContext::for_variant`](crate::generation::plugin::EmitContext::for_variant)
 
-Only the generators make a `VariantInfo`.
+Only the generators make a `VariantInfo`. In 0.24, an
+[`Item`](crate::generation::plugin::Item) replaces a `CompanionFile`. The
+[changelog](https://github.com/redbadger/facet-generate/blob/main/CHANGELOG.md) for 0.24 has an
+example.
 
 **Rust** (before)
 ```rust,ignore
@@ -856,7 +860,7 @@ vec![CompanionFile {
 ```
 
 **Rust** (after)
-```rust
+```rust,ignore
 use facet_generate::generation::plugin::{CompanionFile, RuntimeFile};
 
 let contents = String::from("// bridge");

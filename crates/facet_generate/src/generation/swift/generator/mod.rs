@@ -13,10 +13,13 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter,
+        checked_plan::{CheckedPlan, Plan},
         indent::IndentedWriter,
         module::Module,
+        module_view::ModuleView,
         naming::{check_identifiers, check_reserved_names},
-        plugin::{self, CompanionFile, EmitterPlugin, Requalify, render_companion_files},
+        plugin::{self, EmitterPlugin, Requalify},
+        plugin_items::{self, ItemFile, PluginItem},
         registry_references,
         swift::{
             conformance::{Conformance, check_hashable},
@@ -43,8 +46,9 @@ pub struct SwiftCodeGenerator<'a> {
     pub(crate) conformance: Option<Arc<Conformance>>,
 }
 
-/// What the generator needs to check and write one module.
-/// [`SwiftCodeGenerator::plan`] builds it.
+/// What the generator needs to check and write one module, without the items of
+/// the plugins. [`SwiftCodeGenerator::plan`] builds it, and [`CheckedPlan`] checks it
+/// and adds the items.
 pub(crate) struct ModulePlan<'r> {
     /// The config the module is written with, as
     /// [`module_config`](SwiftCodeGenerator::module_config) returns it.
@@ -74,6 +78,34 @@ impl ModulePlan<'_> {
     /// The plugins that write into the module.
     pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Swift>>] {
         &self.plugins
+    }
+}
+
+impl Plan for ModulePlan<'_> {
+    /// Fails if the module has a name that the generated code cannot use, or a
+    /// map key or set element that is not `Hashable`.
+    ///
+    /// The checks read the registry in registry spelling. The check for
+    /// `Hashable` also reads the formats that the plugins declare. The check
+    /// for reserved names also gets these formats. They have no effect there,
+    /// because no Swift reserved name is bound to a format.
+    fn check(&self) -> Result<()> {
+        check_reserved_names(
+            self.original,
+            self.config.declared_formats(),
+            &naming::RULES,
+        )?;
+        check_hashable(self.original, &self.conformance, &self.config)?;
+        check_identifiers(self.original, &naming::RULES, &naming::IDENTIFIERS)
+    }
+
+    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+    }
+
+    /// Fails if an item has the name of a type or of another item.
+    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+        plugin_items::check_items(self.original, &naming::RULES, items)
     }
 }
 
@@ -157,26 +189,20 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error, before it
     /// writes anything, if the registry has a name that the generated code
     /// cannot use, or a map key or set element that is not `Hashable`.
+    ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry. This function also returns an error, before it
+    /// writes anything, if a plugin cannot make its items, if an item has the
+    /// name of a type, or if an item goes in its own file. Only the
+    /// installer writes such a file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
-        let plan = self.plan(registry)?;
-        Self::validate(&plan)?;
+        let plan = CheckedPlan::of_module(self.plan(registry)?)?;
+        plugin_items::reject_item_files(
+            naming::RULES.language,
+            plan.items(),
+            "`output` writes one file. Use the installer",
+        )?;
         self.write_module(out, &plan)
-    }
-
-    /// Render the companion files contributed by the plugins for `registry`.
-    ///
-    /// Each returned [`CompanionFile`] carries the file's final contents: the
-    /// same module header [`output`](Self::output) writes (minus the module
-    /// helpers), merged with the file's own imports, followed by the plugin's
-    /// body. The installer writes them next to the module's source file.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if rendering a header fails, or if a plugin declares a
-    /// reference to a type that is not in the registry.
-    pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
-        let plan = self.plan(registry)?;
-        Self::render_companion_files(&plan)
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -184,9 +210,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// spellings, the conformance that the module is written with, and the
     /// members that need a box.
     ///
-    /// This function writes nothing. It does not run the checks of
-    /// [`validate`](Self::validate), because the installer runs its own
-    /// checks on the plan first.
+    /// This function does not run the checks, and does not ask the plugins for
+    /// their items. [`CheckedPlan`] does both, after the installer runs its own
+    /// checks on the plans of all the modules.
     ///
     /// # Errors
     ///
@@ -211,28 +237,6 @@ impl<'a> SwiftCodeGenerator<'a> {
             indirection,
             plugins,
         })
-    }
-
-    /// Fails if the module of `plan` has a name that the generated code
-    /// cannot use, or a map key or set element that is not `Hashable`.
-    ///
-    /// The checks read the registry in registry spelling. The check for
-    /// `Hashable` also reads the formats that the plugins declare. The check
-    /// for reserved names also gets these formats. They have no effect there,
-    /// because no Swift reserved name is bound to a format.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
-    /// that names the first fault.
-    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(
-            plan.original,
-            plan.config.declared_formats(),
-            &naming::RULES,
-        )?;
-        check_hashable(plan.original, &plan.conformance, &plan.config)?;
-        check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)
     }
 
     /// The config the module for `registry` is written with: this
@@ -268,9 +272,12 @@ impl<'a> SwiftCodeGenerator<'a> {
         Ok(config)
     }
 
-    /// Write the module of `plan`. This function does not run the checks of
-    /// [`validate`](Self::validate). The caller must run them first.
-    pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
+    /// Write the module of `plan`.
+    pub(crate) fn write_module(
+        &self,
+        out: &mut impl Write,
+        plan: &CheckedPlan<ModulePlan>,
+    ) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);
@@ -282,29 +289,28 @@ impl<'a> SwiftCodeGenerator<'a> {
             container.write(w, &lang)?;
         }
 
-        // Plugin module footers, once after every type.
-        for plugin in lang.plugins() {
-            plugin.module_footer(w as &mut dyn crate::generation::IndentWrite, config)?;
-        }
-
-        Ok(())
+        plugin_items::write_items(w, plan.items())
     }
 
-    /// Render the companion files of the module of `plan`.
-    pub(crate) fn render_companion_files(plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+    /// Renders the files of the items that go in their own file (see
+    /// [`Item::in_own_file`](plugin::Item::in_own_file)). Each file has the
+    /// header of the module without the module helpers, which the file of the
+    /// module declares.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an item cannot go in its own file.
+    pub(crate) fn render_item_files(plan: &CheckedPlan<ModulePlan>) -> Result<Vec<ItemFile>> {
         let config = &plan.config;
         let lang = Self::lang(plan);
 
-        render_companion_files(lang.plugins(), config, |imports| {
-            let mut header = Vec::new();
-            write_module_header(
-                &mut IndentedWriter::new(&mut header, config.indent()),
-                config,
-                &lang,
-                imports,
-            )?;
-            String::from_utf8(header).map_err(std::io::Error::other)
-        })
+        plugin_items::item_files(
+            naming::RULES.language,
+            plan.items(),
+            &module_file(config),
+            config,
+            |w, imports| write_module_header(w, config, &lang, imports),
+        )
     }
 
     /// Rewrites every type reference in `holder` with
@@ -364,6 +370,12 @@ impl<'a> SwiftCodeGenerator<'a> {
 
         config.add_external_definitions(root_package, names);
     }
+}
+
+/// The name of the source file of the module that `config` describes, without
+/// its directory.
+pub(crate) fn module_file(config: &CodeGeneratorConfig) -> String {
+    format!("{}.swift", heck::AsUpperCamelCase(config.module_name()))
 }
 
 #[cfg(test)]

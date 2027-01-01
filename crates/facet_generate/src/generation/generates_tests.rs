@@ -26,7 +26,7 @@ use std::{
 use super::{
     CodeGeneratorConfig,
     indent::IndentWrite,
-    plugin::{CompanionFile, EmitContext, EmitterPlugin},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
 use crate::{
     Registry,
@@ -63,9 +63,9 @@ impl<L> EmitterPlugin<L> for Recorder {
         Ok(())
     }
 
-    fn companion_files(&self, config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        self.record(config);
-        vec![]
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        self.record(module.config());
+        Ok(vec![])
     }
 
     fn target_dependencies(&self, config: &CodeGeneratorConfig) -> Vec<String> {

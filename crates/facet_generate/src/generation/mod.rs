@@ -31,6 +31,25 @@ pub mod module;
 
 pub mod plugin;
 
+mod item;
+mod module_view;
+
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+mod checked_plan;
+
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+mod plugin_items;
+
 #[cfg(all(
     test,
     any(
@@ -253,3 +272,9 @@ mod plugin_name_tests;
 
 #[cfg(all(test, feature = "generate"))]
 mod module_of_tests;
+
+#[cfg(all(test, feature = "generate"))]
+mod plugin_items_tests;
+
+#[cfg(all(test, feature = "generate"))]
+mod check_order_tests;

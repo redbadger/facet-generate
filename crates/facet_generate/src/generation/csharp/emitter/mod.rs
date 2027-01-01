@@ -77,7 +77,13 @@ use super::{
         self, builtin, format_qualified_type_name, global_name, namespace_name, variant_properties,
     },
 };
-use std::{borrow::Cow, collections::BTreeMap, io::Result, slice, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+    io::Result,
+    slice,
+    sync::Arc,
+};
 
 use crate::Registry;
 
@@ -160,7 +166,7 @@ impl CSharp {
 /// `using …;` directive) and the file-scoped `namespace` declaration.
 ///
 /// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// plugin's companion file, which needs the same header but none of the module
+/// item in its own file, which needs the same header but none of the module
 /// helpers (they are declared once, in the module file).
 ///
 /// # Errors
@@ -178,13 +184,17 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     writeln!(w, "using System.Collections.Generic;")?;
     writeln!(w, "using System.Collections.ObjectModel;")?;
     // Plugin-provided using directives (e.g. Facet.Runtime.Json / Bincode).
-    for plugin in lang.plugins() {
-        for import in plugin.imports(config) {
+    // Two plugins can return the same one, and C# gives a warning for the second
+    // (CS0105).
+    let mut seen = BTreeSet::new();
+    let imports = lang
+        .plugins()
+        .iter()
+        .flat_map(|plugin| plugin.imports(config));
+    for import in imports.chain(extra_imports.iter().cloned()) {
+        if seen.insert(import.clone()) {
             writeln!(w, "{import}")?;
         }
-    }
-    for import in extra_imports {
-        writeln!(w, "{import}")?;
     }
     writeln!(w)?;
     writeln!(w, "namespace {};", namespace_name(module_name))

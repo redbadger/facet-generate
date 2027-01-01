@@ -40,12 +40,18 @@ use crate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE,
+        checked_plan::CheckedPlan,
         collision::{self, Fix, Origin, TypeName},
-        csharp::{CSharp, CSharpCodeGenerator, CSharpConfig, generator::ModulePlan, naming},
+        csharp::{
+            CSharp, CSharpCodeGenerator, CSharpConfig,
+            generator::{ModulePlan, module_file},
+            naming,
+        },
         install, invalid,
         module::{self, Module},
         naming::mentions,
         plugin::{self, EmitterPlugin, RuntimeFile},
+        plugin_items::{self, DeclaredName, ItemFile, PluginItem},
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
@@ -53,7 +59,8 @@ use crate::{
 /// The language name the collision errors begin with.
 const LANGUAGE: &str = "C#";
 
-/// A module that [`Installer::generate`] writes, with its plan.
+/// A module that the installer generates, with its plan. The checks that do not
+/// need the items of the plugins read it.
 struct Planned<'m> {
     /// The module's registry.
     registry: &'m Registry,
@@ -62,6 +69,14 @@ struct Planned<'m> {
     config: CodeGeneratorConfig,
     /// The module's plan.
     plan: ModulePlan<'m>,
+}
+
+/// A module that passed every check, which the installer can write.
+struct Ready<'m> {
+    /// The module's plan, with the items of the plugins.
+    plan: CheckedPlan<ModulePlan<'m>>,
+    /// The files of the items that go in their own file.
+    item_files: Vec<ItemFile>,
 }
 
 /// Installer for generated source files in C#.
@@ -221,12 +236,18 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry, for every module. This method also fails before
+    /// writing anything when a plugin cannot make its items, when an item has the
+    /// same name as a type or another declaration, or when an item
+    /// goes in a file that the module cannot have.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
-        let planned = self.prepare(&modules)?;
-        self.write(&planned)
+        let modules = self.prepare(&modules)?;
+        self.write(&modules)
     }
 
     /// Runs every check that [`generate`](Self::generate) runs before it writes,
@@ -268,8 +289,9 @@ impl Installer {
     ///
     /// - a file operation that fails
     /// - an error that a plugin returns from a hook that writes code:
-    ///   `module_helpers`, `type_body`, `after_type` or `module_footer`. This
-    ///   method does not call those hooks
+    ///   `module_helpers`, `type_body` or `after_type`. This method does not call
+    ///   those hooks. It does call `module_items`, so it finds an error from the
+    ///   items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;
@@ -283,7 +305,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, GenerationError> {
+    ) -> Result<Vec<Ready<'m>>, GenerationError> {
         self.check_external_namespaces()?;
         plugin::check_modules_of_plugins(
             LANGUAGE,
@@ -307,20 +329,35 @@ impl Installer {
             });
         }
         self.check_namespaces(modules, &planned)?;
-        self.check_references(modules, &planned)?;
+        // This check also reads the items, so it runs again below.
+        let modules_without_items: Vec<_> =
+            planned.iter().map(|p| (&p.plan, &[] as &[_])).collect();
+        self.check_mapped_type_names(modules, &modules_without_items)?;
+        self.check_references(&planned)?;
 
-        // The checks of each module, before anything is written.
-        for p in &planned {
-            CSharpCodeGenerator::validate(&p.plan)?;
-        }
+        // The checks of each module, and then the items of the plugins. Every
+        // check above, which does not need the items, comes before this line.
+        let checked = CheckedPlan::of_modules(planned.into_iter().map(|p| p.plan))?;
 
-        Ok(planned)
+        // The checks of the installer that read the items.
+        let modules_with_items: Vec<_> = checked.iter().map(|p| (&**p, &**p.items())).collect();
+        self.check_mapped_type_names(modules, &modules_with_items)?;
+
+        // An item can have a file that the module cannot have, so render the
+        // files before anything is written.
+        checked
+            .into_iter()
+            .map(|plan| {
+                let item_files = CSharpCodeGenerator::render_item_files(&plan)?;
+                Ok(Ready { plan, item_files })
+            })
+            .collect()
     }
 
-    /// Writes the runtime files, each module of `planned` and the package
+    /// Writes the runtime files, each module of `modules` and the package
     /// manifest. This function runs no check. The caller must call
-    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
+    /// [`prepare`](Self::prepare) first, and give its result as `modules`.
+    fn write(&self, modules: &[Ready]) -> Result<(), GenerationError> {
         // An external serde package supplies the whole runtime, Unit.cs and
         // StructuralEquality.cs included. Otherwise both are required even
         // with no plugins: Format::Unit maps to the C# Unit struct, and a
@@ -337,8 +374,8 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in planned {
-            self.write_module(&p.config, &p.plan)?;
+        for Ready { plan, item_files } in modules {
+            self.write_module(plan, item_files)?;
         }
 
         if self.package_manifest {
@@ -439,25 +476,15 @@ impl Installer {
         Ok(())
     }
 
-    /// Fails when a mapped external CLR type conflicts with a generated
-    /// declaration (see
-    /// [`check_mapped_type_names`](Self::check_mapped_type_names)).
-    ///
-    /// It also fails when a module writes a qualified type reference whose
-    /// first segment is the name of a type or namespace in scope there. That
-    /// is a type the module declares, a ROOT type, or a namespace (a ROOT
-    /// type `Example` in package `Example`, or namespace `app` in package
-    /// `App`). C# would look the rest of the reference up in it.
+    /// Fails when a module writes a qualified type reference whose first
+    /// segment is the name of a type or namespace in scope there. That is a
+    /// type the module declares, a ROOT type, or a namespace (a ROOT type
+    /// `Example` in package `Example`, or namespace `app` in package `App`). C#
+    /// would look the rest of the reference up in it.
     ///
     /// `planned` holds each module that the installer generates.
     /// [`check_namespaces`](Self::check_namespaces) runs before this check.
-    fn check_references(
-        &self,
-        modules: &BTreeMap<Module, Registry>,
-        planned: &[Planned],
-    ) -> Result<(), GenerationError> {
-        self.check_mapped_type_names(modules, planned)?;
-
+    fn check_references(&self, planned: &[Planned]) -> Result<(), GenerationError> {
         let root_types = install::root_types(planned.iter().map(|p| (&p.config, p.registry)));
         let namespaces = namespaces(planned.iter().map(|p| &p.config));
         for p in planned {
@@ -470,15 +497,19 @@ impl Installer {
     /// An alias qualifier bypasses lexical shadowing, but cannot distinguish
     /// a generated declaration from an imported type with the same CLR name.
     /// Check exact names and type/namespace prefixes before writing anything.
+    ///
+    /// `generated` holds the plan of each module that the installer generates,
+    /// with the items of the module. [`prepare`](Self::prepare) runs this check
+    /// two times: without items before the plugins make them, and then with them.
     fn check_mapped_type_names(
         &self,
         modules: &BTreeMap<Module, Registry>,
-        planned: &[Planned],
+        generated: &[(&ModulePlan, &[PluginItem])],
     ) -> Result<(), GenerationError> {
         if self.csharp_config.external_namespaces.is_empty() {
             return Ok(());
         }
-        let declarations = self.generated_clr_types(planned)?;
+        let declarations = self.generated_clr_types(generated)?;
         let namespaces: BTreeSet<_> = declarations
             .keys()
             .filter_map(|name| name.rsplit_once('.').map(|(namespace, _)| namespace))
@@ -522,10 +553,11 @@ impl Installer {
     }
 
     /// Inventory installed runtime types, reflected types and module helpers
-    /// using the config of each plan, which the module is written with.
+    /// using the config of each plan, which the module is written with. The
+    /// inventory also has the items of `generated`.
     fn generated_clr_types(
         &self,
-        planned: &[Planned],
+        generated: &[(&ModulePlan, &[PluginItem])],
     ) -> Result<BTreeMap<String, String>, GenerationError> {
         let mut declarations = BTreeMap::new();
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
@@ -547,20 +579,16 @@ impl Installer {
                 declarations.insert(clr_identity(&name), format!("runtime declaration `{name}`"));
             }
         }
-        for p in planned {
-            let namespace = naming::namespace_name(p.config.module_name());
-            for name in p.registry.keys() {
+        for (plan, items) in generated {
+            let namespace = naming::namespace_name(plan.config().module_name());
+            for name in plan.registry().keys() {
                 declarations.insert(
                     format!("{namespace}.{}", name.name.to_upper_camel_case()),
                     TypeName(name).to_string(),
                 );
             }
-            for name in p
-                .plan
-                .plugins()
-                .iter()
-                .flat_map(|plugin| plugin.module_declarations(p.plan.config()))
-            {
+            let declared = plugin_items::declared_names(plan.plugins(), plan.config(), items);
+            for DeclaredName { name, .. } in declared {
                 if !naming::plain_type_identifier(&name) {
                     return Err(invalid(format!(
                         "C#: module declaration {name:?} requires a plain CLR type identifier"
@@ -659,13 +687,8 @@ impl Installer {
     /// the separator: the module name's directory, and a file named after its
     /// last segment.
     fn source_path(config: &CodeGeneratorConfig) -> String {
-        let file_name = config
-            .module_name()
-            .rsplit('.')
-            .next()
-            .unwrap_or_else(|| config.module_name())
-            .to_upper_camel_case();
-        format!("{}/{file_name}.cs", config.module_name().replace('.', "/"))
+        let directory = config.module_name().replace('.', "/");
+        format!("{directory}/{}", module_file(config))
     }
 
     /// The config a module is generated with: `config`, with the installer's
@@ -682,35 +705,27 @@ impl Installer {
             .with_plugins(self.plugins.clone())
     }
 
-    /// Writes the source file of the module of `plan`, and its companion
-    /// files, into the module's namespace directory. `config` is the config
-    /// that the module's generator borrows, as
-    /// [`module_config`](Self::module_config) returns it. The caller must
-    /// validate `plan` first.
+    /// Writes the source file of the module of `plan`, and the files of its
+    /// items, into the module's namespace directory.
     fn write_module(
         &self,
-        config: &CodeGeneratorConfig,
-        plan: &ModulePlan,
+        plan: &CheckedPlan<ModulePlan>,
+        item_files: &[ItemFile],
     ) -> Result<(), GenerationError> {
+        let config = plan.config();
         let module_path = config.module_name().replace('.', "/");
         let module_dir = self.install_dir.join(module_path);
         std::fs::create_dir_all(&module_dir)?;
 
-        let file_name = config
-            .module_name()
-            .rsplit('.')
-            .next()
-            .unwrap_or_else(|| config.module_name())
-            .to_upper_camel_case();
-        let source_path = module_dir.join(format!("{file_name}.cs"));
+        let source_path = module_dir.join(module_file(config));
 
         let generator = self.generator(config);
         install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
-        // Companion files live in the module's namespace directory, beside its
-        // own source file.
-        for companion in CSharpCodeGenerator::render_companion_files(plan)? {
-            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
+        // The files of the items are written into the namespace directory of the
+        // module, beside the file of the module.
+        for file in item_files {
+            std::fs::write(module_dir.join(&file.file_name), &file.contents)?;
         }
 
         Ok(())
@@ -899,9 +914,9 @@ impl Installer {
         }
         let updated_config = self.module_config(config.clone());
         let generator = self.generator(&updated_config);
-        let plan = generator.plan(registry)?;
-        CSharpCodeGenerator::validate(&plan)?;
-        self.write_module(&updated_config, &plan)
+        let plan = CheckedPlan::of_module(generator.plan(registry)?)?;
+        let item_files = CSharpCodeGenerator::render_item_files(&plan)?;
+        self.write_module(&plan, &item_files)
     }
 
     /// Write the `.csproj` manifest to the output directory.

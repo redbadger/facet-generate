@@ -1,7 +1,7 @@
 //! Snapshot tests for the Kotlin [`Installer`] — **project scaffolding**.
 //!
 //! These tests verify the `build.gradle.kts` manifest that the installer
-//! generates, and the companion files it writes. They cover:
+//! generates, and the item files it writes. They cover:
 //!
 //! - Basic manifest structure: Kotlin JVM and serialization plugins, `group`
 //!   metadata.
@@ -9,7 +9,7 @@
 //!   version strings, plus the `kotlinx-serialization-json` runtime.
 //! - External path dependencies: local file-system dependencies via
 //!   `files("…")`.
-//! - Plugin companion files written into the module's package directory.
+//! - Files of plugin items written into the module's package directory.
 //! - The full list of files that the installer writes for two modules.
 
 use facet::Facet;
@@ -21,9 +21,10 @@ use crate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        code::{Code, code},
         json::JsonPlugin,
         kotlin::{Installer, Kotlin},
-        plugin::{CompanionFile, EmitterPlugin},
+        plugin::{EmitterPlugin, Item, ModuleView},
     },
     reflect,
     reflection::format::{Format, QualifiedTypeName},
@@ -225,24 +226,21 @@ fn external_package_values_are_escaped() {
 }
 
 /// A plugin standing in for one that bridges to an FFI package: it contributes
-/// a companion source file that needs an import of its own.
+/// an item in its own file that needs an import of its own.
 #[derive(Debug)]
 struct FfiPlugin;
 
 impl EmitterPlugin<Kotlin> for FfiPlugin {
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile {
-            file_name: "FfiBridge.kt".to_string(),
-            imports: vec!["import com.example.shared.CoreFfi".to_string()],
-            contents: indoc! {r"
-            class FfiBridge(private val ffi: CoreFfi = CoreFfi())"}
-            .to_string(),
-        }]
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
+        Ok(vec![
+            Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]),
+        ])
     }
 }
 
 #[test]
-fn companion_file_is_written_in_the_package_directory() {
+fn item_file_is_written_in_the_package_directory() {
     #[derive(Facet)]
     struct MyStruct {
         id: u32,
@@ -258,12 +256,12 @@ fn companion_file_is_written_in_the_package_directory() {
         .generate(&registry)
         .unwrap();
 
-    let companion =
+    let file =
         std::fs::read_to_string(install_dir.path().join("com/example/FfiBridge.kt")).unwrap();
 
-    // The module's package and imports, merged with the companion's, and none
+    // The module's package and imports, merged with those of the item, and none
     // of the module helpers.
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     package com.example
 
     import com.example.shared.CoreFfi
@@ -277,26 +275,23 @@ fn companion_file_is_written_in_the_package_directory() {
     ");
 }
 
-/// A plugin whose companion file brings its own imports at the top of its
-/// contents.
+/// A plugin with one item `Handler` in its own file, with the imports `imports`.
 #[derive(Debug)]
 struct ImportingPlugin {
-    contents: &'static str,
+    imports: &'static [&'static str],
+    code: &'static str,
 }
 
 impl EmitterPlugin<Kotlin> for ImportingPlugin {
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile {
-            file_name: "Handler.kt".to_string(),
-            imports: vec![],
-            contents: self.contents.to_string(),
-        }]
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let handler = Item::class("Handler", Code::raw(self.code));
+        Ok(vec![handler.in_own_file(self.imports.iter().copied())])
     }
 }
 
 /// Install `registry` with `BincodePlugin` and `plugin`, and return the
-/// companion file `Handler.kt`.
-fn handler_companion(registry: &Registry, plugin: ImportingPlugin) -> String {
+/// file `Handler.kt` of the item.
+fn handler_file(registry: &Registry, plugin: ImportingPlugin) -> String {
     let install_dir = tempfile::tempdir().unwrap();
     Installer::new("com.example", install_dir.path())
         .plugin(BincodePlugin)
@@ -306,10 +301,10 @@ fn handler_companion(registry: &Registry, plugin: ImportingPlugin) -> String {
     std::fs::read_to_string(install_dir.path().join("com/example/Handler.kt")).unwrap()
 }
 
-/// The imports at the top of a companion file's contents go into the header,
+/// The imports of an item's file go into the header of the module,
 /// so an import that the module also has occurs once (#135).
 #[test]
-fn companion_file_imports_in_its_contents_are_not_repeated() {
+fn item_file_imports_that_the_module_has_are_not_repeated() {
     #[derive(Facet)]
     struct Payload {
         #[facet(fg::bytes)]
@@ -317,19 +312,20 @@ fn companion_file_imports_in_its_contents_are_not_repeated() {
     }
 
     let registry = reflect!(Payload).unwrap();
-    let companion = handler_companion(
+    let file = handler_file(
         &registry,
         ImportingPlugin {
-            contents: indoc! {r"
-            import com.novi.serde.Bytes
-            import kotlinx.coroutines.CoroutineScope
-
+            imports: &[
+                "import com.novi.serde.Bytes",
+                "import kotlinx.coroutines.CoroutineScope",
+            ],
+            code: indoc! {r"
             // Runs on the scope it is given.
             class Handler(val scope: CoroutineScope, val data: Bytes)"},
         },
     );
 
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     package com.example
 
     import com.novi.bincode.BincodeDeserializer
@@ -345,29 +341,30 @@ fn companion_file_imports_in_its_contents_are_not_repeated() {
     ");
 }
 
-/// A companion file's import of a class wins over the module's import of a
+/// The import of an item's file of a class wins over the module's import of a
 /// different class with the same name, because Kotlin rejects two imports
 /// of one name (#135).
 #[test]
-fn companion_file_import_replaces_a_module_import_of_the_same_name() {
+fn item_file_import_replaces_a_module_import_of_the_same_name() {
     #[derive(Facet)]
     struct Payload {
         id: u32,
     }
 
     let registry = reflect!(Payload).unwrap();
-    let companion = handler_companion(
+    let file = handler_file(
         &registry,
         ImportingPlugin {
-            contents: indoc! {r"
-            import com.example.json.Serializer
-            import kotlinx.serialization.builtins.*
-
+            imports: &[
+                "import com.example.json.Serializer",
+                "import kotlinx.serialization.builtins.*",
+            ],
+            code: indoc! {r"
             class Handler(val serializer: Serializer)"},
         },
     );
 
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     package com.example
 
     import com.example.json.Serializer
@@ -381,11 +378,11 @@ fn companion_file_import_replaces_a_module_import_of_the_same_name() {
     ");
 }
 
-/// A companion file's import with a trailing `;` or a `//` comment is the
+/// The import of an item's file with a trailing `;` or a `//` comment is the
 /// same import as the module's, so it occurs once, and a class import with
 /// a `;` still replaces a module import of the same name (#135).
 #[test]
-fn companion_file_imports_with_semicolons_and_comments_are_not_repeated() {
+fn item_file_imports_with_semicolons_and_comments_are_not_repeated() {
     #[derive(Facet)]
     struct Payload {
         #[facet(fg::bytes)]
@@ -393,19 +390,20 @@ fn companion_file_imports_with_semicolons_and_comments_are_not_repeated() {
     }
 
     let registry = reflect!(Payload).unwrap();
-    let companion = handler_companion(
+    let file = handler_file(
         &registry,
         ImportingPlugin {
-            contents: indoc! {r"
-            import com.novi.serde.Bytes;
-            import com.example.json.Serializer // not the serde one
-            import kotlinx.coroutines.CoroutineScope ; // a comment; with a semicolon
-
+            imports: &[
+                "import com.novi.serde.Bytes;",
+                "import com.example.json.Serializer // not the serde one",
+                "import kotlinx.coroutines.CoroutineScope ; // a comment; with a semicolon",
+            ],
+            code: indoc! {r"
             class Handler(val scope: CoroutineScope, val data: Bytes, val s: Serializer)"},
         },
     );
 
-    insta::assert_snapshot!(companion, @"
+    insta::assert_snapshot!(file, @"
     package com.example
 
     import com.example.json.Serializer
@@ -420,27 +418,26 @@ fn companion_file_imports_with_semicolons_and_comments_are_not_repeated() {
     ");
 }
 
-/// A companion file can import an upper-case function under an alias, so
+/// An item's file can import an upper-case function under an alias, so
 /// that it keeps a module import of a class with the same name.
 #[test]
-fn companion_file_import_with_an_alias_keeps_a_module_import() {
+fn item_file_import_with_an_alias_keeps_a_module_import() {
     #[derive(Facet)]
     struct Payload {
         id: u32,
     }
 
     let registry = reflect!(Payload).unwrap();
-    let companion = handler_companion(
+    let file = handler_file(
         &registry,
         ImportingPlugin {
-            contents: indoc! {r"
-            import com.example.ui.Serializer as SerializerView
-
-            fun view(serializer: Serializer) = SerializerView(serializer)"},
+            imports: &["import com.example.ui.Serializer as SerializerView"],
+            code: indoc! {r"
+            fun Handler(serializer: Serializer) = SerializerView(serializer)"},
         },
     );
 
-    insta::assert_snapshot!(companion, @"
+    insta::assert_snapshot!(file, @"
     package com.example
 
     import com.example.ui.Serializer as SerializerView
@@ -450,7 +447,7 @@ fn companion_file_import_with_an_alias_keeps_a_module_import() {
     import com.novi.serde.Deserializer
     import com.novi.serde.Serializer
 
-    fun view(serializer: Serializer) = SerializerView(serializer)
+    fun Handler(serializer: Serializer) = SerializerView(serializer)
     ");
 }
 
@@ -1064,7 +1061,7 @@ fn a_long_tuple_in_an_external_namespace_is_not_checked() {
 }
 
 /// The installer writes each runtime file, the source of both modules, the
-/// companion file of both modules and `build.gradle.kts`. A file that the
+/// item file of both modules and `build.gradle.kts`. A file that the
 /// installer stops writing fails this test.
 #[test]
 fn installer_writes_every_file() {

@@ -11,7 +11,12 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        ExternalPackage, PackageLocation, bincode::BincodePlugin, csharp, indent, json::JsonPlugin,
+        ExternalPackage, PackageLocation,
+        bincode::BincodePlugin,
+        code::Code,
+        csharp, indent,
+        json::JsonPlugin,
+        plugin::{Item, ModuleView},
     },
     reflect,
 };
@@ -773,40 +778,32 @@ impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for UsesFormatsPlugin
         }
     }
 
-    fn module_declarations(&self, config: &fg::generation::CodeGeneratorConfig) -> Vec<String> {
-        if config.generates(&common::plugin_formats::app()) {
-            vec!["DeclaredFormats".to_string()]
-        } else {
-            vec![]
-        }
-    }
-
-    fn module_footer(
-        &self,
-        w: &mut dyn fg::generation::indent::IndentWrite,
-        config: &fg::generation::CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
-            return Ok(());
+            return Ok(vec![]);
         }
-        writeln!(w)?;
-        write!(w, "public static class DeclaredFormats ")?;
-        indent::block(w, |w| {
-            for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-                csharp::requalify_format(config, &mut format);
-                let ty = csharp::render_type(&format, config);
-                write!(
-                    w,
-                    "public static void Serialize{index}({ty} value, ISerializer serializer) "
-                )?;
-                indent::block(w, |w| {
-                    fg::generation::bincode::csharp::write_serialize_value(
-                        w, "value", &format, config,
-                    )
-                })?;
-            }
-            Ok(())
-        })
+        let code = Code::from_writer(|w| {
+            write!(w, "public static class DeclaredFormats ")?;
+            indent::block(w, |w| {
+                for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate()
+                {
+                    csharp::requalify_format(config, &mut format);
+                    let ty = csharp::render_type(&format, config);
+                    write!(
+                        w,
+                        "public static void Serialize{index}({ty} value, ISerializer serializer) "
+                    )?;
+                    indent::block(w, |w| {
+                        fg::generation::bincode::csharp::write_serialize_value(
+                            w, "value", &format, config,
+                        )
+                    })?;
+                }
+                Ok(())
+            })
+        })?;
+        Ok(vec![Item::class("DeclaredFormats", code)])
     }
 }
 
@@ -1235,19 +1232,17 @@ struct SeparatorDocPlugin {
 }
 
 impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for SeparatorDocPlugin {
-    fn module_footer(
-        &self,
-        w: &mut dyn fg::generation::indent::IndentWrite,
-        _config: &fg::generation::CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
         let separator = self.separator;
         let lines = vec![
             format!("{separator}A doc that a plugin writes,"),
             format!("with a separator{separator}in it."),
         ];
-        writeln!(w)?;
-        csharp::write_doc(w, &fence(lines, self.fenced))?;
-        writeln!(w, "public static class PluginDoc {{ }}")
+        let code = Code::from_writer(|w| {
+            csharp::write_doc(w, &fence(lines, self.fenced))?;
+            writeln!(w, "public static class PluginDoc {{ }}")
+        })?;
+        Ok(vec![Item::class("PluginDoc", code)])
     }
 }
 

@@ -1304,15 +1304,15 @@ fn field_named_to_string_is_rejected() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `module_footer` hook
+// Plugin `module_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that marks `after_type` and `module_footer`, to pin down that the
-/// footer comes once, after every type and every `after_type` output.
+/// A plugin that marks `after_type` and adds an item, to make sure that the
+/// item comes one time, after every type and every `after_type` output.
 #[derive(Debug)]
-struct FooterProbe;
+struct ItemProbe;
 
-impl crate::generation::plugin::EmitterPlugin<Kotlin> for FooterProbe {
+impl crate::generation::plugin::EmitterPlugin<Kotlin> for ItemProbe {
     fn after_type(
         &self,
         w: &mut dyn crate::generation::IndentWrite,
@@ -1321,20 +1321,23 @@ impl crate::generation::plugin::EmitterPlugin<Kotlin> for FooterProbe {
         writeln!(w, "// after_type: {}", ctx.name())
     }
 
-    fn module_footer(
+    fn module_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// module_footer: {}", config.module_name())
+        module: &crate::generation::plugin::ModuleView,
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        let code = format!("// item: {}", module.config().module_name());
+        Ok(vec![crate::generation::plugin::Item::class(
+            "item",
+            crate::generation::code::Code::raw(code),
+        )])
     }
 }
 
 /// A plugin that overrides nothing.
 #[derive(Debug)]
-struct NoFooter;
+struct NoItems;
 
-impl crate::generation::plugin::EmitterPlugin<Kotlin> for NoFooter {}
+impl crate::generation::plugin::EmitterPlugin<Kotlin> for NoItems {}
 
 fn two_struct_registry() -> Registry {
     let mut registry = Registry::new();
@@ -1368,36 +1371,36 @@ fn render(
 }
 
 #[test]
-fn module_footer_comes_once_after_every_type_and_after_type() {
+fn an_item_comes_once_after_every_type_and_after_type() {
     let config = CodeGeneratorConfig::new("com.example".to_string());
     let registry = two_struct_registry();
-    let output = render(&config, vec![Arc::new(FooterProbe)], &registry);
+    let output = render(&config, vec![Arc::new(ItemProbe)], &registry);
 
     assert_eq!(
-        output.matches("// module_footer: com.example").count(),
+        output.matches("// item: com.example").count(),
         1,
         "{output}"
     );
-    let footer = output.find("// module_footer: ").unwrap();
+    let item = output.find("// item: ").unwrap();
     let last_after_type = output.find("// after_type: Second").unwrap();
     assert!(
         output.find("// after_type: First").unwrap() < last_after_type,
         "{output}"
     );
-    assert!(last_after_type < footer, "{output}");
-    assert!(output[..footer].ends_with('\n'), "{output}");
+    assert!(last_after_type < item, "{output}");
+    assert!(output[..item].ends_with("\n\n"), "{output}");
     assert!(
-        output.trim_end().ends_with("// module_footer: com.example"),
+        output.trim_end().ends_with("// item: com.example"),
         "{output}"
     );
 }
 
 #[test]
-fn module_footer_default_changes_nothing() {
+fn a_plugin_without_items_changes_nothing() {
     let config = CodeGeneratorConfig::new("com.example".to_string());
     let registry = two_struct_registry();
     assert_eq!(
-        render(&config, vec![Arc::new(NoFooter)], &registry),
+        render(&config, vec![Arc::new(NoItems)], &registry),
         render(&config, vec![], &registry),
     );
 }

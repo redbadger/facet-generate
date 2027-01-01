@@ -30,13 +30,12 @@
 //! | `type_body` | Inside the type body, after fields | `fun patching(...)` |
 //! | `after_type` | After the closing brace of every top-level type | extension methods |
 //! | `module_helpers` | After imports, before types | feature helper snippets |
-//! | `module_footer` | After every type in the module | code that must follow the types |
-//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type` |
+//! | `module_items` | After the checks of the registry, before anything is written | a class, an interface or a function beside the types |
+//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type`, but not the name of an item |
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
 //! | `runtime_declarations` | When the C# installer or generator checks its input, before it writes anything | the CLR names of the runtime types |
-//! | `companion_files` | During installation | an extra source file beside the module |
 //! | `manifest_dependencies` | When writing the build manifest | `kotlinx-serialization-json` |
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
 //! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and helpers and imports its namespace |
@@ -57,21 +56,20 @@
 //! that only wants to act on one container shape must say so — see
 //! [`EmitterPlugin::after_type`].
 //!
-//! ## Where `companion_files` land
+//! ## Where items land
 //!
-//! A [`CompanionFile`] is a whole source file that belongs to the module but
-//! does not fit in the module's own file. The generator renders the module
-//! header in front of it (imports merged with the file's own, no module
-//! helpers) and the installer writes it into the module's directory:
+//! An [`Item`] is one declaration, with its name. The generator writes the
+//! items of a module after the types. An item that is
+//! [in its own file](Item::in_own_file) goes into the directory of the module:
 //!
-//! | Language | Destination |
+//! | Language | File |
 //! |---|---|
-//! | Swift | `Sources/<Module>/<file_name>` |
-//! | Kotlin | the module's package directory |
-//! | C# | the module's namespace directory |
-//! | TypeScript | — a module is a single file, so the hook is ignored |
+//! | Swift | `Sources/<Module>/<Name>.swift` |
+//! | Kotlin | `<Name>.kt` in the package directory of the module |
+//! | C# | `<Name>.cs` in the namespace directory of the module |
+//! | TypeScript | not available, because a module has one file |
 //!
-//! Unlike [`RuntimeFile`]s, companion files are written even when the serde
+//! Unlike a [`RuntimeFile`], the file of an item is also written when the serde
 //! runtime comes from an external package.
 
 use std::io;
@@ -102,6 +100,7 @@ use super::config::DeclaredFormat;
 #[cfg(feature = "swift")]
 use super::swift::indirect::Indirection;
 use super::{CodeGeneratorConfig, Container, indent::IndentWrite, shape::Shape};
+pub use super::{item::Item, module_view::ModuleView};
 use crate::Registry;
 #[cfg(any(
     feature = "swift",
@@ -439,7 +438,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// | Hooks | Called |
     /// |---|---|
-    /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_footer`](Self::module_footer), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`companion_files`](Self::companion_files), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
+    /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_items`](Self::module_items), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
     /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`has_type_body`](Self::has_type_body), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`after_type`](Self::after_type), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
     /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
     ///
@@ -501,7 +500,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Called once per module, before any types are emitted. The returned
     /// strings are merged with the language's built-in imports and
-    /// deduplicated.
+    /// deduplicated. Two strings are the same import only if the whole strings
+    /// are the same. So in TypeScript, import each name with a statement of its
+    /// own. If another plugin imports the same name from the same module, the
+    /// name is then imported one time.
     ///
     /// # Swift
     ///
@@ -510,9 +512,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// target only in one case. A plugin must return exactly `"Serde"` from
     /// this method for that module. If the code of a plugin uses a `Serde` type, the
     /// plugin must return `"Serde"` here. This applies to code from
-    /// [`after_type`](Self::after_type), from a companion file and from all
-    /// other hooks. A `"Serde"` in [`CompanionFile::imports`] alone does not
-    /// add the dependency.
+    /// [`after_type`](Self::after_type), from an item and from all other hooks. A
+    /// `"Serde"` in the imports of [`Item::in_own_file`] alone does not add the
+    /// dependency.
     ///
     /// # Examples
     ///
@@ -526,8 +528,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Module-level helper code to emit after imports but before any type
     /// declarations.
     ///
-    /// Use this for feature helper snippets (e.g. `ListOfT.kt`),
-    /// type aliases, or other module-scoped declarations that types depend on.
+    /// Use this for feature helper snippets (e.g. `ListOfT.kt`), type aliases
+    /// and other declarations that the code of the types needs. For a class, an
+    /// interface or a function that the types do not need, use
+    /// [`module_items`](Self::module_items).
     ///
     /// # Errors
     ///
@@ -540,37 +544,72 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         Ok(())
     }
 
-    /// Module-level code to emit after every type declaration in the module.
+    /// The declarations that this plugin adds to the module, such as a class, an
+    /// interface or a function. This hook is the recommended way to add a
+    /// declaration that does not belong to one type of the registry.
     ///
-    /// Called once per module, including a namespaced one, after the last
-    /// type and after every [`after_type`](Self::after_type) output, in the
-    /// order the plugins were registered. To write into the module of one type
-    /// only, implement [`module_of`](Self::module_of).
+    /// Called one time for each module, in the order in which the plugins were
+    /// added. The generator writes the items after every type and after every
+    /// [`after_type`](Self::after_type) output, with a blank line before each
+    /// item. An item can also go in a file of its own (see
+    /// [`Item::in_own_file`]). To add items to the module of one type only,
+    /// implement [`module_of`](Self::module_of).
     ///
-    /// Use this for code that must follow the types it uses, such as a
-    /// TypeScript class that can't be used before its declaration has run.
+    /// The generator calls this hook only if the registry has no fault that it can
+    /// find without the items. For an installer, this applies to the registry of
+    /// every module. The names of the items are checked after every plugin made its
+    /// items.
     ///
-    /// The footer starts straight after the last type's closing line, with no
-    /// blank line between them, so write a leading newline if you want one.
-    /// The collision checks do not read the footer, as with
-    /// [`after_type`](Self::after_type). Give the names that it declares at
-    /// module scope in [`module_declarations`](Self::module_declarations), so
-    /// that the checks see them.
+    /// The generator compares the name of each item with the names of the types,
+    /// of the other items and of the imports. So do not also give the name in
+    /// [`module_declarations`](Self::module_declarations). Clashes give an error
+    /// before the installer writes anything:
+    ///
+    /// **Error message**
+    /// ```text
+    /// Kotlin: type `Core` in the root namespace has the same name as `Core`, which `CorePlugin` declares. Rename the type with `#[facet(rename = "...")]`
+    /// ```
+    ///
+    /// # Examples
+    ///
+    /// **Rust**
+    /// ```
+    /// # #[cfg(feature = "swift")]
+    /// # {
+    /// use facet_generate::generation::{
+    ///     code::code,
+    ///     plugin::{EmitterPlugin, Item, ModuleView},
+    ///     swift::Swift,
+    /// };
+    ///
+    /// #[derive(Debug)]
+    /// struct LoggerPlugin;
+    ///
+    /// impl EmitterPlugin<Swift> for LoggerPlugin {
+    ///     fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    ///         let logger = code! {
+    ///             public struct Logger {
+    ///                 public init() {}
+    ///             }
+    ///         };
+    ///         Ok(vec![Item::class("Logger", logger)])
+    ///     }
+    /// }
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
-    /// Returns an error if writing the footer fails.
-    fn module_footer(
-        &self,
-        _w: &mut dyn IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        Ok(())
+    /// Returns an error if the plugin cannot make its items. The installer then
+    /// does not write anything.
+    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+        Ok(vec![])
     }
 
     /// The names this plugin declares at module scope, such as a
-    /// `typealias` or a class from [`module_helpers`](Self::module_helpers),
-    /// [`after_type`](Self::after_type) or [`companion_files`](Self::companion_files).
+    /// `typealias` or a class from [`module_helpers`](Self::module_helpers) or
+    /// [`after_type`](Self::after_type). Do not give the names of the
+    /// [items](Self::module_items). The generator already has them.
     ///
     /// The Kotlin emitter leaves out any import of one of these names, from
     /// itself or any plugin, since an explicit import would hide the
@@ -586,9 +625,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// In TypeScript, give the values (functions, constants and classes) that
     /// the plugin declares at module scope in
-    /// [`after_type`](Self::after_type) and
-    /// [`module_footer`](Self::module_footer), such as `serializeColor`
-    /// beside an enum `Color`. Do not give the names that
+    /// [`after_type`](Self::after_type), such as `serializeColor` beside an enum `Color`. Do not give the names that
     /// [`module_helpers`](Self::module_helpers) declares. The TypeScript
     /// generator reads those names from the code that the helpers write, so
     /// it would see each of them two times. Give each name one time. Before it writes anything, the generator rejects a
@@ -721,8 +758,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 
     /// Extra code to emit after the type's closing brace.
     ///
-    /// Use this for extension methods, free functions, or companion
-    /// declarations that must appear outside the type.
+    /// Use this for extension methods, free functions and other declarations
+    /// that belong to one type and must appear outside it. For a declaration that
+    /// does not belong to one type, use [`module_items`](Self::module_items).
     ///
     /// Called once for **every top-level container** in every language, with
     /// a top-level context (`ctx.is_variant()` is always `false`) — see the
@@ -819,25 +857,6 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// The installer ignores these declarations when external `serde`
     /// suppresses runtime installation.
     fn runtime_declarations(&self) -> Vec<String> {
-        vec![]
-    }
-
-    /// Extra source files to write **beside the generated module file**.
-    ///
-    /// Unlike [`runtime_files`](Self::runtime_files) — which installers skip
-    /// when the serde runtime is provided by an external package — a companion
-    /// file is written whenever the module itself is, because it is part of the
-    /// module rather than of the shared runtime.
-    ///
-    /// The generator renders the module's own header (package / namespace
-    /// declaration and imports, merged with
-    /// [`CompanionFile::imports`]) in front of
-    /// [`CompanionFile::contents`]; module helpers are *not* repeated, since
-    /// they are already declared in the module file and would collide.
-    ///
-    /// Only Swift, Kotlin and C# write companion files — TypeScript emits a
-    /// single file per module and ignores this hook.
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
         vec![]
     }
 
@@ -1251,68 +1270,6 @@ impl RuntimeFile {
 }
 
 // ---------------------------------------------------------------------------
-// CompanionFile
-// ---------------------------------------------------------------------------
-
-/// A source file written next to the generated module file, sharing the
-/// module's package / namespace.
-///
-/// Returned by [`EmitterPlugin::companion_files`] and rendered by the language
-/// generator, which prepends the module header (see
-/// [`companion_files`](EmitterPlugin::companion_files)).
-#[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct CompanionFile {
-    /// File name, including the extension — e.g. `"FfiBridge.swift"`.
-    ///
-    /// The installer writes it into the same directory as the module file, so
-    /// this is a bare name, not a path. When two plugins ask for the same file
-    /// name, the first one wins.
-    pub file_name: String,
-
-    /// Imports needed by [`contents`](Self::contents) on top of the module's
-    /// own imports.
-    ///
-    /// Each string takes the same shape as [`EmitterPlugin::imports`] for the
-    /// language: a bare module name in Swift (`"Foundation"`), a whole
-    /// `import` line in Kotlin (`"import com.example.CoreFfi"`), and a whole
-    /// `using` directive in C# (`"using Example.Shared;"`).
-    ///
-    /// In Kotlin, the import of a class replaces a module import of a class
-    /// with the same name, because Kotlin rejects two such imports. The
-    /// generator takes a name that starts with an upper-case letter as the
-    /// name of a class. So an upper-case function also replaces a module
-    /// import of a class with the same name. To keep the module import,
-    /// import the function with an alias (`as`).
-    pub imports: Vec<String>,
-
-    /// The body of the file, written after the header.
-    ///
-    /// In Kotlin, the `import` lines at the top of the body go into the
-    /// header with [`imports`](Self::imports). Only blank lines and `//`
-    /// comments can come before them. The header writes each import without
-    /// its trailing `;` and its `//` comment.
-    pub contents: String,
-}
-
-impl CompanionFile {
-    /// Create a companion file called `file_name`, with the extra `imports`
-    /// and the body `contents`.
-    #[must_use]
-    pub fn new(
-        file_name: impl Into<String>,
-        imports: Vec<String>,
-        contents: impl Into<String>,
-    ) -> Self {
-        Self {
-            file_name: file_name.into(),
-            imports,
-            contents: contents.into(),
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 // Helpers for calling plugin lists
 // ---------------------------------------------------------------------------
 
@@ -1476,87 +1433,6 @@ pub(crate) fn collect_references<L>(
         }
     }
     Ok(references)
-}
-
-/// Collect the companion files of every plugin, rendering each one's header
-/// with `write_header` (which receives the file's extra imports and returns the
-/// rendered module header).
-///
-/// The first plugin to claim a file name wins; later plugins asking for the
-/// same name are ignored.
-///
-/// # Errors
-///
-/// Returns an error if rendering a header fails.
-#[cfg(any(feature = "swift", feature = "csharp"))]
-pub(crate) fn render_companion_files<L, F>(
-    plugins: &[Arc<dyn EmitterPlugin<L>>],
-    config: &CodeGeneratorConfig,
-    mut write_header: F,
-) -> io::Result<Vec<CompanionFile>>
-where
-    F: FnMut(&[String]) -> io::Result<String>,
-{
-    render_companion_files_with(plugins, config, |file| {
-        let header = write_header(&file.imports)?;
-        Ok(join_header(&header, &file.contents))
-    })
-}
-
-/// Collect the companion files of every plugin, as
-/// [`render_companion_files`] does, but let `render` make each file's final
-/// contents from the file that the plugin returns.
-///
-/// # Errors
-///
-/// Returns an error if `render` fails.
-#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
-pub(crate) fn render_companion_files_with<L, F>(
-    plugins: &[Arc<dyn EmitterPlugin<L>>],
-    config: &CodeGeneratorConfig,
-    mut render: F,
-) -> io::Result<Vec<CompanionFile>>
-where
-    F: FnMut(&CompanionFile) -> io::Result<String>,
-{
-    let mut seen = std::collections::BTreeSet::new();
-    let mut files = Vec::new();
-
-    for plugin in plugins {
-        for file in plugin.companion_files(config) {
-            if !seen.insert(file.file_name.clone()) {
-                continue;
-            }
-            let contents = render(&file)?;
-            files.push(CompanionFile {
-                file_name: file.file_name,
-                imports: file.imports,
-                contents,
-            });
-        }
-    }
-
-    Ok(files)
-}
-
-/// Join a rendered module header and a companion file's body, separated by a
-/// single blank line and terminated by a newline.
-#[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
-pub(crate) fn join_header(header: &str, body: &str) -> String {
-    let header = header.trim_end();
-    let body = body.trim_start_matches('\n');
-
-    let mut contents = if header.is_empty() {
-        body.to_string()
-    } else {
-        format!("{header}\n\n{body}")
-    };
-
-    if !contents.ends_with('\n') {
-        contents.push('\n');
-    }
-
-    contents
 }
 
 /// Check whether *any* plugin in the list returns `true` for a predicate.
