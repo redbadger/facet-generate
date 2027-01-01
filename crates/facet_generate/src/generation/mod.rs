@@ -249,3 +249,6 @@ mod requalify_tests;
 
 #[cfg(all(test, feature = "generate"))]
 mod generates_tests;
+
+#[cfg(all(test, feature = "generate"))]
+mod plugin_name_tests;
