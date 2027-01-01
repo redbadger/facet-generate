@@ -215,7 +215,7 @@ impl Installer {
             install::nested_modules(modules, &self.package_name, &self.external_packages);
 
         // Plan each module that the installer generates. A plan asks each
-        // plugin for its referenced types, one time for each module.
+        // plugin for its references, one time for each module.
         let mut planned = Vec::new();
         for (config, module_registry) in generated {
             let plan = self.generator(&config).plan(module_registry)?;

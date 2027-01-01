@@ -11,7 +11,6 @@
 //! | `imports` | `import Serde` |
 //! | `module_helpers` | the adapter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_conformances` | `Codable` |
-//! | `has_type_body` | Always `true` |
 //! | `type_body` | `CodingKeys`, hand-written `init(from:)` / `encode(to:)` where synthesis would not match, and `jsonSerialize` / `jsonDeserialize` wrappers |
 //! | `runtime_files` | `JsonCoding.swift` |
 //!
@@ -103,10 +102,6 @@ impl EmitterPlugin<Swift> for JsonPlugin {
 
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
         vec![naming::builtin("Codable", ctx.config).into_owned()]
-    }
-
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {

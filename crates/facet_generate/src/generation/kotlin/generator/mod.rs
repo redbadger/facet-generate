@@ -99,7 +99,7 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// a tuple of more than twelve elements, or if a plugin declares a
     /// reference to a type that is not in the registry. A plugin that declares
     /// such a tuple with
-    /// [`referenced_formats`](EmitterPlugin::referenced_formats) also gets
+    /// [`references`](EmitterPlugin::references) also gets
     /// this error.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
@@ -174,12 +174,10 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// The config the module for `registry` is written with: this generator's
     /// config, completed from the registry and from the formats that the
     /// plugins declare with
-    /// [`referenced_formats`](EmitterPlugin::referenced_formats).
+    /// [`references`](EmitterPlugin::references).
     ///
-    /// Asks each plugin for its
-    /// [`referenced_types`](EmitterPlugin::referenced_types) only to check
-    /// them: Kotlin writes every reference fully qualified, so a reference
-    /// adds no import.
+    /// The type names in these formats are only checked. Kotlin writes every
+    /// reference fully qualified, so a reference does not add an import.
     ///
     /// # Errors
     ///
@@ -189,7 +187,7 @@ impl<'a> KotlinCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <Kotlin as Requalify>::requalify_enums(&mut config, registry);
-        let plugin_references = plugin::references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         Ok(config)
     }

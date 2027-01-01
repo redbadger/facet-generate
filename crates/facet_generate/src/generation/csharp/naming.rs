@@ -459,10 +459,11 @@ fn describe_plugin_name(
     });
     match owner {
         Some(owner) => format!(
-            "the class `{name}` that `{plugin:?}` writes for the {}",
+            "the class `{name}` that `{}` writes for the {}",
+            plugin.name(),
             TypeName(owner).to_string().trim_end()
         ),
-        None => format!("the class `{name}` that `{plugin:?}` declares"),
+        None => format!("the class `{name}` that `{}` declares", plugin.name()),
     }
 }
 

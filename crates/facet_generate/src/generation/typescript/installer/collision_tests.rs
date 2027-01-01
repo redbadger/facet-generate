@@ -304,7 +304,7 @@ struct FormatsPlugin {
 }
 
 impl EmitterPlugin<TypeScript> for FormatsPlugin {
-    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == "Example" {
             self.formats.clone()
         } else {

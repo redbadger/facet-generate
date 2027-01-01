@@ -73,7 +73,7 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         self.record(config);
         vec![]
     }

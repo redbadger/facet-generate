@@ -120,7 +120,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// namespace mapping is not valid or maps a namespace that the registry
     /// declares, or, with the JSON plugin, if the registry has a tuple of more
     /// than twelve elements. A plugin that declares such an option or tuple
-    /// with [`referenced_formats`](EmitterPlugin::referenced_formats) also
+    /// with [`references`](EmitterPlugin::references) also
     /// gets this error. It also returns such an error if a type has the
     /// name of a class that a plugin declares in the namespace.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
@@ -204,12 +204,10 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// The config the module for `registry` is written with: this generator's
     /// config, completed from the registry and from the formats that the
     /// plugins declare with
-    /// [`referenced_formats`](EmitterPlugin::referenced_formats).
+    /// [`references`](EmitterPlugin::references).
     ///
-    /// Asks each plugin for its
-    /// [`referenced_types`](EmitterPlugin::referenced_types) only to check
-    /// them: C# writes every reference fully qualified, so a reference
-    /// adds no import.
+    /// The type names in these formats are only checked. C# writes every
+    /// reference fully qualified, so a reference does not add an import.
     ///
     /// # Errors
     ///
@@ -221,7 +219,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         let mut config = self.config.clone();
         config.update_from(registry);
         self.csharp_config.requalify_enums(&mut config, registry);
-        let plugin_references = plugin::references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         Ok(config)
     }

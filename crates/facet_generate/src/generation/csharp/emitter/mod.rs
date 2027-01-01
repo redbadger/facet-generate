@@ -322,7 +322,8 @@ fn class(
         public partial class $class_name : ObservableObject$conformances
     };
 
-    if fields.is_empty() && !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+    let has_body = any_plugin(lang.plugins(), |p| p.has_type_body(ctx));
+    if fields.is_empty() && !has_body {
         return Ok(code! { $declaration {} });
     }
     let properties: Vec<Code> = fields
@@ -334,12 +335,11 @@ fn class(
             property(field, &name, annotations, lang)
         })
         .collect();
-    let bodies = lang
-        .plugins()
-        .iter()
-        .filter(|plugin| plugin.has_type_body(ctx))
-        .map(|plugin| type_body(plugin, ctx, !fields.is_empty()))
-        .collect::<Result<Vec<_>>>()?;
+    let bodies = if has_body {
+        type_bodies(lang, ctx, !fields.is_empty())?
+    } else {
+        vec![]
+    };
 
     Ok(code! {
         $declaration {
@@ -417,14 +417,7 @@ fn variant_record_hierarchy(
         .zip(&nested)
         .map(|(variant, record)| variant_record(variant, record, name, &nested, partial, lang))
         .collect::<Result<Vec<_>>>()?;
-    let bodies = lang
-        .plugins()
-        .iter()
-        .map(|plugin| {
-            let separate = plugin.has_type_body(ctx) && !variants.is_empty();
-            type_body(plugin, ctx, separate)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let bodies = type_bodies(lang, ctx, !variants.is_empty())?;
 
     Ok(code! {
         $doc
@@ -596,20 +589,22 @@ fn conformance_list(lang: &CSharp, ctx: &EmitContext) -> Code {
     code! { $(conformances ", ") }
 }
 
-/// The `type_body` of one plugin, after a blank line if `separate` is true.
-fn type_body(
-    plugin: &Arc<dyn EmitterPlugin<CSharp>>,
-    ctx: &EmitContext,
-    separate: bool,
-) -> Result<Code> {
-    let body = plugin::hook_output(slice::from_ref(plugin), |plugin, w| {
-        plugin.type_body(w, ctx)
-    })?;
-    Ok(if separate {
-        body.with_prefix("\n")
-    } else {
-        body
-    })
+/// The `type_body` of every plugin. If `separate` is true, a blank line comes
+/// before each one that is not empty.
+fn type_bodies(lang: &CSharp, ctx: &EmitContext, separate: bool) -> Result<Vec<Code>> {
+    lang.plugins()
+        .iter()
+        .map(|plugin| {
+            let body = plugin::hook_output(slice::from_ref(plugin), |plugin, w| {
+                plugin.type_body(w, ctx)
+            })?;
+            Ok(if separate {
+                body.with_prefix("\n")
+            } else {
+                body
+            })
+        })
+        .collect()
 }
 
 /// `name`, with more leading underscores until it is not one of `taken`.

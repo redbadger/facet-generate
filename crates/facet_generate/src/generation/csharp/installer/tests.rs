@@ -843,9 +843,9 @@ struct ReferencesPlugin {
 }
 
 impl EmitterPlugin<CSharp> for ReferencesPlugin {
-    fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == self.module {
-            self.types.clone()
+            self.types.iter().cloned().map(Format::TypeName).collect()
         } else {
             vec![]
         }
@@ -1683,7 +1683,7 @@ struct FormatsPlugin {
 }
 
 impl EmitterPlugin<CSharp> for FormatsPlugin {
-    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         self.formats.clone()
     }
 }
@@ -1803,7 +1803,7 @@ fn a_plugin_s_referenced_option_of_an_option_is_rejected() {
         let plugin = FormatsPlugin {
             formats: vec![format],
         };
-        let name = format!("{plugin:?}");
+        let name = EmitterPlugin::name(&plugin).to_string();
         let error = Installer::new("Example", tempfile::tempdir().unwrap().path())
             .plugin(BincodePlugin)
             .plugin(plugin)

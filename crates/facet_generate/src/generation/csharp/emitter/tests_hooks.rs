@@ -85,7 +85,6 @@ fn the_output_of_each_plugin_is_separate() {
 /// If one plugin returns `true` from `has_type_body`, the emitter calls
 /// `type_body` on every plugin, whatever the others return.
 #[test]
-#[ignore = "#441"]
 fn a_class_body_has_the_output_of_every_plugin() {
     let actual = emit!(Point as CSharp with
         HookProbe::denied_body("a"),
@@ -111,7 +110,6 @@ fn a_class_body_has_the_output_of_every_plugin() {
 
 /// The plugin that needs the body does not have to write in it.
 #[test]
-#[ignore = "#441"]
 fn a_class_body_has_the_output_of_a_plugin_that_did_not_ask_for_it() {
     assert_eq!(
         emit!(Point as CSharp with HookProbe::body(""), HookProbe::denied_body("a")).unwrap(),
@@ -130,7 +128,6 @@ fn a_class_has_no_plugin_output_if_no_plugin_needs_a_body() {
 /// The emitter writes the blank line because there is output. It does not
 /// depend on `has_type_body`, which an `abstract record` does not need.
 #[test]
-#[ignore = "#441"]
 fn a_blank_line_comes_before_each_output_in_an_abstract_record() {
     let actual = emit!(Shape as CSharp with
         HookProbe::denied_body("a"),

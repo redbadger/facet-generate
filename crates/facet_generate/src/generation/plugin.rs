@@ -20,10 +20,11 @@
 //!
 //! | Method | When it's called | Example use |
 //! |---|---|---|
+//! | `name` | When an error message refers to the plugin | `BincodePlugin` |
 //! | `imports` | Module header | `import kotlinx.serialization.*` |
 //! | `type_annotations` | Before a type declaration | `@Serializable` |
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
-//! | `has_type_body` | Before deciding to open `{ }` | tell emitter a body is needed |
+//! | `has_type_body` | Before deciding to open `{ }` (Kotlin and C#) | tell emitter a body is needed |
 //! | `type_body_preamble` | Start of type body, before variants | abstract method declarations |
 //! | `type_body` | Inside the type body, after fields | `fun patching(...)` |
 //! | `after_type` | After the closing brace of every top-level type | extension methods |
@@ -37,8 +38,7 @@
 //! | `companion_files` | During installation | an extra source file beside the module |
 //! | `manifest_dependencies` | When writing the build manifest | `kotlinx-serialization-json` |
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
-//! | `referenced_types` | Once per module, before its header is written | a type the plugin's output names, so the module imports its namespace |
-//! | `referenced_formats` | Once per module, before its header is written | a format the plugin's output uses, so the module declares its aliases and helpers |
+//! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and helpers and imports its namespace |
 //!
 //! ## Where `after_type` fires
 //!
@@ -366,8 +366,9 @@ pub struct VariantInfo<'a> {
 /// A plugin crate provides a separate `impl EmitterPlugin<L>` for each
 /// language it supports.
 ///
-/// All methods have default (no-op) implementations, so plugins only need to
-/// override the extension points they care about.
+/// All methods have default implementations, so plugins only need to override
+/// the extension points they care about. Each default does nothing, except the
+/// default of [`name`](EmitterPlugin::name), which gives the name of the type.
 ///
 /// # Object safety
 ///
@@ -404,6 +405,26 @@ pub struct VariantInfo<'a> {
 /// result of a second call, see the guide section
 /// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
 pub trait EmitterPlugin<L>: std::fmt::Debug {
+    /// The name of this plugin in an error message.
+    ///
+    /// The default is the last segment of the path of the Rust type, without
+    /// its type arguments. For example, it is `Foo` for `a::Foo<b::Bar>`. So
+    /// `Foo<A>` and `Foo<B>` have the same name. If a message must tell them
+    /// apart, override this method.
+    ///
+    /// # Examples
+    ///
+    /// The name of this plugin is in the error for a type that is not in the
+    /// registry:
+    ///
+    /// **Error message**
+    /// ```text
+    /// plugin MyPlugin declares that module `shared` references `ROOT::Missing`, which is not a type in the registry
+    /// ```
+    fn name(&self) -> &str {
+        short_type_name(std::any::type_name::<Self>())
+    }
+
     // ----- module-level hooks -----
 
     /// Extra import statements to include in the module header.
@@ -547,31 +568,30 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Whether this plugin needs a type body block `{ … }` for the given
     /// context.
     ///
-    /// Only the Kotlin and C# emitters call this hook. For a declaration that
-    /// can have no body, if **any** plugin returns `true`, the emitter opens
-    /// the block and calls [`type_body`](Self::type_body) inside it:
+    /// Only the Kotlin and C# emitters call this hook. For the declarations in
+    /// this table, if **any** plugin returns `true`, the emitter calls
+    /// [`type_body`](Self::type_body) on **every** plugin. If no plugin returns
+    /// `true`, the emitter doesn't call `type_body` at all:
     ///
-    /// | Language | Declarations that ask `has_type_body` | `type_body` is then called on |
-    /// |---|---|---|
-    /// | Kotlin | `data class`, `data object` (also a sealed interface's variants) | every plugin |
-    /// | C# | `partial class` | each plugin that returned `true` |
-    /// | C# | unit `sealed record` | every plugin |
+    /// | Language | Declarations that ask `has_type_body` |
+    /// |---|---|
+    /// | Kotlin | `data class`, `data object` (also a sealed interface's variants) |
+    /// | C# | `partial class`, unit `sealed record` |
+    ///
+    /// So another plugin can cause a call to the `type_body` of a plugin that
+    /// returned `false`. If a plugin must not write into a type, its
+    /// `type_body` must check the type too.
     ///
     /// The other declarations always have a body. This applies to a Kotlin
     /// `enum class` and `sealed interface`, and to the C# `abstract record`
     /// of an enum with data. For these declarations, the emitter calls
-    /// `type_body` on every plugin, whatever this hook returns. The C#
-    /// emitter asks this hook for the `abstract record` only to set the
-    /// spacing. If a plugin returns `true` and the enum has variants, the
-    /// emitter writes a blank line before the `type_body` output of that
-    /// plugin. If the output has only whitespace, the emitter doesn't write
-    /// the blank line. Swift and TypeScript never call `has_type_body`. They
-    /// call `type_body` for every `struct` and `enum` (Swift) and every
-    /// `class` (TypeScript).
+    /// `type_body` on every plugin and does not ask this hook. Swift and
+    /// TypeScript never call `has_type_body`. They call `type_body` for every
+    /// `struct` and `enum` (Swift) and every `class` (TypeScript).
     ///
     /// So a plugin that writes into a struct in Kotlin or C# must also
-    /// return `true` here for that struct. If it does not, the emitter does
-    /// not call its `type_body` for that struct. The
+    /// return `true` here for that struct. If it does not, and no other plugin
+    /// returns `true`, the emitter does not call its `type_body`. The
     /// [plugin guide](crate::guide::plugins) has the full table
     /// ([#239](https://github.com/redbadger/facet-generate/issues/239)).
     ///
@@ -610,10 +630,15 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// emitter ignores it. The rest of each line does not change, also in a line
     /// that has only spaces.
     ///
+    /// The C# emitter writes a blank line before the output of each plugin in a
+    /// `partial class` that has properties, and in the `abstract record` of an
+    /// enum that has variants. It does not write one for an output that it
+    /// ignores.
+    ///
     /// The emitters do not call this hook the same way in each language. For
     /// a Kotlin `data class` or `data object`, and for a C# `partial class` or
-    /// unit `sealed record`, the emitter calls it only if a plugin's
-    /// [`has_type_body`](Self::has_type_body) returns `true`. Swift and
+    /// unit `sealed record`, the emitter calls it on every plugin if the
+    /// [`has_type_body`](Self::has_type_body) of any plugin returns `true`. Swift and
     /// TypeScript call it for each type with a body, and do not ask
     /// `has_type_body`. The [`has_type_body`](Self::has_type_body) docs give
     /// the table.
@@ -797,56 +822,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         vec![]
     }
 
-    /// The types this plugin's output names in the module, beyond those the
-    /// module's own registry references.
-    ///
-    /// Each name is in **registry spelling** — the key the type has in the
-    /// [`Registry`], as passed to `format_of`, not the
-    /// language's requalified spelling — and must name a type in the
-    /// registry: generation fails with an
-    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error naming the plugin
-    /// and the type otherwise.
-    ///
-    /// The generator treats each one as a reference the module makes, exactly
-    /// as if one of its own types had a field of that type, so the plugin does
-    /// not add the import or the target dependency itself (and should not
-    /// return them from [`imports`](Self::imports) or
-    /// [`target_dependencies`](Self::target_dependencies) as well):
-    ///
-    /// | Language | What a reference into another module adds |
-    /// |---|---|
-    /// | Swift | the `import` of that module's target, and a dependency on it in `Package.swift`, which takes part in the check that the targets form no cycle |
-    /// | TypeScript | `import * as Ns from "<path>"` |
-    /// | Kotlin, C# | nothing — they write fully qualified names |
-    ///
-    /// A reference to a type in the module itself adds nothing.
-    ///
-    /// Called once per module, with that module's config — to return names
-    /// for one module only, ask [`CodeGeneratorConfig::generates`] whether it
-    /// is the module that generates a type of that module's (rather than
-    /// comparing the module name, which each language spells differently).
-    /// The config already holds everything derived from the module's
-    /// registry, including the references *it* makes
-    /// ([`referenced_namespaces()`](CodeGeneratorConfig::referenced_namespaces()),
-    /// [`external_definitions`](CodeGeneratorConfig::external_definitions)),
-    /// but not yet the ones the plugins declare here.
-    ///
-    /// # Examples
-    ///
-    /// ```text
-    /// // The app's module names `Kit.Presence` in code it writes.
-    /// if config.generates(&QualifiedTypeName::root("Effect".into())) {
-    ///     vec![QualifiedTypeName::namespaced("kit".into(), "Presence".into())]
-    /// } else {
-    ///     vec![]
-    /// }
-    /// ```
-    fn referenced_types(&self, _config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
-        vec![]
-    }
-
-    /// The formats that this plugin's output uses in the module, in addition
-    /// to the formats of the module's own types.
+    /// The formats and the types that this plugin's output uses in the module,
+    /// in addition to those of the module's own types.
     ///
     /// The generator declares some items only for the formats that the
     /// module uses. Examples are the TypeScript type aliases (`Optional`,
@@ -869,16 +846,30 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Return each format in **registry spelling**, as
     /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
-    /// gives it. Do not requalify it. Each type name in a format is a
-    /// reference that the module makes, as if
-    /// [`referenced_types`](Self::referenced_types) gave it. So the name must
-    /// be a type in the registry, or generation fails with an
-    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
-    /// plugin and the type. The plugin does not need to also return the name
-    /// from `referenced_types`. A [`Format::TypeName`] in a returned format
-    /// has the same effect as that name in the list that `referenced_types`
-    /// returns. So a plugin can declare all of its references with this hook
-    /// alone.
+    /// gives it. Do not requalify it.
+    ///
+    /// # Types
+    ///
+    /// Each type name in a format is a reference that the module makes, as if
+    /// one of its own types had a field of that type. To declare only a type,
+    /// return a [`Format::TypeName`]. The name must be a type in the registry,
+    /// or generation fails with an
+    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that gives the
+    /// [`name`](Self::name) of the plugin and the type.
+    ///
+    /// The plugin does not add the import or the target dependency itself. Do
+    /// not also return them from [`imports`](Self::imports) or
+    /// [`target_dependencies`](Self::target_dependencies):
+    ///
+    /// | Language | What a reference into another module adds |
+    /// |---|---|
+    /// | Swift | the `import` of that module's target, and a dependency on it in `Package.swift`, which takes part in the check that the targets form no cycle |
+    /// | TypeScript | `import * as Ns from "<path>"` |
+    /// | Kotlin, C# | nothing, because they write fully qualified names |
+    ///
+    /// A reference to a type in the module itself adds nothing.
+    ///
+    /// # Use in the plugin
     ///
     /// Before the plugin renders or serializes the format, it must requalify a
     /// copy of the format. Use the `requalify_format` function of the target
@@ -887,25 +878,62 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// that uses them. Then the two lists cannot differ.
     ///
     /// The generator calls this hook once for each module, with the config of
-    /// that module, at the same time as `referenced_types`. To return formats
-    /// for one module only, ask [`CodeGeneratorConfig::generates`] if it is
-    /// the module that generates a type that you know is in that module. The
-    /// config holds everything that comes from the module's registry, but not
-    /// the formats and the types that the plugins declare.
+    /// that module. To return formats for one module only, ask
+    /// [`CodeGeneratorConfig::generates`] if it is the module that generates a
+    /// type that you know is in that module. Do not compare the name of the
+    /// module, because it is different in each language. The config holds
+    /// everything that comes from the module's registry, but not the formats
+    /// and the types that the plugins declare.
     ///
     /// # Examples
     ///
     /// ```text
-    /// // The app's module serializes an `Option<u64>` in code that it writes.
+    /// // The app's module serializes an `Option<u64>` and refers to the type
+    /// // `Presence` of the namespace `kit` in code that the plugin writes.
     /// if config.generates(&QualifiedTypeName::root("Effect".into())) {
-    ///     vec![Format::Option(Box::new(Format::U64))]
+    ///     vec![
+    ///         Format::Option(Box::new(Format::U64)),
+    ///         Format::TypeName(QualifiedTypeName::namespaced("kit".into(), "Presence".into())),
+    ///     ]
     /// } else {
     ///     vec![]
     /// }
     /// ```
-    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         vec![]
     }
+}
+
+/// The last segment of the path `type_name`, as [`std::any::type_name`] gives
+/// it, without the type arguments of that segment.
+///
+/// A `::` in brackets belongs to a type argument, an array or a tuple, so it
+/// does not start a segment. The `>` of a `->` does not close a bracket. A type
+/// that a method declares can have a path that starts with a bracket, such as
+/// `<a::Foo as b::Trait>::method::Local`.
+fn short_type_name(type_name: &str) -> &str {
+    let (mut start, mut end) = (0, type_name.len());
+    let mut depth = 0_usize;
+    let mut previous = ' ';
+    for (index, c) in type_name.char_indices() {
+        match c {
+            '<' | '(' | '[' | '{' => {
+                if c == '<' && depth == 0 && index > start {
+                    end = index;
+                }
+                depth += 1;
+            }
+            '>' if previous == '-' => {}
+            '>' | ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ':' if previous == ':' && depth == 0 => {
+                start = index + 1;
+                end = type_name.len();
+            }
+            _ => {}
+        }
+        previous = c;
+    }
+    &type_name[start..end]
 }
 
 // ---------------------------------------------------------------------------
@@ -1240,8 +1268,7 @@ where
 }
 
 /// The references that the plugins declare for one module, with
-/// [`referenced_types`](EmitterPlugin::referenced_types) and
-/// [`referenced_formats`](EmitterPlugin::referenced_formats).
+/// [`references`](EmitterPlugin::references).
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
@@ -1250,18 +1277,17 @@ where
 ))]
 #[derive(Debug, Default)]
 pub(crate) struct PluginReferences {
-    /// The types that the plugins declare, then each type name in the
-    /// formats that they declare, in registry spelling.
+    /// Each type name in the formats that the plugins declare, in registry
+    /// spelling.
     pub(crate) types: Vec<QualifiedTypeName>,
     /// The formats that the plugins declare, in registry spelling, each with
     /// the plugin that declares it.
     pub(crate) formats: Vec<DeclaredFormat>,
 }
 
-/// Collect the [`referenced_types`](EmitterPlugin::referenced_types) and the
-/// [`referenced_formats`](EmitterPlugin::referenced_formats) of every plugin
-/// for the module `config` describes. Each type name in a format is also a
-/// referenced type. The function checks that each type is in the registry.
+/// Collect the [`references`](EmitterPlugin::references) of every plugin for the
+/// module `config` describes. Each type name in a format is a referenced type.
+/// The function checks that each type is in the registry.
 ///
 /// The function asks each plugin before it changes `config`, so each hook
 /// sees the config that comes from the registry only.
@@ -1276,25 +1302,13 @@ pub(crate) struct PluginReferences {
     feature = "kotlin",
     feature = "csharp"
 ))]
-pub(crate) fn references<L>(
+pub(crate) fn collect_references<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
 ) -> io::Result<PluginReferences> {
     let mut references = PluginReferences::default();
     for plugin in plugins {
-        for name in plugin.referenced_types(config) {
-            if !config.registry_type_names().contains(&name) {
-                return Err(crate::generation::invalid(format!(
-                    "plugin {plugin:?} declares that module `{module}` references \
-                     `{name}`, which is not a type in the registry",
-                    module = config.module_name(),
-                )));
-            }
-            references.types.push(name);
-        }
-    }
-    for plugin in plugins {
-        for format in plugin.referenced_formats(config) {
+        for format in plugin.references(config) {
             let mut names = Vec::new();
             format.visit(&mut |f| {
                 if let Format::TypeName(name) = f {
@@ -1304,15 +1318,16 @@ pub(crate) fn references<L>(
             for name in names {
                 if !config.registry_type_names().contains(&name) {
                     return Err(crate::generation::invalid(format!(
-                        "plugin {plugin:?} declares that module `{module}` uses a format \
-                         that references `{name}`, which is not a type in the registry",
+                        "plugin {plugin} declares that module `{module}` references \
+                         `{name}`, which is not a type in the registry",
+                        plugin = plugin.name(),
                         module = config.module_name(),
                     )));
                 }
                 references.types.push(name);
             }
             references.formats.push(DeclaredFormat {
-                plugin: format!("{plugin:?}"),
+                plugin: plugin.name().to_string(),
                 format,
             });
         }

@@ -79,10 +79,6 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         }]
     }
 
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
-    }
-
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         let codec = Codec { config: ctx.config };
         match ctx.container.format {

@@ -287,6 +287,9 @@ impl Installer {
     /// that the generated code cannot use, such as a field renamed to start
     /// with a digit, or a map key or set element that is not `Hashable`.
     ///
+    /// Also fails before writing anything when a plugin declares a reference to
+    /// a type that is not in the registry.
+    ///
     /// Two packages generated with `BincodePlugin` or `JsonPlugin` cannot both
     /// be in one app, because each declares a `Serde` target. See [sharing
     /// the runtime between packages](Self#sharing-the-runtime-between-packages).
@@ -315,7 +318,7 @@ impl Installer {
         self.conformance = Some(Arc::new(Conformance::of(registry, &self.external_packages)));
 
         // Plan each module that the installer generates. A plan asks each
-        // plugin for its referenced types, one time for each module.
+        // plugin for its references, one time for each module.
         let mut planned = Vec::new();
         for (m, module_registry) in modules {
             if self.is_external(m.config()) {

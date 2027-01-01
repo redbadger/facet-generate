@@ -8,8 +8,8 @@ use std::{fmt::Debug, io, marker::PhantomData};
 use facet::Facet;
 
 use super::{
-    CodeGeneratorConfig, csharp, indent::IndentWrite, kotlin, plugin::EmitterPlugin, swift,
-    typescript,
+    CodeGeneratorConfig, bincode::BincodePlugin, csharp, indent::IndentWrite, json::JsonPlugin,
+    kotlin, plugin::EmitterPlugin, swift, typescript,
 };
 use crate::{
     Registry, reflect,
@@ -25,7 +25,7 @@ struct Verbose {
 }
 
 impl<L> EmitterPlugin<L> for Verbose {
-    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         self.formats.clone()
     }
 
@@ -105,7 +105,6 @@ fn csharp_error(
 }
 
 #[test]
-#[ignore = "#441"]
 fn a_format_with_an_unknown_type() {
     let plugin = Verbose {
         formats: vec![missing()],
@@ -113,13 +112,12 @@ fn a_format_with_an_unknown_type() {
     };
     assert_eq!(
         swift_error(plugin, &reflect!(App).unwrap()),
-        "plugin Verbose declares that module `Example` uses a format that references `ROOT::Missing`, \
+        "plugin Verbose declares that module `Example` references `ROOT::Missing`, \
          which is not a type in the registry"
     );
 }
 
 #[test]
-#[ignore = "#441"]
 fn a_format_that_the_language_cannot_declare() {
     let registry = reflect!(App).unwrap();
     let plugin = |format| Verbose {
@@ -144,7 +142,6 @@ fn a_format_that_the_language_cannot_declare() {
 }
 
 #[test]
-#[ignore = "#441"]
 fn a_csharp_class() {
     let declares = |name| Verbose {
         declarations: vec![name],
@@ -164,7 +161,6 @@ fn a_csharp_class() {
 }
 
 #[test]
-#[ignore = "#441"]
 fn a_typescript_value() {
     let registry = reflect!(Color).unwrap();
     assert_eq!(
@@ -195,20 +191,92 @@ fn a_typescript_value() {
 
 /// The type arguments are not a part of the name.
 #[test]
-#[ignore = "#441"]
 fn a_plugin_with_type_arguments() {
-    #[derive(Debug)]
-    struct Generic<T>(PhantomData<T>);
+    let error = swift_error(Generic::<Verbose>(PhantomData), &reflect!(App).unwrap());
+    assert!(
+        error.starts_with("plugin Generic declares that module `Example`"),
+        "{error}"
+    );
+}
 
-    impl<L, T: Debug> EmitterPlugin<L> for Generic<T> {
-        fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+#[derive(Debug)]
+struct Generic<T>(PhantomData<T>);
+
+impl<L, T: Debug> EmitterPlugin<L> for Generic<T> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        vec![missing()]
+    }
+}
+
+/// The name that an error message uses, from a plugin behind a trait object.
+fn name_of(plugin: &dyn EmitterPlugin<swift::Swift>) -> String {
+    plugin.name().to_string()
+}
+
+#[test]
+fn the_default_name_is_the_last_segment_of_the_type() {
+    #[derive(Debug)]
+    struct Array<const N: usize>;
+    impl<L, const N: usize> EmitterPlugin<L> for Array<N> {}
+
+    assert_eq!(name_of(&BincodePlugin), "BincodePlugin");
+    assert_eq!(name_of(&JsonPlugin), "JsonPlugin");
+    assert_eq!(name_of(&Verbose::default()), "Verbose");
+    assert_eq!(name_of(&Array::<3>), "Array");
+    assert_eq!(name_of(&Generic::<Verbose>(PhantomData)), "Generic");
+    assert_eq!(
+        name_of(&Generic::<Generic<Verbose>>(PhantomData)),
+        "Generic"
+    );
+    assert_eq!(
+        name_of(&Generic::<(Verbose, [Verbose; 2])>(PhantomData)),
+        "Generic"
+    );
+    assert_eq!(
+        name_of(&Generic::<fn(Verbose) -> Verbose>(PhantomData)),
+        "Generic"
+    );
+}
+
+/// The path of a type that a method declares can start with a bracket.
+#[test]
+fn the_default_name_of_a_plugin_that_a_method_declares() {
+    trait Make {
+        fn name(&self) -> String;
+    }
+
+    impl<T> Make for Option<T> {
+        fn name(&self) -> String {
+            #[derive(Debug)]
+            struct Local;
+            impl<L> EmitterPlugin<L> for Local {}
+
+            name_of(&Local)
+        }
+    }
+
+    assert_eq!(Some(1).name(), "Local");
+}
+
+/// A plugin can tell two instantiations apart.
+#[test]
+fn a_plugin_can_give_its_own_name() {
+    #[derive(Debug)]
+    struct Renamed;
+
+    impl<L> EmitterPlugin<L> for Renamed {
+        fn name(&self) -> &'static str {
+            "Generic<Verbose>"
+        }
+
+        fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
             vec![missing()]
         }
     }
 
-    let error = swift_error(Generic::<Verbose>(PhantomData), &reflect!(App).unwrap());
+    let error = swift_error(Renamed, &reflect!(App).unwrap());
     assert!(
-        error.starts_with("plugin Generic declares that module `Example`"),
+        error.starts_with("plugin Generic<Verbose> declares that module `Example`"),
         "{error}"
     );
 }

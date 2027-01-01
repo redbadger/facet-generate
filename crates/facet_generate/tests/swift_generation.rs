@@ -726,17 +726,12 @@ fn test_that_swift_code_with_types_from_other_namespaces_compiles() {
 struct NamesPresencePlugin;
 
 impl EmitterPlugin<SwiftLang> for NamesPresencePlugin {
-    fn referenced_types(
-        &self,
-        config: &CodeGeneratorConfig,
-    ) -> Vec<facet_generate::reflection::format::QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == "Example" {
-            vec![
-                facet_generate::reflection::format::QualifiedTypeName::namespaced(
-                    "kit".to_string(),
-                    "Presence".to_string(),
-                ),
-            ]
+            vec![Format::TypeName(QualifiedTypeName::namespaced(
+                "kit".to_string(),
+                "Presence".to_string(),
+            ))]
         } else {
             vec![]
         }
@@ -792,12 +787,12 @@ fn test_that_swift_code_naming_a_plugin_s_referenced_type_compiles() {
 
 /// A plugin that serializes, in the root module, a value of each format of
 /// [`common::plugin_formats::formats`], and declares the formats with
-/// `referenced_formats` (#425).
+/// `references` (#425).
 #[derive(Debug)]
 struct UsesFormatsPlugin;
 
 impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
-    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.generates(&common::plugin_formats::app()) {
             common::plugin_formats::formats()
         } else {
@@ -834,7 +829,7 @@ impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
 /// The code of a plugin that uses formats that no type of its module uses
 /// compiles, if the plugin declares the formats (#425).
 #[test]
-fn test_that_swift_code_using_a_plugin_s_referenced_formats_compiles() {
+fn test_that_swift_code_using_a_plugin_s_references_compiles() {
     let registry = common::plugin_formats::get_registry();
 
     let dir = tempdir().unwrap();

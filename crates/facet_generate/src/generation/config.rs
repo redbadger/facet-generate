@@ -44,7 +44,7 @@ use crate::{
 };
 
 /// A format that a plugin declares for a module with
-/// [`referenced_formats`](super::plugin::EmitterPlugin::referenced_formats).
+/// [`references`](super::plugin::EmitterPlugin::references).
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
@@ -53,8 +53,8 @@ use crate::{
 ))]
 #[derive(Clone, Debug)]
 pub(crate) struct DeclaredFormat {
-    /// The [`Debug`] form of the plugin that declares the format. An error
-    /// about the format names the plugin with it. Only the Kotlin and C#
+    /// The [`name`](super::plugin::EmitterPlugin::name) of the plugin that
+    /// declares the format, for an error about the format. Only the Kotlin and C#
     /// checks write such an error.
     #[cfg_attr(not(any(feature = "kotlin", feature = "csharp")), allow(dead_code))]
     pub(crate) plugin: String,
@@ -694,7 +694,7 @@ impl CodeGeneratorConfig {
     /// [`features`](Self::features()) and the
     /// [`used_format_types`](Self::used_format_types()). These are the
     /// formats that a plugin declares through
-    /// [`referenced_formats`](super::plugin::EmitterPlugin::referenced_formats).
+    /// [`references`](super::plugin::EmitterPlugin::references).
     /// The config also keeps `formats` for the checks (see
     /// [`declared_formats`](Self::declared_formats())).
     ///
@@ -728,7 +728,7 @@ impl CodeGeneratorConfig {
 
     /// Records references to `names`, in registry spelling, on top of those
     /// the module's registry makes — the ones a plugin declares through
-    /// [`referenced_types`](super::plugin::EmitterPlugin::referenced_types).
+    /// [`references`](super::plugin::EmitterPlugin::references).
     ///
     /// A type in a named namespace other than the module's own is recorded as
     /// [`update_from`](Self::update_from) records a reference in the registry

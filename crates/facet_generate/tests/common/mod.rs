@@ -2611,7 +2611,7 @@ pub mod internal_unit_payloads {
 
 /// A module whose own types use almost no formats, and the formats that a
 /// plugin uses in that module all the same (#425). The plugin declares the
-/// formats with `referenced_formats`.
+/// formats with `references`.
 pub mod plugin_formats {
     use facet::Facet;
     use facet_generate as fg;

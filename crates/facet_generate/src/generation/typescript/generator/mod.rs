@@ -165,7 +165,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, registry_references(registry).iter());
-        let plugin_references = plugin::references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         config.reference_types(&plugin_references.types);
         Self::reference_requalified_types(&mut config, plugin_references.types.iter());

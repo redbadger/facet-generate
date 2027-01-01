@@ -491,7 +491,7 @@ pub(crate) fn check_module_values(
             plugin_names.push((name, what));
         }
         for name in super::emitter::helper_names(config, &**plugin)? {
-            let what = format!("the module helper `{name}` of `{plugin:?}`");
+            let what = format!("the module helper `{name}` of `{}`", plugin.name());
             plugin_names.push((name, what));
         }
     }
@@ -546,9 +546,12 @@ fn describe_plugin_name(
         .find(|enum_name| enums.contains(enum_name));
     match enum_name {
         Some(enum_name) => {
-            format!("the function `{name}` that `{plugin:?}` writes for the enum `{enum_name}`")
+            format!(
+                "the function `{name}` that `{}` writes for the enum `{enum_name}`",
+                plugin.name()
+            )
         }
-        None => format!("`{name}`, which `{plugin:?}` declares"),
+        None => format!("`{name}`, which `{}` declares", plugin.name()),
     }
 }
 

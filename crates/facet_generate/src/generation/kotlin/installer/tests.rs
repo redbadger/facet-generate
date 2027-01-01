@@ -723,9 +723,9 @@ struct ReferencesPlugin {
 }
 
 impl EmitterPlugin<Kotlin> for ReferencesPlugin {
-    fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == self.module {
-            self.types.clone()
+            self.types.iter().cloned().map(Format::TypeName).collect()
         } else {
             vec![]
         }
@@ -1128,7 +1128,7 @@ struct FormatsPlugin {
 }
 
 impl EmitterPlugin<Kotlin> for FormatsPlugin {
-    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         self.formats.clone()
     }
 }
@@ -1241,7 +1241,7 @@ fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_rejected() {
         let plugin = FormatsPlugin {
             formats: vec![Format::Tuple(vec![Format::U8; len])],
         };
-        let name = format!("{plugin:?}");
+        let name = EmitterPlugin::name(&plugin).to_string();
         let result = Installer::new("com.example", tempfile::tempdir().unwrap().path())
             .plugin(BincodePlugin)
             .plugin(plugin)

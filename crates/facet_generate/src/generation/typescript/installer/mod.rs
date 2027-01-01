@@ -214,7 +214,7 @@ impl Installer {
         self.check_files(modules)?;
 
         // Plan each module that the installer generates. A plan asks each
-        // plugin for its referenced types, one time for each module.
+        // plugin for its references, one time for each module.
         let mut planned = Vec::new();
         for (m, module_registry) in modules {
             if self.is_external(m.config()) {
