@@ -1167,6 +1167,118 @@ fn after_type_fires_once_for_an_enum_not_per_case() {
 }
 
 // ---------------------------------------------------------------------------
+// `Sendable` (#120)
+// ---------------------------------------------------------------------------
+
+/// A plugin that returns `self.0` from `type_conformances`.
+#[derive(Debug)]
+struct ConformancesProbe(&'static [&'static str]);
+
+impl EmitterPlugin<Swift> for ConformancesProbe {
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
+        self.0.iter().map(ToString::to_string).collect()
+    }
+}
+
+/// The first line of each type declaration in `source`.
+fn declarations(source: &str) -> Vec<&str> {
+    source
+        .lines()
+        .filter(|line| line.contains("public struct ") || line.contains("public enum "))
+        .collect()
+}
+
+/// `Sendable` does not depend on the fields: a type that is not `Hashable`, or
+/// not `Equatable`, declares it too.
+#[test]
+#[ignore = "#120"]
+fn each_type_is_sendable_with_a_plugin() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    struct Pair(String, (i32, i32));
+
+    #[derive(Facet)]
+    struct Nothing {
+        unit: (),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Plain(Plain),
+        Pair(Pair),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Maybe {
+        Nothing(Nothing),
+    }
+
+    let actual =
+        emit!(Plain, Pair, Nothing, Choice, Maybe as Swift with ConformancesProbe(&[])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Equatable, Sendable {",
+            "indirect public enum Maybe: Sendable {",
+            "public struct Nothing: Sendable {",
+            "public struct Pair: Equatable, Sendable {",
+            "public struct Plain: Hashable, Equatable, Sendable {",
+        ]
+    );
+}
+
+/// The conformances of a plugin come after `Sendable`, and a `Sendable` from a
+/// plugin is not written again.
+#[test]
+#[ignore = "#120"]
+fn sendable_comes_before_the_conformances_of_a_plugin_and_is_not_repeated() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    let actual = emit!(Plain as Swift with ConformancesProbe(&["Probe", "Sendable"])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        ["public struct Plain: Hashable, Equatable, Sendable, Probe {"]
+    );
+}
+
+/// A type named `Sendable` does not capture the conformance.
+#[test]
+#[ignore = "#120"]
+fn sendable_is_qualified_beside_a_type_of_that_name() {
+    #[derive(Facet)]
+    struct Sendable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Sendable(Sendable),
+    }
+
+    let actual = emit!(Choice as Swift with ConformancesProbe(&[])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Hashable, Equatable, Swift.Sendable {",
+            "public struct Sendable: Hashable, Equatable, Swift.Sendable {",
+        ]
+    );
+}
+
+// ---------------------------------------------------------------------------
 // `EmitContext::is_indirect` (#309)
 // ---------------------------------------------------------------------------
 
