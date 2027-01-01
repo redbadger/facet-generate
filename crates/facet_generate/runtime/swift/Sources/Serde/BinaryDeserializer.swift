@@ -116,10 +116,11 @@ public class BinaryDeserializer: Deserializer {
         return x
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     public func deserialize_u128() throws -> UInt128 {
         let low = try deserialize_u64()
         let high = try deserialize_u64()
-        return UInt128(high: high, low: low)
+        return UInt128(high) << 64 | UInt128(low)
     }
 
     public func deserialize_i8() throws -> Int8 {
@@ -138,10 +139,9 @@ public class BinaryDeserializer: Deserializer {
         return Int64(bitPattern: try deserialize_u64())
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     public func deserialize_i128() throws -> Int128 {
-        let low = try deserialize_u64()
-        let high = try deserialize_i64()
-        return Int128(high: high, low: low)
+        return Int128(bitPattern: try deserialize_u128())
     }
 
     public func deserialize_option_tag() throws -> Bool {

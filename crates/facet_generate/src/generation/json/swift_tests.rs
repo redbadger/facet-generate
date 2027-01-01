@@ -22,21 +22,14 @@ fn imports_serde() {
 }
 
 #[test]
-fn runtime_files_are_the_json_subset_of_serde() {
+fn runtime_files_are_the_json_helpers() {
     let plugin = &JsonPlugin as &dyn EmitterPlugin<Swift>;
     let paths: Vec<_> = plugin
         .runtime_files()
         .into_iter()
         .map(|f| f.relative_path)
         .collect();
-    assert_eq!(
-        paths,
-        [
-            "Sources/Serde/Int128.swift",
-            "Sources/Serde/UInt128.swift",
-            "Sources/Serde/JsonCoding.swift",
-        ]
-    );
+    assert_eq!(paths, ["Sources/Serde/JsonCoding.swift"]);
 }
 
 #[test]

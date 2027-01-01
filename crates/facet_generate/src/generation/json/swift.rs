@@ -13,7 +13,7 @@
 //! | `type_conformances` | `Codable` |
 //! | `has_type_body` | Always `true` |
 //! | `type_body` | `CodingKeys`, hand-written `init(from:)` / `encode(to:)` where synthesis would not match, and `jsonSerialize` / `jsonDeserialize` wrappers |
-//! | `runtime_files` | `Int128` / `UInt128` from the Serde runtime, and `JsonCoding.swift` |
+//! | `runtime_files` | `JsonCoding.swift` |
 //!
 //! # Wire format
 //!
@@ -69,29 +69,13 @@ use super::JsonPlugin;
 // ---------------------------------------------------------------------------
 
 impl EmitterPlugin<Swift> for JsonPlugin {
-    /// The parts of the Serde runtime the generated types use (`Int128` and
-    /// `UInt128`), and the JSON helpers.
+    /// The JSON helpers.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
-        [
-            (
-                "Int128.swift",
-                &include_bytes!("../../../runtime/swift/Sources/Serde/Int128.swift")[..],
-            ),
-            (
-                "UInt128.swift",
-                &include_bytes!("../../../runtime/swift/Sources/Serde/UInt128.swift")[..],
-            ),
-            (
-                "JsonCoding.swift",
-                &include_bytes!("../../../runtime/swift-json/Sources/Serde/JsonCoding.swift")[..],
-            ),
-        ]
-        .into_iter()
-        .map(|(name, contents)| RuntimeFile {
-            relative_path: format!("Sources/Serde/{name}"),
-            contents: contents.to_vec(),
-        })
-        .collect()
+        vec![RuntimeFile {
+            relative_path: "Sources/Serde/JsonCoding.swift".to_string(),
+            contents: include_bytes!("../../../runtime/swift-json/Sources/Serde/JsonCoding.swift")
+                .to_vec(),
+        }]
     }
 
     fn imports(&self, _config: &CodeGeneratorConfig) -> Vec<String> {

@@ -230,6 +230,9 @@ impl Installer {
     /// package at a [`PackageLocation::Url`] with no
     /// [`version`](ExternalPackage::version). Only the manifest uses the
     /// version.
+    ///
+    /// With `false`, the generated code still needs Swift 6.0 or later. Your own
+    /// manifest selects the language mode.
     #[must_use]
     pub const fn package_manifest(mut self, package_manifest: bool) -> Self {
         self.package_manifest = package_manifest;
@@ -242,6 +245,10 @@ impl Installer {
     /// are rendered, in order, as `platforms: [.iOS(.v16), .macOS(.v13)],`.
     /// With no entries the manifest has no `platforms:` line, which leaves SPM
     /// on its own defaults.
+    ///
+    /// A package with an `i128` or `u128` field needs at least `.macOS(.v15)`,
+    /// `.iOS(.v18)`, `.watchOS(.v11)`, `.tvOS(.v18)` or `.visionOS(.v2)`, for each
+    /// system on which it runs.
     #[must_use]
     pub fn platforms(mut self, platforms: &[String]) -> Self {
         self.platforms = platforms.to_vec();
@@ -776,6 +783,10 @@ impl Installer {
     /// target when it writes the runtime. Call this function after those
     /// calls.
     ///
+    /// The manifest declares tools version 6.0. So the package needs Swift 6.0
+    /// (Xcode 16) or later, and its targets build in the Swift 6 language mode. The
+    /// mode of a package that depends on it does not change.
+    ///
     /// Each value that the caller gives (the package name, and the path, URL
     /// and version of an external package) is in a Swift string literal that
     /// escapes `"`, `\` and control characters. Because it escapes `\`, Swift
@@ -793,7 +804,7 @@ impl Installer {
         let platforms_section = self.platforms_section();
 
         formatdoc! {r"
-            // swift-tools-version: 5.8
+            // swift-tools-version: 6.0
             import PackageDescription
 
             let package = Package(

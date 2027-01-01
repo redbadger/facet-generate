@@ -352,6 +352,11 @@ plugin is the only plugin, it does not need runtime files.
 The Swift emitter declares `Hashable` and `Equatable` where it can, and `Sendable` on every type.
 These conformances do not depend on a plugin.
 
+The generated Swift package builds in the Swift 6 language mode, so the Swift code of your
+plugin must compile in that mode. For example, Swift gives an error for a stored `static var`,
+and for a `static let` whose type is not `Sendable`, such as a class with a `var` or a closure
+that is not marked `@Sendable`. A computed `static var` compiles.
+
 ## Naming references correctly
 
 The emitter does not write a type reference the way the registry spells it. Before it emits a
@@ -869,7 +874,7 @@ generated code with the real compiler.
   `tests/kotlin_generation.rs`, `tests/csharp_generation.rs` and
   `tests/typescript_generation.rs`; `test_that_swift_code_naming_a_plugin_s_referenced_type_compiles`
   in the first is a test of a plugin's `referenced_types` and `module_helpers` in exactly this
-  shape. Remember that a Swift package needs a serialization plugin beside yours to build.
+  shape.
 
 The [contributing guide](crate::guide::contributing) describes how the crate's own tests are
 layered.

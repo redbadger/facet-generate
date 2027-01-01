@@ -19,7 +19,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::{
-    generation::{CodeGeneratorConfig, bincode::BincodePlugin, plugin::EmitterPlugin},
+    generation::{
+        CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, plugin::EmitterPlugin,
+    },
     reflection::format::{
         ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
         VariantFormat,
@@ -958,6 +960,98 @@ fn type_named_indirect_is_accepted() {
     let cfg = CodeGeneratorConfig::new("Testing".to_string());
     let output = generate(&cfg, vec![Arc::new(BincodePlugin)], &registry);
     assert!(output.contains("public struct Indirect: "), "{output}");
+}
+
+/// A type of the module shadows a standard-library type with the same name, so
+/// the 128-bit integers are qualified, as each other builtin is.
+#[test]
+fn types_named_like_128_bit_integers_are_accepted() {
+    #[derive(facet::Facet)]
+    struct Int128 {
+        value: i128,
+    }
+
+    #[derive(facet::Facet)]
+    struct UInt128 {
+        value: Option<u128>,
+    }
+
+    let registry = crate::reflect!(Int128, UInt128).unwrap();
+    let cfg = CodeGeneratorConfig::new("Testing".to_string());
+    let plugins: [Vec<Arc<dyn EmitterPlugin<Swift>>>; 3] = [
+        vec![],
+        vec![Arc::new(BincodePlugin)],
+        vec![Arc::new(JsonPlugin)],
+    ];
+    for plugins in plugins {
+        let output = generate(&cfg, plugins, &registry);
+        for line in [
+            "public struct Int128: ",
+            "public var value: Swift.Int128\n",
+            "public init(value: Swift.Int128) {",
+            "public struct UInt128: ",
+            "public var value: Swift.UInt128?\n",
+            "public init(value: Swift.UInt128?) {",
+        ] {
+            assert!(output.contains(line), "{line}\n{output}");
+        }
+    }
+}
+
+/// The runtime does not have 128-bit integers of its own, with which the names
+/// of the standard library would be ambiguous.
+#[test]
+fn runtime_does_not_declare_128_bit_integers() {
+    for plugin in [&BincodePlugin as &dyn EmitterPlugin<Swift>, &JsonPlugin] {
+        let types = naming::runtime_types(&plugin.runtime_files());
+        for name in ["Int128", "UInt128"] {
+            assert!(!types.contains(name), "{types:?}");
+        }
+    }
+}
+
+/// The standard library has 128-bit integers only from macOS 15 and iOS 18, so
+/// each function of the runtime that uses them is marked with `@available`.
+/// Without that, a package with no 128-bit field does not build for an older
+/// system. CI builds Swift only on Linux, which has no deployment targets, so a
+/// build there cannot find a mark that is missing.
+#[test]
+fn runtime_functions_with_128_bit_integers_are_marked_as_available() {
+    const AVAILABLE: &str =
+        "@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)";
+
+    let marked_functions = |plugin: &dyn EmitterPlugin<Swift>| {
+        let mut count = 0;
+        for file in plugin.runtime_files() {
+            let source = String::from_utf8(file.contents).unwrap();
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            for (index, line) in lines.iter().enumerate() {
+                if line.starts_with("//") || !line.contains("Int128") {
+                    continue;
+                }
+                let function = (0..=index)
+                    .rev()
+                    .find(|&i| lines[i].contains("func "))
+                    .unwrap_or_else(|| panic!("{}: not in a function: {line}", file.relative_path));
+                assert!(
+                    function > 0 && lines[function - 1] == AVAILABLE,
+                    "{}: no `@available` before `{}`",
+                    file.relative_path,
+                    lines[function]
+                );
+                if function == index {
+                    count += 1;
+                }
+            }
+        }
+        count
+    };
+
+    // Two functions in each of the two protocols and the two binary
+    // implementations.
+    assert_eq!(marked_functions(&BincodePlugin), 8);
+    // Two functions in each of the two containers behind `jsonUntagged`.
+    assert_eq!(marked_functions(&JsonPlugin), 4);
 }
 
 #[test]

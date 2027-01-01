@@ -76,7 +76,7 @@ fn simple_manifest() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -121,7 +121,7 @@ fn manifest_with_serde_as_target() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -175,7 +175,7 @@ fn manifest_with_serde_as_a_remote_dependency() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -231,7 +231,7 @@ fn manifest_with_serde_as_a_local_dependency() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -283,7 +283,7 @@ fn manifest_with_namespaces() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -334,7 +334,7 @@ fn manifest_with_disjoint_namespaces() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -376,7 +376,7 @@ fn manifest_with_remote_dependencies() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -439,7 +439,7 @@ fn manifest_with_namespaces_and_dependencies() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -502,7 +502,7 @@ fn manifest_with_disjoint_namespaces_and_dependencies() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -571,7 +571,7 @@ fn external_dependencies_collected_across_multiple_types_in_same_namespace() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -642,7 +642,7 @@ fn external_dependency_references_local_dependency() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -725,7 +725,7 @@ fn manifest_with_plugin_dependencies() {
     // generated module's target only — never on `Serde`, and never quoted.
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -784,7 +784,7 @@ fn manifest_with_plugin_and_external_dependencies() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -836,7 +836,7 @@ fn manifest_with_a_plugin_that_does_not_import_serde() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -872,7 +872,7 @@ fn manifest_with_platforms() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -1133,7 +1133,7 @@ fn a_plugin_can_scope_its_target_edge_to_one_module() {
 
     let manifest = installer.make_manifest(package_name);
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -1196,7 +1196,7 @@ fn namespace_referencing_root_depends_on_the_root_target() {
 
     let manifest = std::fs::read_to_string(install_dir.path().join("Package.swift")).unwrap();
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -1395,7 +1395,7 @@ fn a_plugin_s_reference_imports_and_depends_on_its_namespace() {
 
     let manifest = std::fs::read_to_string(install_dir.path().join("Package.swift")).unwrap();
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -1571,7 +1571,7 @@ fn manifest_with_no_root_types() {
 
     let manifest = std::fs::read_to_string(install_dir.path().join("Package.swift")).unwrap();
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -1615,7 +1615,7 @@ fn a_plugin_s_target_dependencies_with_no_root_types() {
 
     let manifest = std::fs::read_to_string(install_dir.path().join("Package.swift")).unwrap();
     insta::assert_snapshot!(manifest, @r#"
-    // swift-tools-version: 5.8
+    // swift-tools-version: 6.0
     import PackageDescription
 
     let package = Package(
@@ -2226,9 +2226,7 @@ fn installer_writes_every_file() {
             "Sources/Serde/BincodeDeserializer.swift",
             "Sources/Serde/BincodeSerializer.swift",
             "Sources/Serde/Deserializer.swift",
-            "Sources/Serde/Int128.swift",
             "Sources/Serde/Serializer.swift",
-            "Sources/Serde/UInt128.swift",
         ]
     );
 }

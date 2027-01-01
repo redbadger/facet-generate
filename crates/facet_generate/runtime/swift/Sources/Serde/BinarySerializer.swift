@@ -85,9 +85,10 @@ public class BinarySerializer: Serializer {
         writeByte(UInt8(truncatingIfNeeded: value >> 56))
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     public func serialize_u128(value: UInt128) throws {
-        try serialize_u64(value: value.low)
-        try serialize_u64(value: value.high)
+        try serialize_u64(value: UInt64(truncatingIfNeeded: value))
+        try serialize_u64(value: UInt64(truncatingIfNeeded: value >> 64))
     }
 
     public func serialize_i8(value: Int8) throws {
@@ -106,9 +107,9 @@ public class BinarySerializer: Serializer {
         try serialize_u64(value: UInt64(bitPattern: value))
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     public func serialize_i128(value: Int128) throws {
-        try serialize_u64(value: value.low)
-        try serialize_u64(value: UInt64(bitPattern: value.high))
+        try serialize_u128(value: UInt128(bitPattern: value))
     }
 
     public func serialize_option_tag(value: Bool) throws {

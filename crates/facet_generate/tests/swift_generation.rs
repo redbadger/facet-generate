@@ -366,12 +366,14 @@ fn test_that_swift_code_compiles_with_json() {
         common::get_shadowing_registry(),
         common::get_uuid_registry(),
     ] {
-        assert_installed_package_compiles(&registry, JsonPlugin);
+        build_installed_package_for(&registry, "json", MACOS_15)
+            .unwrap_or_else(|errors| panic!("does not build:\n{errors}"));
     }
 
     // Both encodings at once share the runtime target.
     let dir = tempdir().unwrap();
     SwiftInstaller::new("Example", dir.path())
+        .platforms(&[MACOS_15.to_string()])
         .plugin(BincodePlugin)
         .plugin(JsonPlugin)
         .generate(&get_swift_registry())
@@ -837,6 +839,7 @@ fn test_that_swift_code_using_a_plugin_s_referenced_formats_compiles() {
 
     let dir = tempdir().unwrap();
     SwiftInstaller::new("Example", dir.path())
+        .platforms(&[MACOS_15.to_string()])
         .plugin(BincodePlugin)
         .plugin(UsesFormatsPlugin)
         .generate(&registry)
@@ -1590,28 +1593,28 @@ fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
 // ---------------------------------------------------------------------------
 
 /// Generates `registry` as a Swift package with each serialization plugin, and
-/// adds `check` to the root (`Example`) target. Then builds the package in the
-/// Swift 6 language mode, in which a data race is an error.
-fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check: &str) {
-    let failed: Vec<_> =
-        ["bincode", "json"]
-            .into_iter()
-            .filter(|plugin| {
-                !installed_package_compiles_in_swift_6_mode(registry, check, |installer| {
-                    match *plugin {
-                        "bincode" => installer.plugin(BincodePlugin),
-                        _ => installer.plugin(JsonPlugin),
-                    }
-                })
+/// adds `check` to the root (`Example`) target. Then builds the package, whose
+/// manifest selects the Swift 6 language mode, in which a data race is an error.
+fn assert_installed_package_compiles_with_check(registry: &Registry, check: &str) {
+    let failed: Vec<_> = ["bincode", "json"]
+        .into_iter()
+        .filter(|plugin| {
+            !installed_package_compiles_with_check(registry, check, |installer| {
+                let installer = installer.platforms(&[MACOS_15.to_string()]);
+                match *plugin {
+                    "bincode" => installer.plugin(BincodePlugin),
+                    _ => installer.plugin(JsonPlugin),
+                }
             })
-            .collect();
+        })
+        .collect();
     assert!(failed.is_empty(), "does not build with: {failed:?}");
 }
 
 /// Generates `registry` with the installer that `configure` returns, adds
-/// `check` to the root (`Example`) target, and builds the package in the Swift 6
-/// language mode. Returns `true` if the build succeeds.
-fn installed_package_compiles_in_swift_6_mode(
+/// `check` to the root (`Example`) target, and builds the package. Returns
+/// `true` if the build succeeds.
+fn installed_package_compiles_with_check(
     registry: &Registry,
     check: &str,
     configure: impl FnOnce(SwiftInstaller) -> SwiftInstaller,
@@ -1620,20 +1623,6 @@ fn installed_package_compiles_in_swift_6_mode(
     configure(SwiftInstaller::new("Example", dir.path()))
         .generate(registry)
         .unwrap();
-
-    // The tools version selects the language mode.
-    let manifest_path = dir.path().join("Package.swift");
-    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
-    let (tools_version, rest) = manifest.split_once('\n').unwrap();
-    assert!(
-        tools_version.starts_with("// swift-tools-version:"),
-        "{manifest}"
-    );
-    std::fs::write(
-        &manifest_path,
-        format!("// swift-tools-version: 6.0\n{rest}"),
-    )
-    .unwrap();
 
     std::fs::write(dir.path().join("Sources/Example/Check.swift"), check).unwrap();
 
@@ -1700,7 +1689,6 @@ fn test_that_generated_swift_types_are_sendable() {
 
     let check = r"
 import Kit
-import Serde
 
 func requireSendable<T: Sendable>(_: T.Type) {}
 
@@ -1711,11 +1699,9 @@ func check() {
     requireSendable(Wide.self)
     requireSendable(Collections.self)
     requireSendable(Kit.Child.self)
-    requireSendable(Serde.Int128.self)
-    requireSendable(Serde.UInt128.self)
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 /// A generated value can go to an actor, and come back from it to another
@@ -1768,7 +1754,7 @@ final class Screen {
     }
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 /// A type named `Sendable` shadows `Swift.Sendable` for the whole module, and
@@ -1797,7 +1783,7 @@ func check() {
     requireSendable(Kit.Sendable.self)
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 // ---------------------------------------------------------------------------
@@ -1888,9 +1874,128 @@ func check(left: App, right: App) -> Bool {
 }
 ";
     assert!(
-        installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check, |installer| {
+        installed_package_compiles_with_check(&reflect!(App).unwrap(), check, |installer| {
             installer
         }),
         "does not build with no plugin"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 128-bit integers of the standard library (#487)
+// ---------------------------------------------------------------------------
+
+/// The first version of macOS that has the 128-bit integers of the Swift
+/// standard library, for [`SwiftInstaller::platforms`].
+const MACOS_15: &str = ".macOS(.v15)";
+
+/// Generates `registry` as a Swift package with the plugin named `plugin`
+/// (`bincode`, `json` or `none`) and the deployment target `platform`, then
+/// builds it. Returns the errors of the compiler if the build fails.
+fn build_installed_package_for(
+    registry: &Registry,
+    plugin: &str,
+    platform: &str,
+) -> Result<(), String> {
+    let dir = tempdir().unwrap();
+    let installer = SwiftInstaller::new("Example", dir.path()).platforms(&[platform.to_string()]);
+    match plugin {
+        "bincode" => installer.plugin(BincodePlugin),
+        "json" => installer.plugin(JsonPlugin),
+        _ => installer,
+    }
+    .generate(registry)
+    .unwrap();
+
+    let output = Command::new("swift")
+        .current_dir(dir.path())
+        .args(["build", "--disable-index-store"])
+        .output()
+        .unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
+/// A package with no 128-bit field builds for a system that is older than the
+/// 128-bit integers of the standard library.
+///
+/// On Linux there are no deployment targets, so the test can only fail on
+/// macOS.
+#[test]
+fn test_that_a_swift_package_without_128_bit_fields_builds_for_an_old_system() {
+    #[derive(Facet)]
+    pub struct App {
+        pub id: u64,
+        pub names: BTreeMap<i64, String>,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, ".macOS(.v11)")
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+    }
+}
+
+/// A package with a 128-bit field needs a system that has the 128-bit integers
+/// of the standard library. For an older system, the error names the type and
+/// the version.
+#[cfg(target_os = "macos")]
+#[test]
+fn test_that_a_swift_package_with_128_bit_fields_needs_a_new_system() {
+    #[derive(Facet)]
+    pub struct App {
+        pub signed: i128,
+        pub unsigned: u128,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, MACOS_15)
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+
+        let errors = build_installed_package_for(&registry, plugin, ".macOS(.v11)")
+            .expect_err(&format!("builds for macOS 11 with {plugin}"));
+        for name in ["Int128", "UInt128"] {
+            let error = format!("'{name}' is only available in macOS 15.0 or newer");
+            assert!(errors.contains(&error), "{plugin}: {error}\n{errors}");
+        }
+    }
+}
+
+/// Types named `Int128` and `UInt128` shadow those of the standard library, in
+/// their module and in a module that imports it. Each 128-bit field still has
+/// the type of the standard library.
+#[test]
+fn test_that_swift_code_with_types_named_like_128_bit_integers_compiles() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Int128 {
+        pub value: i128,
+    }
+
+    #[derive(Facet)]
+    pub struct UInt128 {
+        pub value: u128,
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub signed: i128,
+        pub unsigned: Vec<u128>,
+        pub by_signed: BTreeMap<i128, u128>,
+        pub own_signed: Int128,
+        pub own_unsigned: UInt128,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, MACOS_15)
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+    }
 }
