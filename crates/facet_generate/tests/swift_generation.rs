@@ -1894,3 +1894,120 @@ func check(left: App, right: App) -> Bool {
         "does not build with no plugin"
     );
 }
+
+// ---------------------------------------------------------------------------
+// 128-bit integers of the standard library (#487)
+// ---------------------------------------------------------------------------
+
+/// Generates `registry` as a Swift package with the plugin named `plugin`
+/// (`bincode`, `json` or `none`) and the deployment target `platform`, then
+/// builds it. Returns the errors of the compiler if the build fails.
+fn build_installed_package_for(
+    registry: &Registry,
+    plugin: &str,
+    platform: &str,
+) -> Result<(), String> {
+    let dir = tempdir().unwrap();
+    let installer = SwiftInstaller::new("Example", dir.path()).platforms(&[platform.to_string()]);
+    match plugin {
+        "bincode" => installer.plugin(BincodePlugin),
+        "json" => installer.plugin(JsonPlugin),
+        _ => installer,
+    }
+    .generate(registry)
+    .unwrap();
+
+    let output = Command::new("swift")
+        .current_dir(dir.path())
+        .args(["build", "--disable-index-store"])
+        .output()
+        .unwrap();
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    ))
+}
+
+/// A package with no 128-bit field builds for a system that is older than the
+/// 128-bit integers of the standard library.
+///
+/// On Linux there are no deployment targets, so the test can only fail on
+/// macOS.
+#[test]
+fn test_that_a_swift_package_without_128_bit_fields_builds_for_an_old_system() {
+    #[derive(Facet)]
+    pub struct App {
+        pub id: u64,
+        pub names: BTreeMap<i64, String>,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, ".macOS(.v11)")
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+    }
+}
+
+/// A package with a 128-bit field needs a system that has the 128-bit integers
+/// of the standard library. For an older system, the error names the type and
+/// the version.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "#487"]
+fn test_that_a_swift_package_with_128_bit_fields_needs_a_new_system() {
+    #[derive(Facet)]
+    pub struct App {
+        pub signed: i128,
+        pub unsigned: u128,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, r#".macOS("15.0")"#)
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+
+        let errors = build_installed_package_for(&registry, plugin, ".macOS(.v11)")
+            .expect_err(&format!("builds for macOS 11 with {plugin}"));
+        for name in ["Int128", "UInt128"] {
+            let error = format!("'{name}' is only available in macOS 15.0 or newer");
+            assert!(errors.contains(&error), "{plugin}: {error}\n{errors}");
+        }
+    }
+}
+
+/// Types named `Int128` and `UInt128` shadow those of the standard library, in
+/// their module and in a module that imports it. Each 128-bit field still has
+/// the type of the standard library.
+#[test]
+#[ignore = "#487"]
+fn test_that_swift_code_with_types_named_like_128_bit_integers_compiles() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Int128 {
+        pub value: i128,
+    }
+
+    #[derive(Facet)]
+    pub struct UInt128 {
+        pub value: u128,
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub signed: i128,
+        pub unsigned: Vec<u128>,
+        pub by_signed: BTreeMap<i128, u128>,
+        pub own_signed: Int128,
+        pub own_unsigned: UInt128,
+    }
+
+    let registry = reflect!(App).unwrap();
+    for plugin in ["bincode", "json", "none"] {
+        build_installed_package_for(&registry, plugin, r#".macOS("15.0")"#)
+            .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
+    }
+}

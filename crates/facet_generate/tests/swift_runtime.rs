@@ -1431,6 +1431,318 @@ do {{
     check_swift_json(&outputs[4], &names());
 }
 
+/// 128-bit integers in each position that the plugins code differently (#487).
+#[allow(clippy::unsafe_derive_deserialize)]
+mod wide {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Wide {
+        pub signed: i128,
+        pub unsigned: u128,
+        pub all_signed: Vec<i128>,
+        pub all_unsigned: Vec<u128>,
+        pub some_signed: Option<i128>,
+        pub some_unsigned: Option<u128>,
+        pub no_signed: Option<i128>,
+        pub options: Vec<Option<u128>>,
+        pub fixed: [i128; 2],
+        pub pair: (i128, u128),
+        pub by_name: BTreeMap<String, i128>,
+        /// One entry in each map and set, because Swift does not keep an order.
+        pub by_signed: BTreeMap<i128, u128>,
+        pub by_unsigned: BTreeMap<u128, i128>,
+        pub set: BTreeSet<i128>,
+        pub newtype: NewType,
+        pub choices: Vec<Choice>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct NewType(pub i128);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[repr(C)]
+    pub enum Choice {
+        Signed(i128),
+        Both(i128, u128),
+        Named { unsigned: u128 },
+    }
+
+    /// The low half of a value that has the same low half as another one.
+    const LOW: i128 = 0x0102_0304_0506_0708;
+    const HIGH: i128 = 1 << 64;
+
+    /// The extremes, and pairs that are different in only one half.
+    pub const SIGNED: [i128; 10] = [
+        i128::MIN,
+        i128::MAX,
+        0,
+        1,
+        -1,
+        -HIGH,
+        HIGH + LOW,
+        2 * HIGH + LOW,
+        HIGH + LOW + 1,
+        -HIGH - LOW,
+    ];
+
+    pub const UNSIGNED: [u128; 7] = [
+        u128::MIN,
+        u128::MAX,
+        1,
+        1 << 64,
+        (1 << 64) + 7,
+        (2 << 64) + 7,
+        (1 << 64) + 8,
+    ];
+
+    pub fn wide() -> Wide {
+        Wide {
+            signed: i128::MIN,
+            unsigned: u128::MAX,
+            all_signed: SIGNED.to_vec(),
+            all_unsigned: UNSIGNED.to_vec(),
+            some_signed: Some(-1),
+            some_unsigned: Some(0),
+            no_signed: None,
+            options: vec![Some(u128::MAX), None],
+            fixed: [i128::MAX, i128::MIN],
+            pair: (-HIGH, 1 << 64),
+            by_name: BTreeMap::from([("min".to_string(), i128::MIN)]),
+            by_signed: BTreeMap::from([(i128::MIN, u128::MAX)]),
+            by_unsigned: BTreeMap::from([(u128::MAX, i128::MIN)]),
+            set: BTreeSet::from([i128::MIN]),
+            newtype: NewType(-HIGH - LOW),
+            choices: vec![
+                Choice::Signed(i128::MIN),
+                Choice::Both(-1, u128::MAX),
+                Choice::Named {
+                    unsigned: u128::MAX,
+                },
+            ],
+        }
+    }
+
+    /// Swift code that makes the value of [`wide`], and that uses the fields as
+    /// integers of the standard library. The function `checkArithmetic` stops
+    /// the program if a result is wrong.
+    pub const SWIFT: &str = r#"
+let low: Int128 = 0x0102_0304_0506_0708
+let high: Int128 = 1 << 64
+let unsignedHigh: UInt128 = 1 << 64
+let allSigned: [Int128] = [
+    .min, .max, 0, 1, -1, -high, high + low, 2 * high + low, high + low + 1, -high - low,
+]
+let allUnsigned: [UInt128] = [
+    .min, .max, 1, unsignedHigh, unsignedHigh + 7, 2 * unsignedHigh + 7, unsignedHigh + 8,
+]
+let expected = Wide(
+    signed: -170141183460469231731687303715884105728,
+    unsigned: 340282366920938463463374607431768211455,
+    allSigned: allSigned,
+    allUnsigned: allUnsigned,
+    someSigned: -1,
+    someUnsigned: 0,
+    noSigned: nil,
+    options: [.max, nil],
+    fixed: [.max, .min],
+    pair: (-high, unsignedHigh),
+    byName: ["min": .min],
+    bySigned: [.min: .max],
+    byUnsigned: [.max: .min],
+    set: [.min],
+    newtype: NewType(value: -high - low),
+    choices: [.signed(.min), .both(-1, .max), .named(unsigned: .max)]
+)
+
+func checkArithmetic(_ value: Wide) {
+    let signed: Swift.Int128 = value.signed
+    let unsigned: Swift.UInt128 = value.unsigned
+    precondition(signed + 1 == -Swift.Int128.max, "addition")
+    precondition(unsigned / 2 == Swift.UInt128(Swift.Int128.max), "division")
+    precondition(unsigned &+ 1 == 0, "addition with overflow")
+    precondition(signed < 0 && value.allSigned.max() == Swift.Int128.max, "comparison")
+    precondition(value.allSigned[6] - value.allSigned[8] == -1, "subtraction")
+    precondition(value.allSigned[7] >> 64 == 2, "shift")
+    precondition(Int(value.allUnsigned[2]) == 1, "conversion")
+    precondition(String(unsigned) == "340282366920938463463374607431768211455", "description")
+}
+"#;
+}
+
+/// Sets the deployment target that the 128-bit integers of the Swift standard
+/// library need.
+fn wide_platforms() -> [String; 1] {
+    [r#".macOS("15.0")"#.to_string()]
+}
+
+/// The fields are integers of the Swift standard library, and Swift writes the
+/// bytes that Rust writes (#487).
+#[test]
+#[ignore = "#487"]
+fn test_swift_bincode_runtime_on_128_bit_integers() {
+    use wide::{SWIFT, Wide, wide};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .platforms(&wide_platforms())
+        .generate(&facet_generate::reflect!(Wide).unwrap())
+        .unwrap();
+
+    let input = quote_bytes(&bincode::serialize(&wide()).unwrap());
+    let main = format!(
+        r#"
+import Example
+{SWIFT}
+let input: [UInt8] = {input}
+let value = try Wide.bincodeDeserialize(input: input)
+precondition(value == expected, "mismatch: \(value)")
+checkArithmetic(value)
+for (value, name) in [(value, "decoded"), (expected, "expected")] {{
+    let output = try value.bincodeSerialize()
+    precondition(output == input, "the bytes of the \(name) value are different: \(output)")
+}}
+"#
+    );
+    run_swift_main(dir.path(), &main);
+}
+
+/// The fields are integers of the Swift standard library. Swift reads the JSON
+/// of `serde_json`, and `serde_json` reads the JSON of Swift (#487).
+#[test]
+#[ignore = "#487"]
+fn test_swift_json_runtime_on_128_bit_integers() {
+    use wide::{SWIFT, Wide, wide};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .platforms(&wide_platforms())
+        .generate(&facet_generate::reflect!(Wide).unwrap())
+        .unwrap();
+
+    let input = quote_bytes(&serde_json::to_vec(&wide()).unwrap());
+    let main = format!(
+        r#"
+import Example
+{SWIFT}
+let value = try Wide.jsonDeserialize(input: {input})
+precondition(value == expected, "mismatch: \(value)")
+checkArithmetic(value)
+print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
+
+// A value out of range, a fraction and a string are not 128-bit integers.
+for (json, name) in [
+    ("170141183460469231731687303715884105728", "max + 1"),
+    ("-170141183460469231731687303715884105729", "min - 1"),
+    ("1.5", "a fraction"),
+    ("\"1\"", "a string"),
+] {{
+    precondition((try? NewType.jsonDeserialize(input: Array(json.utf8))) == nil, "accepted \(name)")
+}}
+"#
+    );
+    let outputs = run_swift_main(dir.path(), &main);
+    assert_eq!(outputs.len(), 2, "{outputs:?}");
+    for output in &outputs {
+        check_swift_json(output, &wide());
+    }
+}
+
+/// The payload of an internally tagged newtype variant is read through the
+/// decoder of the runtime that hides the tag, which must read 128-bit integers
+/// too (#487).
+///
+/// Rust writes this JSON, but `serde` can't read a 128-bit integer from an
+/// internally tagged enum. So the test compares the JSON of Swift as text.
+#[test]
+#[ignore = "#487"]
+fn test_swift_json_runtime_internal_tagging_reads_128_bit_integers() {
+    use std::collections::BTreeMap;
+
+    use facet::Facet;
+    use serde::Serialize;
+
+    #[derive(Facet, Serialize)]
+    struct Signed {
+        value: i128,
+    }
+
+    #[derive(Facet, Serialize)]
+    struct Unsigned {
+        value: u128,
+        maybe: Option<u128>,
+    }
+
+    #[derive(Facet, Serialize)]
+    struct ByName(BTreeMap<String, i128>);
+
+    #[derive(Facet, Serialize)]
+    #[repr(C)]
+    #[facet(tag = "type")]
+    #[serde(tag = "type")]
+    enum Tagged {
+        Signed(Signed),
+        Unsigned(Unsigned),
+        ByName(ByName),
+        Named { value: i128 },
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .platforms(&wide_platforms())
+        .generate(&facet_generate::reflect!(Tagged).unwrap())
+        .unwrap();
+
+    let mut main = "import Foundation\nimport Example\n".to_string();
+    for (value, swift) in [
+        (
+            Tagged::Signed(Signed { value: i128::MIN }),
+            ".signed(Signed(value: .min))",
+        ),
+        (
+            Tagged::Unsigned(Unsigned {
+                value: u128::MAX,
+                maybe: Some(u128::MAX),
+            }),
+            ".unsigned(Unsigned(value: .max, maybe: .max))",
+        ),
+        (
+            Tagged::ByName(ByName(BTreeMap::from([("min".to_string(), i128::MIN)]))),
+            r#".byName(ByName(value: ["min": .min]))"#,
+        ),
+        (Tagged::Named { value: i128::MAX }, ".named(value: .max)"),
+    ] {
+        let input = quote_bytes(&serde_json::to_vec(&value).unwrap());
+        write!(
+            main,
+            r#"
+do {{
+    let input: [UInt8] = {input}
+    let expected: Tagged = {swift}
+    let value = try Tagged.jsonDeserialize(input: input)
+    precondition(value == expected, "mismatch: \(value)")
+    // `JSONEncoder` doesn't keep the order of the keys.
+    let parts = {{ (json: [UInt8]) in
+        String(decoding: json, as: UTF8.self)
+            .trimmingCharacters(in: ["{{", "}}"]).split(separator: ",").sorted()
+    }}
+    let output = try value.jsonSerialize()
+    precondition(parts(output) == parts(input), "\(parts(output)) != \(parts(input))")
+}}
+"#
+        )
+        .unwrap();
+    }
+    run_swift_main(dir.path(), &main);
+}
+
 /// A plugin outside this crate, which makes each struct `Codable` with an object
 /// for each shape. It writes the coding of a struct with a member in a box, and
 /// Swift synthesizes the coding of every other struct.

@@ -19,7 +19,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::{
-    generation::{CodeGeneratorConfig, bincode::BincodePlugin, plugin::EmitterPlugin},
+    generation::{
+        CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, plugin::EmitterPlugin,
+    },
     reflection::format::{
         ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
         VariantFormat,
@@ -958,6 +960,56 @@ fn type_named_indirect_is_accepted() {
     let cfg = CodeGeneratorConfig::new("Testing".to_string());
     let output = generate(&cfg, vec![Arc::new(BincodePlugin)], &registry);
     assert!(output.contains("public struct Indirect: "), "{output}");
+}
+
+/// A type of the module shadows a standard-library type with the same name, so
+/// the 128-bit integers are qualified, as each other builtin is.
+#[test]
+#[ignore = "#487"]
+fn types_named_like_128_bit_integers_are_accepted() {
+    #[derive(facet::Facet)]
+    struct Int128 {
+        value: i128,
+    }
+
+    #[derive(facet::Facet)]
+    struct UInt128 {
+        value: Option<u128>,
+    }
+
+    let registry = crate::reflect!(Int128, UInt128).unwrap();
+    let cfg = CodeGeneratorConfig::new("Testing".to_string());
+    let plugins: [Vec<Arc<dyn EmitterPlugin<Swift>>>; 3] = [
+        vec![],
+        vec![Arc::new(BincodePlugin)],
+        vec![Arc::new(JsonPlugin)],
+    ];
+    for plugins in plugins {
+        let output = generate(&cfg, plugins, &registry);
+        for line in [
+            "public struct Int128: ",
+            "public var value: Swift.Int128\n",
+            "public init(value: Swift.Int128) {",
+            "public struct UInt128: ",
+            "public var value: Swift.UInt128?\n",
+            "public init(value: Swift.UInt128?) {",
+        ] {
+            assert!(output.contains(line), "{line}\n{output}");
+        }
+    }
+}
+
+/// The runtime does not have 128-bit integers of its own, with which the names
+/// of the standard library would be ambiguous.
+#[test]
+#[ignore = "#487"]
+fn runtime_does_not_declare_128_bit_integers() {
+    for plugin in [&BincodePlugin as &dyn EmitterPlugin<Swift>, &JsonPlugin] {
+        let types = naming::runtime_types(&plugin.runtime_files());
+        for name in ["Int128", "UInt128"] {
+            assert!(!types.contains(name), "{types:?}");
+        }
+    }
 }
 
 #[test]
