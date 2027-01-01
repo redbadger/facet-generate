@@ -1438,3 +1438,34 @@ fn test_only_bincode_writes_the_build_list_polyfill() {
     let plain = generate(vec![]);
     assert!(!plain.contains("buildList"), "{plain}");
 }
+
+#[test]
+fn bincode_declares_build_list_only_with_a_fixed_size_array() {
+    use crate::generation::{bincode::BincodePlugin, plugin::EmitterPlugin};
+
+    let declarations = |value| {
+        let field = Named {
+            name: "field".to_string(),
+            doc: Doc::new(),
+            value,
+        };
+        let mut registry = Registry::new();
+        registry.insert(
+            QualifiedTypeName::root("TestStruct".to_string()),
+            ContainerFormat::Struct(vec![field], Doc::new()),
+        );
+        let mut config = CodeGeneratorConfig::new("com.example".to_string());
+        config.update_from(&registry);
+        EmitterPlugin::<Kotlin>::module_declarations(&BincodePlugin, &config)
+    };
+
+    let array = Format::TupleArray {
+        content: Box::new(Format::U8),
+        size: 4,
+    };
+    assert_eq!(declarations(array), ["buildList"]);
+    assert_eq!(
+        declarations(Format::Seq(Box::new(Format::U8))),
+        Vec::<String>::new()
+    );
+}
