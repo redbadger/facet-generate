@@ -1584,3 +1584,205 @@ fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
         docs_with_separator_build(separator, false);
     }
 }
+
+// ---------------------------------------------------------------------------
+// `Sendable` (#120)
+// ---------------------------------------------------------------------------
+
+/// Generates `registry` as a Swift package with each serialization plugin, and
+/// adds `check` to the root (`Example`) target. Then builds the package in the
+/// Swift 6 language mode, in which a data race is an error.
+fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check: &str) {
+    let mut failed = vec![];
+    for plugin in ["bincode", "json"] {
+        let dir = tempdir().unwrap();
+        let installer = SwiftInstaller::new("Example", dir.path());
+        let installer = match plugin {
+            "bincode" => installer.plugin(BincodePlugin),
+            _ => installer.plugin(JsonPlugin),
+        };
+        installer.generate(registry).unwrap();
+
+        // The tools version selects the language mode.
+        let manifest_path = dir.path().join("Package.swift");
+        let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+        let (tools_version, rest) = manifest.split_once('\n').unwrap();
+        assert!(
+            tools_version.starts_with("// swift-tools-version:"),
+            "{manifest}"
+        );
+        std::fs::write(
+            &manifest_path,
+            format!("// swift-tools-version: 6.0\n{rest}"),
+        )
+        .unwrap();
+
+        std::fs::write(dir.path().join("Sources/Example/Check.swift"), check).unwrap();
+
+        let status = Command::new("swift")
+            .current_dir(dir.path())
+            .args(["build", "--disable-index-store"])
+            .status()
+            .unwrap();
+        if !status.success() {
+            failed.push(plugin);
+        }
+    }
+    assert!(failed.is_empty(), "does not build with: {failed:?}");
+}
+
+/// Each generated type is `Sendable`, whatever its fields hold.
+///
+/// Region-based isolation accepts some values that are not `Sendable`, so the
+/// check requires the conformance itself, through a generic function.
+#[test]
+fn test_that_generated_swift_types_are_sendable() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Child {
+        pub name: String,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Shape {
+        Empty,
+        Circle(u32),
+        Line { from: (i32, i32), to: (i32, i32) },
+    }
+
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    pub struct Node {
+        pub id: u32,
+        pub next: Option<Box<Node>>,
+    }
+
+    #[derive(Facet)]
+    pub struct Wide {
+        pub signed: i128,
+        pub unsigned: u128,
+    }
+
+    #[derive(Facet)]
+    pub struct Collections {
+        pub shapes: BTreeMap<String, Shape>,
+        pub tags: std::collections::BTreeSet<String>,
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub pair: (String, i32),
+        pub nothing: (),
+        pub shape: Shape,
+        pub node: Node,
+        pub wide: Wide,
+        pub collections: Collections,
+        pub child: Child,
+    }
+
+    let check = r"
+import Kit
+import Serde
+
+func requireSendable<T: Sendable>(_: T.Type) {}
+
+func check() {
+    requireSendable(App.self)
+    requireSendable(Shape.self)
+    requireSendable(Node.self)
+    requireSendable(Wide.self)
+    requireSendable(Collections.self)
+    requireSendable(Kit.Child.self)
+    requireSendable(Serde.Int128.self)
+    requireSendable(Serde.UInt128.self)
+    requireSendable(Serde.Indirect<Node>.self)
+}
+";
+    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+}
+
+/// A generated value can go to an actor, and come back from it to another
+/// isolation.
+#[test]
+fn test_that_generated_swift_values_cross_an_isolation_boundary() {
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Shape {
+        Empty,
+        Circle(u32),
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub shape: Shape,
+    }
+
+    let check = r"
+actor Store {
+    var app: App
+
+    init(app: App) {
+        self.app = app
+    }
+
+    func current() -> App {
+        app
+    }
+
+    func replace(_ app: App) {
+        self.app = app
+    }
+}
+
+@MainActor
+final class Screen {
+    var app: App
+
+    init(app: App) {
+        self.app = app
+    }
+
+    func save(to store: Store) async {
+        await store.replace(app)
+    }
+
+    func load(from store: Store) async {
+        app = await store.current()
+    }
+}
+";
+    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+}
+
+/// A type named `Sendable` shadows `Swift.Sendable` for the whole module, and
+/// for a module that imports it. Each generated type still conforms to
+/// `Swift.Sendable`.
+#[test]
+fn test_that_swift_types_beside_a_type_named_sendable_are_sendable() {
+    #[derive(Facet)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Sendable {
+        pub on: bool,
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub sendable: Sendable,
+    }
+
+    let check = r"
+import Kit
+
+func requireSendable<T: Swift.Sendable>(_: T.Type) {}
+
+func check() {
+    requireSendable(App.self)
+    requireSendable(Kit.Sendable.self)
+}
+";
+    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+}

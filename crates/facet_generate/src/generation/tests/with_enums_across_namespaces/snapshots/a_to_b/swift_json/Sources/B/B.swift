@@ -1,6 +1,6 @@
 import Serde
 
-indirect public enum Signal: Hashable, Equatable, Codable {
+indirect public enum Signal: Hashable, Equatable, Sendable, Codable {
     case level(UInt8)
     case silent
 
@@ -53,7 +53,7 @@ indirect public enum Signal: Hashable, Equatable, Codable {
     }
 }
 
-indirect public enum Status: Hashable, Equatable, Codable {
+indirect public enum Status: Hashable, Equatable, Sendable, Codable {
     case up
     case down
 

@@ -1,6 +1,6 @@
 import Serde
 
-public struct Badge: Hashable, Equatable {
+public struct Badge: Hashable, Equatable, Sendable {
     public var presence: Presence
     public var shape: Shape
 
@@ -40,7 +40,7 @@ public struct Badge: Hashable, Equatable {
     }
 }
 
-indirect public enum Presence: Hashable, Equatable {
+indirect public enum Presence: Hashable, Equatable, Sendable {
     case online
     case offline
 
@@ -85,7 +85,7 @@ indirect public enum Presence: Hashable, Equatable {
     }
 }
 
-indirect public enum Shape: Hashable, Equatable {
+indirect public enum Shape: Hashable, Equatable, Sendable {
     case circle(Double)
     case empty
 

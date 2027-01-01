@@ -1,7 +1,7 @@
 import A
 import Serde
 
-public struct App: Hashable, Equatable {
+public struct App: Hashable, Equatable, Sendable {
     public var row: A.Row
 
     public init(row: A.Row) {

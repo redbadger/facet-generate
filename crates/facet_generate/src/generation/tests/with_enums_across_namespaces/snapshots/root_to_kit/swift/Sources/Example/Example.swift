@@ -49,7 +49,7 @@ func deserializeOption<T, D: Deserializer>(
     }
 }
 
-public struct Card: Hashable, Equatable {
+public struct Card: Hashable, Equatable, Sendable {
     public var presence: Kit.Presence
     public var shape: Kit.Shape
     public var shapes: [Kit.Shape?]
@@ -105,7 +105,7 @@ public struct Card: Hashable, Equatable {
     }
 }
 
-public struct Presence: Hashable, Equatable {
+public struct Presence: Hashable, Equatable, Sendable {
     public var since: UInt64
 
     public init(since: UInt64) {
@@ -141,7 +141,7 @@ public struct Presence: Hashable, Equatable {
     }
 }
 
-public struct Sighting: Hashable, Equatable {
+public struct Sighting: Hashable, Equatable, Sendable {
     public var lastSeen: Presence
 
     public init(lastSeen: Presence) {

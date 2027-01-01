@@ -1134,7 +1134,7 @@ fn after_type_fires_once_for_a_struct() {
     let actual = emit!(Point as Swift with AfterTypeProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    public struct Point: Hashable, Equatable {
+    public struct Point: Hashable, Equatable, Sendable {
         public var x: Int32
 
         public init(x: Int32) {
@@ -1158,12 +1158,121 @@ fn after_type_fires_once_for_an_enum_not_per_case() {
     let actual = emit!(Shape as Swift with AfterTypeProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum Shape: Hashable, Equatable {
+    indirect public enum Shape: Hashable, Equatable, Sendable {
         case empty
         case round(UInt32)
     }
     // after_type: Shape (variant: false)
     ");
+}
+
+// ---------------------------------------------------------------------------
+// `Sendable` (#120)
+// ---------------------------------------------------------------------------
+
+/// A plugin that returns `self.0` from `type_conformances`.
+#[derive(Debug)]
+struct ConformancesProbe(&'static [&'static str]);
+
+impl EmitterPlugin<Swift> for ConformancesProbe {
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
+        self.0.iter().map(ToString::to_string).collect()
+    }
+}
+
+/// The first line of each type declaration in `source`.
+fn declarations(source: &str) -> Vec<&str> {
+    source
+        .lines()
+        .filter(|line| line.contains("public struct ") || line.contains("public enum "))
+        .collect()
+}
+
+/// `Sendable` does not depend on the fields: a type that is not `Hashable`, or
+/// not `Equatable`, declares it too.
+#[test]
+fn each_type_is_sendable_with_a_plugin() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    struct Pair(String, (i32, i32));
+
+    #[derive(Facet)]
+    struct Nothing {
+        unit: (),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Plain(Plain),
+        Pair(Pair),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Maybe {
+        Nothing(Nothing),
+    }
+
+    let actual =
+        emit!(Plain, Pair, Nothing, Choice, Maybe as Swift with ConformancesProbe(&[])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Equatable, Sendable {",
+            "indirect public enum Maybe: Sendable {",
+            "public struct Nothing: Sendable {",
+            "public struct Pair: Equatable, Sendable {",
+            "public struct Plain: Hashable, Equatable, Sendable {",
+        ]
+    );
+}
+
+/// The conformances of a plugin come after `Sendable`, and a `Sendable` from a
+/// plugin is not written again.
+#[test]
+fn sendable_comes_before_the_conformances_of_a_plugin_and_is_not_repeated() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    let actual = emit!(Plain as Swift with ConformancesProbe(&["Probe", "Sendable"])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        ["public struct Plain: Hashable, Equatable, Sendable, Probe {"]
+    );
+}
+
+/// A type named `Sendable` does not capture the conformance.
+#[test]
+fn sendable_is_qualified_beside_a_type_of_that_name() {
+    #[derive(Facet)]
+    struct Sendable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Sendable(Sendable),
+    }
+
+    let actual = emit!(Choice as Swift with ConformancesProbe(&[])).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Hashable, Equatable, Swift.Sendable {",
+            "public struct Sendable: Hashable, Equatable, Swift.Sendable {",
+        ]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1227,13 +1336,13 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
     let actual = emit!(N, S, E as Swift with IndirectProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
-    indirect public enum E: Hashable, Equatable {
+    indirect public enum E: Hashable, Equatable, Sendable {
         case v(M)
         // type_body: []
     }
     // after_type: []
 
-    public struct M: Hashable, Equatable {
+    public struct M: Hashable, Equatable, Sendable {
         public var id: UInt8
         @Indirect public var n: N
 
@@ -1245,7 +1354,7 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
     }
     // after_type: [n]
 
-    public struct N: Hashable, Equatable {
+    public struct N: Hashable, Equatable, Sendable {
         @Indirect public var value: M?
 
         public init(value: M?) {
@@ -1255,7 +1364,7 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
     }
     // after_type: [value]
 
-    public struct S: Hashable, Equatable {
+    public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
         @Indirect public var field1: S?
 

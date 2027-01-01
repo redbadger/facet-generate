@@ -40,7 +40,7 @@ fn unit_struct_1() {
     insta::assert_snapshot!(actual, @r#"
     /// line 1
     /// line 2
-    public struct UnitStruct: Hashable, Equatable {
+    public struct UnitStruct: Hashable, Equatable, Sendable {
         public init() {
         }
 
@@ -84,7 +84,7 @@ fn unit_struct_2() {
     insta::assert_snapshot!(actual, @r#"
     /// line 1
     /// line 2
-    public struct UnitStruct: Hashable, Equatable {
+    public struct UnitStruct: Hashable, Equatable, Sendable {
         public init() {
         }
 
@@ -128,7 +128,7 @@ fn newtype_struct() {
     insta::assert_snapshot!(actual, @r#"
     /// line 1
     /// line 2
-    public struct NewType: Hashable, Equatable {
+    public struct NewType: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -184,7 +184,7 @@ fn empty_tuple_struct_and_variant() {
     let actual = emit!(Skipped, MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case gone
         case kept(UInt8)
 
@@ -231,7 +231,7 @@ fn empty_tuple_struct_and_variant() {
         }
     }
 
-    public struct Skipped: Hashable, Equatable {
+    public struct Skipped: Hashable, Equatable, Sendable {
         public init() {
         }
 
@@ -295,7 +295,7 @@ fn empty_struct_and_variants() {
     let actual = emit!(Skipped, NoFields, MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case kept(UInt8)
         case v
         case t
@@ -354,7 +354,7 @@ fn empty_struct_and_variants() {
         }
     }
 
-    public struct NoFields: Hashable, Equatable {
+    public struct NoFields: Hashable, Equatable, Sendable {
         public init() {
         }
 
@@ -385,7 +385,7 @@ fn empty_struct_and_variants() {
         }
     }
 
-    public struct Skipped: Hashable, Equatable {
+    public struct Skipped: Hashable, Equatable, Sendable {
         public init() {
         }
 
@@ -429,7 +429,7 @@ fn tuple_struct() {
     insta::assert_snapshot!(actual, @r#"
     /// line 1
     /// line 2
-    public struct TupleStruct: Hashable, Equatable {
+    public struct TupleStruct: Hashable, Equatable, Sendable {
         public var field0: String
         public var field1: Int32
 
@@ -503,7 +503,7 @@ fn struct_with_fields_of_primitive_types() {
 
     /// line 1
     /// line 2
-    public struct StructWithFields {
+    public struct StructWithFields: Sendable {
         /// unit type
         public var unit: Void
         public var phantom: Void
@@ -629,7 +629,7 @@ fn struct_with_fields_of_user_types() {
 
     let actual = emit!(Outer as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct Inner1: Hashable, Equatable {
+    public struct Inner1: Hashable, Equatable, Sendable {
         public var field1: String
 
         public init(field1: String) {
@@ -665,7 +665,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Inner2: Hashable, Equatable {
+    public struct Inner2: Hashable, Equatable, Sendable {
         public var value: String
 
         public init(value: String) {
@@ -701,7 +701,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Inner3: Hashable, Equatable {
+    public struct Inner3: Hashable, Equatable, Sendable {
         public var field0: String
         public var field1: Int32
 
@@ -741,7 +741,7 @@ fn struct_with_fields_of_user_types() {
         }
     }
 
-    public struct Outer: Hashable, Equatable {
+    public struct Outer: Hashable, Equatable, Sendable {
         public var one: Inner1
         public var two: Inner2
         public var three: Inner3
@@ -797,7 +797,7 @@ fn struct_with_field_that_is_a_2_tuple() {
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct MyStruct: Equatable {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32)
 
         public init(one: (String, Int32)) {
@@ -852,7 +852,7 @@ fn struct_with_field_that_is_a_3_tuple() {
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct MyStruct: Equatable {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32, UInt16)
 
         public init(one: (String, Int32, UInt16)) {
@@ -909,7 +909,7 @@ fn struct_with_field_that_is_a_4_tuple() {
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct MyStruct: Equatable {
+    public struct MyStruct: Equatable, Sendable {
         public var one: (String, Int32, UInt16, Float)
 
         public init(one: (String, Int32, UInt16, Float)) {
@@ -978,7 +978,7 @@ fn enum_with_unit_variants() {
     insta::assert_snapshot!(actual, @r#"
     /// line one
     /// line two
-    indirect public enum EnumWithUnitVariants: Hashable, Equatable {
+    indirect public enum EnumWithUnitVariants: Hashable, Equatable, Sendable {
         /// variant one
         case variant1
         /// variant two
@@ -1045,7 +1045,7 @@ fn enum_with_unit_struct_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -1097,7 +1097,7 @@ fn enum_with_1_tuple_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String)
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -1152,7 +1152,7 @@ fn enum_with_newtype_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String)
         case variant2(Int32)
 
@@ -1215,7 +1215,7 @@ fn enum_with_tuple_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(String, Int32)
         case variant2(Bool, Double, UInt8)
 
@@ -1283,7 +1283,7 @@ fn enum_with_struct_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case variant1(field1: String, field2: Int32)
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -1342,7 +1342,7 @@ fn enum_with_mixed_variants() {
 
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    indirect public enum MyEnum: Hashable, Equatable {
+    indirect public enum MyEnum: Hashable, Equatable, Sendable {
         case unit
         case newType(String)
         case tuple(String, Int32)
@@ -1425,7 +1425,7 @@ fn enum_with_tuple_payloads_writes_equality() {
     let actual = emit!(MyEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum MyEnum: Equatable {
+    indirect public enum MyEnum: Equatable, Sendable {
         case empty
         case pair(UInt8, (UInt8, UInt16))
         case named(pair: (UInt8, UInt16), label: String)
@@ -1512,7 +1512,7 @@ fn struct_with_vec_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var items: [String]
         public var numbers: [Int32]
         public var nestedItems: [[String]]
@@ -1586,7 +1586,7 @@ fn struct_with_option_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var optionalString: String?
         public var optionalNumber: Int32?
         public var optionalBool: Bool?
@@ -1654,7 +1654,7 @@ fn struct_with_hashmap_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringToInt: [String: Int32]
         public var intToBool: [Int32: Bool]
 
@@ -1723,7 +1723,7 @@ fn struct_with_nested_generics() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var optionalList: [String]?
         public var listOfOptionals: [Int32?]
         public var mapToList: [String: [Bool]]
@@ -1846,7 +1846,7 @@ fn struct_with_array_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var fixedArray: [Int32]
         public var byteArray: [UInt8]
         public var stringArray: [String]
@@ -1914,7 +1914,7 @@ fn struct_with_btreemap_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringToInt: [String: Int32]
         public var intToBool: [Int32: Bool]
 
@@ -1982,7 +1982,7 @@ fn struct_with_hashset_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringSet: Set<String>
         public var intSet: Set<Int32>
 
@@ -2044,7 +2044,7 @@ fn struct_with_btreeset_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var stringSet: Set<String>
         public var intSet: Set<Int32>
 
@@ -2105,7 +2105,7 @@ fn struct_with_box_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var boxedString: String
         public var boxedInt: Int32
 
@@ -2157,7 +2157,7 @@ fn struct_with_rc_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var rcString: String
         public var rcInt: Int32
 
@@ -2209,7 +2209,7 @@ fn struct_with_arc_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var arcString: String
         public var arcInt: Int32
 
@@ -2265,7 +2265,7 @@ fn struct_with_mixed_collections_and_pointers() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var vecOfSets: [Set<String>]
         public var optionalBtree: [String: Int32]?
         public var boxedVec: [String]
@@ -2363,7 +2363,7 @@ fn struct_with_bytes_field() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var data: [UInt8]
         public var name: String
         public var header: [UInt8]
@@ -2423,7 +2423,7 @@ fn struct_with_bytes_field_and_slice() {
 
     let actual = emit!(MyStruct as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct MyStruct: Hashable, Equatable {
+    public struct MyStruct: Hashable, Equatable, Sendable {
         public var data: [UInt8]
         public var name: String
         public var header: [UInt8]
@@ -2496,7 +2496,7 @@ fn namespaced_child() {
 
     let actual = emit!(Parent as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
-    public struct Parent: Hashable, Equatable {
+    public struct Parent: Hashable, Equatable, Sendable {
         public var child: [Test.Child]
 
         public init(child: [Test.Child]) {
@@ -2536,7 +2536,7 @@ fn namespaced_child() {
         }
     }
 
-    public struct Child: Hashable, Equatable {
+    public struct Child: Hashable, Equatable, Sendable {
         public var test: String
 
         public init(test: String) {
@@ -2588,7 +2588,7 @@ fn keyword_fields_struct() {
     let actual = emit!(KeywordFields as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct KeywordFields: Hashable, Equatable {
+    public struct KeywordFields: Hashable, Equatable, Sendable {
         public var `default`: String
         public var `in`: Int32
         public var object: Bool
@@ -2652,7 +2652,7 @@ fn keyword_enum() {
     let actual = emit!(KeywordEnum as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum KeywordEnum: Hashable, Equatable {
+    indirect public enum KeywordEnum: Hashable, Equatable, Sendable {
         case `default`
         case `switch`(String)
         case `where`(`in`: Int32, `default`: String)
@@ -2727,7 +2727,7 @@ fn one_element_tuples_are_their_element() {
     let actual = emit!(Singles as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct Singles: Equatable {
+    public struct Singles: Equatable, Sendable {
         public var number: UInt8
         public var text: String
         public var list: [UInt8]
@@ -2822,7 +2822,7 @@ fn cycle_through_a_second_struct() {
     let actual = emit!(A as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct A: Hashable, Equatable {
+    public struct A: Hashable, Equatable, Sendable {
         public var name: String
         @Indirect public var b: B?
 
@@ -2866,7 +2866,7 @@ fn cycle_through_a_second_struct() {
         }
     }
 
-    public struct B: Hashable, Equatable {
+    public struct B: Hashable, Equatable, Sendable {
         public var id: UInt32
         @Indirect public var a: A
 
@@ -2929,7 +2929,7 @@ fn cycle_through_three_structs() {
     let actual = emit!(A as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct A: Hashable, Equatable {
+    public struct A: Hashable, Equatable, Sendable {
         @Indirect public var b: B
 
         public init(b: B) {
@@ -2965,7 +2965,7 @@ fn cycle_through_three_structs() {
         }
     }
 
-    public struct B: Hashable, Equatable {
+    public struct B: Hashable, Equatable, Sendable {
         @Indirect public var c: C
 
         public init(c: C) {
@@ -3001,7 +3001,7 @@ fn cycle_through_three_structs() {
         }
     }
 
-    public struct C: Hashable, Equatable {
+    public struct C: Hashable, Equatable, Sendable {
         @Indirect public var a: A?
 
         public init(a: A?) {
@@ -3054,7 +3054,7 @@ fn cycle_through_a_tuple_field() {
     let actual = emit!(P as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct P: Equatable {
+    public struct P: Equatable, Sendable {
         @Indirect public var pair: (UInt8, P?)
 
         public init(pair: (UInt8, P?)) {
@@ -3119,7 +3119,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     let actual = emit!(Q as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct Q: Equatable {
+    public struct Q: Equatable, Sendable {
         @Indirect public var pair: (UInt8, R?)
 
         public init(pair: (UInt8, R?)) {
@@ -3166,7 +3166,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
         }
     }
 
-    public struct R: Equatable {
+    public struct R: Equatable, Sendable {
         @Indirect public var q: Q
 
         public init(q: Q) {
@@ -3222,7 +3222,7 @@ fn cycle_broken_by_an_enum() {
     let actual = emit!(A as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct A: Hashable, Equatable {
+    public struct A: Hashable, Equatable, Sendable {
         public var e: E
 
         public init(e: E) {
@@ -3258,7 +3258,7 @@ fn cycle_broken_by_an_enum() {
         }
     }
 
-    indirect public enum E: Hashable, Equatable {
+    indirect public enum E: Hashable, Equatable, Sendable {
         case v(A)
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3312,7 +3312,7 @@ fn cycle_broken_by_a_vec() {
     let actual = emit!(T as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct T: Hashable, Equatable {
+    public struct T: Hashable, Equatable, Sendable {
         public var children: [T]
 
         public init(children: [T]) {
@@ -3365,7 +3365,7 @@ fn cycle_broken_by_a_map() {
     let actual = emit!(M as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct M: Hashable, Equatable {
+    public struct M: Hashable, Equatable, Sendable {
         public var children: [String: M]
 
         public init(children: [String: M]) {
@@ -3433,7 +3433,7 @@ fn same_name_in_another_namespace() {
     let actual = emit!(Foo as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct Foo: Hashable, Equatable {
+    public struct Foo: Hashable, Equatable, Sendable {
         public var other: Other.Foo
 
         public init(other: Other.Foo) {
@@ -3469,7 +3469,7 @@ fn same_name_in_another_namespace() {
         }
     }
 
-    public struct Foo: Hashable, Equatable {
+    public struct Foo: Hashable, Equatable, Sendable {
         public var x: UInt8
 
         public init(x: UInt8) {
@@ -3530,7 +3530,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     let actual = emit!(N, S as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct M: Hashable, Equatable {
+    public struct M: Hashable, Equatable, Sendable {
         @Indirect public var n: N
 
         public init(n: N) {
@@ -3566,7 +3566,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
         }
     }
 
-    public struct N: Hashable, Equatable {
+    public struct N: Hashable, Equatable, Sendable {
         @Indirect public var value: M?
 
         public init(value: M?) {
@@ -3606,7 +3606,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
         }
     }
 
-    public struct S: Hashable, Equatable {
+    public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
         @Indirect public var field1: U?
 
@@ -3650,7 +3650,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
         }
     }
 
-    public struct U: Hashable, Equatable {
+    public struct U: Hashable, Equatable, Sendable {
         @Indirect public var s: S
 
         public init(s: S) {
@@ -3707,7 +3707,7 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     let actual = emit!(Node as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    public struct Edge: Equatable {
+    public struct Edge: Equatable, Sendable {
         public var weight: UInt32
         public var to: Node
 
@@ -3747,7 +3747,7 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
         }
     }
 
-    public struct Node: Equatable {
+    public struct Node: Equatable, Sendable {
         @Indirect public var link: (UInt8, Node?, Edge?)
 
         public init(link: (UInt8, Node?, Edge?)) {
@@ -3821,7 +3821,7 @@ fn enum_with_a_skipped_unit_variant() {
     let actual = emit!(Level as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum Level: Hashable, Equatable {
+    indirect public enum Level: Hashable, Equatable, Sendable {
         case low
         case mid
         case high
@@ -3894,7 +3894,7 @@ fn enum_with_data_and_a_skipped_variant() {
     let actual = emit!(Message as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum Message: Hashable, Equatable {
+    indirect public enum Message: Hashable, Equatable, Sendable {
         case text(String)
         case point(x: UInt8, y: UInt8)
         case count(UInt8)
@@ -3971,7 +3971,7 @@ fn enum_with_a_skipped_first_variant() {
     let actual = emit!(Mode as Swift with BincodePlugin).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
-    indirect public enum Mode: Hashable, Equatable {
+    indirect public enum Mode: Hashable, Equatable, Sendable {
         case on
         case off
 

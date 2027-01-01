@@ -176,7 +176,7 @@ name and imports it:
 import Geometry
 import Serde
 
-indirect public enum Shape: Hashable, Equatable {
+indirect public enum Shape: Hashable, Equatable, Sendable {
     case circle(centre: Geometry.Point, radius: Double)
     case label(String)
     case empty
@@ -402,8 +402,16 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
   hashable. A type from an external package is assumed to conform to both.
   Using a type that is not hashable as a `Set` element or a dictionary key is
   an error at generation time, before the installer writes anything.
-- **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable` and `Equatable`,
-  with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
+- **`Sendable`.** With a plugin, each struct and enum declares `Sendable`, so its
+  values can cross an isolation boundary, for example to an actor and back. The
+  conformance does not depend on the fields, because each field type that the
+  generator writes is `Sendable`. A type from an external package is assumed to
+  be `Sendable` too. If it is not, Swift gives a warning in the Swift 5 language
+  mode, and an error in the Swift 6 language mode. To fix this, declare
+  `Sendable` in the external package, or generate that package again with this
+  version.
+- **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable`, `Equatable` and
+  `Sendable`, with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
   JSON needs.
 - **Bytes.** A field marked `#[facet(fg::bytes)]` becomes `[UInt8]`.
 

@@ -26,7 +26,7 @@ fn point(probe: HookProbe) -> String {
 fn a_missing_final_newline_is_added() {
     insta::assert_snapshot!(point(HookProbe::body("a\nb")), @"
 
-    public struct Point: Hashable, Equatable {
+    public struct Point: Hashable, Equatable, Sendable {
         public var x: Int32
 
         public init(x: Int32) {
@@ -46,7 +46,7 @@ fn a_missing_final_newline_is_added() {
 fn a_body_that_has_only_whitespace_is_ignored() {
     insta::assert_snapshot!(emit!(Point, Shape as Swift with HookProbe::default()).unwrap(), @"
 
-    public struct Point: Hashable, Equatable {
+    public struct Point: Hashable, Equatable, Sendable {
         public var x: Int32
 
         public init(x: Int32) {
@@ -54,7 +54,7 @@ fn a_body_that_has_only_whitespace_is_ignored() {
         }
     }
 
-    indirect public enum Shape: Hashable, Equatable {
+    indirect public enum Shape: Hashable, Equatable, Sendable {
         case empty
         case round(UInt32)
     }

@@ -23,7 +23,7 @@ func deserializeSet<T: Hashable, D: Deserializer>(
     return obj
 }
 
-public struct Set: Hashable, Equatable {
+public struct Set: Hashable, Equatable, Sendable {
     public var value: UInt32
 
     public init(value: UInt32) {
@@ -59,7 +59,7 @@ public struct Set: Hashable, Equatable {
     }
 }
 
-public struct Tray {
+public struct Tray: Sendable {
     public var nothing: Void
     public var ids: Swift.Set<UInt32>
 

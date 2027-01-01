@@ -1,6 +1,6 @@
 import Serde
 
-public struct Set: Hashable, Equatable, Codable {
+public struct Set: Hashable, Equatable, Sendable, Codable {
     public var value: UInt32
 
     public init(value: UInt32) {
@@ -20,7 +20,7 @@ public struct Set: Hashable, Equatable, Codable {
     }
 }
 
-public struct Tray: Codable {
+public struct Tray: Sendable, Codable {
     public var nothing: Void
     public var ids: Swift.Set<UInt32>
 

@@ -108,6 +108,7 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
     ("Int32", "Swift.Int32"),
     ("Int64", "Swift.Int64"),
     ("Int8", "Swift.Int8"),
+    ("Sendable", "Swift.Sendable"),
     ("Set", "Swift.Set"),
     ("String", "Swift.String"),
     ("UInt16", "Swift.UInt16"),

@@ -1650,7 +1650,7 @@ fn a_plugin_s_target_dependencies_with_no_root_types() {
 }
 
 /// A plugin with no output of its own: with it, the generated types declare
-/// their `Hashable` and `Equatable` conformance, and nothing else.
+/// their `Hashable`, `Equatable` and `Sendable` conformance, and nothing else.
 #[derive(Debug)]
 struct DeclaresConformance;
 
@@ -1713,10 +1713,10 @@ fn a_type_holding_a_non_hashable_type_from_another_module_is_not_hashable() {
     insta::assert_debug_snapshot!(declarations(&registry, &[]), @r#"
     {
         "Example": [
-            "public struct SwHash: Equatable {",
+            "public struct SwHash: Equatable, Sendable {",
         ],
         "Kit": [
-            "public struct Holder: Equatable {",
+            "public struct Holder: Equatable, Sendable {",
         ],
     }
     "#);
@@ -1742,10 +1742,10 @@ fn a_type_holding_a_non_equatable_type_from_another_module_is_neither() {
     insta::assert_debug_snapshot!(declarations(&registry, &[]), @r#"
     {
         "Example": [
-            "public struct SwEq {",
+            "public struct SwEq: Sendable {",
         ],
         "Kit": [
-            "public struct Holder {",
+            "public struct Holder: Sendable {",
         ],
     }
     "#);
@@ -1796,16 +1796,16 @@ fn non_conformance_propagates_across_two_modules() {
     insta::assert_debug_snapshot!(declarations(&registry, &[]), @r#"
     {
         "Example": [
-            "public struct Top {",
-            "public struct TopPairs: Equatable {",
+            "public struct Top: Sendable {",
+            "public struct TopPairs: Equatable, Sendable {",
         ],
         "Kit": [
-            "public struct Nothings {",
-            "public struct Pairs: Equatable {",
+            "public struct Nothings: Sendable {",
+            "public struct Pairs: Equatable, Sendable {",
         ],
         "Other": [
-            "public struct Nothing {",
-            "public struct Pair: Equatable {",
+            "public struct Nothing: Sendable {",
+            "public struct Pair: Equatable, Sendable {",
         ],
     }
     "#);
@@ -1845,18 +1845,18 @@ fn a_type_in_a_non_hashable_cycle_is_not_hashable_in_any_module() {
     insta::assert_debug_snapshot!(declarations(&registry, &[]), @r#"
     {
         "Example": [
-            "public struct HoldsPong: Equatable {",
+            "public struct HoldsPong: Equatable, Sendable {",
         ],
         "Kit": [
-            "indirect public enum Ping: Equatable {",
-            "indirect public enum Pong: Equatable {",
+            "indirect public enum Ping: Equatable, Sendable {",
+            "indirect public enum Pong: Equatable, Sendable {",
         ],
     }
     "#);
 }
 
 /// A type from an external package is generated elsewhere, so a type holding
-/// it assumes it conforms to both protocols, whatever its fields.
+/// it assumes that it conforms to all three protocols, whatever its fields.
 #[test]
 fn a_type_from_an_external_package_is_assumed_to_conform() {
     #[derive(Facet)]
@@ -1885,7 +1885,7 @@ fn a_type_from_an_external_package_is_assumed_to_conform() {
         @r#"
     {
         "Example": [
-            "public struct SwHash: Hashable, Equatable {",
+            "public struct SwHash: Hashable, Equatable, Sendable {",
         ],
     }
     "#

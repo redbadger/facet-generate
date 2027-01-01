@@ -190,7 +190,7 @@ fn test_map_with_hashable_k_v_implement_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct MyStruct: Hashable, Equatable {"),
+        output.contains("public struct MyStruct: Hashable, Equatable, Sendable {"),
         "Struct is not hashable and equatable:\n{output}"
     );
 }
@@ -213,7 +213,7 @@ fn test_struct_with_hashable_scalar_implements_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct MyStruct: Hashable, Equatable {"),
+        output.contains("public struct MyStruct: Hashable, Equatable, Sendable {"),
         "Struct is not hashable and equatable:\n{output}"
     );
 }
@@ -239,7 +239,7 @@ fn test_struct_with_hashable_map_implements_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct MyStruct: Hashable, Equatable {"),
+        output.contains("public struct MyStruct: Hashable, Equatable, Sendable {"),
         "Struct is not hashable and equatable:\n{output}"
     );
 }
@@ -281,7 +281,7 @@ fn test_enum_with_hashable_variants_implements_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("indirect public enum MyEnum: Hashable, Equatable {"),
+        output.contains("indirect public enum MyEnum: Hashable, Equatable, Sendable {"),
         "MyEnum is not hashable:\n{output}"
     );
 }
@@ -350,7 +350,7 @@ fn test_with_enum_and_struct_variant_implements_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("indirect public enum MyEnum: Hashable, Equatable {"),
+        output.contains("indirect public enum MyEnum: Hashable, Equatable, Sendable {"),
         "MyEnum is not hashable:\n{output}"
     );
 }
@@ -406,7 +406,7 @@ fn test_type_cycle_is_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("indirect public enum MyEnum: Hashable, Equatable {"),
+        output.contains("indirect public enum MyEnum: Hashable, Equatable, Sendable {"),
         "MyEnum is not hashable:\n{output}"
     );
 }
@@ -444,11 +444,11 @@ fn test_struct_declaration_easy_order() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct MyStruct1: Hashable, Equatable {"),
+        output.contains("public struct MyStruct1: Hashable, Equatable, Sendable {"),
         "MyStruct1 is not hashable and equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct MyStruct2: Hashable, Equatable {"),
+        output.contains("public struct MyStruct2: Hashable, Equatable, Sendable {"),
         "MyStruct2 is not hashable and equatable:\n{output}"
     );
 }
@@ -486,11 +486,11 @@ fn test_struct_declaration_inv_order() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct MyStruct1: Hashable, Equatable {"),
+        output.contains("public struct MyStruct1: Hashable, Equatable, Sendable {"),
         "MyStruct1 is not hashable and equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct MyStruct2: Hashable, Equatable {"),
+        output.contains("public struct MyStruct2: Hashable, Equatable, Sendable {"),
         "MyStruct2 is not hashable and equatable:\n{output}"
     );
 }
@@ -542,11 +542,11 @@ fn test_mutual_recursion_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct StructA: Hashable, Equatable {"),
+        output.contains("public struct StructA: Hashable, Equatable, Sendable {"),
         "StructA should be hashable and equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct StructB: Hashable, Equatable {"),
+        output.contains("public struct StructB: Hashable, Equatable, Sendable {"),
         "StructB should be hashable and equatable:\n{output}"
     );
 }
@@ -627,11 +627,11 @@ fn test_named_namespace_struct_implements_hashable_and_equatable() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct Parent: Hashable, Equatable {"),
+        output.contains("public struct Parent: Hashable, Equatable, Sendable {"),
         "Parent referencing a same-module Hashable type should be Hashable, Equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct Child: Hashable, Equatable {"),
+        output.contains("public struct Child: Hashable, Equatable, Sendable {"),
         "Child in a named namespace should be Hashable, Equatable:\n{output}"
     );
 }
@@ -893,15 +893,15 @@ fn test_named_namespace_map_struct_implements_hashable_with_plugin() {
     let output = generate(&config, vec![Arc::new(BincodePlugin)], &registry);
 
     assert!(
-        output.contains("public struct Child: Hashable, Equatable {"),
+        output.contains("public struct Child: Hashable, Equatable, Sendable {"),
         "Child with a [Key: Value] map of same-module Hashable types should be Hashable, Equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct Key: Hashable, Equatable {"),
+        output.contains("public struct Key: Hashable, Equatable, Sendable {"),
         "Key should be Hashable, Equatable:\n{output}"
     );
     assert!(
-        output.contains("public struct Value: Hashable, Equatable {"),
+        output.contains("public struct Value: Hashable, Equatable, Sendable {"),
         "Value should be Hashable, Equatable:\n{output}"
     );
 }
@@ -1311,11 +1311,11 @@ fn holder_of_a_type_holding_a_non_hashable_root_type_is_not_hashable() {
         "{output}"
     );
     assert!(
-        output.contains("public struct Point: Equatable {"),
+        output.contains("public struct Point: Equatable, Sendable {"),
         "{output}"
     );
     assert!(
-        output.contains("public struct Holder: Equatable {"),
+        output.contains("public struct Holder: Equatable, Sendable {"),
         "{output}"
     );
 }

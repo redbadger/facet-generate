@@ -227,7 +227,8 @@ this is the module that generates a type you know lives there, rather than compa
 written above a type declaration (`@Serializable` in Kotlin, `[JsonConverter(…)]` in C#).
 [`type_conformances`](crate::generation::plugin::EmitterPlugin::type_conformances) returns
 protocols or interfaces appended to the declaration; the emitter supplies the separator. Swift
-has no annotation hook, and Kotlin and TypeScript no conformance hook.
+has no annotation hook, and Kotlin and TypeScript no conformance hook. In Swift, they come after
+`Hashable`, `Equatable` and `Sendable`, and the emitter does not write a name twice.
 
 [`type_body`](crate::generation::plugin::EmitterPlugin::type_body) writes members at the end of
 a type's body, after its fields or variants. Where it is called differs by language:
@@ -320,6 +321,7 @@ imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. The ins
 `imports`. A `"Serde"` in a companion file's `imports` alone does not add the dependency. If your
 plugin is the only plugin, it does not need runtime files. With a plugin attached, the Swift emitter also derives
 `Hashable` and `Equatable` where it can, even if the plugin adds nothing ([#231](https://github.com/redbadger/facet-generate/issues/231)).
+It also declares `Sendable` on every type.
 
 ## Naming references correctly
 

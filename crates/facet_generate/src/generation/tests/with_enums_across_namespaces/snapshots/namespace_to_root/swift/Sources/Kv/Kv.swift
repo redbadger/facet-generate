@@ -1,7 +1,7 @@
 import Example
 import Serde
 
-public struct Entry: Hashable, Equatable {
+public struct Entry: Hashable, Equatable, Sendable {
     public var level: Example.Level
     public var outcome: Example.Outcome
 

@@ -29,8 +29,8 @@
 //!   `bincodeSerialize` / `bincodeDeserialize` wrappers.
 //! - `JsonPlugin` adds a `Codable` conformance (through
 //!   [`EmitterPlugin::type_conformances`], which the emitter appends after
-//!   `Hashable` / `Equatable`), the coding members `serde_json`'s format
-//!   needs, and `jsonSerialize` / `jsonDeserialize` wrappers.
+//!   `Sendable`), the coding members `serde_json`'s format needs, and
+//!   `jsonSerialize` / `jsonDeserialize` wrappers.
 //! - With no plugins, only plain type declarations are emitted.
 //!
 //! # Feature helpers
@@ -50,6 +50,14 @@
 //! its keys and values are. Generation fails if a `Set` element or a `Map` key
 //! is not `Hashable`. The installer and the generator check this before they
 //! write anything, and the emitter checks it again as it writes each type.
+//!
+//! # Sendable
+//!
+//! Each struct and enum declares [`Sendable`](https://developer.apple.com/documentation/swift/sendable),
+//! after `Hashable` and `Equatable`, if there is at least one plugin. The
+//! conformance does not depend on the fields, because each type expression that
+//! the emitter writes is `Sendable`, including a native tuple and `Void`. A
+//! type from an external package is assumed to be `Sendable`.
 
 use super::{code, naming::builtin};
 use std::{
@@ -682,8 +690,8 @@ impl Emitter<Swift> for Doc {
 // ---------------------------------------------------------------------------
 
 /// Emit a `public struct` with optional `Hashable` / `Equatable` conformance,
-/// a memberwise initializer, and (via plugins) `serialize` / `deserialize`
-/// methods.
+/// `Sendable` conformance (with a plugin), a memberwise initializer, and (via
+/// plugins) `serialize` / `deserialize` methods.
 fn struct_(
     container: &Container<'_>,
     fields: &[Named<Format>],
@@ -707,6 +715,7 @@ fn struct_(
     if all_equatable_auto || all_can_eq {
         implements.push(builtin("Equatable", &lang.config));
     }
+    implements.push(builtin("Sendable", &lang.config));
     let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
@@ -770,8 +779,8 @@ fn struct_eq(name: &Code, fields: &[Named<Format>]) -> Code {
 // ---------------------------------------------------------------------------
 
 /// Emit an `indirect public enum` with optional `Hashable` / `Equatable`
-/// conformance, case declarations, and (via plugins) `serialize` /
-/// `deserialize` methods.
+/// conformance, `Sendable` conformance (with a plugin), case declarations, and
+/// (via plugins) `serialize` / `deserialize` methods.
 fn enum_(
     container: &Container<'_>,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
@@ -797,6 +806,7 @@ fn enum_(
     if all_equatable_auto || all_can_eq {
         implements.push(builtin("Equatable", &lang.config));
     }
+    implements.push(builtin("Sendable", &lang.config));
     let ctx = lang.context(container);
     let implements = with_plugin_conformances(implements, &ctx, lang);
 
