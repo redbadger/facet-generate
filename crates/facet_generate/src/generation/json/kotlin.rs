@@ -56,7 +56,9 @@ use crate::generation::{
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
-use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
+use crate::reflection::format::{
+    ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
+};
 
 use super::JsonPlugin;
 
@@ -373,7 +375,9 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
             ContainerFormat::NewTypeStruct(format, _) => newtype_struct(&name, format, &names),
             ContainerFormat::TupleStruct(formats, _) => tuple_struct(&name, formats, &names),
             ContainerFormat::Struct(fields, _) => named_struct(&name, fields, &names),
-            ContainerFormat::Enum(variants, tagging, _) => {
+            ContainerFormat::Enum(EnumFormat {
+                variants, tagging, ..
+            }) => {
                 let serializer = enumeration(&name, variants, tagging, &names);
                 // The blank line comes after the last variant, or after
                 // `serialName`.
@@ -468,7 +472,9 @@ fn has_serializer(format: &ContainerFormat, config: &CodeGeneratorConfig) -> boo
         ContainerFormat::Struct(fields, _) => {
             fields.is_empty() || !fields.iter().all(|f| is_native(&f.value, config))
         }
-        ContainerFormat::Enum(variants, tagging, _) => {
+        ContainerFormat::Enum(EnumFormat {
+            variants, tagging, ..
+        }) => {
             !Shape::Enum(variants).all_unit()
                 || (!variants.is_empty() && !matches!(tagging, EnumTagging::External))
         }

@@ -297,15 +297,48 @@ pub enum ContainerFormat {
     /// A struct with named parameters, e.g. `struct A { a: Foo }`.
     Struct(Vec<Named<Format>>, Doc),
     /// An enum, that is, an enumeration of variants.
-    /// Each variant has a unique name and index within the enum.
-    ///
-    /// The key of a variant is its declaration index, which counts the
+    /// Each variant has a unique name and index within the enum. See
+    /// [`EnumFormat`].
+    Enum(EnumFormat),
+}
+
+/// The format of an enum, as [`ContainerFormat::Enum`] holds it. Use it to keep
+/// the format of an enum where the value cannot be any other container.
+///
+/// Its serialized form is the sequence `[variants, tagging, doc]`.
+#[derive(Serialize, Deserialize, Debug, Eq, Clone, PartialEq)]
+#[serde(from = "EnumFormatParts", into = "EnumFormatParts")]
+pub struct EnumFormat {
+    /// The variants of the enum, keyed by declaration index, which counts the
     /// variants that `#[facet(skip)]` leaves out. So the keys can have gaps.
     /// serde's `Serialize` writes this index. serde's `Deserialize` reads the
     /// position of the variant in the map, which is its position among the
     /// variants that are not skipped
     /// ([serde#2614](https://github.com/serde-rs/serde/issues/2614)).
-    Enum(BTreeMap<u32, Named<VariantFormat>>, EnumTagging, Doc),
+    pub variants: BTreeMap<u32, Named<VariantFormat>>,
+    /// How serde tags the variants.
+    pub tagging: EnumTagging,
+    /// The documentation comments of the enum.
+    pub doc: Doc,
+}
+
+/// The serialized form of [`EnumFormat`].
+type EnumFormatParts = (BTreeMap<u32, Named<VariantFormat>>, EnumTagging, Doc);
+
+impl From<EnumFormatParts> for EnumFormat {
+    fn from((variants, tagging, doc): EnumFormatParts) -> Self {
+        Self {
+            variants,
+            tagging,
+            doc,
+        }
+    }
+}
+
+impl From<EnumFormat> for EnumFormatParts {
+    fn from(format: EnumFormat) -> Self {
+        (format.variants, format.tagging, format.doc)
+    }
 }
 
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
@@ -450,7 +483,7 @@ impl FormatHolder for ContainerFormat {
                     format.visit(f);
                 }
             }
-            Self::Enum(variants, _tagging, _doc) => {
+            Self::Enum(EnumFormat { variants, .. }) => {
                 for variant in variants {
                     variant.1.visit(f);
                 }
@@ -472,7 +505,7 @@ impl FormatHolder for ContainerFormat {
                     format.visit_mut(f);
                 }
             }
-            Self::Enum(variants, _tagging, _doc) => {
+            Self::Enum(EnumFormat { variants, .. }) => {
                 for variant in variants {
                     variant.1.visit_mut(f);
                 }

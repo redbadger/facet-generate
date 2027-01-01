@@ -38,8 +38,8 @@ use facet_generate::{
         typescript::{self, TypeScript, TypeScriptCodeGenerator},
     },
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Format, FormatHolder as _, Named, QualifiedTypeName,
-        VariantFormat,
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Format, FormatHolder as _, Named,
+        QualifiedTypeName, VariantFormat,
     },
 };
 
@@ -74,7 +74,11 @@ fn unit_enum(variants: &[&str]) -> ContainerFormat {
             )
         })
         .collect();
-    ContainerFormat::Enum(variants, EnumTagging::External, Doc::new())
+    ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::new(),
+    })
 }
 
 fn registry() -> Registry {

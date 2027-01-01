@@ -23,7 +23,7 @@ use crate::generation::{
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
-use crate::reflection::format::{ContainerFormat, Format, Named, VariantFormat};
+use crate::reflection::format::{ContainerFormat, EnumFormat, Format, Named, VariantFormat};
 
 /// Rewrite the builtin type names in a module-level helper snippet to their
 /// fully qualified form where the generated module shadows them.
@@ -939,7 +939,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
             // not the registry name.
             let name = &Code::raw(variant_info.identifier);
             variant_body(name, &fields, variant_info.index)
-        } else if let ContainerFormat::Enum(variants, _, _) = ctx.container.format {
+        } else if let ContainerFormat::Enum(EnumFormat { variants, .. }) = ctx.container.format {
             // ---- Top-level enum (enum class / sealed interface) ----
             if Shape::of_container(ctx.container.format).all_unit() {
                 enum_class_body(name, variants, ctx.config)

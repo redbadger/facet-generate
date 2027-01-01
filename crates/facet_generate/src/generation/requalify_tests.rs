@@ -36,7 +36,8 @@ use super::{
 use crate::{
     Registry,
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName,
+        VariantFormat,
     },
 };
 
@@ -98,7 +99,11 @@ fn unit_enum(variants: &[&str]) -> ContainerFormat {
             )
         })
         .collect();
-    ContainerFormat::Enum(variants, EnumTagging::External, Doc::new())
+    ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::new(),
+    })
 }
 
 /// A root module and a `kit` namespace, each with a struct whose fields

@@ -8,7 +8,7 @@
 
 use std::{borrow::Cow, collections::BTreeMap};
 
-use crate::reflection::format::{ContainerFormat, Doc, Format, Named, VariantFormat};
+use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, Format, Named, VariantFormat};
 
 /// The shape of a container or a variant, from its format.
 ///
@@ -37,7 +37,7 @@ impl<'a> Shape<'a> {
             ContainerFormat::NewTypeStruct(format, _) => Self::NewType(format),
             ContainerFormat::TupleStruct(formats, _) => Self::Tuple(formats),
             ContainerFormat::Struct(fields, _) => Self::Struct(fields),
-            ContainerFormat::Enum(variants, _, _) => Self::Enum(variants),
+            ContainerFormat::Enum(EnumFormat { variants, .. }) => Self::Enum(variants),
         }
     }
 
@@ -136,7 +136,7 @@ pub(crate) const fn container_doc(format: &ContainerFormat) -> &Doc {
         | ContainerFormat::NewTypeStruct(_, doc)
         | ContainerFormat::TupleStruct(_, doc)
         | ContainerFormat::Struct(_, doc)
-        | ContainerFormat::Enum(_, _, doc) => doc,
+        | ContainerFormat::Enum(EnumFormat { doc, .. }) => doc,
     }
 }
 
@@ -216,11 +216,11 @@ mod tests {
 
         let newtype = VariantFormat::NewType(Box::new(Format::Unit));
         let pair = VariantFormat::Tuple(vec![Format::U8, Format::U8]);
-        let no_variants = ContainerFormat::Enum(
-            BTreeMap::new(),
-            crate::reflection::format::EnumTagging::External,
-            Doc::new(),
-        );
+        let no_variants = ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::new(),
+            tagging: crate::reflection::format::EnumTagging::External,
+            doc: Doc::new(),
+        });
         assert!(!Shape::of_variant(&newtype).is_empty());
         assert!(!Shape::of_variant(&pair).is_empty());
         assert!(!Shape::of_container(&no_variants).is_empty());
@@ -244,16 +244,16 @@ mod tests {
             "B".to_string(),
         );
 
-        let units = ContainerFormat::Enum(
-            BTreeMap::from([(0, unit.clone())]),
-            crate::reflection::format::EnumTagging::External,
-            Doc::new(),
-        );
-        let mixed = ContainerFormat::Enum(
-            BTreeMap::from([(0, unit), (1, newtype)]),
-            crate::reflection::format::EnumTagging::External,
-            Doc::new(),
-        );
+        let units = ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(0, unit.clone())]),
+            tagging: crate::reflection::format::EnumTagging::External,
+            doc: Doc::new(),
+        });
+        let mixed = ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(0, unit), (1, newtype)]),
+            tagging: crate::reflection::format::EnumTagging::External,
+            doc: Doc::new(),
+        });
 
         assert!(Shape::of_container(&units).all_unit());
         assert!(!Shape::of_container(&mixed).all_unit());

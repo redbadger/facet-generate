@@ -58,7 +58,9 @@ use crate::generation::{
     shape::Shape,
     swift::{Swift, code, naming},
 };
-use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
+use crate::reflection::format::{
+    ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
+};
 
 use super::JsonPlugin;
 
@@ -134,9 +136,9 @@ impl EmitterPlugin<Swift> for JsonPlugin {
             ContainerFormat::NewTypeStruct(format, _) => newtype_struct(format, &names),
             ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx.name(), formats, &names),
             ContainerFormat::Struct(fields, _) => struct_(ctx, fields, &names),
-            ContainerFormat::Enum(variants, tagging, _) => {
-                enum_(ctx.name(), variants, tagging, &names)
-            }
+            ContainerFormat::Enum(EnumFormat {
+                variants, tagging, ..
+            }) => enum_(ctx.name(), variants, tagging, &names),
         };
         let wrappers = wrappers(ctx.name(), &names);
 

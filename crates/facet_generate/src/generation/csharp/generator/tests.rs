@@ -25,7 +25,9 @@ use crate::{
         CodeGeneratorConfig, bincode::BincodePlugin, csharp::emitter::CSharp, json::JsonPlugin,
         plugin::EmitterPlugin,
     },
-    reflection::format::{ContainerFormat, Doc, Format, Named, Namespace, QualifiedTypeName},
+    reflection::format::{
+        ContainerFormat, Doc, EnumFormat, Format, Named, Namespace, QualifiedTypeName,
+    },
 };
 
 /// Rewrites every type reference in `registry` as the `plan` of `generator`
@@ -882,11 +884,11 @@ fn naming_registry() -> Registry {
     );
     registry.insert(
         QualifiedTypeName::root("my_color".to_string()),
-        ContainerFormat::Enum(
-            BTreeMap::from([(0, variant("Red", VariantFormat::Unit))]),
-            EnumTagging::External,
-            Doc::new(),
-        ),
+        ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(0, variant("Red", VariantFormat::Unit))]),
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
     registry.insert(
         QualifiedTypeName::root("my_type".to_string()),
@@ -897,8 +899,8 @@ fn naming_registry() -> Registry {
     );
     registry.insert(
         QualifiedTypeName::root("my_event".to_string()),
-        ContainerFormat::Enum(
-            BTreeMap::from([
+        ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([
                 (
                     0,
                     variant("MyEvent", VariantFormat::NewType(Box::new(Format::U32))),
@@ -915,23 +917,23 @@ fn naming_registry() -> Registry {
                     ),
                 ),
             ]),
-            EnumTagging::External,
-            Doc::new(),
-        ),
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
     registry.insert(
         QualifiedTypeName::root("Holder".to_string()),
-        ContainerFormat::Enum(
-            BTreeMap::from([(
+        ContainerFormat::Enum(EnumFormat {
+            variants: BTreeMap::from([(
                 0,
                 variant(
                     "Holder",
                     VariantFormat::Struct(vec![Named::new(&Format::U32, "holder".to_string())]),
                 ),
             )]),
-            EnumTagging::External,
-            Doc::new(),
-        ),
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
     registry
 }

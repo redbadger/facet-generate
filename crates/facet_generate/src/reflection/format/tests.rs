@@ -1,18 +1,21 @@
 // Copyright (c) Facebook, Inc. and its affiliates
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use std::{collections::HashSet, string::ToString};
+use std::{
+    collections::{BTreeMap, HashSet},
+    string::ToString,
+};
 
 use crate::reflection::format::{
-    ContainerFormat, Doc, EnumTagging, Format, FormatHolder, Named, VariantFormat,
+    ContainerFormat, Doc, EnumFormat, EnumTagging, Format, FormatHolder, Named, VariantFormat,
 };
 
 #[test]
 fn test_format_visiting() {
     use Format::*;
 
-    let format = ContainerFormat::Enum(
-        vec![(
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants: vec![(
             0,
             Named {
                 name: "foo".into(),
@@ -26,9 +29,9 @@ fn test_format_visiting() {
         )]
         .into_iter()
         .collect(),
-        EnumTagging::External,
-        Doc::new(),
-    );
+        tagging: EnumTagging::External,
+        doc: Doc::new(),
+    });
     let mut names = HashSet::new();
     format.visit(&mut |f| {
         if let TypeName(x) = f {
@@ -114,5 +117,22 @@ fn json_without_doc_reads_as_an_empty_doc() {
             doc: Doc::new(),
             value: Format::U32,
         }
+    );
+}
+
+#[test]
+fn enum_format_keeps_its_serialized_form() {
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants: BTreeMap::new(),
+        tagging: EnumTagging::External,
+        doc: Doc::new(),
+    });
+
+    let json = serde_json::to_string(&format).unwrap();
+
+    assert_eq!(json, r#"{"ENUM":[{},"EXTERNAL",[]]}"#);
+    assert_eq!(
+        serde_json::from_str::<ContainerFormat>(&json).unwrap(),
+        format
     );
 }

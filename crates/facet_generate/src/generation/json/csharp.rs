@@ -54,7 +54,9 @@ use crate::generation::{
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
-use crate::reflection::format::{ContainerFormat, EnumTagging, Format, Named, VariantFormat};
+use crate::reflection::format::{
+    ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
+};
 
 use super::JsonPlugin;
 
@@ -174,7 +176,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         // named `JsonSerde` would hide the runtime class, so reach it through
         // its qualified name then.
         let hides_json_serde = match ctx.container.format {
-            ContainerFormat::Enum(variants, _, _) => variants
+            ContainerFormat::Enum(EnumFormat { variants, .. }) => variants
                 .values()
                 .any(|v| naming::variant_record_name(ctx.name(), &v.name) == JSON_SERDE),
             _ => naming::struct_properties(ctx.name(), &ctx.fields())
@@ -480,7 +482,7 @@ impl<'a> Converter<'a> {
                 code! { private static readonly $json_converter<$ty> _$index = $expr; }
             })
             .collect();
-        if let ContainerFormat::Enum(_, tagging, _) = self.format {
+        if let ContainerFormat::Enum(EnumFormat { tagging, .. }) = self.format {
             let json_enum = self.qualified("JsonEnum", "Facet.Runtime.Json");
             let arguments = enum_arguments(self.name, tagging);
             statics.push(code! { private static readonly $json_enum _enum = new($arguments); });
@@ -490,7 +492,9 @@ impl<'a> Converter<'a> {
             ContainerFormat::NewTypeStruct(..) => self.newtype_struct_methods(),
             ContainerFormat::TupleStruct(formats, _) => self.tuple_struct_methods(formats),
             ContainerFormat::Struct(fields, _) => self.struct_methods(fields),
-            ContainerFormat::Enum(variants, tagging, _) => self.enum_methods(variants, tagging),
+            ContainerFormat::Enum(EnumFormat {
+                variants, tagging, ..
+            }) => self.enum_methods(variants, tagging),
         };
 
         code! {
@@ -1142,7 +1146,7 @@ fn payload_formats(format: &ContainerFormat) -> Vec<&Format> {
         ContainerFormat::NewTypeStruct(format, _) => vec![format],
         ContainerFormat::TupleStruct(formats, _) => formats.iter().collect(),
         ContainerFormat::Struct(fields, _) => fields.iter().map(|f| &f.value).collect(),
-        ContainerFormat::Enum(variants, _, _) => variants
+        ContainerFormat::Enum(EnumFormat { variants, .. }) => variants
             .values()
             .flat_map(|v| variant_formats(&v.value))
             .collect(),

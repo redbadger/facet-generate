@@ -4913,7 +4913,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
 #[test]
 fn wire_names_with_line_and_paragraph_separators_are_escaped() {
     use crate::generation::{CodeGeneratorConfig, Container, Emitter as _, indent::IndentedWriter};
-    use crate::reflection::format::{ContainerFormat, QualifiedTypeName};
+    use crate::reflection::format::{ContainerFormat, EnumFormat, QualifiedTypeName};
 
     #[derive(Facet)]
     #[repr(C)]
@@ -4935,7 +4935,7 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
         panic!("expected the struct `Text`");
     };
     fields[0].name = "a\u{2028}b".to_string();
-    let Some(ContainerFormat::Enum(variants, _, _)) =
+    let Some(ContainerFormat::Enum(EnumFormat { variants, .. })) =
         registry.get_mut(&QualifiedTypeName::root("Mark".to_string()))
     else {
         panic!("expected the enum `Mark`");

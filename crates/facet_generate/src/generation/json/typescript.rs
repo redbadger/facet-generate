@@ -51,7 +51,7 @@ use crate::generation::{
     typescript::{TypeScript, code, naming, render_type, tag_field_name},
 };
 use crate::reflection::format::{
-    ContainerFormat, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
+    ContainerFormat, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
 };
 
 use super::JsonPlugin;
@@ -99,7 +99,10 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
     }
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(variants, tagging, _) = ctx.container.format {
+        if let ContainerFormat::Enum(EnumFormat {
+            variants, tagging, ..
+        }) = ctx.container.format
+        {
             let codec = Codec { config: ctx.config };
             let variants: Vec<_> = variants.values().collect();
             codec

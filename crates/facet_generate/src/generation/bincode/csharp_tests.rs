@@ -9,7 +9,7 @@ use crate::generation::{
     indent::{IndentConfig, IndentedWriter},
     plugin::EmitContext,
 };
-use crate::reflection::format::{ContainerFormat, Doc, EnumTagging, QualifiedTypeName};
+use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging, QualifiedTypeName};
 
 fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
     let mut buf = Vec::new();
@@ -60,7 +60,11 @@ fn type_conformances_unit_enum_returns_empty() {
     variants.insert(0u32, Named::new(&VariantFormat::Unit, "A".to_string()));
 
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,
@@ -97,7 +101,11 @@ fn has_type_body_false_for_unit_enum() {
     variants.insert(0u32, Named::new(&VariantFormat::Unit, "A".to_string()));
 
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,

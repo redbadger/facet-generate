@@ -50,8 +50,8 @@ use crate as fg;
 use crate::{Registry, error::Error};
 
 use format::{
-    ContainerFormat, EnumTagging, Format, FormatHolder, Named, Namespace, QualifiedTypeName,
-    VariantFormat,
+    ContainerFormat, EnumFormat, EnumTagging, Format, FormatHolder, Named, Namespace,
+    QualifiedTypeName, VariantFormat,
 };
 
 const SUPPORTED_GENERIC_TYPES: [&str; 10] = [
@@ -933,7 +933,11 @@ impl RegistryBuilder {
 
         self.namespace_stack.push(variants_namespace);
         let variants = self.process_enum_variants(enum_type, shape)?;
-        let container = ContainerFormat::Enum(variants, extract_enum_tagging(shape), shape.into());
+        let container = ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: extract_enum_tagging(shape),
+            doc: shape.into(),
+        });
         self.registry.insert(enum_name, container);
         self.namespace_stack.pop();
         Ok(())
@@ -1157,7 +1161,7 @@ fn check_references(registry: &Registry) -> Result<(), Error> {
                     check(field.name.clone(), &field.value)?;
                 }
             }
-            ContainerFormat::Enum(variants, _, _) => {
+            ContainerFormat::Enum(EnumFormat { variants, .. }) => {
                 for variant in variants.values() {
                     let variant_name = &variant.name;
                     match &variant.value {

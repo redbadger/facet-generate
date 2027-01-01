@@ -812,7 +812,9 @@ mod tests {
 
         use crate::{
             Registry,
-            reflection::format::{ContainerFormat, Doc, EnumTagging, Format, Named, VariantFormat},
+            reflection::format::{
+                ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, VariantFormat,
+            },
         };
 
         let named = |namespace: &str, name: &str| {
@@ -825,7 +827,11 @@ mod tests {
             (named("kit", "String"), unit()),
             (
                 named("kit", "Data"),
-                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants,
+                    tagging: EnumTagging::External,
+                    doc: Doc::new(),
+                }),
             ),
         ]);
         let mut registry = module.clone();

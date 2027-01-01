@@ -115,7 +115,7 @@ fn has_type_body_true_for_a_unit_struct() {
 #[test]
 fn type_body_preamble_noop_for_enum_class() {
     use crate::generation::Container;
-    use crate::reflection::format::{ContainerFormat, Doc, QualifiedTypeName};
+    use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, QualifiedTypeName};
     use std::collections::BTreeMap;
 
     let cfg = make_config(&[]);
@@ -132,7 +132,11 @@ fn type_body_preamble_noop_for_enum_class() {
         },
     );
     let name = QualifiedTypeName::root("MyEnum".to_string());
-    let format = ContainerFormat::Enum(variants, EnumTagging::External, Doc::default());
+    let format = ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::default(),
+    });
     let container = Container {
         name: &name,
         format: &format,

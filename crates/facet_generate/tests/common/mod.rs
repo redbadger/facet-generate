@@ -1954,7 +1954,10 @@ pub mod skipped_variants {
 
 pub mod renames {
     use facet::Facet;
-    use facet_generate::{Registry, reflect, reflection::format::ContainerFormat};
+    use facet_generate::{
+        Registry, reflect,
+        reflection::format::{ContainerFormat, EnumFormat},
+    };
     use serde::{Deserialize, Serialize};
 
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -2023,7 +2026,7 @@ pub mod renames {
                         rename(&mut field.name);
                     }
                 }
-                ContainerFormat::Enum(variants, ..) => {
+                ContainerFormat::Enum(EnumFormat { variants, .. }) => {
                     for variant in variants.values_mut() {
                         rename(&mut variant.name);
                     }
@@ -2673,7 +2676,7 @@ pub mod plugin_formats {
 pub mod doc_separator {
     use facet_generate::{
         Registry,
-        reflection::format::{ContainerFormat, Doc, Format, Named, VariantFormat},
+        reflection::format::{ContainerFormat, Doc, EnumFormat, Format, Named, VariantFormat},
     };
 
     /// The mark that [`put_separator`] replaces in the docs of a registry. A
@@ -2733,7 +2736,7 @@ pub mod doc_separator {
                 ContainerFormat::Struct(fields, doc) => {
                     replace(doc, separator, fenced) + replace_fields(fields, separator, fenced)
                 }
-                ContainerFormat::Enum(variants, _, doc) => {
+                ContainerFormat::Enum(EnumFormat { variants, doc, .. }) => {
                     let mut count = replace(doc, separator, fenced);
                     for variant in variants.values_mut() {
                         count += replace(&mut variant.doc, separator, fenced);

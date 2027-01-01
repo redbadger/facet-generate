@@ -32,7 +32,7 @@ use crate::{
         typescript::TypeScript,
     },
     reflection::format::{
-        ContainerFormat, Doc, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
+        ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, Namespace, QualifiedTypeName,
         VariantFormat,
     },
 };
@@ -185,7 +185,11 @@ fn unit_enum(variant: &str) -> ContainerFormat {
             value: VariantFormat::Unit,
         },
     );
-    ContainerFormat::Enum(variants, EnumTagging::External, Doc::new())
+    ContainerFormat::Enum(EnumFormat {
+        variants,
+        tagging: EnumTagging::External,
+        doc: Doc::new(),
+    })
 }
 
 /// A `kv` struct holding the ROOT enums `Level` and `Presence`, and the `kv`
@@ -341,12 +345,16 @@ fn requalify_registry_enum_variants() {
     variants.insert(0, variant);
     registry.insert(
         QualifiedTypeName::root("Event".to_string()),
-        ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+        ContainerFormat::Enum(EnumFormat {
+            variants,
+            tagging: EnumTagging::External,
+            doc: Doc::new(),
+        }),
     );
 
     let updated = requalify_registry(&config, &registry);
     let (_, container) = updated.iter().next().unwrap();
-    let ContainerFormat::Enum(variants, _, _) = container else {
+    let ContainerFormat::Enum(EnumFormat { variants, .. }) = container else {
         panic!("expected enum");
     };
     let variant = variants.get(&0).unwrap();

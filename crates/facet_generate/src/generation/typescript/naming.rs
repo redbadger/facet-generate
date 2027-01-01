@@ -29,7 +29,7 @@ use crate::{
         plugin::EmitterPlugin,
         shape::Shape,
     },
-    reflection::format::{ContainerFormat, Format, QualifiedTypeName},
+    reflection::format::{ContainerFormat, EnumFormat, Format, QualifiedTypeName},
 };
 
 use super::TypeScript;
@@ -450,7 +450,7 @@ pub(crate) fn check_module_values(
     // 1. The constructor functions.
     let mut constructors: BTreeMap<String, String> = BTreeMap::new();
     for (name, container) in registry {
-        let ContainerFormat::Enum(variants, ..) = container else {
+        let ContainerFormat::Enum(EnumFormat { variants, .. }) = container else {
             continue;
         };
         let all_unit = Shape::of_container(container).all_unit();
@@ -814,7 +814,11 @@ mod tests {
             (root("big_int"), unit()),
             (
                 root("Data"),
-                ContainerFormat::Enum(variants, EnumTagging::External, Doc::new()),
+                ContainerFormat::Enum(EnumFormat {
+                    variants,
+                    tagging: EnumTagging::External,
+                    doc: Doc::new(),
+                }),
             ),
         ]);
         let mut registry = module.clone();

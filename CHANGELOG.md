@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### 💥 Breaking Changes
 
+- **`ContainerFormat::Enum` holds an `EnumFormat`.** The variant was a tuple of the variants, the tagging and the doc comment. It now holds the public struct `EnumFormat`, with the fields `variants`, `tagging` and `doc`, so code can keep the format of an enum as a value. Replace `ContainerFormat::Enum(variants, tagging, doc)` with `ContainerFormat::Enum(EnumFormat { variants, tagging, doc })`. The serialized form of a registry and the generated code do not change. The `Debug` output of an enum format does [#455](https://github.com/redbadger/facet-generate/issues/455)
 - **Kotlin: only the Bincode plugin writes the `buildList` functions.** These functions are a fallback for Kotlin versions before 1.6, and only the code from `BincodePlugin` calls them. Before, they were written into every module with a fixed-size array, and now they are not written with `JsonPlugin` or without a plugin. If your own code calls the generated `buildList`, use the function of the Kotlin standard library. The output with `BincodePlugin` still has them [#435](https://github.com/redbadger/facet-generate/issues/435)
 
 ## [0.23.5] - 2026-12-30

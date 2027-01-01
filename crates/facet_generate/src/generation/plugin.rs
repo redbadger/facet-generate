@@ -268,7 +268,9 @@ impl<'a> EmitContext<'a> {
     #[must_use]
     pub const fn variants(&self) -> Option<&BTreeMap<u32, Named<VariantFormat>>> {
         match self.container.format {
-            crate::reflection::format::ContainerFormat::Enum(variants, _, _) => Some(variants),
+            crate::reflection::format::ContainerFormat::Enum(
+                crate::reflection::format::EnumFormat { variants, .. },
+            ) => Some(variants),
             _ => None,
         }
     }
@@ -956,7 +958,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 ///         swift::Swift,
 ///     },
 ///     reflection::format::{
-///         ContainerFormat, Doc, EnumTagging, Format, FormatHolder as _, Named,
+///         ContainerFormat, EnumFormat, Doc, EnumTagging, Format, FormatHolder as _, Named,
 ///         QualifiedTypeName, VariantFormat,
 ///     },
 /// };
@@ -1000,7 +1002,11 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 /// let registry = Registry::from([
 ///     (
 ///         event.clone(),
-///         ContainerFormat::Enum([(0, unit)].into(), EnumTagging::External, Doc::new()),
+///         ContainerFormat::Enum(EnumFormat {
+///             variants: [(0, unit)].into(),
+///             tagging: EnumTagging::External,
+///             doc: Doc::new(),
+///         }),
 ///     ),
 ///     (row.clone(), ContainerFormat::Struct(vec![field], Doc::new())),
 /// ]);
