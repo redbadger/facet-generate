@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.24.0] - unreleased
+
+### 💥 Breaking Changes
+
+- **Kotlin: only the Bincode plugin writes the `buildList` functions.** These functions are a fallback for Kotlin versions before 1.6, and only the code from `BincodePlugin` calls them. Before, they were written into every module with a fixed-size array, and now they are not written with `JsonPlugin` or without a plugin. If your own code calls the generated `buildList`, use the function of the Kotlin standard library. The output with `BincodePlugin` still has them [#435](https://github.com/redbadger/facet-generate/issues/435)
+
 ## [0.23.5] - 2026-12-30
 
 ### 🐛 Bug Fixes

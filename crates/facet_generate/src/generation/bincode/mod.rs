@@ -10,6 +10,7 @@
 //! |---|---|
 //! | `imports` | Language-specific bincode package imports |
 //! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
+//! | `module_declarations` | the `buildList` polyfill, so no import hides it (Kotlin); the `{Enum}Bincode`, `UuidSerde` and `CharSerde` classes (C#); an enum's `serialize{Enum}` / `deserialize{Enum}` functions (TypeScript) |
 //! | `has_type_body` | `true`, except in C#, which returns `false` for an enum whose variants are all unit variants |
 //! | `type_body` | `serialize` / `deserialize` methods + wrappers |
 

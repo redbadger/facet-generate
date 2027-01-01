@@ -40,22 +40,15 @@
 //!
 //! # Feature helpers
 //!
-//! The encoding-independent `TupleArray` helper (`buildList` polyfill for
-//! Kotlin < 1.6.0) is inlined here as [`FEATURE_TUPLE_ARRAY`] and emitted
-//! when [`Feature::TupleArray`] is set by [`CodeGeneratorConfig::update_from`].
+//! The emitter writes no feature helpers of its own.
 //!
 //! Bincode container helpers (`List<T>.serialize`, `Set<T>.serialize`, etc.)
-//! are inlined in `BincodePlugin` (`generation/bincode/kotlin.rs`).
+//! and the `buildList` polyfill for Kotlin < 1.6.0 are inlined in
+//! `BincodePlugin` (`generation/bincode/kotlin.rs`).
 //! The JSON `Bytes`, `UUID` and `BigInteger` `KSerializer`s are inlined in
 //! `JsonPlugin` (`generation/json/kotlin.rs`).
 
-use std::{
-    borrow::Cow,
-    collections::BTreeMap,
-    io::{Result, Write},
-    string::ToString,
-    sync::Arc,
-};
+use std::{borrow::Cow, collections::BTreeMap, io::Result, string::ToString, sync::Arc};
 
 use super::{
     code,
@@ -68,35 +61,11 @@ use crate::{
         code::{Code, code},
         indent::IndentWrite,
         module::Module,
-        naming::qualify_helper,
         plugin::{self, EmitContext, EmitterPlugin, VariantInfo, any_plugin, collect_from_plugins},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
 };
-
-const FEATURE_TUPLE_ARRAY: &str = r"/**
- * Compatibility functions for buildList, ensuring support for Kotlin versions < 1.6.0
- *
- * These functions provide the same functionality as the standard library buildList functions
- * introduced in Kotlin 1.6.0. On Kotlin 1.6+, the compiler will prefer the standard library
- * versions due to better overload resolution, so these serve as fallbacks for older versions.
- *
- * The functions are inline and generate efficient bytecode equivalent to the standard library
- * implementations, so there's no performance penalty when included.
- */
-inline fun <T> buildList(capacity: Int, builderAction: MutableList<T>.() -> Unit): List<T> {
-    val list = ArrayList<T>(capacity)
-    list.builderAction()
-    return list
-}
-
-inline fun <T> buildList(builderAction: MutableList<T>.() -> Unit): List<T> {
-    val list = mutableListOf<T>()
-    list.builderAction()
-    return list
-}
-";
 
 /// Language tag for Kotlin code generation.
 ///
@@ -291,21 +260,8 @@ impl Emitter<Kotlin> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
         write_module_header(w, self.config(), lang, &[])?;
 
-        // --- Feature helpers (non-plugin) ---
-        let mut features_out = vec![];
-        if self.config().has_feature(Feature::TupleArray) {
-            // TupleArray is encoding-independent — stays in the emitter.
-            write!(
-                features_out,
-                "{}",
-                qualify_helper(FEATURE_TUPLE_ARRAY, naming::QUALIFIED, |name| {
-                    naming::shadows(name, self.config())
-                })
-            )?;
-            writeln!(features_out)?;
-        }
-
         // --- Plugin module helpers ---
+        let mut features_out = vec![];
         {
             let mut fw = w.child(&mut features_out);
             for plugin in lang.plugins() {
