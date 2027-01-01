@@ -415,7 +415,7 @@ pub fn get_sample_with_long_sequence(length: usize) -> Vec<u8> {
 //
 // `SwiftSerdeData` covers the same surface area without that variant.
 // `SwiftSimpleList` is a recursive struct; it compiles in Swift because the
-// emitter generates `@Indirect` for the recursive field.
+// emitter stores the recursive field in a box.
 // ---------------------------------------------------------------------------
 
 #[derive(Facet, Debug, Serialize, Deserialize, PartialEq)]
@@ -643,8 +643,8 @@ pub fn get_uuid_reference_bytes() -> Vec<u8> {
 ///
 /// Excludes `ComplexMap(BTreeMap<([u32; 2], [u8; 4]), ()>)` because native
 /// Swift tuples are not `Hashable` and cannot be used as `Dictionary` keys.
-/// Includes `SwiftSimpleList` which the Swift emitter handles with selective
-/// `@Indirect` on the recursive field.
+/// Includes `SwiftSimpleList` which the Swift emitter handles with a
+/// box for the recursive field.
 pub fn get_swift_registry() -> Registry {
     reflect!(SwiftSerdeData).unwrap()
 }

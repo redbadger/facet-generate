@@ -1,10 +1,11 @@
-//! Which members of a Swift struct need the `@Indirect` property wrapper.
+//! Which members of a Swift struct need a box.
 //!
 //! A Swift struct is a value type. If a struct holds itself by value, directly
 //! or through other structs, its size is infinite, and Swift rejects it:
 //! "value type 'A' cannot have a stored property that recursively contains
-//! it". The `@Indirect` wrapper from the Serde runtime puts the member on the
-//! heap, which breaks the cycle.
+//! it". The emitter stores such a member in a box, which is a private `indirect
+//! enum` in the struct. The box puts the member on the heap, which breaks the
+//! cycle.
 //!
 //! [`Indirection::of`] finds these members one time for a registry. The
 //! emitter then asks it for each member that it writes (#309). The plugin
@@ -13,16 +14,16 @@
 //!
 //! # Two steps
 //!
-//! 1. A member that holds its own struct by value needs the wrapper. This is
+//! 1. A member that holds its own struct by value needs a box. This is
 //!    the rule of 0.22.6, but types now compare by namespace and name.
-//! 2. The wrapper of a member from step 1 breaks each cycle through that
-//!    member. In the cycles that are left, each member needs the wrapper.
+//! 2. The box of a member from step 1 breaks each cycle through that member.
+//!    In the cycles that are left, each member needs a box.
 //!
 //! For input that built with 0.22.6, step 1 already breaks each cycle. So
-//! step 2 adds no member, and the output is the output of 0.22.6. The one
+//! step 2 adds no member, and the members are those of 0.22.6. The one
 //! difference is a field whose type has the name of its struct but is in
-//! another namespace, which no longer gets the wrapper. Step 2 adds members
-//! only to input that did not build with 0.22.6.
+//! another namespace, which no longer needs a box. Step 2 adds members only to
+//! input that did not build with 0.22.6.
 
 use std::collections::BTreeSet;
 
@@ -36,16 +37,16 @@ use crate::{
 /// member.
 type Member = (QualifiedTypeName, String);
 
-/// The members of the structs of a registry that need `@Indirect`, in
-/// registry spelling.
+/// The members of the structs of a registry that need a box, in registry
+/// spelling.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Indirection {
-    /// Each member that needs the wrapper.
+    /// Each member that needs a box.
     members: BTreeSet<Member>,
 }
 
 impl Indirection {
-    /// Finds the members of the structs in `registry` that need `@Indirect`.
+    /// Finds the members of the structs in `registry` that need a box.
     ///
     /// A struct here is a container with members: a newtype struct (member
     /// `value`), a tuple struct (`field0`, `field1`, and so on) or a struct
@@ -57,7 +58,7 @@ impl Indirection {
     /// neither of them continues a cycle.
     ///
     /// Step 1 marks each member that holds its own struct by value. Step 2
-    /// ignores the members of step 1, because their wrappers break each cycle
+    /// ignores the members of step 1, because their boxes break each cycle
     /// through them. Then it marks each other member that holds a struct by
     /// value that can reach the struct of the member. Types compare by
     /// namespace and name, so a field of type `other::Foo` in the ROOT struct
@@ -89,9 +90,9 @@ impl Indirection {
         Self { members }
     }
 
-    /// Whether the member `member` of the struct `container` needs
-    /// `@Indirect`. Both names are in registry spelling.
-    pub(crate) fn needs_wrapper(&self, container: &QualifiedTypeName, member: &str) -> bool {
+    /// Whether the member `member` of the struct `container` needs a
+    /// box. Both names are in registry spelling.
+    pub(crate) fn needs_box(&self, container: &QualifiedTypeName, member: &str) -> bool {
         self.members
             .contains(&(container.clone(), member.to_string()))
     }
@@ -183,7 +184,7 @@ mod tests {
         )
     }
 
-    /// The members that need the wrapper, as `Struct.member`.
+    /// The members that need a box, as `Struct.member`.
     fn marked(registry: &Registry) -> Vec<String> {
         Indirection::of(registry)
             .members
@@ -330,10 +331,10 @@ mod tests {
             (b.clone(), struct_of(&[("a", type_name(&a))])),
         ]);
         let indirection = Indirection::of(&registry);
-        assert!(indirection.needs_wrapper(&a, "b"));
-        assert!(!indirection.needs_wrapper(&a, "n"));
-        assert!(indirection.needs_wrapper(&b, "a"));
-        assert!(!indirection.needs_wrapper(&b, "b"));
+        assert!(indirection.needs_box(&a, "b"));
+        assert!(!indirection.needs_box(&a, "n"));
+        assert!(indirection.needs_box(&b, "a"));
+        assert!(!indirection.needs_box(&b, "b"));
     }
 
     #[test]

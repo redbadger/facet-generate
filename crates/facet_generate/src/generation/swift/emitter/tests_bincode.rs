@@ -2801,7 +2801,7 @@ fn one_element_tuples_are_their_element() {
 }
 
 // ---------------------------------------------------------------------------
-// Value-type cycles and `@Indirect` (#309)
+// Value-type cycles and boxes (#309)
 // ---------------------------------------------------------------------------
 
 /// Two structs that hold each other by value, with an `Option` on one edge.
@@ -2824,11 +2824,18 @@ fn cycle_through_a_second_struct() {
 
     public struct A: Hashable, Equatable, Sendable {
         public var name: String
-        @Indirect public var b: B?
+        public var b: B? {
+            get { switch _b { case .value(let value): return value } }
+            set { _b = .value(newValue) }
+        }
+        private var _b: Box_b
+        private indirect enum Box_b: Hashable, Equatable, Sendable {
+            case value(B?)
+        }
 
         public init(name: String, b: B?) {
             self.name = name
-            self.b = b
+            self._b = .value(b)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -2868,11 +2875,18 @@ fn cycle_through_a_second_struct() {
 
     public struct B: Hashable, Equatable, Sendable {
         public var id: UInt32
-        @Indirect public var a: A
+        public var a: A {
+            get { switch _a { case .value(let value): return value } }
+            set { _a = .value(newValue) }
+        }
+        private var _a: Box_a
+        private indirect enum Box_a: Hashable, Equatable, Sendable {
+            case value(A)
+        }
 
         public init(id: UInt32, a: A) {
             self.id = id
-            self.a = a
+            self._a = .value(a)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -2930,10 +2944,17 @@ fn cycle_through_three_structs() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct A: Hashable, Equatable, Sendable {
-        @Indirect public var b: B
+        public var b: B {
+            get { switch _b { case .value(let value): return value } }
+            set { _b = .value(newValue) }
+        }
+        private var _b: Box_b
+        private indirect enum Box_b: Hashable, Equatable, Sendable {
+            case value(B)
+        }
 
         public init(b: B) {
-            self.b = b
+            self._b = .value(b)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -2966,10 +2987,17 @@ fn cycle_through_three_structs() {
     }
 
     public struct B: Hashable, Equatable, Sendable {
-        @Indirect public var c: C
+        public var c: C {
+            get { switch _c { case .value(let value): return value } }
+            set { _c = .value(newValue) }
+        }
+        private var _c: Box_c
+        private indirect enum Box_c: Hashable, Equatable, Sendable {
+            case value(C)
+        }
 
         public init(c: C) {
-            self.c = c
+            self._c = .value(c)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3002,10 +3030,17 @@ fn cycle_through_three_structs() {
     }
 
     public struct C: Hashable, Equatable, Sendable {
-        @Indirect public var a: A?
+        public var a: A? {
+            get { switch _a { case .value(let value): return value } }
+            set { _a = .value(newValue) }
+        }
+        private var _a: Box_a
+        private indirect enum Box_a: Hashable, Equatable, Sendable {
+            case value(A?)
+        }
 
         public init(a: A?) {
-            self.a = a
+            self._a = .value(a)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3055,10 +3090,17 @@ fn cycle_through_a_tuple_field() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct P: Equatable, Sendable {
-        @Indirect public var pair: (UInt8, P?)
+        public var pair: (UInt8, P?) {
+            get { switch _pair { case .value(let value): return value } }
+            set { _pair = .value(newValue) }
+        }
+        private var _pair: Box_pair
+        private indirect enum Box_pair: Sendable {
+            case value((UInt8, P?))
+        }
 
         public init(pair: (UInt8, P?)) {
-            self.pair = pair
+            self._pair = .value(pair)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3120,10 +3162,17 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct Q: Equatable, Sendable {
-        @Indirect public var pair: (UInt8, R?)
+        public var pair: (UInt8, R?) {
+            get { switch _pair { case .value(let value): return value } }
+            set { _pair = .value(newValue) }
+        }
+        private var _pair: Box_pair
+        private indirect enum Box_pair: Sendable {
+            case value((UInt8, R?))
+        }
 
         public init(pair: (UInt8, R?)) {
-            self.pair = pair
+            self._pair = .value(pair)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3167,10 +3216,17 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     }
 
     public struct R: Equatable, Sendable {
-        @Indirect public var q: Q
+        public var q: Q {
+            get { switch _q { case .value(let value): return value } }
+            set { _q = .value(newValue) }
+        }
+        private var _q: Box_q
+        private indirect enum Box_q: Equatable, Sendable {
+            case value(Q)
+        }
 
         public init(q: Q) {
-            self.q = q
+            self._q = .value(q)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3531,10 +3587,17 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct M: Hashable, Equatable, Sendable {
-        @Indirect public var n: N
+        public var n: N {
+            get { switch _n { case .value(let value): return value } }
+            set { _n = .value(newValue) }
+        }
+        private var _n: Box_n
+        private indirect enum Box_n: Hashable, Equatable, Sendable {
+            case value(N)
+        }
 
         public init(n: N) {
-            self.n = n
+            self._n = .value(n)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3567,10 +3630,17 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct N: Hashable, Equatable, Sendable {
-        @Indirect public var value: M?
+        public var value: M? {
+            get { switch _value { case .value(let value): return value } }
+            set { _value = .value(newValue) }
+        }
+        private var _value: Box_value
+        private indirect enum Box_value: Hashable, Equatable, Sendable {
+            case value(M?)
+        }
 
         public init(value: M?) {
-            self.value = value
+            self._value = .value(value)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3608,11 +3678,18 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 
     public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
-        @Indirect public var field1: U?
+        public var field1: U? {
+            get { switch _field1 { case .value(let value): return value } }
+            set { _field1 = .value(newValue) }
+        }
+        private var _field1: Box_field1
+        private indirect enum Box_field1: Hashable, Equatable, Sendable {
+            case value(U?)
+        }
 
         public init(field0: UInt8, field1: U?) {
             self.field0 = field0
-            self.field1 = field1
+            self._field1 = .value(field1)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3651,10 +3728,17 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct U: Hashable, Equatable, Sendable {
-        @Indirect public var s: S
+        public var s: S {
+            get { switch _s { case .value(let value): return value } }
+            set { _s = .value(newValue) }
+        }
+        private var _s: Box_s
+        private indirect enum Box_s: Hashable, Equatable, Sendable {
+            case value(S)
+        }
 
         public init(s: S) {
-            self.s = s
+            self._s = .value(s)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {
@@ -3689,8 +3773,8 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 }
 
 /// A struct that holds itself and a second struct in one tuple field. The
-/// wrapper on that field breaks both cycles, so the second struct gets no
-/// `@Indirect`, as in 0.22.6.
+/// box of that field breaks both cycles, so the second struct gets no box, as in
+/// 0.22.6.
 #[test]
 fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     #[derive(Facet)]
@@ -3748,10 +3832,17 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     }
 
     public struct Node: Equatable, Sendable {
-        @Indirect public var link: (UInt8, Node?, Edge?)
+        public var link: (UInt8, Node?, Edge?) {
+            get { switch _link { case .value(let value): return value } }
+            set { _link = .value(newValue) }
+        }
+        private var _link: Box_link
+        private indirect enum Box_link: Sendable {
+            case value((UInt8, Node?, Edge?))
+        }
 
         public init(link: (UInt8, Node?, Edge?)) {
-            self.link = link
+            self._link = .value(link)
         }
 
         public func serialize<S: Serializer>(serializer: S) throws {

@@ -156,8 +156,8 @@ pub struct EmitContext<'a> {
     /// owns the variant.
     pub variant: Option<VariantInfo<'a>>,
 
-    /// The members of the structs that the Swift emitter writes with
-    /// `@Indirect`. Only the Swift emitter sets it.
+    /// The members of the structs that the Swift emitter stores in a box.
+    /// Only the Swift emitter sets it.
     #[cfg(feature = "swift")]
     indirection: Option<&'a Indirection>,
 }
@@ -191,7 +191,7 @@ impl<'a> EmitContext<'a> {
         }
     }
 
-    /// Attaches the members that the Swift emitter writes with `@Indirect`.
+    /// Attaches the members that the Swift emitter stores in a box.
     #[cfg(feature = "swift")]
     #[must_use]
     pub(crate) const fn with_indirection(mut self, indirection: &'a Indirection) -> Self {
@@ -199,13 +199,14 @@ impl<'a> EmitContext<'a> {
         self
     }
 
-    /// Whether the Swift emitter writes the member `member` of
-    /// [`container`](Self::container) with the `@Indirect` property wrapper.
+    /// Whether the Swift emitter stores the member `member` of
+    /// [`container`](Self::container) in a box.
     ///
     /// A Swift struct that holds itself by value, directly or through other
-    /// structs, does not build. The wrapper puts the member on the heap and
-    /// breaks the cycle. The emitter finds these members one time for the
-    /// registry of the module.
+    /// structs, does not build. The box puts the member on the heap and breaks
+    /// the cycle. It is a private `indirect enum` in the struct, and the public
+    /// property of the member is computed from it. The emitter finds these members
+    /// one time for the registry of the module.
     ///
     /// Give `member` in registry spelling, as [`fields`](Self::fields) does:
     /// the field name for a struct, `value` for a newtype struct, and
@@ -216,10 +217,15 @@ impl<'a> EmitContext<'a> {
     ///
     /// # Swift
     ///
-    /// The `Indirect` wrapper of the Serde runtime is not `Codable`. So if a
-    /// plugin adds `Codable` to a struct with an `@Indirect` member, it must
-    /// write `init(from:)` and `encode(to:)` itself. Swift cannot synthesize
-    /// them.
+    /// Read and write the public property as you do for any other member. Two
+    /// things are different:
+    ///
+    /// - Do not set the property in an initializer that you write, because Swift
+    ///   rejects a computed property there. Call the memberwise initializer, as
+    ///   in `self.init(id: id, next: next)`. Each generated struct has one.
+    /// - The box is not `Codable`. So if a plugin adds `Codable` to a struct with
+    ///   such a member, it must write `init(from:)` and `encode(to:)` itself.
+    ///   Swift cannot synthesize them.
     #[must_use]
     #[allow(
         clippy::missing_const_for_fn,
@@ -230,7 +236,7 @@ impl<'a> EmitContext<'a> {
         if self.variant.is_none()
             && let Some(indirection) = self.indirection
         {
-            return indirection.needs_wrapper(self.container.name, member);
+            return indirection.needs_box(self.container.name, member);
         }
         #[cfg(not(feature = "swift"))]
         let _ = member;

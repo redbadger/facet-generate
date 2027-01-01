@@ -948,7 +948,6 @@ fn type_named_serializer_is_rejected() {
 /// The runtime doesn't have a type named `Indirect`, so a user type can have
 /// that name.
 #[test]
-#[ignore = "#237"]
 fn type_named_indirect_is_accepted() {
     #[derive(facet::Facet)]
     struct Indirect {

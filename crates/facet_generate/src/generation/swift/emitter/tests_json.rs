@@ -2781,11 +2781,18 @@ fn recursive_struct() {
 
     public struct Node: Hashable, Equatable, Sendable, Codable {
         public var value: UInt32
-        @Indirect public var next: Node?
+        public var next: Node? {
+            get { switch _next { case .value(let value): return value } }
+            set { _next = .value(newValue) }
+        }
+        private var _next: Box_next
+        private indirect enum Box_next: Hashable, Equatable, Sendable {
+            case value(Node?)
+        }
 
         public init(value: UInt32, next: Node?) {
             self.value = value
-            self.next = next
+            self._next = .value(next)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -2796,7 +2803,7 @@ fn recursive_struct() {
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.value = try container.decode(UInt32.self, forKey: .value)
-            self.next = try container.decodeIfPresent(Node.self, forKey: .next)
+            self._next = .value(try container.decodeIfPresent(Node.self, forKey: .next))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3013,10 +3020,10 @@ fn enum_with_only_skipped_variants() {
 }
 
 // ---------------------------------------------------------------------------
-// Value-type cycles and `@Indirect` (#309)
+// Value-type cycles and boxes (#309)
 // ---------------------------------------------------------------------------
 //
-// `Indirect` is not `Codable`. So each struct with an `@Indirect` member gets
+// A box is not `Codable`. So each struct with a member in a box gets
 // hand-written `init(from:)` and `encode(to:)`.
 
 /// Two structs that hold each other by value, with an `Option` on one edge.
@@ -3039,11 +3046,18 @@ fn cycle_through_a_second_struct() {
 
     public struct A: Hashable, Equatable, Sendable, Codable {
         public var name: String
-        @Indirect public var b: B?
+        public var b: B? {
+            get { switch _b { case .value(let value): return value } }
+            set { _b = .value(newValue) }
+        }
+        private var _b: Box_b
+        private indirect enum Box_b: Hashable, Equatable, Sendable {
+            case value(B?)
+        }
 
         public init(name: String, b: B?) {
             self.name = name
-            self.b = b
+            self._b = .value(b)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3054,7 +3068,7 @@ fn cycle_through_a_second_struct() {
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.name = try container.decode(String.self, forKey: .name)
-            self.b = try container.decodeIfPresent(B.self, forKey: .b)
+            self._b = .value(try container.decodeIfPresent(B.self, forKey: .b))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3074,11 +3088,18 @@ fn cycle_through_a_second_struct() {
 
     public struct B: Hashable, Equatable, Sendable, Codable {
         public var id: UInt32
-        @Indirect public var a: A
+        public var a: A {
+            get { switch _a { case .value(let value): return value } }
+            set { _a = .value(newValue) }
+        }
+        private var _a: Box_a
+        private indirect enum Box_a: Hashable, Equatable, Sendable {
+            case value(A)
+        }
 
         public init(id: UInt32, a: A) {
             self.id = id
-            self.a = a
+            self._a = .value(a)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3089,7 +3110,7 @@ fn cycle_through_a_second_struct() {
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.id = try container.decode(UInt32.self, forKey: .id)
-            self.a = try container.decode(A.self, forKey: .a)
+            self._a = .value(try container.decode(A.self, forKey: .a))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3131,10 +3152,17 @@ fn cycle_through_three_structs() {
     insta::assert_snapshot!(actual, @"
 
     public struct A: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var b: B
+        public var b: B {
+            get { switch _b { case .value(let value): return value } }
+            set { _b = .value(newValue) }
+        }
+        private var _b: Box_b
+        private indirect enum Box_b: Hashable, Equatable, Sendable {
+            case value(B)
+        }
 
         public init(b: B) {
-            self.b = b
+            self._b = .value(b)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3143,7 +3171,7 @@ fn cycle_through_three_structs() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.b = try container.decode(B.self, forKey: .b)
+            self._b = .value(try container.decode(B.self, forKey: .b))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3161,10 +3189,17 @@ fn cycle_through_three_structs() {
     }
 
     public struct B: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var c: C
+        public var c: C {
+            get { switch _c { case .value(let value): return value } }
+            set { _c = .value(newValue) }
+        }
+        private var _c: Box_c
+        private indirect enum Box_c: Hashable, Equatable, Sendable {
+            case value(C)
+        }
 
         public init(c: C) {
-            self.c = c
+            self._c = .value(c)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3173,7 +3208,7 @@ fn cycle_through_three_structs() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.c = try container.decode(C.self, forKey: .c)
+            self._c = .value(try container.decode(C.self, forKey: .c))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3191,10 +3226,17 @@ fn cycle_through_three_structs() {
     }
 
     public struct C: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var a: A?
+        public var a: A? {
+            get { switch _a { case .value(let value): return value } }
+            set { _a = .value(newValue) }
+        }
+        private var _a: Box_a
+        private indirect enum Box_a: Hashable, Equatable, Sendable {
+            case value(A?)
+        }
 
         public init(a: A?) {
-            self.a = a
+            self._a = .value(a)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3203,7 +3245,7 @@ fn cycle_through_three_structs() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.a = try container.decodeIfPresent(A.self, forKey: .a)
+            self._a = .value(try container.decodeIfPresent(A.self, forKey: .a))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3234,10 +3276,17 @@ fn cycle_through_a_tuple_field() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct P: Equatable, Sendable, Codable {
-        @Indirect public var pair: (UInt8, P?)
+        public var pair: (UInt8, P?) {
+            get { switch _pair { case .value(let value): return value } }
+            set { _pair = .value(newValue) }
+        }
+        private var _pair: Box_pair
+        private indirect enum Box_pair: Sendable {
+            case value((UInt8, P?))
+        }
 
         public init(pair: (UInt8, P?)) {
-            self.pair = pair
+            self._pair = .value(pair)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3246,7 +3295,7 @@ fn cycle_through_a_tuple_field() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.pair = try { () throws -> (UInt8, P?) in
+            self._pair = .value(try { () throws -> (UInt8, P?) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .pair)
                 let result0: (UInt8, P?) = (
                     try nested0.decode(UInt8.self),
@@ -3256,7 +3305,7 @@ fn cycle_through_a_tuple_field() {
                     throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, P?)")
                 }
                 return result0
-            }()
+            }())
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3300,10 +3349,17 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct Q: Equatable, Sendable, Codable {
-        @Indirect public var pair: (UInt8, R?)
+        public var pair: (UInt8, R?) {
+            get { switch _pair { case .value(let value): return value } }
+            set { _pair = .value(newValue) }
+        }
+        private var _pair: Box_pair
+        private indirect enum Box_pair: Sendable {
+            case value((UInt8, R?))
+        }
 
         public init(pair: (UInt8, R?)) {
-            self.pair = pair
+            self._pair = .value(pair)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3312,7 +3368,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.pair = try { () throws -> (UInt8, R?) in
+            self._pair = .value(try { () throws -> (UInt8, R?) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .pair)
                 let result0: (UInt8, R?) = (
                     try nested0.decode(UInt8.self),
@@ -3322,7 +3378,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
                     throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, R?)")
                 }
                 return result0
-            }()
+            }())
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3348,10 +3404,17 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
     }
 
     public struct R: Equatable, Sendable, Codable {
-        @Indirect public var q: Q
+        public var q: Q {
+            get { switch _q { case .value(let value): return value } }
+            set { _q = .value(newValue) }
+        }
+        private var _q: Box_q
+        private indirect enum Box_q: Equatable, Sendable {
+            case value(Q)
+        }
 
         public init(q: Q) {
-            self.q = q
+            self._q = .value(q)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3360,7 +3423,7 @@ fn cycle_through_a_tuple_field_and_a_second_struct() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.q = try container.decode(Q.self, forKey: .q)
+            self._q = .value(try container.decode(Q.self, forKey: .q))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3523,7 +3586,7 @@ fn cycle_broken_by_a_map() {
 }
 
 /// A field whose type has the same name as its struct, in another namespace,
-/// is not a cycle. So the struct has no `@Indirect` member, and its coding is
+/// is not a cycle. So the struct has no member in a box, and its coding is
 /// synthesized.
 #[test]
 fn same_name_in_another_namespace() {
@@ -3612,10 +3675,17 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     insta::assert_snapshot!(actual, @r#"
 
     public struct M: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var n: N
+        public var n: N {
+            get { switch _n { case .value(let value): return value } }
+            set { _n = .value(newValue) }
+        }
+        private var _n: Box_n
+        private indirect enum Box_n: Hashable, Equatable, Sendable {
+            case value(N)
+        }
 
         public init(n: N) {
-            self.n = n
+            self._n = .value(n)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3624,7 +3694,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.n = try container.decode(N.self, forKey: .n)
+            self._n = .value(try container.decode(N.self, forKey: .n))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3642,14 +3712,21 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct N: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var value: M?
+        public var value: M? {
+            get { switch _value { case .value(let value): return value } }
+            set { _value = .value(newValue) }
+        }
+        private var _value: Box_value
+        private indirect enum Box_value: Hashable, Equatable, Sendable {
+            case value(M?)
+        }
 
         public init(value: M?) {
-            self.value = value
+            self._value = .value(value)
         }
 
         public init(from decoder: Decoder) throws {
-            self.value = try decoder.singleValueContainer().decode(M?.self)
+            self._value = .value(try decoder.singleValueContainer().decode(M?.self))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3668,17 +3745,24 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 
     public struct S: Hashable, Equatable, Sendable, Codable {
         public var field0: UInt8
-        @Indirect public var field1: U?
+        public var field1: U? {
+            get { switch _field1 { case .value(let value): return value } }
+            set { _field1 = .value(newValue) }
+        }
+        private var _field1: Box_field1
+        private indirect enum Box_field1: Hashable, Equatable, Sendable {
+            case value(U?)
+        }
 
         public init(field0: UInt8, field1: U?) {
             self.field0 = field0
-            self.field1 = field1
+            self._field1 = .value(field1)
         }
 
         public init(from decoder: Decoder) throws {
             var container = try decoder.unkeyedContainer()
             self.field0 = try container.decode(UInt8.self)
-            self.field1 = try container.decode(U?.self)
+            self._field1 = .value(try container.decode(U?.self))
             guard container.isAtEnd else {
                 throw DecodingError.dataCorruptedError(in: container, debugDescription: "Too many elements for S")
             }
@@ -3700,10 +3784,17 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
     }
 
     public struct U: Hashable, Equatable, Sendable, Codable {
-        @Indirect public var s: S
+        public var s: S {
+            get { switch _s { case .value(let value): return value } }
+            set { _s = .value(newValue) }
+        }
+        private var _s: Box_s
+        private indirect enum Box_s: Hashable, Equatable, Sendable {
+            case value(S)
+        }
 
         public init(s: S) {
-            self.s = s
+            self._s = .value(s)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3712,7 +3803,7 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.s = try container.decode(S.self, forKey: .s)
+            self._s = .value(try container.decode(S.self, forKey: .s))
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -3732,8 +3823,8 @@ fn cycle_through_a_newtype_and_a_tuple_struct() {
 }
 
 /// A struct that holds itself and a second struct in one tuple field. The
-/// wrapper on that field breaks both cycles, so the second struct gets no
-/// `@Indirect`, and its coding is synthesized.
+/// box of that field breaks both cycles, so the second struct gets no box, and
+/// its coding is synthesized.
 #[test]
 fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     #[derive(Facet)]
@@ -3774,10 +3865,17 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
     }
 
     public struct Node: Equatable, Sendable, Codable {
-        @Indirect public var link: (UInt8, Node?, Edge?)
+        public var link: (UInt8, Node?, Edge?) {
+            get { switch _link { case .value(let value): return value } }
+            set { _link = .value(newValue) }
+        }
+        private var _link: Box_link
+        private indirect enum Box_link: Sendable {
+            case value((UInt8, Node?, Edge?))
+        }
 
         public init(link: (UInt8, Node?, Edge?)) {
-            self.link = link
+            self._link = .value(link)
         }
 
         enum CodingKeys: String, CodingKey {
@@ -3786,7 +3884,7 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            self.link = try { () throws -> (UInt8, Node?, Edge?) in
+            self._link = .value(try { () throws -> (UInt8, Node?, Edge?) in
                 var nested0 = try container.nestedUnkeyedContainer(forKey: .link)
                 let result0: (UInt8, Node?, Edge?) = (
                     try nested0.decode(UInt8.self),
@@ -3797,7 +3895,7 @@ fn cycle_broken_by_a_field_that_holds_its_own_struct() {
                     throw DecodingError.dataCorruptedError(in: nested0, debugDescription: "Too many elements for (UInt8, Node?, Edge?)")
                 }
                 return result0
-            }()
+            }())
         }
 
         public func encode(to encoder: Encoder) throws {

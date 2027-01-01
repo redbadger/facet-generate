@@ -1122,7 +1122,7 @@ impl EmitterPlugin<Kotlin> for IndirectProbe {
     }
 }
 
-/// Only the Swift emitter writes `@Indirect`. So in Kotlin, `is_indirect` is
+/// Only the Swift emitter stores a member in a box. So in Kotlin, `is_indirect` is
 /// `false` for each member, also on a cycle that Swift breaks, and in a
 /// variant context.
 #[test]

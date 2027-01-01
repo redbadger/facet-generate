@@ -581,7 +581,6 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ),
     ("Deserializer", "the runtime protocol `Serde.Deserializer`"),
     ("Foundation", "the `Foundation` module"),
-    ("Indirect", "the generated `@Indirect` property wrapper"),
     ("Int128", "the Swift type `Int128`"),
     ("Protocol", "the Swift metatype keyword `Protocol`"),
     ("Self", "the Swift implicit type reference `Self`"),
@@ -639,6 +638,29 @@ pub(crate) fn case_identifier(variant: &str) -> String {
 /// keyword.
 pub(crate) fn field_identifier(member: &str) -> String {
     RULES.escape(&member.to_lower_camel_case()).into_owned()
+}
+
+/// The name of the private property that stores the box of the member `member`:
+/// `member` in `lowerCamelCase`, after an underscore.
+///
+/// The name of a member never has an underscore, because `lowerCamelCase`
+/// removes it. So the name can't be that of another member or a keyword.
+pub(crate) fn storage_identifier(member: &str) -> String {
+    format!("_{}", member.to_lower_camel_case())
+}
+
+/// The name of the private enum that boxes the member `member`, in a struct of
+/// the module that `config` describes.
+///
+/// The name is different for each member of the struct. A nested type hides a
+/// type of the same name, so the name gets an underscore at the end until no
+/// type in scope in the module has that name.
+pub(crate) fn box_identifier(member: &str, config: &CodeGeneratorConfig) -> String {
+    let mut name = format!("Box_{}", member.to_lower_camel_case());
+    while shadows(&name, config) {
+        name.push('_');
+    }
+    name
 }
 
 fn member_identifier(_owner: Owner<'_>, member: &str) -> String {
@@ -762,7 +784,6 @@ mod tests {
                 "BincodeSerializer",
                 "DeserializationError",
                 "Deserializer",
-                "Indirect",
                 "Int128",
                 "SerializationError",
                 "Serializer",
@@ -772,7 +793,7 @@ mod tests {
         assert_eq!(
             types(&JsonPlugin),
             [
-                "Indirect", "Int128", "JsonChar", "JsonKey", "JsonUnit", "JsonUuid", "UInt128"
+                "Int128", "JsonChar", "JsonKey", "JsonUnit", "JsonUuid", "UInt128"
             ]
         );
     }

@@ -100,7 +100,6 @@ Drawing/
         ├── BincodeDeserializer.swift
         ├── BincodeSerializer.swift
         ├── Deserializer.swift
-        ├── Indirect.swift
         ├── Int128.swift
         ├── Serializer.swift
         └── UInt128.swift
@@ -155,8 +154,8 @@ target, which every generated target then depends on and imports.
 | Plugins | `Sources/Serde/` |
 |---|---|
 | none | not written |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer`, `Indirect`, `Int128`, `UInt128` |
-| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding`, `Indirect`, `Int128`, `UInt128` |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer`, `Int128`, `UInt128` |
+| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding`, `Int128`, `UInt128` |
 | both | the union of the two |
 
 When an external package provides the namespace `serde`, the installer writes
@@ -395,6 +394,34 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
   properties and a memberwise `public init`. An enum becomes an
   `indirect public enum`, so it can hold itself. A tuple becomes a native
   tuple, of any length.
+- **Recursive structs.** A Swift struct cannot hold itself by value, directly or
+  through other structs. So the emitter stores a member on such a cycle in a
+  box. This doesn't depend on a plugin or on the runtime. The box is private to
+  the struct, and the public property is computed from it:
+
+  **Swift**
+  ```swift
+  public struct Node: Hashable, Equatable, Sendable {
+      public var id: Int32
+      public var next: Node? {
+          get { switch _next { case .value(let value): return value } }
+          set { _next = .value(newValue) }
+      }
+      private var _next: Box_next
+      private indirect enum Box_next: Hashable, Equatable, Sendable {
+          case value(Node?)
+      }
+
+      public init(id: Int32, next: Node?) {
+          self.id = id
+          self._next = .value(next)
+      }
+  }
+  ```
+
+  You can read, change and compare `next` as you can any other property. But if you
+  write an initializer in an extension, call the memberwise initializer with
+  `self.init(id: id, next: next)`.
 - **`Hashable` and `Equatable`.** A type declares `Hashable` when everything it
   holds is hashable, and `Equatable` when everything it holds is equatable.
   The installer decides this once over the whole registry, so a module that

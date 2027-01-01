@@ -1454,7 +1454,6 @@ fn enum_with_a_tuple_value_has_a_manual_eq_with_no_plugin() {
 /// private to the struct, so it needs neither a plugin nor the runtime. The doc
 /// comment stays on the public property.
 #[test]
-#[ignore = "#237"]
 fn recursive_struct_has_a_box() {
     /// A node of a list.
     #[derive(Facet)]
@@ -1503,7 +1502,6 @@ fn recursive_struct_has_a_box() {
 
 /// Each struct on a cycle has a box.
 #[test]
-#[ignore = "#237"]
 fn structs_that_hold_each_other_have_a_box() {
     #[derive(Facet)]
     struct Head {
@@ -1551,7 +1549,6 @@ fn structs_that_hold_each_other_have_a_box() {
 }
 
 #[test]
-#[ignore = "#237"]
 fn recursive_newtype_and_tuple_struct_have_a_box() {
     #[derive(Facet)]
     #[allow(
@@ -1607,7 +1604,6 @@ fn recursive_newtype_and_tuple_struct_have_a_box() {
 /// A native tuple is not `Equatable`, so its box isn't either. The manual `==`
 /// of the struct compares the public property.
 #[test]
-#[ignore = "#237"]
 fn box_of_a_tuple_is_only_sendable() {
     #[derive(Facet)]
     #[allow(
@@ -1645,7 +1641,6 @@ fn box_of_a_tuple_is_only_sendable() {
 /// The box holds a `Table`, which holds a tuple, so it is `Equatable` but not
 /// `Hashable`.
 #[test]
-#[ignore = "#237"]
 fn box_is_hashable_only_if_its_value_is() {
     #[derive(Facet)]
     #[allow(
@@ -1687,7 +1682,6 @@ fn box_is_hashable_only_if_its_value_is() {
 /// The public property and the parameter need backticks. The names of the
 /// storage and of the box are not keywords.
 #[test]
-#[ignore = "#237"]
 fn boxed_member_named_like_a_keyword() {
     #[derive(Facet)]
     #[allow(
@@ -1721,7 +1715,6 @@ fn boxed_member_named_like_a_keyword() {
 /// A nested type hides a type of the module that has the same name. So the box
 /// gets a different name if the module has a type with the name of the box.
 #[test]
-#[ignore = "#237"]
 fn box_does_not_hide_a_type_of_the_same_name() {
     #[derive(Facet)]
     #[facet(rename = "Box_next")]
@@ -1789,7 +1782,6 @@ fn box_does_not_hide_a_type_of_the_same_name() {
 /// The storage and the box of a member have names that no other member, storage
 /// or box has.
 #[test]
-#[ignore = "#237"]
 fn storage_and_box_names_are_distinct() {
     #[derive(Facet)]
     #[allow(
@@ -1824,7 +1816,6 @@ fn storage_and_box_names_are_distinct() {
 /// A type named `Hashable` or `Sendable` does not capture the conformances of a
 /// box.
 #[test]
-#[ignore = "#237"]
 fn conformances_of_a_box_are_qualified_beside_types_of_those_names() {
     #[derive(Facet)]
     #[allow(
@@ -1879,11 +1870,11 @@ impl EmitterPlugin<Swift> for IndirectProbe {
     }
 }
 
-/// `is_indirect` is `true` for each member that the emitter writes with
-/// `@Indirect`: a field, the `value` of a newtype struct and an element of a
+/// `is_indirect` is `true` for each member that the emitter stores in a
+/// box: a field, the `value` of a newtype struct and an element of a
 /// tuple struct. It is `false` for each other member and for an enum.
 #[test]
-fn is_indirect_gives_the_members_with_the_wrapper() {
+fn is_indirect_gives_the_members_in_a_box() {
     #[derive(Facet)]
     struct N(Option<Box<M>>);
 
@@ -1918,21 +1909,35 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
 
     public struct M: Hashable, Equatable, Sendable {
         public var id: UInt8
-        @Indirect public var n: N
+        public var n: N {
+            get { switch _n { case .value(let value): return value } }
+            set { _n = .value(newValue) }
+        }
+        private var _n: Box_n
+        private indirect enum Box_n: Hashable, Equatable, Sendable {
+            case value(N)
+        }
 
         public init(id: UInt8, n: N) {
             self.id = id
-            self.n = n
+            self._n = .value(n)
         }
         // type_body: [n]
     }
     // after_type: [n]
 
     public struct N: Hashable, Equatable, Sendable {
-        @Indirect public var value: M?
+        public var value: M? {
+            get { switch _value { case .value(let value): return value } }
+            set { _value = .value(newValue) }
+        }
+        private var _value: Box_value
+        private indirect enum Box_value: Hashable, Equatable, Sendable {
+            case value(M?)
+        }
 
         public init(value: M?) {
-            self.value = value
+            self._value = .value(value)
         }
         // type_body: [value]
     }
@@ -1940,11 +1945,18 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
 
     public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
-        @Indirect public var field1: S?
+        public var field1: S? {
+            get { switch _field1 { case .value(let value): return value } }
+            set { _field1 = .value(newValue) }
+        }
+        private var _field1: Box_field1
+        private indirect enum Box_field1: Hashable, Equatable, Sendable {
+            case value(S?)
+        }
 
         public init(field0: UInt8, field1: S?) {
             self.field0 = field0
-            self.field1 = field1
+            self._field1 = .value(field1)
         }
         // type_body: [field1]
     }

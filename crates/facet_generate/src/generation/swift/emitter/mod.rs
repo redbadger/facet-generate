@@ -32,9 +32,7 @@
 //!   `Sendable`), the coding members `serde_json`'s format needs, and
 //!   `jsonSerialize` / `jsonDeserialize` wrappers.
 //! - With no plugins, only type declarations are emitted, with the same
-//!   conformances and `==` as with a plugin that adds nothing. But no property
-//!   is `@Indirect`, because that wrapper is in the runtime, which only a plugin
-//!   installs.
+//!   conformances, boxes and `==` as with a plugin that adds nothing.
 //!
 //! # Feature helpers
 //!
@@ -54,6 +52,13 @@
 //! is not `Hashable`. The installer and the generator check this before they
 //! write anything, and the emitter checks it again as it writes each type.
 //!
+//! # Recursive structs
+//!
+//! A struct that holds itself by value has an infinite size, so the emitter
+//! stores a member on each such cycle in a box. The box is a private `indirect
+//! enum` in the struct, and the public property is computed from it. An enum is
+//! always `indirect`, so it does not need a box.
+//!
 //! # Sendable
 //!
 //! Each struct and enum declares [`Sendable`](https://developer.apple.com/documentation/swift/sendable),
@@ -62,7 +67,10 @@
 //! including a native tuple and `Void`. A type from an external package is
 //! assumed to be `Sendable`.
 
-use super::{code, naming::builtin};
+use super::{
+    code,
+    naming::{self, builtin},
+};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -103,7 +111,7 @@ use crate::{
 /// are decided by a preprocessing pass over the whole registry when the
 /// [`Installer`](crate::generation::swift::Installer) generates the module,
 /// and over the module's own registry otherwise. It also carries the members
-/// of the module's structs that need `@Indirect`.
+/// of the module's structs that need a box.
 ///
 /// [`new`](Self::new) starts with no plugins; the installer adds its own with
 /// [`with_plugin`](Self::with_plugin).
@@ -120,8 +128,8 @@ pub struct Swift {
     /// Decided types that synthesize or manually implement `Equatable`
     /// conformance.
     pub(crate) equatable_types: BTreeSet<QualifiedTypeName>,
-    /// The members of the module's structs that need `@Indirect`, in
-    /// registry spelling.
+    /// The members of the module's structs that need a box, in registry
+    /// spelling.
     pub(crate) indirection: Arc<Indirection>,
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<Self>>>,
 }
@@ -136,7 +144,7 @@ impl Swift {
     /// selection. A type absent from `registry`, or in the namespace of one of
     /// the config's external packages, is assumed to conform to both.
     ///
-    /// The members that need `@Indirect` are also found in `registry`.
+    /// The members that need a box are also found in `registry`.
     #[must_use]
     pub fn new(config: &CodeGeneratorConfig, registry: &Registry) -> Self {
         Self::decided_by(
@@ -150,8 +158,7 @@ impl Swift {
     /// decided over a registry that may be wider than this module's (the
     /// whole one, when the installer generates the module), respelled the way
     /// the generator rewrites this module's type references. `indirection`
-    /// gives the members that need `@Indirect`, found in this module's
-    /// registry.
+    /// gives the members that need a box, found in this module's registry.
     pub(crate) fn decided_by(
         config: &CodeGeneratorConfig,
         conformance: &Conformance,
@@ -173,7 +180,7 @@ impl Swift {
     }
 
     /// The plugin context of the top-level type `container`. It carries the
-    /// members that need `@Indirect`.
+    /// members that need a box.
     fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
         EmitContext::top_level(container, &self.config).with_indirection(&self.indirection)
     }
@@ -606,18 +613,67 @@ fn write_type<W: IndentWrite>(
 // Fields and variants
 // ---------------------------------------------------------------------------
 
-/// A `public var` property declaration, with `@Indirect` if the property needs
-/// the wrapper to give a recursive struct a finite size.
-fn property(field: &Named<Format>, is_indirect: bool, lang: &Swift) -> Result<Code> {
+/// A `public var` property declaration.
+fn property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
     let doc = code::doc(field.doc.comments());
-    let wrapper = is_indirect.then(|| Code::raw("@Indirect "));
     let name = code::field_name(&field.name);
     let ty = Code::raw(type_expression(&field.value, lang)?);
 
     Ok(code! {
         $doc
-        $(wrapper)public var $name: $ty
+        public var $name: $ty
     })
+}
+
+/// A `public var` property whose value is in a box on the heap, which gives a
+/// recursive struct a finite size. The property is computed. It reads and
+/// writes a private property, whose type is a private `indirect enum`.
+///
+/// The enum conforms to `Hashable` and `Equatable` only if its value does.
+fn boxed_property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
+    let doc = code::doc(field.doc.comments());
+    let name = code::field_name(&field.name);
+    let ty = Code::raw(type_expression(&field.value, lang)?);
+    let storage = Code::raw(naming::storage_identifier(&field.name));
+    let box_type = Code::raw(naming::box_identifier(&field.name, &lang.config));
+
+    let mut implements = vec![];
+    if conformance::is_hashable(&field.value, &|name| lang.is_hashable_type(name)) {
+        implements.push(builtin("Hashable", &lang.config));
+    }
+    if is_equatable_auto(&field.value, lang) {
+        implements.push(builtin("Equatable", &lang.config));
+    }
+    implements.push(builtin("Sendable", &lang.config));
+    let conformances = conformance_list(implements);
+
+    Ok(code! {
+        $doc
+        public var $name: $ty {
+            get { switch $storage { case .value(let value): return value } }
+            set { $storage = .value(newValue) }
+        }
+        private var $storage: $box_type
+        private indirect enum $box_type$conformances {
+            case value($ty)
+        }
+    })
+}
+
+/// The statement of an initializer that gives the member `member` its first
+/// value, `value`.
+///
+/// If the member is in a box (`is_boxed`), the statement sets its storage. An
+/// initializer can't set a computed property before all the storage has a
+/// value.
+pub(crate) fn initialize(member: &str, is_boxed: bool, value: &Code) -> Code {
+    if is_boxed {
+        let storage = Code::raw(naming::storage_identifier(member));
+        code! { self.$storage = .value($value) }
+    } else {
+        let name = code::field_name(member);
+        code! { self.$name = $value }
+    }
 }
 
 /// The `name: Type` of each field, for the parameters of an initializer or the
@@ -701,7 +757,6 @@ fn struct_(
     doc: &Doc,
     lang: &Swift,
 ) -> Result<Code> {
-    let has_plugins = !lang.plugins().is_empty();
     let all_hashable = conformance::fields_are_hashable(fields.iter().map(|f| &f.value), &|name| {
         lang.is_hashable_type(name)
     });
@@ -727,14 +782,20 @@ fn struct_(
     let conformances = conformance_list(implements);
     let properties = fields
         .iter()
-        .map(|field| property(field, has_plugins && ctx.is_indirect(&field.name), lang))
+        .map(|field| {
+            if ctx.is_indirect(&field.name) {
+                boxed_property(field, lang)
+            } else {
+                property(field, lang)
+            }
+        })
         .collect::<Result<Vec<_>>>()?;
     let parameters = parameters(fields, lang)?;
     let assignments: Vec<Code> = fields
         .iter()
         .map(|field| {
             let name = code::field_name(&field.name);
-            code! { self.$name = $name }
+            initialize(&field.name, ctx.is_indirect(&field.name), &name)
         })
         .collect();
     let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;

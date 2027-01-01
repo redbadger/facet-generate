@@ -10,9 +10,20 @@ pub mod common;
 
 use common::{Choice, Test};
 use facet_generate::generation::{
-    CodeGeneratorConfig, bincode::BincodePlugin, json::JsonPlugin, swift,
+    CodeGeneratorConfig,
+    bincode::BincodePlugin,
+    indent::IndentWrite,
+    json::JsonPlugin,
+    plugin::{EmitContext, EmitterPlugin},
+    swift,
 };
-use std::{fmt::Write as _, fs::File, io::Write as _, path::Path, process::Command};
+use std::{
+    fmt::Write as _,
+    fs::File,
+    io::{self, Write as _},
+    path::Path,
+    process::Command,
+};
 
 #[test]
 fn test_swift_runtime_autotests() {
@@ -773,8 +784,8 @@ print("Skipped variants: PASSED")
 }
 
 /// Two structs that hold each other by value. Only the `Option` in `Head`
-/// keeps the value finite, so Swift needs `@Indirect` on a member of the
-/// cycle (#309).
+/// keeps the value finite, so Swift needs a box for a member of the cycle
+/// (#309).
 #[allow(clippy::unsafe_derive_deserialize)]
 mod cross_recursion {
     use facet::Facet;
@@ -842,10 +853,10 @@ print("Cross recursion roundtrip: PASSED")
     );
 }
 
-/// A struct that holds itself and a second struct in one tuple field. The
-/// `@Indirect` wrapper on that field breaks both cycles, so the second struct
-/// has no wrapper and the JSON plugin synthesizes its coding. This built with
-/// 0.22.6 and must still build (#309).
+/// A struct that holds itself and a second struct in one tuple field. The box
+/// of that field breaks both cycles, so the second struct has no box and the
+/// JSON plugin synthesizes its coding. This built with 0.22.6 and must still
+/// build (#309).
 #[allow(clippy::unsafe_derive_deserialize)]
 mod cycle_broken_by_itself {
     use facet::Facet;
@@ -922,9 +933,9 @@ print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
     }
 }
 
-/// Structs on a cycle that the `@Indirect` wrapper of a member breaks, in the
-/// shapes whose generated JSON coding changed in 0.23 (#309). The wrapper is
-/// not `Codable`, so each struct with an `@Indirect` member needs hand-written
+/// Structs on a cycle that the box of a member breaks, in the
+/// shapes whose generated JSON coding changed in 0.23 (#309). The box is
+/// not `Codable`, so each struct with a member in a box needs hand-written
 /// coding. The root `Foo` holds a struct with its name from another namespace.
 /// That is not a cycle, so the coding of the root `Foo` is synthesized.
 #[allow(clippy::unsafe_derive_deserialize)]
@@ -1050,11 +1061,11 @@ where
     assert_eq!(&value, expected, "{output}");
 }
 
-/// Round-trips structs on a cycle that `@Indirect` breaks, and a struct with
+/// Round-trips structs on a cycle that a box breaks, and a struct with
 /// a field of the type with its name in another namespace, through JSON
 /// between `serde_json` and the generated Swift. Each of these structs
-/// builds only if its JSON coding agrees with the `@Indirect` members of the
-/// emitter (#309).
+/// builds only if its JSON coding agrees with the members that the emitter
+/// stores in a box (#309).
 #[test]
 fn test_swift_json_runtime_on_value_type_cycles() {
     use cross_recursion::{Head, sample as head};
@@ -1252,7 +1263,6 @@ let names = Names(next: (Box_next(on: true), leaf(false)), nextBox: nil, boxNext
 /// The test runs the package, because `swiftc -typecheck` accepts an
 /// initializer that sets a computed property too early, and a build doesn't.
 #[test]
-#[ignore = "#237"]
 fn test_swift_recursive_structs_are_values_with_no_plugin() {
     use boxed::{Link, Names, Node, Pair, Scope, Wrap};
     use cross_recursion::Head;
@@ -1421,6 +1431,92 @@ do {{
     check_swift_json(&outputs[4], &names());
 }
 
+/// A plugin outside this crate, which makes each struct `Codable` with an object
+/// for each shape. It writes the coding of a struct with a member in a box, and
+/// Swift synthesizes the coding of every other struct.
+///
+/// It uses only the public API, and it sets the members with `self.init(...)`,
+/// as the plugin guide recommends.
+#[derive(Debug)]
+struct CodablePlugin;
+
+impl EmitterPlugin<swift::Swift> for CodablePlugin {
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
+        vec!["Codable".to_string()]
+    }
+
+    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+        let fields = ctx.fields();
+        if !fields.iter().any(|field| ctx.is_indirect(&field.name)) {
+            return Ok(());
+        }
+        let names: Vec<String> = fields.iter().map(|f| swift::field_name(&f.name)).collect();
+
+        writeln!(w, "\nenum CodingKeys: String, CodingKey {{")?;
+        writeln!(w, "    case {}", names.join(", "))?;
+        writeln!(w, "}}\n\npublic init(from decoder: Decoder) throws {{")?;
+        writeln!(
+            w,
+            "    let container = try decoder.container(keyedBy: CodingKeys.self)"
+        )?;
+        for (name, field) in names.iter().zip(&fields) {
+            let ty = swift::render_type(&field.value, ctx.config);
+            writeln!(
+                w,
+                "    let {name} = try container.decode({ty}.self, forKey: .{name})"
+            )?;
+        }
+        let arguments: Vec<String> = names
+            .iter()
+            .map(|name| format!("{}: {name}", name.trim_matches('`')))
+            .collect();
+        writeln!(w, "    self.init({})", arguments.join(", "))?;
+        writeln!(w, "}}\n\npublic func encode(to encoder: Encoder) throws {{")?;
+        writeln!(
+            w,
+            "    var container = encoder.container(keyedBy: CodingKeys.self)"
+        )?;
+        for name in &names {
+            writeln!(w, "    try container.encode(self.{name}, forKey: .{name})")?;
+        }
+        writeln!(w, "}}")
+    }
+}
+
+/// An initializer from a plugin outside this crate can set a member in a box
+/// with `self.init(...)`, for a struct of each shape (#237).
+#[test]
+fn test_swift_custom_plugin_initializes_members_in_a_box() {
+    use boxed::{Node, Pair, Scope, Wrap};
+    use cross_recursion::Head;
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(CodablePlugin)
+        .generate(&facet_generate::reflect!(Node, Head, Wrap, Pair, Scope).unwrap())
+        .unwrap();
+
+    run_swift_main(
+        dir.path(),
+        r#"
+import Foundation
+import Example
+
+func roundTrip<T: Codable & Equatable>(_ value: T) throws {
+    let data = try JSONEncoder().encode(value)
+    let decoded = try JSONDecoder().decode(T.self, from: data)
+    precondition(decoded == value, "mismatch: \(decoded)")
+}
+
+try roundTrip(Node(id: 1, next: Node(id: 2, next: nil)))
+try roundTrip(Head(label: "a", tail: Tail(depth: 1, head: Head(label: "b", tail: nil))))
+try roundTrip(Wrap(value: Wrap(value: nil)))
+try roundTrip(Pair(field0: 1, field1: Pair(field0: 2, field1: nil)))
+try roundTrip(Scope(in: Scope(in: nil, default: nil), default: nil))
+"#,
+    );
+}
+
 /// Types exercising every shape the JSON plugin encodes, whose JSON is
 /// `serde_json`'s: the Swift side must read it and write JSON that reads
 /// back to the same Rust value.
@@ -1568,7 +1664,7 @@ mod json_fixture {
         Struct { name: String },
     }
 
-    /// Recursive through an optional field, so Swift holds it `@Indirect`.
+    /// Recursive through an optional field, so Swift holds it in a box.
     #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
     pub struct Tree {
         pub value: u32,

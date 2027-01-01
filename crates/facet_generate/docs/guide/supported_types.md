@@ -318,9 +318,9 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
   with a second set of type arguments is an error (below). `Option`, `Vec`, the sets and maps,
   `Box`, `Rc` and `Arc` are exempt.
 - **Recursion.** A type can refer to itself through `Option<Box<T>>`, `Vec<T>` or a map. Swift
-  enums are always `indirect`. A Swift struct field that refers back to its struct is declared
-  `@Indirect`, a property wrapper from the serde runtime, when a plugin is configured; with no
-  plugin it is not, and the output does not compile.
+  enums are always `indirect`. A Swift struct field that refers back to its struct is stored in
+  a box, which is private to the struct (see
+  [Language-specific behaviour](crate::guide::swift#language-specific-behaviour)).
 - **`#[facet(transparent)]`.** A newtype marked transparent is replaced by the type it wraps,
   through any number of layers, and gets no declaration of its own.
 - **`#[facet(skip)]`.** The field or variant is left out. A newtype variant whose payload is
@@ -482,6 +482,3 @@ These are accepted by reflection and generation, but the generated code does not
 - Kotlin with no plugin: a `#[facet(fg::bytes)]` field or a tuple of 4 to 12 elements. `Bytes`
   and `Tuple4` to `Tuple12` come from the serde runtime, which is only written with a plugin
   ([#130](https://github.com/redbadger/facet-generate/issues/130)).
-- Swift with no plugin: a struct that refers to itself. Such a struct needs a field that is
-  `@Indirect`, and no field is `@Indirect` without a plugin
-  ([#237](https://github.com/redbadger/facet-generate/issues/237)).

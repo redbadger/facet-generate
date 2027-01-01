@@ -1713,7 +1713,6 @@ func check() {
     requireSendable(Kit.Child.self)
     requireSendable(Serde.Int128.self)
     requireSendable(Serde.UInt128.self)
-    requireSendable(Serde.Indirect<Node>.self)
 }
 ";
     assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
