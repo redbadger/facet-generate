@@ -1,7 +1,7 @@
 import Kit
 import Serde
 
-public struct Shelf: Hashable, Equatable, Codable {
+public struct Shelf: Hashable, Equatable, Sendable, Codable {
     public var set: Kit.Set
     public var ids: Swift.Set<UInt32>
     public var unit: Unit
@@ -27,7 +27,7 @@ public struct Shelf: Hashable, Equatable, Codable {
     }
 }
 
-public struct Unit: Hashable, Equatable, Codable {
+public struct Unit: Hashable, Equatable, Sendable, Codable {
     public var value: UInt32
 
     public init(value: UInt32) {

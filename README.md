@@ -89,7 +89,7 @@ With `BincodePlugin`, structs and enums gain `serialize`/`deserialize` members. 
 <!-- generated:swift:start -->
 
 ```swift
-public struct Point: Hashable, Equatable {
+public struct Point: Hashable, Equatable, Sendable {
     public var x: Double
     public var y: Double
 
@@ -129,7 +129,7 @@ public struct Point: Hashable, Equatable {
     }
 }
 
-indirect public enum Shape: Hashable, Equatable {
+indirect public enum Shape: Hashable, Equatable, Sendable {
     case circle(centre: Point, radius: Double)
     case rectangle(position: Point, width: Double, height: Double)
 

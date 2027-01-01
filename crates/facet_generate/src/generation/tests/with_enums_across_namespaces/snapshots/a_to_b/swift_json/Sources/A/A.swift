@@ -1,7 +1,7 @@
 import B
 import Serde
 
-public struct Row: Hashable, Equatable, Codable {
+public struct Row: Hashable, Equatable, Sendable, Codable {
     public var status: B.Status
     public var signal: B.Signal
 

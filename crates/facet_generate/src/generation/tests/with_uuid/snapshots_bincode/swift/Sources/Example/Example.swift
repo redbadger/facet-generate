@@ -53,7 +53,7 @@ func deserializeUuid<D: Deserializer>(
     ))
 }
 
-public struct StructWithUuid: Hashable, Equatable {
+public struct StructWithUuid: Hashable, Equatable, Sendable {
     public var id: UUID
     public var parentId: UUID?
     public var name: String

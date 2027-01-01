@@ -1636,7 +1636,6 @@ fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check:
 /// Region-based isolation accepts some values that are not `Sendable`, so the
 /// check requires the conformance itself, through a generic function.
 #[test]
-#[ignore = "#120"]
 fn test_that_generated_swift_types_are_sendable() {
     #[derive(Facet)]
     #[facet(fg::namespace = "kit")]
@@ -1709,7 +1708,6 @@ func check() {
 /// A generated value can go to an actor, and come back from it to another
 /// isolation.
 #[test]
-#[ignore = "#120"]
 fn test_that_generated_swift_values_cross_an_isolation_boundary() {
     #[derive(Facet)]
     #[repr(C)]
@@ -1764,7 +1762,6 @@ final class Screen {
 /// for a module that imports it. Each generated type still conforms to
 /// `Swift.Sendable`.
 #[test]
-#[ignore = "#120"]
 fn test_that_swift_types_beside_a_type_named_sendable_are_sendable() {
     #[derive(Facet)]
     #[facet(fg::namespace = "kit")]

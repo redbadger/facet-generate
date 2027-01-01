@@ -1,7 +1,7 @@
 import Kit
 import Serde
 
-public struct Card: Hashable, Equatable, Codable {
+public struct Card: Hashable, Equatable, Sendable, Codable {
     public var presence: Kit.Presence
     public var shape: Kit.Shape
     public var shapes: [Kit.Shape?]
@@ -30,7 +30,7 @@ public struct Card: Hashable, Equatable, Codable {
     }
 }
 
-public struct Presence: Hashable, Equatable, Codable {
+public struct Presence: Hashable, Equatable, Sendable, Codable {
     public var since: UInt64
 
     public init(since: UInt64) {
@@ -50,7 +50,7 @@ public struct Presence: Hashable, Equatable, Codable {
     }
 }
 
-public struct Sighting: Hashable, Equatable, Codable {
+public struct Sighting: Hashable, Equatable, Sendable, Codable {
     public var lastSeen: Presence
 
     public init(lastSeen: Presence) {

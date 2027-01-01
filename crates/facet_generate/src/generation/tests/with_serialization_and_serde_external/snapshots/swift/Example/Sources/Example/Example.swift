@@ -1,6 +1,6 @@
 import Serde
 
-public struct Child: Hashable, Equatable {
+public struct Child: Hashable, Equatable, Sendable {
     public var name: String
 
     public init(name: String) {
@@ -36,7 +36,7 @@ public struct Child: Hashable, Equatable {
     }
 }
 
-indirect public enum Parent: Hashable, Equatable {
+indirect public enum Parent: Hashable, Equatable, Sendable {
     case child(Child)
 
     public func serialize<S: Serializer>(serializer: S) throws {

@@ -1,7 +1,7 @@
 import Foundation
 import Serde
 
-public struct StructWithUuid: Hashable, Equatable, Codable {
+public struct StructWithUuid: Hashable, Equatable, Sendable, Codable {
     public var id: UUID
     public var parentId: UUID?
     public var name: String

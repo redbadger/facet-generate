@@ -1,7 +1,7 @@
 import Other
 import Serde
 
-public struct Child: Hashable, Equatable {
+public struct Child: Hashable, Equatable, Sendable {
     public var external: Other.OtherParent
 
     public init(external: Other.OtherParent) {
@@ -37,7 +37,7 @@ public struct Child: Hashable, Equatable {
     }
 }
 
-indirect public enum Parent: Hashable, Equatable {
+indirect public enum Parent: Hashable, Equatable, Sendable {
     case child(Child)
 
     public func serialize<S: Serializer>(serializer: S) throws {

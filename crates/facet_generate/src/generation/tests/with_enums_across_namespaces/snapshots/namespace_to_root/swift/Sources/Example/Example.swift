@@ -1,6 +1,6 @@
 import Serde
 
-indirect public enum Level: Hashable, Equatable {
+indirect public enum Level: Hashable, Equatable, Sendable {
     case low
     case high
 
@@ -45,7 +45,7 @@ indirect public enum Level: Hashable, Equatable {
     }
 }
 
-indirect public enum Outcome: Hashable, Equatable {
+indirect public enum Outcome: Hashable, Equatable, Sendable {
     case score(UInt32)
     case missing
 
