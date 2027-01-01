@@ -58,6 +58,24 @@ All notable changes to this project will be documented in this file.
   }
   ```
 
+### 🚀 Features
+
+- **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
+  - `Code::into_string` is new. It returns the text without a copy.
+  - `Code` is `#[must_use]`, so Rust gives a warning if you make a block and do not write it.
+  - Only `facet_generate` can implement `Insert` and `InsertList`. To insert a type of your own, make a `Code` from it
+
+  **Rust**
+  ```rust
+  let name = kotlin::code::string_literal(ctx.name());
+  let companion = code! {
+      companion object {
+          const val TYPE_NAME = $name
+      }
+  };
+  companion.write(w)?;
+  ```
+
 ## [0.23.5] - 2026-12-30
 
 ### 🐛 Bug Fixes

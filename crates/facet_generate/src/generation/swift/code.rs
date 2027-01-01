@@ -3,9 +3,6 @@
 //! A hole of [`code!`](crate::generation::code::code) inserts only [`Code`].
 //! Each function here has the name of the helper that it wraps, or a similar
 //! name, and returns the result of the helper as `Code`.
-//!
-//! This module is hidden, and it does not follow semver. See
-//! [`generation::code`](crate::generation::code).
 
 use heck::ToLowerCamelCase as _;
 
@@ -17,21 +14,18 @@ use crate::{
 /// The Swift name of the type `name`, as the emitter declares it: `name` without
 /// a change. The emitter doesn't escape the name of a type, so this function
 /// doesn't either.
-#[must_use]
 pub fn type_name(name: &str) -> Code {
     Code::raw(name)
 }
 
 /// The Swift property name of the field `name`, from
 /// [`swift::field_name`](super::field_name).
-#[must_use]
 pub fn field_name(name: &str) -> Code {
     Code::raw(super::field_name(name))
 }
 
 /// The Swift `case` name of the enum variant `variant_name`, from
 /// [`swift::case_name`](super::case_name).
-#[must_use]
 pub fn case_name(variant_name: &str) -> Code {
     Code::raw(super::case_name(variant_name))
 }
@@ -40,7 +34,6 @@ pub fn case_name(variant_name: &str) -> Code {
 ///
 /// It is [`field_name`] without backticks, because a keyword does not need them
 /// as a label, and Swift warns about them.
-#[must_use]
 pub fn argument_label(name: &str) -> Code {
     Code::raw(name.to_lower_camel_case())
 }
@@ -50,7 +43,6 @@ pub fn argument_label(name: &str) -> Code {
 ///
 /// Use it for a name that is already a valid identifier in the correct case.
 /// It doesn't replace a character that an identifier can't hold.
-#[must_use]
 pub fn escape_identifier(identifier: &str) -> Code {
     Code::raw(super::escape_identifier(identifier))
 }
@@ -59,7 +51,6 @@ pub fn escape_identifier(identifier: &str) -> Code {
 ///
 /// It escapes `"`, `\` and control characters, so Swift reads `value` back
 /// without a change. A `\(name)` in `value` is not an interpolation.
-#[must_use]
 pub fn string_literal(value: &str) -> Code {
     Code::raw(super::string_literal(value))
 }
@@ -71,7 +62,6 @@ pub fn string_literal(value: &str) -> Code {
 /// # Panics
 ///
 /// Panics if Swift can't express `format`, as `swift::render_type` does.
-#[must_use]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
     Code::raw(super::render_type(format, config))
 }
@@ -79,7 +69,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
 /// A `///` comment that holds `lines`, from
 /// [`swift::write_doc`](super::write_doc). It is empty if `lines` has no
 /// text, so a hole that is alone on its line then removes the line.
-#[must_use]
+#[expect(clippy::missing_panics_doc, reason = "a write to a `Vec` cannot fail")]
 pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
     Code::from_writer(|w| super::write_doc(w, lines)).expect("writing to a Vec cannot fail")
 }

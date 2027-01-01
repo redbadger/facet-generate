@@ -4,9 +4,6 @@
 //! Each function here has the name of the helper that it wraps, or a similar
 //! name, and returns the result of the helper as `Code`.
 //!
-//! This module is hidden, and it does not follow semver. See
-//! [`generation::code`](crate::generation::code).
-//!
 //! A field has three spellings, and each one is correct only in its own place:
 //!
 //! | Function | Place | `default` | `with-dash` |
@@ -24,7 +21,6 @@ use crate::{
 /// The TypeScript name of the type `name`, as the emitter declares it: `name` without
 /// a change. The emitter doesn't escape the name of a type, so this function
 /// doesn't either.
-#[must_use]
 pub fn type_name(name: &str) -> Code {
     Code::raw(name)
 }
@@ -34,21 +30,18 @@ pub fn type_name(name: &str) -> Code {
 ///
 /// The key of `__proto__` is `["__proto__"]`, because `__proto__: value` in an
 /// object literal sets the prototype and does not make a property.
-#[must_use]
 pub fn property_key(name: &str) -> Code {
     Code::raw(naming::property_key(name))
 }
 
 /// The property `name` of the expression `owner`: `owner.name`, or
 /// `owner["with-dash"]` if `name` is not an identifier.
-#[must_use]
 pub fn member(owner: &Code, name: &str) -> Code {
     Code::raw(naming::member(owner.as_str(), name))
 }
 
 /// The name of a parameter or a `const` for the field `name`, from
 /// [`typescript::param_name`](super::param_name).
-#[must_use]
 pub fn param_name(name: &str) -> Code {
     Code::raw(super::param_name(name))
 }
@@ -57,7 +50,6 @@ pub fn param_name(name: &str) -> Code {
 ///
 /// It escapes `"`, `\` and control characters, so TypeScript reads `value`
 /// back without a change.
-#[must_use]
 pub fn string_literal(value: &str) -> Code {
     Code::raw(naming::string_literal(value))
 }
@@ -65,7 +57,6 @@ pub fn string_literal(value: &str) -> Code {
 /// The TypeScript type expression for `format`, from
 /// [`typescript::render_type`](super::render_type). The type names in
 /// `format` must be in the emitter's spelling.
-#[must_use]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
     Code::raw(super::render_type(format, config))
 }
@@ -73,7 +64,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
 /// A doc comment that holds `lines`, from
 /// [`typescript::write_doc`](super::write_doc). It is empty if `lines` has no
 /// text, so a hole that is alone on its line then removes the line.
-#[must_use]
+#[expect(clippy::missing_panics_doc, reason = "a write to a `Vec` cannot fail")]
 pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
     Code::from_writer(|w| super::write_doc(w, lines)).expect("writing to a Vec cannot fail")
 }

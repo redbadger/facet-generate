@@ -3,9 +3,6 @@
 //! A hole of [`code!`](crate::generation::code::code) inserts only [`Code`].
 //! Each function here has the name of the helper that it wraps, or a similar
 //! name, and returns the result of the helper as `Code`.
-//!
-//! This module is hidden, and it does not follow semver. See
-//! [`generation::code`](crate::generation::code).
 
 use super::naming;
 use crate::{
@@ -15,21 +12,18 @@ use crate::{
 
 /// The C# name of the type that has the Rust name `name`, from
 /// [`csharp::type_name`](super::type_name).
-#[must_use]
 pub fn type_name(name: &str) -> Code {
     Code::raw(super::type_name(name))
 }
 
 /// The C# namespace of the module that has the dotted name `module`, from
 /// [`csharp::namespace_name`](super::namespace_name).
-#[must_use]
 pub fn namespace_name(module: &str) -> Code {
     Code::raw(super::namespace_name(module))
 }
 
 /// The C# name of the record for the variant `variant` of the enum
 /// `enum_name`, from [`csharp::variant_record_name`](super::variant_record_name).
-#[must_use]
 pub fn variant_record_name(enum_name: &str, variant: &str) -> Code {
     Code::raw(super::variant_record_name(enum_name, variant))
 }
@@ -37,14 +31,12 @@ pub fn variant_record_name(enum_name: &str, variant: &str) -> Code {
 /// The C# name of the property for the member `member` of the variant `variant`
 /// of the enum `enum_name`, from
 /// [`csharp::variant_property_name`](super::variant_property_name).
-#[must_use]
 pub fn variant_property_name(enum_name: &str, variant: &str, member: &str) -> Code {
     Code::raw(super::variant_property_name(enum_name, variant, member))
 }
 
 /// The C# name of the member for the variant `variant` of a unit enum: `variant`
 /// in `UpperCamelCase`.
-#[must_use]
 pub fn enum_member_name(variant: &str) -> Code {
     Code::raw(naming::enum_member_name(variant))
 }
@@ -54,7 +46,6 @@ pub fn enum_member_name(variant: &str) -> Code {
 ///
 /// Use it for a name that is already a valid identifier in the correct case.
 /// It doesn't replace a character that an identifier can't hold.
-#[must_use]
 pub fn escape_identifier(identifier: &str) -> Code {
     Code::raw(super::escape_identifier(identifier))
 }
@@ -63,7 +54,6 @@ pub fn escape_identifier(identifier: &str) -> Code {
 ///
 /// It escapes `"`, `\`, control characters, U+2028 and U+2029, so C# reads
 /// `value` back without a change. The literal is not an interpolated string.
-#[must_use]
 pub fn string_literal(value: &str) -> Code {
     Code::raw(super::string_literal(value))
 }
@@ -71,7 +61,6 @@ pub fn string_literal(value: &str) -> Code {
 /// The C# type expression for `format`, from
 /// [`csharp::render_type`](super::render_type). The type names in `format`
 /// must be in the emitter's spelling.
-#[must_use]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
     Code::raw(super::render_type(format, config))
 }
@@ -79,7 +68,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
 /// An XML doc comment that holds `lines`, from
 /// [`csharp::write_doc`](super::write_doc). It is empty if `lines` has no
 /// text, so a hole that is alone on its line then removes the line.
-#[must_use]
+#[expect(clippy::missing_panics_doc, reason = "a write to a `Vec` cannot fail")]
 pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
     Code::from_writer(|w| super::write_doc(w, lines)).expect("writing to a Vec cannot fail")
 }
