@@ -1131,6 +1131,296 @@ try roundTrip(Example.Foo.self, {foo}, Example.Foo(other: Other.Foo(x: 7)))
     }
 }
 
+/// Recursive structs in each shape that a Swift struct has. Each of them needs
+/// a box for the member that holds the struct (#237).
+#[allow(clippy::unsafe_derive_deserialize)]
+mod boxed {
+    use facet::Facet;
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Node {
+        pub id: i32,
+        pub next: Option<Box<Node>>,
+    }
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Wrap(pub Option<Box<Wrap>>);
+
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Pair(pub u8, pub Option<Box<Pair>>);
+
+    /// A native tuple is not `Hashable` in Swift, and its `==` is not a
+    /// conformance.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Link {
+        pub pair: (Option<Box<Link>>, i32),
+    }
+
+    /// Each field is a keyword in Swift.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Scope {
+        pub r#in: Option<Box<Scope>>,
+        pub default: Option<Box<Scope>>,
+    }
+
+    /// A type with the name that the box of `Names::next` has, if it can.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    #[facet(rename = "Box_next")]
+    pub struct BoxNext {
+        pub on: bool,
+    }
+
+    /// The names in this struct are similar to names in the generated code.
+    #[derive(Facet, Serialize, Deserialize, Debug, PartialEq, Eq)]
+    pub struct Names {
+        pub next: (BoxNext, Option<Box<Names>>),
+        pub next_box: Option<Box<Names>>,
+        pub box_next: BoxNext,
+        pub value: Option<Box<Names>>,
+        pub new_value: Option<Box<Names>>,
+    }
+
+    pub fn node() -> Node {
+        Node {
+            id: 1,
+            next: Some(Box::new(Node { id: 2, next: None })),
+        }
+    }
+
+    pub fn wrap() -> Wrap {
+        Wrap(Some(Box::new(Wrap(None))))
+    }
+
+    pub fn pair() -> Pair {
+        Pair(1, Some(Box::new(Pair(2, None))))
+    }
+
+    pub fn link() -> Link {
+        Link {
+            pair: (Some(Box::new(Link { pair: (None, 2) })), 1),
+        }
+    }
+
+    pub fn scope() -> Scope {
+        Scope {
+            r#in: Some(Box::new(Scope {
+                r#in: None,
+                default: None,
+            })),
+            default: None,
+        }
+    }
+
+    pub fn names() -> Names {
+        let leaf = |on| Names {
+            next: (BoxNext { on }, None),
+            next_box: None,
+            box_next: BoxNext { on },
+            value: None,
+            new_value: None,
+        };
+        Names {
+            next: (BoxNext { on: true }, Some(Box::new(leaf(false)))),
+            next_box: None,
+            box_next: BoxNext { on: false },
+            value: Some(Box::new(leaf(true))),
+            new_value: None,
+        }
+    }
+
+    /// The Swift declarations of the values that the functions of this module
+    /// make.
+    pub const SWIFT_VALUES: &str = r"
+func leaf(_ on: Bool) -> Names {
+    Names(next: (Box_next(on: on), nil), nextBox: nil, boxNext: Box_next(on: on), value: nil, newValue: nil)
+}
+
+let node = Node(id: 1, next: Node(id: 2, next: nil))
+let wrap = Wrap(value: Wrap(value: nil))
+let pair = Pair(field0: 1, field1: Pair(field0: 2, field1: nil))
+let link = Link(pair: (Link(pair: (nil, 2)), 1))
+let scope = Scope(in: Scope(in: nil, default: nil), default: nil)
+let names = Names(next: (Box_next(on: true), leaf(false)), nextBox: nil, boxNext: Box_next(on: false), value: leaf(true), newValue: nil)
+";
+}
+
+/// With no plugin, a recursive struct builds in the Swift 6 language mode. It
+/// is compared, hashed and changed as a value, so a change to a copy does not
+/// change the original (#237).
+///
+/// The test runs the package, because `swiftc -typecheck` accepts an
+/// initializer that sets a computed property too early, and a build doesn't.
+#[test]
+#[ignore = "#237"]
+fn test_swift_recursive_structs_are_values_with_no_plugin() {
+    use boxed::{Link, Names, Node, Pair, Scope, Wrap};
+    use cross_recursion::Head;
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .generate(&facet_generate::reflect!(Node, Head, Wrap, Pair, Link, Scope, Names).unwrap())
+        .unwrap();
+
+    let main = format!(
+        r#"
+import Example
+{values}
+let head = Head(label: "a", tail: Tail(depth: 1, head: Head(label: "b", tail: nil)))
+
+func requireSendable<T: Sendable>(_: T.Type) {{}}
+requireSendable(Node.self)
+requireSendable(Head.self)
+requireSendable(Tail.self)
+requireSendable(Wrap.self)
+requireSendable(Pair.self)
+requireSendable(Link.self)
+requireSendable(Scope.self)
+requireSendable(Names.self)
+
+/// Changes a copy of `original`, and checks that the copy is different, that
+/// `original` is the same, and that the copy is equal again when `undo`
+/// changes it back.
+func checkEquatable<T: Equatable>(_ original: T, change: (inout T) -> Void, undo: (inout T) -> Void) {{
+    let before = original
+    var copy = original
+    precondition(copy == original, "a copy is not equal: \(original)")
+    change(&copy)
+    precondition(copy != original, "a change is lost, or it changes the original: \(original)")
+    precondition(original == before, "the original changed: \(original)")
+    undo(&copy)
+    precondition(copy == original, "the change cannot be undone: \(original)")
+}}
+
+func checkHashable<T: Hashable>(_ original: T, change: (inout T) -> Void, undo: (inout T) -> Void) {{
+    checkEquatable(original, change: change, undo: undo)
+    var copy = original
+    precondition(copy.hashValue == original.hashValue, "equal values have different hashes")
+    var set: Set = [original]
+    change(&copy)
+    precondition(!set.contains(copy), "the set contains a value that is not in it: \(copy)")
+    set.insert(copy)
+    undo(&copy)
+    set.insert(copy)
+    precondition(set.count == 2, "the set contains an equal value two times: \(set)")
+}}
+
+checkHashable(node, change: {{ $0.next?.id = 9 }}, undo: {{ $0.next?.id = 2 }})
+checkHashable(node, change: {{ $0.next = nil }}, undo: {{ $0.next = Node(id: 2, next: nil) }})
+checkHashable(head, change: {{ $0.tail?.head.label = "z" }}, undo: {{ $0.tail?.head.label = "b" }})
+checkHashable(wrap, change: {{ $0.value?.value = Wrap(value: nil) }}, undo: {{ $0.value?.value = nil }})
+checkHashable(pair, change: {{ $0.field1?.field0 = 9 }}, undo: {{ $0.field1?.field0 = 2 }})
+checkHashable(scope, change: {{ $0.in?.default = scope }}, undo: {{ $0.in?.default = nil }})
+checkEquatable(link, change: {{ $0.pair.0?.pair.1 = 9 }}, undo: {{ $0.pair.0?.pair.1 = 2 }})
+checkEquatable(link, change: {{ $0.pair.1 = 9 }}, undo: {{ $0.pair.1 = 1 }})
+checkEquatable(names, change: {{ $0.next.0.on = false }}, undo: {{ $0.next.0.on = true }})
+checkEquatable(names, change: {{ $0.value?.boxNext.on = false }}, undo: {{ $0.value?.boxNext.on = true }})
+checkEquatable(names, change: {{ $0.newValue = leaf(true) }}, undo: {{ $0.newValue = nil }})
+checkEquatable(names, change: {{ $0.nextBox = leaf(true) }}, undo: {{ $0.nextBox = nil }})
+"#,
+        values = boxed::SWIFT_VALUES,
+    );
+    write_swift_main(dir.path(), &main);
+    // The tools version selects the language mode.
+    let manifest_path = dir.path().join("Package.swift");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    let (_, rest) = manifest.split_once('\n').unwrap();
+    std::fs::write(
+        &manifest_path,
+        format!("// swift-tools-version: 6.0\n{rest}"),
+    )
+    .unwrap();
+
+    run_swift_package(dir.path());
+}
+
+/// Round-trips recursive structs in each shape through bincode between Rust
+/// and the generated Swift.
+#[test]
+fn test_swift_bincode_runtime_on_recursive_structs() {
+    use boxed::{Link, Names, Node, Pair, Scope, Wrap, link, names, node, pair, scope, wrap};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(BincodePlugin)
+        .generate(&facet_generate::reflect!(Node, Wrap, Pair, Link, Scope, Names).unwrap())
+        .unwrap();
+
+    let mut main = format!("import Serde\nimport Example\n{}", boxed::SWIFT_VALUES);
+    for (name, ty, bytes) in [
+        ("node", "Node", bincode::serialize(&node()).unwrap()),
+        ("wrap", "Wrap", bincode::serialize(&wrap()).unwrap()),
+        ("pair", "Pair", bincode::serialize(&pair()).unwrap()),
+        ("link", "Link", bincode::serialize(&link()).unwrap()),
+        ("scope", "Scope", bincode::serialize(&scope()).unwrap()),
+        ("names", "Names", bincode::serialize(&names()).unwrap()),
+    ] {
+        let input = quote_bytes(&bytes);
+        write!(
+            main,
+            r#"
+do {{
+    let input: [UInt8] = {input}
+    let value = try {ty}.bincodeDeserialize(input: input)
+    precondition(value == {name}, "mismatch: \(value)")
+    let output = try value.bincodeSerialize()
+    precondition(output == input, "{ty}: the bytes are different: \(output)")
+}}
+"#
+        )
+        .unwrap();
+    }
+    run_swift_main(dir.path(), &main);
+}
+
+/// Round-trips recursive structs in each shape through JSON between
+/// `serde_json` and the generated Swift.
+///
+/// The test doesn't round-trip a `Wrap`, because each of its values is `null` in JSON.
+/// `test_swift_json_runtime_on_value_type_cycles` has a newtype struct with a
+/// box.
+#[test]
+fn test_swift_json_runtime_on_recursive_structs() {
+    use boxed::{Link, Names, Node, Pair, Scope, Wrap, link, names, node, pair, scope};
+
+    let dir = tempfile::tempdir().unwrap();
+    swift::Installer::new("Example", dir.path())
+        .plugin(JsonPlugin)
+        .generate(&facet_generate::reflect!(Node, Wrap, Pair, Link, Scope, Names).unwrap())
+        .unwrap();
+
+    let mut main = format!("import Serde\nimport Example\n{}", boxed::SWIFT_VALUES);
+    for (name, ty, bytes) in [
+        ("node", "Node", serde_json::to_vec(&node()).unwrap()),
+        ("pair", "Pair", serde_json::to_vec(&pair()).unwrap()),
+        ("link", "Link", serde_json::to_vec(&link()).unwrap()),
+        ("scope", "Scope", serde_json::to_vec(&scope()).unwrap()),
+        ("names", "Names", serde_json::to_vec(&names()).unwrap()),
+    ] {
+        let input = quote_bytes(&bytes);
+        write!(
+            main,
+            r#"
+do {{
+    let input: [UInt8] = {input}
+    let value = try {ty}.jsonDeserialize(input: input)
+    precondition(value == {name}, "mismatch: \(value)")
+    print("JSON:" + String(decoding: try value.jsonSerialize(), as: UTF8.self))
+}}
+"#
+        )
+        .unwrap();
+    }
+
+    let outputs = run_swift_main(dir.path(), &main);
+    assert_eq!(outputs.len(), 5, "{outputs:?}");
+    check_swift_json(&outputs[0], &node());
+    check_swift_json(&outputs[1], &pair());
+    check_swift_json(&outputs[2], &link());
+    check_swift_json(&outputs[3], &scope());
+    check_swift_json(&outputs[4], &names());
+}
+
 /// Types exercising every shape the JSON plugin encodes, whose JSON is
 /// `serde_json`'s: the Swift side must read it and write JSON that reads
 /// back to the same Rust value.
@@ -1501,7 +1791,12 @@ let sample = JsonData(
 /// `JSON:`, without that prefix.
 fn run_swift_main(dir: &Path, main_swift: &str) -> Vec<String> {
     write_swift_main(dir, main_swift);
+    run_swift_package(dir)
+}
 
+/// Runs the `main` target of the package in `dir`, and returns what it printed
+/// on lines that start with `JSON:`, without that prefix.
+fn run_swift_package(dir: &Path) -> Vec<String> {
     let output = Command::new("swift")
         .current_dir(dir)
         .args(["run", "--disable-index-store", "main"])
