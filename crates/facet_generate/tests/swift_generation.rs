@@ -1593,42 +1593,56 @@ fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
 /// adds `check` to the root (`Example`) target. Then builds the package in the
 /// Swift 6 language mode, in which a data race is an error.
 fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check: &str) {
-    let mut failed = vec![];
-    for plugin in ["bincode", "json"] {
-        let dir = tempdir().unwrap();
-        let installer = SwiftInstaller::new("Example", dir.path());
-        let installer = match plugin {
-            "bincode" => installer.plugin(BincodePlugin),
-            _ => installer.plugin(JsonPlugin),
-        };
-        installer.generate(registry).unwrap();
+    let failed: Vec<_> =
+        ["bincode", "json"]
+            .into_iter()
+            .filter(|plugin| {
+                !installed_package_compiles_in_swift_6_mode(registry, check, |installer| {
+                    match *plugin {
+                        "bincode" => installer.plugin(BincodePlugin),
+                        _ => installer.plugin(JsonPlugin),
+                    }
+                })
+            })
+            .collect();
+    assert!(failed.is_empty(), "does not build with: {failed:?}");
+}
 
-        // The tools version selects the language mode.
-        let manifest_path = dir.path().join("Package.swift");
-        let manifest = std::fs::read_to_string(&manifest_path).unwrap();
-        let (tools_version, rest) = manifest.split_once('\n').unwrap();
-        assert!(
-            tools_version.starts_with("// swift-tools-version:"),
-            "{manifest}"
-        );
-        std::fs::write(
-            &manifest_path,
-            format!("// swift-tools-version: 6.0\n{rest}"),
-        )
+/// Generates `registry` with the installer that `configure` returns, adds
+/// `check` to the root (`Example`) target, and builds the package in the Swift 6
+/// language mode. Returns `true` if the build succeeds.
+fn installed_package_compiles_in_swift_6_mode(
+    registry: &Registry,
+    check: &str,
+    configure: impl FnOnce(SwiftInstaller) -> SwiftInstaller,
+) -> bool {
+    let dir = tempdir().unwrap();
+    configure(SwiftInstaller::new("Example", dir.path()))
+        .generate(registry)
         .unwrap();
 
-        std::fs::write(dir.path().join("Sources/Example/Check.swift"), check).unwrap();
+    // The tools version selects the language mode.
+    let manifest_path = dir.path().join("Package.swift");
+    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
+    let (tools_version, rest) = manifest.split_once('\n').unwrap();
+    assert!(
+        tools_version.starts_with("// swift-tools-version:"),
+        "{manifest}"
+    );
+    std::fs::write(
+        &manifest_path,
+        format!("// swift-tools-version: 6.0\n{rest}"),
+    )
+    .unwrap();
 
-        let status = Command::new("swift")
-            .current_dir(dir.path())
-            .args(["build", "--disable-index-store"])
-            .status()
-            .unwrap();
-        if !status.success() {
-            failed.push(plugin);
-        }
-    }
-    assert!(failed.is_empty(), "does not build with: {failed:?}");
+    std::fs::write(dir.path().join("Sources/Example/Check.swift"), check).unwrap();
+
+    Command::new("swift")
+        .current_dir(dir.path())
+        .args(["build", "--disable-index-store"])
+        .status()
+        .unwrap()
+        .success()
 }
 
 /// Each generated type is `Sendable`, whatever its fields hold.
@@ -1785,4 +1799,100 @@ func check() {
 }
 ";
     assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+}
+
+// ---------------------------------------------------------------------------
+// Conformances with no plugin (#237)
+// ---------------------------------------------------------------------------
+
+/// With no plugin, a generated type is a map key and a set element, it is
+/// compared with `==`, and it is `Sendable`.
+///
+/// `Segment` and `Path` hold native tuples, so they are not `Hashable`, and
+/// their `==` is written by the emitter.
+#[test]
+#[ignore = "#237"]
+fn test_that_swift_types_conform_with_no_plugin() {
+    use std::collections::BTreeSet;
+
+    #[derive(Facet, PartialEq, Eq, PartialOrd, Ord)]
+    #[facet(fg::namespace = "kit")]
+    pub struct Child {
+        pub name: String,
+    }
+
+    #[derive(Facet, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct Point {
+        pub x: i32,
+        pub child: Child,
+    }
+
+    #[derive(Facet, PartialEq, Eq, PartialOrd, Ord)]
+    #[repr(C)]
+    pub enum Shape {
+        Empty,
+        Circle(u32),
+        At { point: Point },
+    }
+
+    #[derive(Facet)]
+    pub struct Segment {
+        pub name: String,
+        pub ends: (i32, i32),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    pub enum Path {
+        Empty,
+        Step((i32, i32)),
+        Line { from: (i32, i32), to: (i32, i32) },
+    }
+
+    #[derive(Facet)]
+    pub struct App {
+        pub by_point: BTreeMap<Point, String>,
+        pub by_shape: BTreeMap<Shape, String>,
+        pub by_child: BTreeMap<Child, String>,
+        pub points: BTreeSet<Point>,
+        pub shapes: BTreeSet<Shape>,
+        pub children: BTreeSet<Child>,
+        pub segment: Segment,
+        pub path: Path,
+    }
+
+    let check = r"
+import Kit
+
+func requireHashable<T: Hashable>(_: T.Type) {}
+func requireEquatable<T: Equatable>(_: T.Type) {}
+func requireSendable<T: Sendable>(_: T.Type) {}
+
+func check(left: App, right: App) -> Bool {
+    requireHashable(Point.self)
+    requireHashable(Shape.self)
+    requireHashable(Kit.Child.self)
+
+    requireEquatable(App.self)
+    requireEquatable(Segment.self)
+    requireEquatable(Path.self)
+
+    requireSendable(App.self)
+    requireSendable(Point.self)
+    requireSendable(Shape.self)
+    requireSendable(Segment.self)
+    requireSendable(Path.self)
+    requireSendable(Kit.Child.self)
+
+    return left == right
+        && left.segment == right.segment
+        && left.path == right.path
+}
+";
+    assert!(
+        installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check, |installer| {
+            installer
+        }),
+        "does not build with no plugin"
+    );
 }

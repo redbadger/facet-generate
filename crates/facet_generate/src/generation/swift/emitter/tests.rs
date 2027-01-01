@@ -1276,6 +1276,168 @@ fn sendable_is_qualified_beside_a_type_of_that_name() {
 }
 
 // ---------------------------------------------------------------------------
+// Conformances with no plugin (#237)
+// ---------------------------------------------------------------------------
+
+/// The declarations are the same with no plugin as with a plugin that adds
+/// nothing.
+#[test]
+#[ignore = "#237"]
+fn each_type_declares_its_conformances_with_no_plugin() {
+    #[derive(Facet)]
+    struct Plain {
+        x: i32,
+    }
+
+    #[derive(Facet)]
+    struct Pair(String, (i32, i32));
+
+    #[derive(Facet)]
+    struct Nothing {
+        unit: (),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Simple {
+        Plain(Plain),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Plain(Plain),
+        Pair(Pair),
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Maybe {
+        Nothing(Nothing),
+    }
+
+    let actual = emit!(Plain, Pair, Nothing, Simple, Choice, Maybe as Swift).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Equatable, Sendable {",
+            "indirect public enum Maybe: Sendable {",
+            "public struct Nothing: Sendable {",
+            "public struct Pair: Equatable, Sendable {",
+            "public struct Plain: Hashable, Equatable, Sendable {",
+            "indirect public enum Simple: Hashable, Equatable, Sendable {",
+        ]
+    );
+
+    let with_plugin =
+        emit!(Plain, Pair, Nothing, Simple, Choice, Maybe as Swift with ConformancesProbe(&[]))
+            .unwrap();
+    assert_eq!(actual, with_plugin);
+}
+
+/// A type named `Hashable` or `Sendable` does not capture the conformance with
+/// no plugin.
+#[test]
+#[ignore = "#237"]
+fn conformances_are_qualified_beside_types_of_those_names_with_no_plugin() {
+    #[derive(Facet)]
+    struct Hashable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    struct Sendable {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Choice {
+        Hashable(Hashable),
+        Sendable(Sendable),
+    }
+
+    let actual = emit!(Choice as Swift).unwrap();
+    assert_eq!(
+        declarations(&actual),
+        [
+            "indirect public enum Choice: Swift.Hashable, Equatable, Swift.Sendable {",
+            "public struct Hashable: Swift.Hashable, Equatable, Swift.Sendable {",
+            "public struct Sendable: Swift.Hashable, Equatable, Swift.Sendable {",
+        ]
+    );
+}
+
+/// Swift does not synthesize `==` for a struct with a native tuple field, so
+/// the emitter writes it with no plugin too.
+#[test]
+#[ignore = "#237"]
+fn struct_with_a_tuple_field_has_a_manual_eq_with_no_plugin() {
+    #[derive(Facet)]
+    struct Segment {
+        name: String,
+        ends: (i32, i32),
+    }
+
+    let actual = emit!(Segment as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Segment: Equatable, Sendable {
+        public var name: String
+        public var ends: (Int32, Int32)
+
+        public init(name: String, ends: (Int32, Int32)) {
+            self.name = name
+            self.ends = ends
+        }
+
+        public static func == (lhs: Segment, rhs: Segment) -> Bool {
+            return lhs.name == rhs.name
+                && lhs.ends == rhs.ends
+        }
+    }
+    ");
+}
+
+/// Swift does not synthesize `==` for an enum with a native tuple in a case, so
+/// the emitter writes it with no plugin too.
+#[test]
+#[ignore = "#237"]
+fn enum_with_a_tuple_value_has_a_manual_eq_with_no_plugin() {
+    #[derive(Facet)]
+    #[repr(C)]
+    #[expect(dead_code, reason = "the payload only has to exist for reflection")]
+    enum Path {
+        Empty,
+        Step((i32, i32)),
+        Line { from: (i32, i32), to: (i32, i32) },
+    }
+
+    let actual = emit!(Path as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    indirect public enum Path: Equatable, Sendable {
+        case empty
+        case step((Int32, Int32))
+        case line(from: (Int32, Int32), to: (Int32, Int32))
+
+        public static func == (lhs: Path, rhs: Path) -> Bool {
+            switch (lhs, rhs) {
+            case (.empty, .empty): return true
+            case (.step(let l), .step(let r)): return l == r
+            case (.line(from: let l0, to: let l1), .line(from: let r0, to: let r1)): return l0 == r0 && l1 == r1
+            default: return false
+            }
+        }
+    }
+    ");
+}
+
+// ---------------------------------------------------------------------------
 // `EmitContext::is_indirect` (#309)
 // ---------------------------------------------------------------------------
 
