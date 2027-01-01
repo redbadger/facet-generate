@@ -242,6 +242,13 @@ impl Installer {
     /// are rendered, in order, as `platforms: [.iOS(.v16), .macOS(.v13)],`.
     /// With no entries the manifest has no `platforms:` line, which leaves SPM
     /// on its own defaults.
+    ///
+    /// A package with an `i128` or `u128` field needs at least `.macOS("15.0")`,
+    /// `.iOS("18.0")`, `.watchOS("11.0")`, `.tvOS("18.0")` or
+    /// `.custom("visionos", versionString: "2.0")`, for each system on which it
+    /// runs. The manifest declares tools version 5.8, so write these versions as
+    /// strings: `.macOS(.v15)` needs tools version 6.0. For the same reason, do
+    /// not write `.visionOS("2.0")`, which needs tools version 5.9.
     #[must_use]
     pub fn platforms(mut self, platforms: &[String]) -> Self {
         self.platforms = platforms.to_vec();

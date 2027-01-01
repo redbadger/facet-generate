@@ -99,10 +99,9 @@ Drawing/
         ├── BinarySerializer.swift
         ├── BincodeDeserializer.swift
         ├── BincodeSerializer.swift
+        ├── CompilerVersion.swift
         ├── Deserializer.swift
-        ├── Int128.swift
-        ├── Serializer.swift
-        └── UInt128.swift
+        └── Serializer.swift
 ```
 
 and this manifest:
@@ -154,9 +153,12 @@ target, which every generated target then depends on and imports.
 | Plugins | `Sources/Serde/` |
 |---|---|
 | none | not written |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer`, `Int128`, `UInt128` |
-| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding`, `Int128`, `UInt128` |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer`, `CompilerVersion` |
+| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding`, `CompilerVersion` |
 | both | the union of the two |
+
+`CompilerVersion.swift` only checks the version of the compiler; see [Toolchain
+requirements](#toolchain-requirements).
 
 When an external package provides the namespace `serde`, the installer writes
 no runtime and the `Serde` target comes from that package instead; see
@@ -379,7 +381,7 @@ becomes ``public var `default`: Bool`` and a variant `Class` becomes
 identifiers and left alone.
 
 A type named like a standard-library type the generated code writes bare
-(`Set`, `String`, `Bool`, `Double`, …, or `UUID` from Foundation) shadows it
+(`Set`, `String`, `Int128`, `Double`, …, or `UUID` from Foundation) shadows it
 for the whole module, so the generated code writes the builtin fully
 qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
 
@@ -441,6 +443,10 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
 - **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable`, `Equatable` and
   `Sendable`, with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
   JSON needs.
+- **128-bit integers.** An `i128` becomes an `Int128` and a `u128` becomes a
+  `UInt128`. These are the types of the Swift standard library, so a package with
+  such a field needs a minimum version of each operating system; see [Toolchain
+  requirements](#toolchain-requirements).
 - **Bytes.** A field marked `#[facet(fg::bytes)]` becomes `[UInt8]`.
 
 The [supported types](crate::guide::supported_types) page lists what every
@@ -448,10 +454,23 @@ Rust type becomes.
 
 ## Toolchain requirements
 
-- The manifest declares `swift-tools-version: 5.8`, the oldest toolchain it
-  asks for. The examples on this page were built with Swift 6.4.
+- The runtime needs the Swift 6 compiler (Xcode 16) or later, because it uses
+  `Int128` and `UInt128` of the standard library. This is also true for a package
+  without a 128-bit field. An older compiler stops with an error that gives the
+  reason. The examples on this page were built with Swift 6.4.
+- The manifest declares `swift-tools-version: 5.8`, so the package builds in the
+  Swift 5 language mode. A later tools version can select the Swift 6 language
+  mode, in which some warnings are errors.
 - The package sets no minimum platform unless you pass
   [`platforms`](crate::generation::swift::Installer::platforms).
+- A package with an `i128` or `u128` field needs macOS 15, iOS 18, watchOS 11,
+  tvOS 18 or visionOS 2, with or without a plugin. If you build for one of these
+  systems, set its version with `platforms`. If you do not, Swift gives the error
+  `'Int128' is only available in macOS 15.0 or newer`. Write the version as a
+  string, for example `.macOS("15.0")` or `.iOS("18.0")`, because `.macOS(.v15)`
+  needs tools version 6.0. For visionOS, write
+  `.custom("visionos", versionString: "2.0")`, because `.visionOS` needs tools
+  version 5.9. A package without a 128-bit field does not need these versions.
 - This crate's tests build installer output with
   `swift build --disable-index-store` (`tests/swift_generation.rs`), and run
   generated code against Rust's bytes and JSON with `swift run`

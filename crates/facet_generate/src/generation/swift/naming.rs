@@ -104,6 +104,7 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
     ("Equatable", "Swift.Equatable"),
     ("Float", "Swift.Float"),
     ("Hashable", "Swift.Hashable"),
+    ("Int128", "Swift.Int128"),
     ("Int16", "Swift.Int16"),
     ("Int32", "Swift.Int32"),
     ("Int64", "Swift.Int64"),
@@ -111,6 +112,7 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
     ("Sendable", "Swift.Sendable"),
     ("Set", "Swift.Set"),
     ("String", "Swift.String"),
+    ("UInt128", "Swift.UInt128"),
     ("UInt16", "Swift.UInt16"),
     ("UInt32", "Swift.UInt32"),
     ("UInt64", "Swift.UInt64"),
@@ -581,7 +583,6 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ),
     ("Deserializer", "the runtime protocol `Serde.Deserializer`"),
     ("Foundation", "the `Foundation` module"),
-    ("Int128", "the Swift type `Int128`"),
     ("Protocol", "the Swift metatype keyword `Protocol`"),
     ("Self", "the Swift implicit type reference `Self`"),
     ("Serde", "the `Serde` module"),
@@ -591,7 +592,6 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     ),
     ("Serializer", "the runtime protocol `Serde.Serializer`"),
     ("Type", "the Swift metatype keyword `Type`"),
-    ("UInt128", "the Swift type `UInt128`"),
 ];
 
 /// Property names the generated code cannot accommodate, with the clause
@@ -784,17 +784,13 @@ mod tests {
                 "BincodeSerializer",
                 "DeserializationError",
                 "Deserializer",
-                "Int128",
                 "SerializationError",
                 "Serializer",
-                "UInt128",
             ]
         );
         assert_eq!(
             types(&JsonPlugin),
-            [
-                "Int128", "JsonChar", "JsonKey", "JsonUnit", "JsonUuid", "UInt128"
-            ]
+            ["JsonChar", "JsonKey", "JsonUnit", "JsonUuid"]
         );
     }
 

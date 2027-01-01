@@ -1582,7 +1582,6 @@ fn wide_platforms() -> [String; 1] {
 /// The fields are integers of the Swift standard library, and Swift writes the
 /// bytes that Rust writes (#487).
 #[test]
-#[ignore = "#487"]
 fn test_swift_bincode_runtime_on_128_bit_integers() {
     use wide::{SWIFT, Wide, wide};
 
@@ -1614,7 +1613,6 @@ for (value, name) in [(value, "decoded"), (expected, "expected")] {{
 /// The fields are integers of the Swift standard library. Swift reads the JSON
 /// of `serde_json`, and `serde_json` reads the JSON of Swift (#487).
 #[test]
-#[ignore = "#487"]
 fn test_swift_json_runtime_on_128_bit_integers() {
     use wide::{SWIFT, Wide, wide};
 
@@ -1629,6 +1627,7 @@ fn test_swift_json_runtime_on_128_bit_integers() {
     let main = format!(
         r#"
 import Example
+import Serde
 {SWIFT}
 let value = try Wide.jsonDeserialize(input: {input})
 precondition(value == expected, "mismatch: \(value)")
@@ -1644,6 +1643,13 @@ for (json, name) in [
     ("\"1\"", "a string"),
 ] {{
     precondition((try? NewType.jsonDeserialize(input: Array(json.utf8))) == nil, "accepted \(name)")
+}}
+for (json, name) in [
+    ("[340282366920938463463374607431768211456]", "max + 1"),
+    ("[-1]", "a negative integer"),
+] {{
+    let value = try? jsonDeserialize([UInt128].self, from: Array(json.utf8))
+    precondition(value == nil, "accepted \(name) as a UInt128")
 }}
 "#
     );
@@ -1661,7 +1667,6 @@ for (json, name) in [
 /// Rust writes this JSON, but `serde` can't read a 128-bit integer from an
 /// internally tagged enum. So the test compares the JSON of Swift as text.
 #[test]
-#[ignore = "#487"]
 fn test_swift_json_runtime_internal_tagging_reads_128_bit_integers() {
     use std::collections::BTreeMap;
 
@@ -2135,11 +2140,11 @@ func tree(_ value: UInt32, _ left: Tree?, _ right: Tree?) -> Tree {
 let id = UUID(uuidString: "550e8400-e29b-41d4-a716-446655440000")!
 let sample = JsonData(
     big: Big(
-        u128Max: UInt128(high: UInt64.max, low: UInt64.max),
-        i128Min: Int128(high: Int64.min, low: 0),
-        i128Max: Int128(high: Int64.max, low: UInt64.max),
-        u128Small: UInt128(high: 0, low: 1000),
-        i128Negative: Int128(high: -1, low: UInt64.max - 41),
+        u128Max: UInt128.max,
+        i128Min: Int128.min,
+        i128Max: Int128.max,
+        u128Small: 1000,
+        i128Negative: -42,
         u64Max: UInt64.max,
         i64Min: Int64.min,
         i64Max: Int64.max
@@ -2153,7 +2158,7 @@ let sample = JsonData(
         byString: ["one": 1, "two": 2],
         byInt: [1: "one", 20: "twenty"],
         byNegative: [-5: true, Int64.max: false],
-        byBig: [UInt128(high: UInt64.max, low: UInt64.max): 1],
+        byBig: [UInt128.max: 1],
         byBool: [true: 1, false: 0],
         byChar: ["k": ["v", nil]],
         byLevel: [.low: 1, .high: 2],
@@ -2168,7 +2173,7 @@ let sample = JsonData(
         .struct(a: 2, bee: nil),
         .renamedVariant(-1),
         .nested(.nested(.unit)),
-        .big(UInt128(high: UInt64.max, low: UInt64.max)),
+        .big(UInt128.max),
     ],
     levels: [.low, .high],
     internal: [.unit, .wrapped(Point(x: 1, y: -1)), .struct(x: 3, c: "z")],
@@ -2264,6 +2269,7 @@ fn test_swift_json_runtime_round_trips_with_serde_json() {
     let dir = tempfile::tempdir().unwrap();
     swift::Installer::new("Example", dir.path())
         .plugin(JsonPlugin)
+        .platforms(&wide_platforms())
         .generate(&facet_generate::reflect!(JsonData).unwrap())
         .unwrap();
 

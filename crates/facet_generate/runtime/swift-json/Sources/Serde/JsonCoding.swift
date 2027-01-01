@@ -3,11 +3,10 @@
 // The generated types conform to `Codable` and are encoded with Foundation's
 // `JSONEncoder` / `JSONDecoder`, in the shape `serde_json` gives the same
 // Rust types. This file holds the little that the generated code shares:
-// `Codable` for the runtime's `Int128` / `UInt128`, adapters for the values
-// Swift cannot encode the way Rust does (`()`, `char`, `Uuid`), the key type
-// for objects with computed keys, a decoder that hides the tag of an
-// internally tagged payload, and the `jsonSerialize` / `jsonDeserialize`
-// entry points.
+// adapters for the values Swift cannot encode the way Rust does (`()`, `char`,
+// `Uuid`), the key type for objects with computed keys, a decoder that hides
+// the tag of an internally tagged payload, and the `jsonSerialize` /
+// `jsonDeserialize` entry points.
 
 import Foundation
 
@@ -159,6 +158,11 @@ private func isKeyLiteral(_ literal: String) -> Bool {
 // `serde_json` removes the tag of an internally tagged enum before it reads the
 // payload of a newtype variant. The generated code reads such a payload from
 // `jsonUntagged(decoder, tag:)`, which hides the tag in the same way.
+//
+// The two containers below have a `decode` function for `Int128` and for
+// `UInt128`. Do not remove them. The protocols give each of these functions a
+// default, which always throws an error, so the code compiles without them but
+// cannot read a 128-bit integer.
 
 /// A decoder that reads the same JSON as `decoder`, but without the key `tag`
 /// in its object.
@@ -224,11 +228,15 @@ private struct UntaggedKeyedContainer<Key: CodingKey>: KeyedDecodingContainerPro
     func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: Int64.Type, forKey key: Key) throws -> Int64 { try base.decode(type, forKey: visible(key)) }
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    func decode(_ type: Int128.Type, forKey key: Key) throws -> Int128 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 { try base.decode(type, forKey: visible(key)) }
     func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 { try base.decode(type, forKey: visible(key)) }
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    func decode(_ type: UInt128.Type, forKey key: Key) throws -> UInt128 { try base.decode(type, forKey: visible(key)) }
     func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T { try base.decode(type, forKey: visible(key)) }
 
     func nestedContainer<NestedKey: CodingKey>(
@@ -269,121 +277,14 @@ private struct UntaggedSingleValueContainer: SingleValueDecodingContainer {
     func decode(_ type: Int16.Type) throws -> Int16 { try base.decode(type) }
     func decode(_ type: Int32.Type) throws -> Int32 { try base.decode(type) }
     func decode(_ type: Int64.Type) throws -> Int64 { try base.decode(type) }
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    func decode(_ type: Int128.Type) throws -> Int128 { try base.decode(type) }
     func decode(_ type: UInt.Type) throws -> UInt { try base.decode(type) }
     func decode(_ type: UInt8.Type) throws -> UInt8 { try base.decode(type) }
     func decode(_ type: UInt16.Type) throws -> UInt16 { try base.decode(type) }
     func decode(_ type: UInt32.Type) throws -> UInt32 { try base.decode(type) }
     func decode(_ type: UInt64.Type) throws -> UInt64 { try base.decode(type) }
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
+    func decode(_ type: UInt128.Type) throws -> UInt128 { try base.decode(type) }
     func decode<T: Decodable>(_ type: T.Type) throws -> T { try T(from: decoder) }
-}
-
-// MARK: - 128-bit integers
-//
-// `serde_json` writes a 128-bit integer as a plain JSON number, which may not
-// fit a `Double`. `JSONEncoder` / `JSONDecoder` write and read a `Decimal`
-// digit for digit, and `Decimal(string:)` / `description` convert it to and
-// from its digits exactly (a 128-bit integer has at most 39), so the values go
-// through their decimal digits, computed with integer arithmetic on the two
-// halves. Only public, cross-platform API is used: `Decimal`'s underscored
-// members are public in Apple's Foundation alone.
-
-extension UInt128: Codable {
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let (negative, high, low) = try decodeInteger128(container)
-        guard !negative || (high == 0 && low == 0) else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "UInt128 cannot be negative")
-        }
-        self.init(high: high, low: low)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(try decimal(negative: false, high: high, low: low, encoder: encoder))
-    }
-}
-
-extension Int128: Codable {
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let (negative, high, low) = try decodeInteger128(container)
-        let limit: UInt64 = 1 << 63
-        if negative {
-            guard high < limit || (high == limit && low == 0) else {
-                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Int128 out of range")
-            }
-            let (h, l) = negate(high, low)
-            self.init(high: Int64(bitPattern: h), low: l)
-        } else {
-            guard high < limit else {
-                throw DecodingError.dataCorruptedError(in: container, debugDescription: "Int128 out of range")
-            }
-            self.init(high: Int64(bitPattern: high), low: low)
-        }
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        if high < 0 {
-            let (h, l) = negate(UInt64(bitPattern: high), low)
-            try container.encode(try decimal(negative: true, high: h, low: l, encoder: encoder))
-        } else {
-            try container.encode(try decimal(negative: false, high: UInt64(high), low: low, encoder: encoder))
-        }
-    }
-}
-
-/// Two's complement negation of a 128-bit value.
-private func negate(_ high: UInt64, _ low: UInt64) -> (UInt64, UInt64) {
-    let (l, overflow) = (~low).addingReportingOverflow(1)
-    return (~high &+ (overflow ? 1 : 0), l)
-}
-
-/// The integer `(-1)^negative * (high << 64 | low)` as a `Decimal`.
-private func decimal(negative: Bool, high: UInt64, low: UInt64, encoder: Encoder) throws -> Decimal {
-    var (high, low) = (high, low)
-    var digits: [Character] = []
-    repeat {
-        // Divide the 128-bit value by 10, keeping the remainder as a digit.
-        let (qh, rh) = high.quotientAndRemainder(dividingBy: 10)
-        let (ql, r) = UInt64(10).dividingFullWidth((rh, low))
-        digits.append(Character(String(r)))
-        (high, low) = (qh, ql)
-    } while high != 0 || low != 0
-    let text = (negative ? "-" : "") + String(digits.reversed())
-    guard let value = Decimal(string: text) else {
-        throw EncodingError.invalidValue(
-            text,
-            .init(codingPath: encoder.codingPath, debugDescription: "Cannot write \(text) as a JSON number")
-        )
-    }
-    return value
-}
-
-/// Reads an integer JSON number of up to 128 bits of magnitude, as its sign
-/// and magnitude.
-private func decodeInteger128(_ container: SingleValueDecodingContainer) throws -> (Bool, UInt64, UInt64) {
-    let value = try container.decode(Decimal.self)
-    // `description` spells out every digit, with no exponent: 1e3 is "1000",
-    // and 12.0 is "12".
-    let text = value.description
-    let negative = text.hasPrefix("-")
-    let digits = negative ? text.dropFirst() : Substring(text)
-    guard !value.isNaN, !digits.isEmpty, digits.allSatisfy({ $0 >= "0" && $0 <= "9" }) else {
-        throw DecodingError.dataCorruptedError(in: container, debugDescription: "Expected an integer, found \(text)")
-    }
-    var (high, low): (UInt64, UInt64) = (0, 0)
-    for digit in digits.utf8 {
-        // Multiply the 128-bit value by 10 and add the digit.
-        let (carry, l) = low.multipliedFullWidth(by: 10)
-        let (h, overflow) = high.multipliedReportingOverflow(by: 10)
-        let (withCarry, carried) = h.addingReportingOverflow(carry)
-        let (sum, added) = l.addingReportingOverflow(UInt64(digit - UInt8(ascii: "0")))
-        let (withAdd, addCarried) = withCarry.addingReportingOverflow(added ? 1 : 0)
-        guard !overflow, !carried, !addCarried else {
-            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Integer out of range: \(text)")
-        }
-        (high, low) = (withAdd, sum)
-    }
-    return (negative, high, low)
 }

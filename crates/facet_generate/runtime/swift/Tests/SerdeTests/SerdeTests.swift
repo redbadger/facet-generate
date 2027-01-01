@@ -80,149 +80,145 @@ class SerdeTests: XCTestCase {
 
     // MARK: - UInt128
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testSerializeU128() throws {
         // max: all bits set — low 8 bytes then high 8 bytes, both 0xFF
         let serMax = BincodeSerializer()
-        try serMax.serialize_u128(value: UInt128(high: UInt64.max, low: UInt64.max))
+        try serMax.serialize_u128(value: UInt128.max)
         XCTAssertEqual(
             serMax.get_bytes(),
             [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255])
 
-        // one: low word = 1, high word = 0
+        // one
         let serOne = BincodeSerializer()
-        try serOne.serialize_u128(value: UInt128(high: 0, low: 1))
+        try serOne.serialize_u128(value: 1)
         XCTAssertEqual(
             serOne.get_bytes(),
             [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
         // zero
         let serZero = BincodeSerializer()
-        try serZero.serialize_u128(value: UInt128(high: 0, low: 0))
+        try serZero.serialize_u128(value: 0)
         XCTAssertEqual(
             serZero.get_bytes(),
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testDeserializeU128() throws {
         // max
         let desMax = BincodeDeserializer(
             input: [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255])
         let max = try desMax.deserialize_u128()
-        XCTAssertEqual(max.low, UInt64.max)
-        XCTAssertEqual(max.high, UInt64.max)
+        XCTAssertEqual(max, UInt128.max)
 
         // one
         let desOne = BincodeDeserializer(
             input: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         let one = try desOne.deserialize_u128()
-        XCTAssertEqual(one.low, 1)
-        XCTAssertEqual(one.high, 0)
+        XCTAssertEqual(one, 1)
 
         // zero
         let desZero = BincodeDeserializer(
             input: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         let zero = try desZero.deserialize_u128()
-        XCTAssertEqual(zero.low, 0)
-        XCTAssertEqual(zero.high, 0)
+        XCTAssertEqual(zero, 0)
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testRoundTripU128() throws {
         let values: [UInt128] = [
-            UInt128(high: 0, low: 0),
-            UInt128(high: 0, low: 1),
-            UInt128(high: 1, low: 0),
-            UInt128(high: UInt64.max, low: UInt64.max),
-            UInt128(high: 0xDEAD_BEEF_CAFE_BABE, low: 0x0102_0304_0506_0708),
+            0,
+            1,
+            1 << 64,
+            UInt128.max,
+            0xDEAD_BEEF_CAFE_BABE_0102_0304_0506_0708,
         ]
         for value in values {
             let serializer = BincodeSerializer()
             try serializer.serialize_u128(value: value)
             let deserializer = BincodeDeserializer(input: serializer.get_bytes())
             let result = try deserializer.deserialize_u128()
-            XCTAssertEqual(result.high, value.high, "high mismatch for \(value)")
-            XCTAssertEqual(result.low, value.low, "low mismatch for \(value)")
+            XCTAssertEqual(result, value)
         }
     }
 
     // MARK: - Int128
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testSerializeI128() throws {
         // -1 in two's complement: all 128 bits set
-        // high = Int64(-1), low = UInt64.max
         let serNeg1 = BincodeSerializer()
-        try serNeg1.serialize_i128(value: Int128(high: -1, low: UInt64.max))
+        try serNeg1.serialize_i128(value: -1)
         XCTAssertEqual(
             serNeg1.get_bytes(),
             [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255])
 
-        // +1: high = 0, low = 1
+        // +1
         let serPos1 = BincodeSerializer()
-        try serPos1.serialize_i128(value: Int128(high: 0, low: 1))
+        try serPos1.serialize_i128(value: 1)
         XCTAssertEqual(
             serPos1.get_bytes(),
             [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 
-        // max: high = Int64.max, low = UInt64.max
+        // max
         let serMax = BincodeSerializer()
-        try serMax.serialize_i128(value: Int128(high: Int64.max, low: UInt64.max))
+        try serMax.serialize_i128(value: Int128.max)
         XCTAssertEqual(
             serMax.get_bytes(),
             [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127])
 
-        // min: high = Int64.min, low = 0
+        // min
         let serMin = BincodeSerializer()
-        try serMin.serialize_i128(value: Int128(high: Int64.min, low: 0))
+        try serMin.serialize_i128(value: Int128.min)
         XCTAssertEqual(
             serMin.get_bytes(),
             [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80])
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testDeserializeI128() throws {
         // -1
         let desNeg1 = BincodeDeserializer(
             input: [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255])
         let neg1 = try desNeg1.deserialize_i128()
-        XCTAssertEqual(neg1.low, UInt64.max)
-        XCTAssertEqual(neg1.high, -1)
+        XCTAssertEqual(neg1, -1)
 
         // +1
         let desPos1 = BincodeDeserializer(
             input: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         let pos1 = try desPos1.deserialize_i128()
-        XCTAssertEqual(pos1.low, 1)
-        XCTAssertEqual(pos1.high, 0)
+        XCTAssertEqual(pos1, 1)
 
         // max
         let desMax = BincodeDeserializer(
             input: [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127])
         let max = try desMax.deserialize_i128()
-        XCTAssertEqual(max.low, UInt64.max)
-        XCTAssertEqual(max.high, Int64.max)
+        XCTAssertEqual(max, Int128.max)
 
         // min
         let desMin = BincodeDeserializer(
             input: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80])
         let min = try desMin.deserialize_i128()
-        XCTAssertEqual(min.low, 0)
-        XCTAssertEqual(min.high, Int64.min)
+        XCTAssertEqual(min, Int128.min)
     }
 
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, visionOS 2.0, *)
     func testRoundTripI128() throws {
         let values: [Int128] = [
-            Int128(high: 0, low: 0),
-            Int128(high: 0, low: 1),
-            Int128(high: -1, low: UInt64.max),
-            Int128(high: Int64.max, low: UInt64.max),
-            Int128(high: Int64.min, low: 0),
-            Int128(high: 0x1234_5678_9ABC_DEF0, low: 0xFEDC_BA98_7654_3210),
+            0,
+            1,
+            -1,
+            Int128.max,
+            Int128.min,
+            0x1234_5678_9ABC_DEF0_FEDC_BA98_7654_3210,
         ]
         for value in values {
             let serializer = BincodeSerializer()
             try serializer.serialize_i128(value: value)
             let deserializer = BincodeDeserializer(input: serializer.get_bytes())
             let result = try deserializer.deserialize_i128()
-            XCTAssertEqual(result.high, value.high, "high mismatch for \(value)")
-            XCTAssertEqual(result.low, value.low, "low mismatch for \(value)")
+            XCTAssertEqual(result, value)
         }
     }
 }

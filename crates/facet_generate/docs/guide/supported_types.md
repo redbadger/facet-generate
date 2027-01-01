@@ -81,12 +81,12 @@ with the type it stands for.
 | `i16` | `Int16` | `Short` | `short` | `int16` (`number`) |
 | `i32` | `Int32` | `Int` | `int` | `int32` (`number`) |
 | `i64` | `Int64` | `Long` | `long` | `int64` (`bigint`) |
-| `i128` | `Int128` | `BigInteger` | `Int128` | `int128` (`bigint`) |
+| `i128` | `Int128`[^int128] | `BigInteger` | `Int128` | `int128` (`bigint`) |
 | `u8` | `UInt8` | `UByte` | `byte` | `uint8` (`number`) |
 | `u16` | `UInt16` | `UShort` | `ushort` | `uint16` (`number`) |
 | `u32` | `UInt32` | `UInt` | `uint` | `uint32` (`number`) |
 | `u64` | `UInt64` | `ULong` | `ulong` | `uint64` (`bigint`) |
-| `u128` | `UInt128` | `BigInteger` | `UInt128` | `uint128` (`bigint`) |
+| `u128` | `UInt128`[^int128] | `BigInteger` | `UInt128` | `uint128` (`bigint`) |
 | `isize`[^size] | `Int64` | `Long` | `long` | `int64` (`bigint`) |
 | `usize`[^size] | `UInt64` | `ULong` | `ulong` | `uint64` (`bigint`) |
 | `f32` | `Float` | `Float` | `float` | `float32` (`number`) |
@@ -96,6 +96,10 @@ with the type it stands for.
 
 [^size]: `isize` and `usize` take their width from the layout of the target the generator runs
     on: `i64`/`u64` on a 64-bit host, as shown, and `i32`/`u32` on a 32-bit one.
+
+[^int128]: The types of the Swift standard library, which need macOS 15, iOS 18, watchOS 11, tvOS 18
+    or visionOS 2. Set the version with
+    [`platforms`](crate::guide::swift#toolchain-requirements).
 
 [^unit]: `Facet.Runtime.Serde.Unit`, a file the C# installer writes with or without a plugin.
 

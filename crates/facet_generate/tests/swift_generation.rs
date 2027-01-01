@@ -366,12 +366,14 @@ fn test_that_swift_code_compiles_with_json() {
         common::get_shadowing_registry(),
         common::get_uuid_registry(),
     ] {
-        assert_installed_package_compiles(&registry, JsonPlugin);
+        build_installed_package_for(&registry, "json", MACOS_15)
+            .unwrap_or_else(|errors| panic!("does not build:\n{errors}"));
     }
 
     // Both encodings at once share the runtime target.
     let dir = tempdir().unwrap();
     SwiftInstaller::new("Example", dir.path())
+        .platforms(&[MACOS_15.to_string()])
         .plugin(BincodePlugin)
         .plugin(JsonPlugin)
         .generate(&get_swift_registry())
@@ -837,6 +839,7 @@ fn test_that_swift_code_using_a_plugin_s_referenced_formats_compiles() {
 
     let dir = tempdir().unwrap();
     SwiftInstaller::new("Example", dir.path())
+        .platforms(&[MACOS_15.to_string()])
         .plugin(BincodePlugin)
         .plugin(UsesFormatsPlugin)
         .generate(&registry)
@@ -1593,18 +1596,18 @@ fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
 /// adds `check` to the root (`Example`) target. Then builds the package in the
 /// Swift 6 language mode, in which a data race is an error.
 fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check: &str) {
-    let failed: Vec<_> =
-        ["bincode", "json"]
-            .into_iter()
-            .filter(|plugin| {
-                !installed_package_compiles_in_swift_6_mode(registry, check, |installer| {
-                    match *plugin {
-                        "bincode" => installer.plugin(BincodePlugin),
-                        _ => installer.plugin(JsonPlugin),
-                    }
-                })
+    let failed: Vec<_> = ["bincode", "json"]
+        .into_iter()
+        .filter(|plugin| {
+            !installed_package_compiles_in_swift_6_mode(registry, check, |installer| {
+                let installer = installer.platforms(&[MACOS_15.to_string()]);
+                match *plugin {
+                    "bincode" => installer.plugin(BincodePlugin),
+                    _ => installer.plugin(JsonPlugin),
+                }
             })
-            .collect();
+        })
+        .collect();
     assert!(failed.is_empty(), "does not build with: {failed:?}");
 }
 
@@ -1700,7 +1703,6 @@ fn test_that_generated_swift_types_are_sendable() {
 
     let check = r"
 import Kit
-import Serde
 
 func requireSendable<T: Sendable>(_: T.Type) {}
 
@@ -1711,8 +1713,6 @@ func check() {
     requireSendable(Wide.self)
     requireSendable(Collections.self)
     requireSendable(Kit.Child.self)
-    requireSendable(Serde.Int128.self)
-    requireSendable(Serde.UInt128.self)
 }
 ";
     assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
@@ -1899,6 +1899,10 @@ func check(left: App, right: App) -> Bool {
 // 128-bit integers of the standard library (#487)
 // ---------------------------------------------------------------------------
 
+/// The first version of macOS that has the 128-bit integers of the Swift
+/// standard library, for [`SwiftInstaller::platforms`].
+const MACOS_15: &str = r#".macOS("15.0")"#;
+
 /// Generates `registry` as a Swift package with the plugin named `plugin`
 /// (`bincode`, `json` or `none`) and the deployment target `platform`, then
 /// builds it. Returns the errors of the compiler if the build fails.
@@ -1957,7 +1961,6 @@ fn test_that_a_swift_package_without_128_bit_fields_builds_for_an_old_system() {
 /// the version.
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "#487"]
 fn test_that_a_swift_package_with_128_bit_fields_needs_a_new_system() {
     #[derive(Facet)]
     pub struct App {
@@ -1967,7 +1970,7 @@ fn test_that_a_swift_package_with_128_bit_fields_needs_a_new_system() {
 
     let registry = reflect!(App).unwrap();
     for plugin in ["bincode", "json", "none"] {
-        build_installed_package_for(&registry, plugin, r#".macOS("15.0")"#)
+        build_installed_package_for(&registry, plugin, MACOS_15)
             .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
 
         let errors = build_installed_package_for(&registry, plugin, ".macOS(.v11)")
@@ -1983,7 +1986,6 @@ fn test_that_a_swift_package_with_128_bit_fields_needs_a_new_system() {
 /// their module and in a module that imports it. Each 128-bit field still has
 /// the type of the standard library.
 #[test]
-#[ignore = "#487"]
 fn test_that_swift_code_with_types_named_like_128_bit_integers_compiles() {
     #[derive(Facet)]
     #[facet(fg::namespace = "kit")]
@@ -2007,7 +2009,7 @@ fn test_that_swift_code_with_types_named_like_128_bit_integers_compiles() {
 
     let registry = reflect!(App).unwrap();
     for plugin in ["bincode", "json", "none"] {
-        build_installed_package_for(&registry, plugin, r#".macOS("15.0")"#)
+        build_installed_package_for(&registry, plugin, MACOS_15)
             .unwrap_or_else(|errors| panic!("does not build with {plugin}:\n{errors}"));
     }
 }
