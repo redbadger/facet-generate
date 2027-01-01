@@ -13,7 +13,7 @@
 //! | `type_conformances` | `Codable` |
 //! | `has_type_body` | Always `true` |
 //! | `type_body` | `CodingKeys`, hand-written `init(from:)` / `encode(to:)` where synthesis would not match, and `jsonSerialize` / `jsonDeserialize` wrappers |
-//! | `runtime_files` | `Int128` / `UInt128` / `Indirect` from the Serde runtime, and `JsonCoding.swift` |
+//! | `runtime_files` | `Int128` / `UInt128` from the Serde runtime, and `JsonCoding.swift` |
 //!
 //! # Wire format
 //!
@@ -40,7 +40,7 @@
 //! `encode(to:)` from those keys. Otherwise — an optional field (synthesis
 //! omits a `nil` key, Rust writes `null`), a tuple, a fixed-size array (Swift
 //! reads an array of any length), `()`, `char`, `Uuid`, a map with non-string
-//! keys, or an `@Indirect` field — both are written out. Unit, newtype and
+//! keys, or a field in a box — both are written out. Unit, newtype and
 //! tuple structs and every enum always get hand-written coding, since Swift's
 //! own shapes for them differ from Rust's.
 
@@ -56,7 +56,7 @@ use crate::generation::{
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
-    swift::{Swift, code, naming},
+    swift::{Swift, code, emitter::initialize, naming},
 };
 use crate::reflection::format::{
     ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
@@ -69,14 +69,10 @@ use super::JsonPlugin;
 // ---------------------------------------------------------------------------
 
 impl EmitterPlugin<Swift> for JsonPlugin {
-    /// The parts of the Serde runtime the generated types use (`Int128`,
-    /// `UInt128`, and the `@Indirect` property wrapper), and the JSON helpers.
+    /// The parts of the Serde runtime the generated types use (`Int128` and
+    /// `UInt128`), and the JSON helpers.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
         [
-            (
-                "Indirect.swift",
-                &include_bytes!("../../../runtime/swift/Sources/Serde/Indirect.swift")[..],
-            ),
             (
                 "Int128.swift",
                 &include_bytes!("../../../runtime/swift/Sources/Serde/Int128.swift")[..],
@@ -133,8 +129,8 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         let names = Names::new(ctx.config);
         let coding = match ctx.container.format {
             ContainerFormat::UnitStruct(_) => unit_struct(&names),
-            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(format, &names),
-            ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx.name(), formats, &names),
+            ContainerFormat::NewTypeStruct(format, _) => newtype_struct(ctx, format, &names),
+            ContainerFormat::TupleStruct(formats, _) => tuple_struct(ctx, formats, &names),
             ContainerFormat::Struct(fields, _) => struct_(ctx, fields, &names),
             ContainerFormat::Enum(EnumFormat {
                 variants, tagging, ..
@@ -801,15 +797,16 @@ fn unit_struct(names: &Names) -> Code {
 }
 
 /// Rust writes a newtype struct as the value it wraps.
-fn newtype_struct(format: &Format, names: &Names) -> Code {
+fn newtype_struct(ctx: &EmitContext, format: &Format, names: &Names) -> Code {
     let (decoder, encoder) = (code! { decoder }, code! { encoder });
     let value = decode(format, Slot::Whole(&decoder), 0, names);
+    let read_value = initialize("value", ctx.is_indirect("value"), &value);
     let property = code! { self.value };
     let write_value = encode(format, &property, Slot::Whole(&encoder), 0, names);
 
     code! {
         public init(from decoder: $(names.decoder)) throws {
-            self.value = $value
+            $read_value
         }
 
         public func encode(to encoder: $(names.encoder)) throws {
@@ -819,7 +816,7 @@ fn newtype_struct(format: &Format, names: &Names) -> Code {
 }
 
 /// Rust writes a tuple struct as an array.
-fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> Code {
+fn tuple_struct(ctx: &EmitContext, formats: &[Format], names: &Names) -> Code {
     let members = Shape::Tuple(formats).member_refs();
     // With no elements to read or write, the container is never mutated.
     let (read_container, write_container) = if formats.is_empty() {
@@ -832,12 +829,11 @@ fn tuple_struct(name: &str, formats: &[Format], names: &Names) -> Code {
     let read_members: Vec<Code> = members
         .iter()
         .map(|(member, format)| {
-            let property = code::field_name(member);
             let value = decode(format, slot, 0, names);
-            code! { self.$property = $value }
+            initialize(member, ctx.is_indirect(member), &value)
         })
         .collect();
-    let end_check = end_check(&container, name, names);
+    let end_check = end_check(&container, ctx.name(), names);
     let write_members: Vec<Code> = members
         .iter()
         .map(|(member, format)| {
@@ -887,9 +883,8 @@ fn coding_key_case(case: &Code, wire: &str) -> Code {
 /// A struct with named fields is a JSON object keyed by the fields' wire
 /// names.
 ///
-/// `Indirect` is not `Codable`. So if the emitter writes a field with
-/// `@Indirect` (see [`EmitContext::is_indirect`]), the struct gets
-/// hand-written coding.
+/// The box of a field is not `Codable`. So if the emitter stores a field in a box
+/// (see [`EmitContext::is_indirect`]), the struct gets hand-written coding.
 fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> Code {
     if fields.is_empty() {
         // Synthesized coding writes and reads `{}`, as Rust does.
@@ -910,9 +905,8 @@ fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> Code {
     let read_fields: Vec<Code> = fields
         .iter()
         .map(|field| {
-            let property = code::field_name(&field.name);
             let value = decode_field(field, &container, names);
-            code! { self.$property = $value }
+            initialize(&field.name, ctx.is_indirect(&field.name), &value)
         })
         .collect();
     let write_fields = encode_fields(fields, &container, names, |i| {

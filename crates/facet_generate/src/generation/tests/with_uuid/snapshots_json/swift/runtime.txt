@@ -1,4 +1,3 @@
-Sources/Serde/Indirect.swift
 Sources/Serde/Int128.swift
 Sources/Serde/JsonCoding.swift
 Sources/Serde/UInt128.swift

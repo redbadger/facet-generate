@@ -1447,6 +1447,400 @@ fn enum_with_a_tuple_value_has_a_manual_eq_with_no_plugin() {
 }
 
 // ---------------------------------------------------------------------------
+// Members in a box (#237)
+// ---------------------------------------------------------------------------
+
+/// A struct that holds itself needs a box to have a finite size. The box is
+/// private to the struct, so it needs neither a plugin nor the runtime. The doc
+/// comment stays on the public property.
+#[test]
+fn recursive_struct_has_a_box() {
+    /// A node of a list.
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Node {
+        /// The number of the node.
+        id: i32,
+        /// The node after this one.
+        ///
+        /// It is absent at the end.
+        next: Option<Box<Node>>,
+    }
+
+    let actual = emit!(Node as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    /// A node of a list.
+    public struct Node: Hashable, Equatable, Sendable {
+        /// The number of the node.
+        public var id: Int32
+        /// The node after this one.
+        ///
+        /// It is absent at the end.
+        public var next: Node? {
+            get { switch _next { case .value(let value): return value } }
+            set { _next = .value(newValue) }
+        }
+        private var _next: Box_next
+        private indirect enum Box_next: Hashable, Equatable, Sendable {
+            case value(Node?)
+        }
+
+        public init(id: Int32, next: Node?) {
+            self.id = id
+            self._next = .value(next)
+        }
+    }
+    ");
+
+    let with_plugin = emit!(Node as Swift with ConformancesProbe(&[])).unwrap();
+    assert_eq!(actual, with_plugin);
+}
+
+/// Each struct on a cycle has a box.
+#[test]
+fn structs_that_hold_each_other_have_a_box() {
+    #[derive(Facet)]
+    struct Head {
+        tail: Option<Box<Tail>>,
+    }
+
+    #[derive(Facet)]
+    struct Tail {
+        head: Head,
+    }
+
+    let actual = emit!(Head as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Head: Hashable, Equatable, Sendable {
+        public var tail: Tail? {
+            get { switch _tail { case .value(let value): return value } }
+            set { _tail = .value(newValue) }
+        }
+        private var _tail: Box_tail
+        private indirect enum Box_tail: Hashable, Equatable, Sendable {
+            case value(Tail?)
+        }
+
+        public init(tail: Tail?) {
+            self._tail = .value(tail)
+        }
+    }
+
+    public struct Tail: Hashable, Equatable, Sendable {
+        public var head: Head {
+            get { switch _head { case .value(let value): return value } }
+            set { _head = .value(newValue) }
+        }
+        private var _head: Box_head
+        private indirect enum Box_head: Hashable, Equatable, Sendable {
+            case value(Head)
+        }
+
+        public init(head: Head) {
+            self._head = .value(head)
+        }
+    }
+    ");
+}
+
+#[test]
+fn recursive_newtype_and_tuple_struct_have_a_box() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Wrap(Option<Box<Wrap>>);
+
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Pair(u8, Option<Box<Pair>>);
+
+    let actual = emit!(Wrap, Pair as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Pair: Hashable, Equatable, Sendable {
+        public var field0: UInt8
+        public var field1: Pair? {
+            get { switch _field1 { case .value(let value): return value } }
+            set { _field1 = .value(newValue) }
+        }
+        private var _field1: Box_field1
+        private indirect enum Box_field1: Hashable, Equatable, Sendable {
+            case value(Pair?)
+        }
+
+        public init(field0: UInt8, field1: Pair?) {
+            self.field0 = field0
+            self._field1 = .value(field1)
+        }
+    }
+
+    public struct Wrap: Hashable, Equatable, Sendable {
+        public var value: Wrap? {
+            get { switch _value { case .value(let value): return value } }
+            set { _value = .value(newValue) }
+        }
+        private var _value: Box_value
+        private indirect enum Box_value: Hashable, Equatable, Sendable {
+            case value(Wrap?)
+        }
+
+        public init(value: Wrap?) {
+            self._value = .value(value)
+        }
+    }
+    ");
+}
+
+/// A native tuple is not `Equatable`, so its box isn't either. The manual `==`
+/// of the struct compares the public property.
+#[test]
+fn box_of_a_tuple_is_only_sendable() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Link {
+        pair: (Option<Box<Link>>, i32),
+    }
+
+    let actual = emit!(Link as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Link: Equatable, Sendable {
+        public var pair: (Link?, Int32) {
+            get { switch _pair { case .value(let value): return value } }
+            set { _pair = .value(newValue) }
+        }
+        private var _pair: Box_pair
+        private indirect enum Box_pair: Sendable {
+            case value((Link?, Int32))
+        }
+
+        public init(pair: (Link?, Int32)) {
+            self._pair = .value(pair)
+        }
+
+        public static func == (lhs: Link, rhs: Link) -> Bool {
+            return lhs.pair == rhs.pair
+        }
+    }
+    ");
+}
+
+/// The box holds a `Table`, which holds a tuple, so it is `Equatable` but not
+/// `Hashable`.
+#[test]
+fn box_is_hashable_only_if_its_value_is() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Table {
+        size: (i32, i32),
+        parent: Option<Box<Table>>,
+    }
+
+    let actual = emit!(Table as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Table: Equatable, Sendable {
+        public var size: (Int32, Int32)
+        public var parent: Table? {
+            get { switch _parent { case .value(let value): return value } }
+            set { _parent = .value(newValue) }
+        }
+        private var _parent: Box_parent
+        private indirect enum Box_parent: Equatable, Sendable {
+            case value(Table?)
+        }
+
+        public init(size: (Int32, Int32), parent: Table?) {
+            self.size = size
+            self._parent = .value(parent)
+        }
+
+        public static func == (lhs: Table, rhs: Table) -> Bool {
+            return lhs.size == rhs.size
+                && lhs.parent == rhs.parent
+        }
+    }
+    ");
+}
+
+/// The public property and the parameter need backticks. The names of the
+/// storage and of the box are not keywords.
+#[test]
+fn boxed_member_named_like_a_keyword() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Scope {
+        r#in: Option<Box<Scope>>,
+    }
+
+    let actual = emit!(Scope as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Scope: Hashable, Equatable, Sendable {
+        public var `in`: Scope? {
+            get { switch _in { case .value(let value): return value } }
+            set { _in = .value(newValue) }
+        }
+        private var _in: Box_in
+        private indirect enum Box_in: Hashable, Equatable, Sendable {
+            case value(Scope?)
+        }
+
+        public init(`in`: Scope?) {
+            self._in = .value(`in`)
+        }
+    }
+    ");
+}
+
+/// A nested type hides a type of the module that has the same name. So the box
+/// gets a different name if the module has a type with the name of the box.
+#[test]
+fn box_does_not_hide_a_type_of_the_same_name() {
+    #[derive(Facet)]
+    #[facet(rename = "Box_next")]
+    struct First {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[facet(rename = "Box_next_")]
+    struct Second {
+        on: bool,
+    }
+
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Node {
+        first: First,
+        second: Second,
+        next: Option<Box<Node>>,
+    }
+
+    let actual = emit!(Node as Swift).unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    public struct Box_next: Hashable, Equatable, Sendable {
+        public var on: Bool
+
+        public init(on: Bool) {
+            self.on = on
+        }
+    }
+
+    public struct Box_next_: Hashable, Equatable, Sendable {
+        public var on: Bool
+
+        public init(on: Bool) {
+            self.on = on
+        }
+    }
+
+    public struct Node: Hashable, Equatable, Sendable {
+        public var first: Box_next
+        public var second: Box_next_
+        public var next: Node? {
+            get { switch _next { case .value(let value): return value } }
+            set { _next = .value(newValue) }
+        }
+        private var _next: Box_next__
+        private indirect enum Box_next__: Hashable, Equatable, Sendable {
+            case value(Node?)
+        }
+
+        public init(first: Box_next, second: Box_next_, next: Node?) {
+            self.first = first
+            self.second = second
+            self._next = .value(next)
+        }
+    }
+    ");
+}
+
+/// The storage and the box of a member have names that no other member, storage
+/// or box has.
+#[test]
+fn storage_and_box_names_are_distinct() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Node {
+        next: Option<Box<Node>>,
+        next_box: Option<Box<Node>>,
+        box_next: Option<Box<Node>>,
+    }
+
+    let actual = emit!(Node as Swift).unwrap();
+    let boxes: Vec<_> = actual
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("private "))
+        .collect();
+    assert_eq!(
+        boxes,
+        [
+            "private var _next: Box_next",
+            "private indirect enum Box_next: Hashable, Equatable, Sendable {",
+            "private var _nextBox: Box_nextBox",
+            "private indirect enum Box_nextBox: Hashable, Equatable, Sendable {",
+            "private var _boxNext: Box_boxNext",
+            "private indirect enum Box_boxNext: Hashable, Equatable, Sendable {",
+        ]
+    );
+}
+
+/// A type named `Hashable` or `Sendable` does not capture the conformances of a
+/// box.
+#[test]
+fn conformances_of_a_box_are_qualified_beside_types_of_those_names() {
+    #[derive(Facet)]
+    #[allow(
+        clippy::use_self,
+        reason = "A fixture names its own type, as user code does."
+    )]
+    struct Hashable {
+        next: Option<Box<Hashable>>,
+    }
+
+    #[derive(Facet)]
+    struct Sendable {
+        on: bool,
+    }
+
+    let actual = emit!(Hashable, Sendable as Swift).unwrap();
+    assert!(
+        actual.contains(
+            "private indirect enum Box_next: Swift.Hashable, Equatable, Swift.Sendable {"
+        ),
+        "{actual}"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // `EmitContext::is_indirect` (#309)
 // ---------------------------------------------------------------------------
 
@@ -1476,11 +1870,11 @@ impl EmitterPlugin<Swift> for IndirectProbe {
     }
 }
 
-/// `is_indirect` is `true` for each member that the emitter writes with
-/// `@Indirect`: a field, the `value` of a newtype struct and an element of a
+/// `is_indirect` is `true` for each member that the emitter stores in a
+/// box: a field, the `value` of a newtype struct and an element of a
 /// tuple struct. It is `false` for each other member and for an enum.
 #[test]
-fn is_indirect_gives_the_members_with_the_wrapper() {
+fn is_indirect_gives_the_members_in_a_box() {
     #[derive(Facet)]
     struct N(Option<Box<M>>);
 
@@ -1515,21 +1909,35 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
 
     public struct M: Hashable, Equatable, Sendable {
         public var id: UInt8
-        @Indirect public var n: N
+        public var n: N {
+            get { switch _n { case .value(let value): return value } }
+            set { _n = .value(newValue) }
+        }
+        private var _n: Box_n
+        private indirect enum Box_n: Hashable, Equatable, Sendable {
+            case value(N)
+        }
 
         public init(id: UInt8, n: N) {
             self.id = id
-            self.n = n
+            self._n = .value(n)
         }
         // type_body: [n]
     }
     // after_type: [n]
 
     public struct N: Hashable, Equatable, Sendable {
-        @Indirect public var value: M?
+        public var value: M? {
+            get { switch _value { case .value(let value): return value } }
+            set { _value = .value(newValue) }
+        }
+        private var _value: Box_value
+        private indirect enum Box_value: Hashable, Equatable, Sendable {
+            case value(M?)
+        }
 
         public init(value: M?) {
-            self.value = value
+            self._value = .value(value)
         }
         // type_body: [value]
     }
@@ -1537,11 +1945,18 @@ fn is_indirect_gives_the_members_with_the_wrapper() {
 
     public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
-        @Indirect public var field1: S?
+        public var field1: S? {
+            get { switch _field1 { case .value(let value): return value } }
+            set { _field1 = .value(newValue) }
+        }
+        private var _field1: Box_field1
+        private indirect enum Box_field1: Hashable, Equatable, Sendable {
+            case value(S?)
+        }
 
         public init(field0: UInt8, field1: S?) {
             self.field0 = field0
-            self.field1 = field1
+            self._field1 = .value(field1)
         }
         // type_body: [field1]
     }

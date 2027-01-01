@@ -32,7 +32,6 @@ fn runtime_files_are_the_json_subset_of_serde() {
     assert_eq!(
         paths,
         [
-            "Sources/Serde/Indirect.swift",
             "Sources/Serde/Int128.swift",
             "Sources/Serde/UInt128.swift",
             "Sources/Serde/JsonCoding.swift",

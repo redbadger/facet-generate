@@ -114,10 +114,10 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
   `ctx.fields()` is its fields normalised to a list (a newtype's single field is `value`, a
   tuple's are `field0`, `field1`, …). `ctx.variants()` is the variants when the type is an
   enum, and in a variant context it is all the variants of the enum.
-- `ctx.is_indirect(member)` tells whether the Swift emitter writes a member of the struct with
-  `@Indirect`. Give the member name as `ctx.fields()` does. The `Indirect` wrapper is not
-  `Codable`, so a plugin that adds `Codable` must write the coding of such a struct itself.
-  In the other languages, and in a variant context, the result is always `false`.
+- `ctx.is_indirect(member)` tells whether the Swift emitter stores a member of the struct in a
+  box, because the struct is recursive. Give the member name as `ctx.fields()` does. In the
+  other languages, and in a variant context, the result is always `false`. See
+  [Swift members in a box](#swift-members-in-a-box).
 - `ctx.variant` is `Some` inside an enum variant. Only the Kotlin emitter builds such a
   context. It builds one for the `data class` or `data object` of each variant of a
   `sealed interface`. It also builds one for each constant of an `enum class`, for
@@ -128,6 +128,34 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
   registry spelling, which is also its wire name. `ctx.variant.identifier` is the name of
   the Kotlin declaration: the constant, such as `VARIANT1`, or the class, such as `` `in` ``.
   Use the identifier where the code names the class or the constant.
+
+#### Swift members in a box
+
+The public property of a member in a box is computed, and a plugin can read it and write it as
+it does any other property. Two things are different:
+
+- Swift rejects an initializer that sets a computed property before all the storage has a
+  value. So in an initializer that your plugin writes, read each value into a local. Then call
+  the memberwise initializer, which each generated struct has.
+- The box is not `Codable`. So if your plugin adds `Codable`, it must write `init(from:)` and
+  `encode(to:)` for such a struct.
+
+For example, a plugin can write this initializer for a struct with the members `id` and `next`:
+
+**Swift**
+```swift
+public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    let id = try container.decode(Int32.self, forKey: .id)
+    let next = try container.decode(Node?.self, forKey: .next)
+    self.init(id: id, next: next)
+}
+```
+
+`swiftc -typecheck` does not report an initializer that sets the computed property. Use
+`swift build` to test the output of your plugin.
+
+#### The writer
 
 The writer the body hooks receive is a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite). Start at the left margin, because the

@@ -57,7 +57,7 @@ pub(crate) struct ModulePlan<'r> {
     requalified: Registry,
     /// Which types conform to `Hashable` and `Equatable`.
     conformance: Arc<Conformance>,
-    /// The members of the module's structs that need `@Indirect`, found in
+    /// The members of the module's structs that need a box, found in
     /// `original`.
     indirection: Arc<Indirection>,
 }
@@ -129,7 +129,7 @@ impl<'a> SwiftCodeGenerator<'a> {
 
     /// The language tag the module of `plan` is written with. It carries
     /// this generator's plugins, the type sets of the plan's conformance, and
-    /// the plan's members that need `@Indirect`.
+    /// the plan's members that need a box.
     fn lang(&self, plan: &ModulePlan) -> Swift {
         Swift::decided_by(&plan.config, &plan.conformance, plan.indirection.clone())
             .with_plugins(&self.plugins)
@@ -169,7 +169,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// The plan of the module for `registry`. It holds the module's config
     /// (see [`module_config`](Self::module_config)), the registry in its two
     /// spellings, the conformance that the module is written with, and the
-    /// members that need `@Indirect`.
+    /// members that need a box.
     ///
     /// This function writes nothing. It does not run the checks of
     /// [`validate`](Self::validate), because the installer runs its own

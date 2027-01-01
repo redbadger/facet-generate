@@ -2226,7 +2226,6 @@ fn installer_writes_every_file() {
             "Sources/Serde/BincodeDeserializer.swift",
             "Sources/Serde/BincodeSerializer.swift",
             "Sources/Serde/Deserializer.swift",
-            "Sources/Serde/Indirect.swift",
             "Sources/Serde/Int128.swift",
             "Sources/Serde/Serializer.swift",
             "Sources/Serde/UInt128.swift",
