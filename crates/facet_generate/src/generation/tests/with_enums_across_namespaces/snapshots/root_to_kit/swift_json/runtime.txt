@@ -1,2 +1,1 @@
-Sources/Serde/CompilerVersion.swift
 Sources/Serde/JsonCoding.swift

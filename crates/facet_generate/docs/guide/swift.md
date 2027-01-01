@@ -99,7 +99,6 @@ Drawing/
         ├── BinarySerializer.swift
         ├── BincodeDeserializer.swift
         ├── BincodeSerializer.swift
-        ├── CompilerVersion.swift
         ├── Deserializer.swift
         └── Serializer.swift
 ```
@@ -108,7 +107,7 @@ and this manifest:
 
 **Swift** (`Package.swift`)
 ```swift
-// swift-tools-version: 5.8
+// swift-tools-version: 6.0
 import PackageDescription
 
 let package = Package(
@@ -136,7 +135,7 @@ let package = Package(
 )
 ```
 
-The manifest declares tools version 5.8 and has no dependencies of its own. It
+The manifest declares tools version 6.0 and has no dependencies of its own. It
 gains a `dependencies:` section only for [external
 packages](#external-packages), and a `platforms:` line only when you set one.
 The single library product, named after the package, lists the root target and
@@ -153,12 +152,9 @@ target, which every generated target then depends on and imports.
 | Plugins | `Sources/Serde/` |
 |---|---|
 | none | not written |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer`, `CompilerVersion` |
-| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding`, `CompilerVersion` |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serializer`, `Deserializer`, `BinarySerializer`, `BinaryDeserializer`, `BincodeSerializer`, `BincodeDeserializer` |
+| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `JsonCoding` |
 | both | the union of the two |
-
-`CompilerVersion.swift` only checks the version of the compiler; see [Toolchain
-requirements](#toolchain-requirements).
 
 When an external package provides the namespace `serde`, the installer writes
 no runtime and the `Serde` target comes from that package instead; see
@@ -436,10 +432,9 @@ qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
   cross an isolation boundary, for example to an actor and back. The
   conformance does not depend on the fields, because each field type that the
   generator writes is `Sendable`. A type from an external package is assumed to
-  be `Sendable` too. If it is not, Swift gives a warning in the Swift 5 language
-  mode, and an error in the Swift 6 language mode. To fix this, declare
-  `Sendable` in the external package, or generate that package again with this
-  version.
+  be `Sendable` too. If it is not, the generated package does not compile,
+  because it builds in the Swift 6 language mode. To fix this, declare `Sendable`
+  in the external package, or generate that package again with this version.
 - **`Codable`.** `JsonPlugin` adds `Codable`, after `Hashable`, `Equatable` and
   `Sendable`, with the coding keys and the `init(from:)` / `encode(to:)` that the Rust
   JSON needs.
@@ -454,23 +449,26 @@ Rust type becomes.
 
 ## Toolchain requirements
 
-- The runtime needs the Swift 6 compiler (Xcode 16) or later, because it uses
-  `Int128` and `UInt128` of the standard library. This is also true for a package
-  without a 128-bit field. An older compiler stops with an error that gives the
-  reason. The examples on this page were built with Swift 6.4.
-- The manifest declares `swift-tools-version: 5.8`, so the package builds in the
-  Swift 5 language mode. A later tools version can select the Swift 6 language
-  mode, in which some warnings are errors.
+- The package needs Swift 6.0 (Xcode 16) or later. The manifest declares
+  `swift-tools-version: 6.0`, and SwiftPM does not build the package with an older
+  toolchain. The examples on this page were built with Swift 6.4.
+- The generated package builds in the Swift 6 language mode, which the tools
+  version selects. This mode applies only to the targets of the generated package.
+  An app or a package that depends on it keeps its own language mode, which can be
+  Swift 5. An external package also keeps its own mode and tools version.
+- With `package_manifest(false)`, your own manifest selects the language mode.
+  Swift 6.0 or later is necessary there too, because the runtime uses `Int128` and
+  `UInt128` of the standard library. An older compiler only reports that it cannot
+  find these types.
 - The package sets no minimum platform unless you pass
   [`platforms`](crate::generation::swift::Installer::platforms).
 - A package with an `i128` or `u128` field needs macOS 15, iOS 18, watchOS 11,
   tvOS 18 or visionOS 2, with or without a plugin. If you build for one of these
-  systems, set its version with `platforms`. If you do not, Swift gives the error
-  `'Int128' is only available in macOS 15.0 or newer`. Write the version as a
-  string, for example `.macOS("15.0")` or `.iOS("18.0")`, because `.macOS(.v15)`
-  needs tools version 6.0. For visionOS, write
-  `.custom("visionos", versionString: "2.0")`, because `.visionOS` needs tools
-  version 5.9. A package without a 128-bit field does not need these versions.
+  systems, set its version with `platforms`. The values are `.macOS(.v15)`,
+  `.iOS(.v18)`, `.watchOS(.v11)`, `.tvOS(.v18)` and `.visionOS(.v2)`. If the
+  version is too low, Swift gives the error
+  `'Int128' is only available in macOS 15.0 or newer`. A package without
+  a 128-bit field does not need these versions.
 - This crate's tests build installer output with
   `swift build --disable-index-store` (`tests/swift_generation.rs`), and run
   generated code against Rust's bytes and JSON with `swift run`

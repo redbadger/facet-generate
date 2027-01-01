@@ -5,9 +5,7 @@ and `Deserializer` protocols, and their bincode implementations.
 
 A 128-bit integer is an `Int128` or a `UInt128` of the Swift standard library. These types
 need a later operating system than the rest of the runtime. So each function that uses one
-has an `@available` attribute, and a package without a 128-bit field builds for older
-systems. `CompilerVersion.swift` gives a clear error to a compiler that is older than
-Swift 6, which does not have these types.
+has an `@available` attribute, and a package without a 128-bit field builds for older systems.
 
 The generator embeds `Sources/Serde` with `include_dir!` and installs it into every
 generated Swift package, so a change here ships to users. The Swift package in this

@@ -1593,13 +1593,13 @@ fn test_that_swift_docs_with_other_unicode_line_breaks_compile() {
 // ---------------------------------------------------------------------------
 
 /// Generates `registry` as a Swift package with each serialization plugin, and
-/// adds `check` to the root (`Example`) target. Then builds the package in the
-/// Swift 6 language mode, in which a data race is an error.
-fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check: &str) {
+/// adds `check` to the root (`Example`) target. Then builds the package, whose
+/// manifest selects the Swift 6 language mode, in which a data race is an error.
+fn assert_installed_package_compiles_with_check(registry: &Registry, check: &str) {
     let failed: Vec<_> = ["bincode", "json"]
         .into_iter()
         .filter(|plugin| {
-            !installed_package_compiles_in_swift_6_mode(registry, check, |installer| {
+            !installed_package_compiles_with_check(registry, check, |installer| {
                 let installer = installer.platforms(&[MACOS_15.to_string()]);
                 match *plugin {
                     "bincode" => installer.plugin(BincodePlugin),
@@ -1612,9 +1612,9 @@ fn assert_installed_package_compiles_in_swift_6_mode(registry: &Registry, check:
 }
 
 /// Generates `registry` with the installer that `configure` returns, adds
-/// `check` to the root (`Example`) target, and builds the package in the Swift 6
-/// language mode. Returns `true` if the build succeeds.
-fn installed_package_compiles_in_swift_6_mode(
+/// `check` to the root (`Example`) target, and builds the package. Returns
+/// `true` if the build succeeds.
+fn installed_package_compiles_with_check(
     registry: &Registry,
     check: &str,
     configure: impl FnOnce(SwiftInstaller) -> SwiftInstaller,
@@ -1623,20 +1623,6 @@ fn installed_package_compiles_in_swift_6_mode(
     configure(SwiftInstaller::new("Example", dir.path()))
         .generate(registry)
         .unwrap();
-
-    // The tools version selects the language mode.
-    let manifest_path = dir.path().join("Package.swift");
-    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
-    let (tools_version, rest) = manifest.split_once('\n').unwrap();
-    assert!(
-        tools_version.starts_with("// swift-tools-version:"),
-        "{manifest}"
-    );
-    std::fs::write(
-        &manifest_path,
-        format!("// swift-tools-version: 6.0\n{rest}"),
-    )
-    .unwrap();
 
     std::fs::write(dir.path().join("Sources/Example/Check.swift"), check).unwrap();
 
@@ -1715,7 +1701,7 @@ func check() {
     requireSendable(Kit.Child.self)
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 /// A generated value can go to an actor, and come back from it to another
@@ -1768,7 +1754,7 @@ final class Screen {
     }
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 /// A type named `Sendable` shadows `Swift.Sendable` for the whole module, and
@@ -1797,7 +1783,7 @@ func check() {
     requireSendable(Kit.Sendable.self)
 }
 ";
-    assert_installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check);
+    assert_installed_package_compiles_with_check(&reflect!(App).unwrap(), check);
 }
 
 // ---------------------------------------------------------------------------
@@ -1888,7 +1874,7 @@ func check(left: App, right: App) -> Bool {
 }
 ";
     assert!(
-        installed_package_compiles_in_swift_6_mode(&reflect!(App).unwrap(), check, |installer| {
+        installed_package_compiles_with_check(&reflect!(App).unwrap(), check, |installer| {
             installer
         }),
         "does not build with no plugin"
@@ -1901,7 +1887,7 @@ func check(left: App, right: App) -> Bool {
 
 /// The first version of macOS that has the 128-bit integers of the Swift
 /// standard library, for [`SwiftInstaller::platforms`].
-const MACOS_15: &str = r#".macOS("15.0")"#;
+const MACOS_15: &str = ".macOS(.v15)";
 
 /// Generates `registry` as a Swift package with the plugin named `plugin`
 /// (`bincode`, `json` or `none`) and the deployment target `platform`, then

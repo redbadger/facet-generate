@@ -2,6 +2,5 @@ Serde/Sources/Serde/BinaryDeserializer.swift
 Serde/Sources/Serde/BinarySerializer.swift
 Serde/Sources/Serde/BincodeDeserializer.swift
 Serde/Sources/Serde/BincodeSerializer.swift
-Serde/Sources/Serde/CompilerVersion.swift
 Serde/Sources/Serde/Deserializer.swift
 Serde/Sources/Serde/Serializer.swift

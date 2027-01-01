@@ -1331,16 +1331,6 @@ checkEquatable(names, change: {{ $0.nextBox = leaf(true) }}, undo: {{ $0.nextBox
         values = boxed::SWIFT_VALUES,
     );
     write_swift_main(dir.path(), &main);
-    // The tools version selects the language mode.
-    let manifest_path = dir.path().join("Package.swift");
-    let manifest = std::fs::read_to_string(&manifest_path).unwrap();
-    let (_, rest) = manifest.split_once('\n').unwrap();
-    std::fs::write(
-        &manifest_path,
-        format!("// swift-tools-version: 6.0\n{rest}"),
-    )
-    .unwrap();
-
     run_swift_package(dir.path());
 }
 
@@ -1576,7 +1566,7 @@ func checkArithmetic(_ value: Wide) {
 /// Sets the deployment target that the 128-bit integers of the Swift standard
 /// library need.
 fn wide_platforms() -> [String; 1] {
-    [r#".macOS("15.0")"#.to_string()]
+    [".macOS(.v15)".to_string()]
 }
 
 /// The fields are integers of the Swift standard library, and Swift writes the
@@ -2539,7 +2529,7 @@ let expected = Singles(
 // Write first, and flush, so that the output shows the JSON even if a read
 // fails.
 print("JSON:" + String(decoding: try expected.jsonSerialize(), as: UTF8.self))
-fflush(stdout)
+fflush(nil)
 
 let input: [UInt8] = {input}
 let value = try Singles.jsonDeserialize(input: input)
