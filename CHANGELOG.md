@@ -23,6 +23,40 @@ All notable changes to this project will be documented in this file.
   - If you generate the runtime as a package of its own, generate that package and the packages that use it again.
   - A type can now have the name `Int128` or `UInt128`. Before, the generator rejected these names.
   - The JSON decoder now rejects each number that is too large for a `UInt128`. Before, it read `340282366920938463463374607431768211456`, which is the maximum plus 1, as a different number. It also rejects a very large integer that is written with a fraction and an exponent, such as `3.40282366920938463463374607431768211455e38`. `serde_json` does not write or read an integer in that form. As before, `12.0` and `1e3` are read as integers
+- **`EmitterPlugin::references` replaces `referenced_types` and `referenced_formats`.** `referenced_formats` could already declare everything that `referenced_types` could. The new hook has the signature and the effect of `referenced_formats`. The generator declares what each format needs, and adds the import and the target dependency of each type. If your plugin implements `referenced_formats`, rename the method. If it implements `referenced_types`, return each type from `references` as a `Format::TypeName`. If it implements both, return the two lists as one [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Rust (before)**
+  ```rust
+  fn referenced_types(&self, _config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
+      vec![presence()]
+  }
+
+  fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+      vec![Format::Option(Box::new(Format::U64))]
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+      vec![
+          Format::TypeName(presence()),
+          Format::Option(Box::new(Format::U64)),
+      ]
+  }
+  ```
+
+  As before, a type that is not in the registry is an error. The error now has the same text for a type and for a type in a format: "declares that module `shared` references `ROOT::Missing`". Before, the text for a format was "uses a format that references"
+- **C#: `has_type_body` has the same rule as in Kotlin.** If any plugin returns `true` for a type, the emitter now calls `type_body` on every plugin. Before, for a `partial class`, it called only the plugins that returned `true`. So if your `type_body` must not write into a type, check the type there too, and not only in `has_type_body`. In the `abstract record` of an enum with data, a blank line now comes before the output of every plugin. Before, it came only before the output of a plugin that returned `true`. If your plugin starts its output with a blank line for that reason, delete that line. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Swift and TypeScript: `BincodePlugin` and `JsonPlugin` do not implement `has_type_body`.** The emitters of these languages do not call this hook. If you call it yourself on one of these plugins for Swift or TypeScript, it now returns `false`, which is the default. Call `type_body` without it [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **`EmitterPlugin` has a new method, `name`.** An error message now refers to a plugin by this name, and not by its `Debug` output, which can be long. The default is the last segment of the Rust type without its type arguments, so you do not have to implement it. For `BincodePlugin` and `JsonPlugin` the messages do not change. If a message must tell `Foo<A>` and `Foo<B>` apart, override `name`. If your code calls a method `name` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::name(&plugin)` instead [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Rust**
+  ```rust
+  fn name(&self) -> &str {
+      "Foo<A>"
+  }
+  ```
 
 ## [0.23.5] - 2026-12-30
 

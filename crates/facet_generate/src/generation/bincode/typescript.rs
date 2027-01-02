@@ -8,7 +8,6 @@
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `module_helpers` | Feature helper snippets (`ArrayOfT`, `SetOfT`, …) |
-//! | `has_type_body` | Always `true` |
 //! | `type_body` | `serialize` / `deserialize` methods for structs and enums |
 //! | `after_type` | `serialize{Enum}` / `deserialize{Enum}` beside an enum |
 //! | `module_declarations` | those two functions of each enum, which the TypeScript check compares with the other names of the module |
@@ -361,10 +360,6 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
             }
         }
         Ok(())
-    }
-
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {

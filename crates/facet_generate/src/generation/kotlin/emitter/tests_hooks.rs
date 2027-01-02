@@ -85,6 +85,37 @@ fn the_output_of_each_plugin_is_separate() {
     assert_eq!(emit("\n\n", "a\n"), point(HookProbe::body("a\n")));
 }
 
+/// If one plugin returns `true` from `has_type_body`, the emitter calls
+/// `type_body` on every plugin, whatever the others return.
+#[test]
+fn a_class_body_has_the_output_of_every_plugin() {
+    let actual = emit!(Point as Kotlin with
+        HookProbe::denied_body("a"),
+        HookProbe::body("b"),
+        HookProbe::denied_body(" \n\n"),
+        HookProbe::denied_body("c"),
+    )
+    .unwrap();
+    insta::assert_snapshot!(actual, @"
+
+    data class Point(
+        val x: Int,
+    ) {
+        a
+        b
+        c
+    }
+    ");
+}
+
+#[test]
+fn a_class_has_no_body_if_no_plugin_needs_one() {
+    assert_eq!(
+        point(HookProbe::denied_body("a")),
+        emit!(Point as Kotlin).unwrap()
+    );
+}
+
 /// A line that has only spaces can be in a multi-line string literal.
 #[test]
 fn a_line_that_has_only_spaces_keeps_them() {

@@ -132,26 +132,6 @@ fn module_helpers_no_features_emits_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// has_type_body
-// ---------------------------------------------------------------------------
-
-#[test]
-fn has_type_body_true_for_a_struct() {
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-
-    let name = QualifiedTypeName::root("Foo".to_string());
-    let format = ContainerFormat::Struct(vec![], Doc::default());
-    let container = Container {
-        name: &name,
-        format: &format,
-    };
-    let config = CodeGeneratorConfig::new("test".to_string());
-    let ctx = EmitContext::top_level(&container, &config);
-
-    assert!(plugin.has_type_body(&ctx));
-}
-
-// ---------------------------------------------------------------------------
 // type_body — enum shapes
 // ---------------------------------------------------------------------------
 

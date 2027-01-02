@@ -31,10 +31,13 @@ supports, where `L` is the language tag:
 [`Swift`](crate::generation::swift::Swift),
 [`Kotlin`](crate::generation::kotlin::Kotlin),
 [`CSharp`](crate::generation::csharp::CSharp) or
-[`TypeScript`](crate::generation::typescript::TypeScript). Every method has a default that does
-nothing, so an implementation overrides only the hooks it needs. The trait requires `Debug`,
-which the error for a bad [`referenced_types`](#declaring-the-types-you-reference) uses to name
-the plugin.
+[`TypeScript`](crate::generation::typescript::TypeScript). Every hook has a default that does
+nothing, so an implementation overrides only the hooks it needs. The trait requires `Debug`.
+
+An error message refers to a plugin by its
+[`name`](crate::generation::plugin::EmitterPlugin::name). The default is the last segment of the
+Rust type, without its type arguments: `Foo` for `a::Foo<b::Bar>`. To tell `Foo<A>` and `Foo<B>`
+apart in a message, override `name`.
 
 Attach a plugin to an installer with its `plugin` method, for example
 [`typescript::Installer::plugin`](crate::generation::typescript::Installer::plugin). Plugins
@@ -82,8 +85,7 @@ answer every time and have no side effects.
 | `module_helpers` | after imports, before types | ✓ | ✓ | ✓ | ✓ |
 | `module_declarations` | module header / C# name check and external mapping preflight / TS name check | | ✓ | ✓ | ✓ |
 | `runtime_declarations` | C# external mapping preflight | | | ✓ | |
-| `referenced_types` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
-| `referenced_formats` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
+| `references` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
 | `type_annotations` | above a type | | ✓ | ✓ | |
 | `type_conformances` | after the type name | ✓ | | ✓ | |
 | `has_type_body` | before opening `{ }` | | ✓ | ✓ | |
@@ -236,14 +238,12 @@ type's closing line with no blank line, so write a leading newline if you want o
 through `module_declarations`, so that the C# name check and external mapping
 checks, the Kotlin import filter and the TypeScript name check see them.
 
-[`referenced_types`](crate::generation::plugin::EmitterPlugin::referenced_types) lists the types
-your code names that the module does not otherwise reference; it has
-[its own section](#declaring-the-types-you-reference).
-[`referenced_formats`](crate::generation::plugin::EmitterPlugin::referenced_formats) lists the
-formats that your code uses and that no type of the module uses. It has
-[its own section](#declaring-the-formats-you-use) too.
+[`references`](crate::generation::plugin::EmitterPlugin::references) lists the
+[types](#declaring-the-types-you-reference) and the [formats](#declaring-the-formats-you-use) that
+your code uses and that no type of the module uses. Each of these has its own section.
 
-All five take the module's config, so a plugin can act on one module only. Ask
+All of these except `runtime_declarations` take the module's config, so a plugin can act on one
+module only. Ask
 [`CodeGeneratorConfig::generates`](crate::generation::CodeGeneratorConfig::generates) whether
 this is the module that generates a type you know lives there, rather than comparing
 `module_name()`, which each language spells differently (`kit` in Swift and TypeScript,
@@ -264,21 +264,24 @@ a type's body, after its fields or variants. Where it is called differs by langu
 | Language | `type_body` is called inside |
 |---|---|
 | Swift | every `struct` and `enum` |
-| Kotlin | `enum class` and `sealed interface` always; `data class` and `data object` (including a sealed interface's variants) only when a plugin's `has_type_body` is `true` |
-| C# | the `abstract record` of an enum with data always; a `partial class` or unit `sealed record` only when `has_type_body` is `true` |
+| Kotlin | `enum class` and `sealed interface` always; `data class` and `data object` (including a sealed interface's variants) only when the `has_type_body` of any plugin is `true` |
+| C# | the `abstract record` of an enum with data always; a `partial class` or unit `sealed record` only when the `has_type_body` of any plugin is `true` |
 | TypeScript | every `class` (not the union type of an enum) |
 
 A Kotlin `data class` with no body, or a C# unit record, has no braces to write into, so the
 emitter asks [`has_type_body`](crate::generation::plugin::EmitterPlugin::has_type_body) first,
-and opens a body only if some plugin says yes. For a C# class, `type_body` is called only on the
-plugins that said yes. A plugin for Kotlin or C# that writes into structs therefore overrides
+and opens a body only if some plugin says yes. A C# class with fields has braces, but the same
+rule applies to it. A plugin for Kotlin or C# that writes into structs therefore overrides
 `has_type_body` as well; Swift and TypeScript never ask
 ([#239](https://github.com/redbadger/facet-generate/issues/239)).
-The C# emitter also asks `has_type_body` for the `abstract record` of an enum with data, but
-only to set the spacing. It calls `type_body` on every plugin there. If a plugin returns `true`
-and the enum has variants, the emitter writes a blank line before the output of that plugin. It
-does the same in a class that has fields. If a plugin's output has only whitespace, the emitter
-doesn't write a blank line for it.
+
+If any plugin returns `true`, the emitter calls `type_body` on every plugin, in both languages.
+This includes a plugin that returned `false`. So if your plugin must not write into a type,
+check the type in `type_body` too, as the [worked example](#a-worked-example) does.
+
+The C# emitter writes a blank line before the output of each plugin in a class that has fields,
+and in the `abstract record` of an enum that has variants. If a plugin's output has only
+whitespace, the emitter doesn't write a blank line for it.
 
 [`type_body_preamble`](crate::generation::plugin::EmitterPlugin::type_body_preamble) writes at the
 start of a Kotlin `sealed interface`, before the variant classes — the Bincode plugin declares
@@ -467,9 +470,9 @@ plugin that refers to a field, a variant or a parameter spells it the same way:
 A module imports what its own types reference: in Swift, the module (and target) of each type
 from another namespace; in TypeScript, `import * as Ns from "./ns"`. A name that appears only
 in a plugin's output is invisible to that analysis, so the import is missing and the code does
-not compile. Declare such names from
-[`referenced_types`](crate::generation::plugin::EmitterPlugin::referenced_types), and the
-generator treats each as a reference the module makes:
+not compile. Return each such type as a `Format::TypeName` from
+[`references`](crate::generation::plugin::EmitterPlugin::references), and the generator treats
+it as a reference that the module makes:
 
 | Language | What a reference into another module adds |
 |---|---|
@@ -477,13 +480,13 @@ generator treats each as a reference the module makes:
 | TypeScript | `import * as Ns from "<path>"` |
 | Kotlin, C# | nothing — they write fully qualified names |
 
-Return the names in registry spelling (as `QualifiedTypeName`s, not respelled), and don't return
-the import or target dependency from `imports` or `target_dependencies` as well. A reference to
+Return the type names in registry spelling, and do not requalify them. Do not also return the
+import or the target dependency from `imports` or `target_dependencies`. A reference to
 a type of the module itself adds nothing.
 
 Every name must be a type in the registry, in all four languages. Otherwise generation fails
-with an `InvalidInput` error that names the plugin (by its `Debug` output), the module and the
-type:
+with an `InvalidInput` error that gives the plugin, the module and the type. The error refers to
+the plugin by its [`name`](crate::generation::plugin::EmitterPlugin::name):
 
 **Error message**
 ```text
@@ -540,10 +543,10 @@ struct CurrentPresence;
 
 # #[cfg(feature = "typescript")]
 impl EmitterPlugin<TypeScript> for CurrentPresence {
-    fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
-        // Only the module that generates `App` names `Presence`.
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+        // Only the module that generates `App` refers to `Presence`.
         if config.generates(&app()) {
-            vec![presence()]
+            vec![Format::TypeName(presence())]
         } else {
             vec![]
         }
@@ -603,7 +606,7 @@ If your code uses a format that no type of the module uses, these items are miss
 code does not compile. For example, a plugin can serialize an `Option<u64>` with
 [`bincode::typescript::write_serialize_value`](crate::generation::bincode::typescript::write_serialize_value).
 That code needs `Optional`, `uint64` and `serializeOption`. Return such formats from
-[`referenced_formats`](crate::generation::plugin::EmitterPlugin::referenced_formats). The
+[`references`](crate::generation::plugin::EmitterPlugin::references). The
 generator then treats each format as if a type of the module had a field of that format.
 
 The checks of the generator also read each format as the format of a field of the module. So
@@ -613,11 +616,9 @@ and the module. Examples are a Kotlin tuple with more elements than the serde ru
 `Option<Option<T>>`, and a Swift set whose element type is not `Hashable`.
 
 Return each format in registry spelling, as `format_of` gives it. Each type name in a format is
-a reference that the module makes, with the same rules as a name from `referenced_types`. So the
-name must be a type in the registry. You do not need to also return the name from
-`referenced_types`. A `Format::TypeName` in a returned format has the same effect as that name
-in the list that `referenced_types` returns. So a plugin can declare all of its references with
-`referenced_formats` alone.
+a reference that the module makes, as in
+[Declaring the types you reference](#declaring-the-types-you-reference). So the name must be a
+type in the registry.
 
 Before your code renders or serializes a format, requalify a copy of the format. Use the
 `requalify_format` function of the target language, for example
@@ -670,7 +671,7 @@ struct WritesOutput;
 
 # #[cfg(feature = "typescript")]
 impl EmitterPlugin<TypeScript> for WritesOutput {
-    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.generates(&app()) {
             vec![output()]
         } else {
@@ -873,7 +874,7 @@ generated code with the real compiler.
   `deno check`. This crate's own compilation tests do it, in `tests/swift_generation.rs`,
   `tests/kotlin_generation.rs`, `tests/csharp_generation.rs` and
   `tests/typescript_generation.rs`; `test_that_swift_code_naming_a_plugin_s_referenced_type_compiles`
-  in the first is a test of a plugin's `referenced_types` and `module_helpers` in exactly this
+  in the first is a test of a plugin's `references` and `module_helpers` in exactly this
   shape.
 
 The [contributing guide](crate::guide::contributing) describes how the crate's own tests are
@@ -890,5 +891,5 @@ layered.
   [plugins](https://github.com/redbadger/crux/tree/master/crux_core/src/type_generation/facet/plugins),
   which generate the shell side of a Crux app in all four languages. They write mostly through
   `after_type` (C# uses `type_body` for a property that has to be inside a record), add
-  companion files, use `referenced_types` and `target_dependencies`, and respell names
+  companion files, use `references` and `target_dependencies`, and respell names
   generically over the language.

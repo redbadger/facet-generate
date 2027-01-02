@@ -362,12 +362,12 @@ fn test_that_kotlin_companion_file_with_its_own_imports_compiles() {
 
 /// A plugin that serializes, in the root module, a value of each format of
 /// [`common::plugin_formats::formats`], and declares the formats with
-/// `referenced_formats` (#425).
+/// `references` (#425).
 #[derive(Debug)]
 struct UsesFormatsPlugin;
 
 impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
-    fn referenced_formats(
+    fn references(
         &self,
         config: &CodeGeneratorConfig,
     ) -> Vec<facet_generate::reflection::format::Format> {
@@ -407,7 +407,7 @@ impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
 /// The code of a plugin that uses formats that no type of its module uses
 /// compiles, if the plugin declares the formats (#425).
 #[test]
-fn test_that_kotlin_code_using_a_plugin_s_referenced_formats_compiles() {
+fn test_that_kotlin_code_using_a_plugin_s_references_compiles() {
     let registry = common::plugin_formats::get_registry();
 
     let tmp = tempdir().unwrap();

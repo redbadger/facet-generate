@@ -11,7 +11,10 @@ use facet_generate::generation::{
     CodeGeneratorConfig, bincode::BincodePlugin, indent, json::JsonPlugin, plugin::EmitterPlugin,
     typescript,
 };
-use facet_generate::reflection::RegistryBuilder;
+use facet_generate::reflection::{
+    RegistryBuilder,
+    format::{Format, QualifiedTypeName},
+};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs::File, path::Path, process::Command};
 use tempfile::tempdir;
@@ -302,17 +305,12 @@ fn test_that_typescript_code_with_enums_from_other_namespaces_type_checks() {
 struct NamesPresencePlugin;
 
 impl EmitterPlugin<typescript::TypeScript> for NamesPresencePlugin {
-    fn referenced_types(
-        &self,
-        config: &CodeGeneratorConfig,
-    ) -> Vec<facet_generate::reflection::format::QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == "example" {
-            vec![
-                facet_generate::reflection::format::QualifiedTypeName::namespaced(
-                    "kit".to_string(),
-                    "Presence".to_string(),
-                ),
-            ]
+            vec![Format::TypeName(QualifiedTypeName::namespaced(
+                "kit".to_string(),
+                "Presence".to_string(),
+            ))]
         } else {
             vec![]
         }
@@ -353,12 +351,12 @@ fn test_that_typescript_code_naming_a_plugin_s_referenced_type_type_checks() {
 
 /// A plugin that serializes, in the root module, a value of each format of
 /// [`common::plugin_formats::formats`], and declares the formats with
-/// `referenced_formats` (#425).
+/// `references` (#425).
 #[derive(Debug)]
 struct UsesFormatsPlugin;
 
 impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
-    fn referenced_formats(
+    fn references(
         &self,
         config: &CodeGeneratorConfig,
     ) -> Vec<facet_generate::reflection::format::Format> {
@@ -397,16 +395,16 @@ impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
 
 /// A plugin that names, in the root module, a TypeScript type for each
 /// format of [`common::plugin_formats::formats`], with no serializer, and
-/// declares the formats with `referenced_formats` (#425).
+/// declares the formats with `references` (#425).
 #[derive(Debug)]
 struct NamesFormatsPlugin;
 
 impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
-    fn referenced_formats(
+    fn references(
         &self,
         config: &CodeGeneratorConfig,
     ) -> Vec<facet_generate::reflection::format::Format> {
-        UsesFormatsPlugin.referenced_formats(config)
+        UsesFormatsPlugin.references(config)
     }
 
     fn module_footer(
@@ -430,7 +428,7 @@ impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
 /// type-checks, with and without a serializer, if the plugin declares the
 /// formats (#425).
 #[test]
-fn test_that_typescript_code_using_a_plugin_s_referenced_formats_type_checks() {
+fn test_that_typescript_code_using_a_plugin_s_references_type_checks() {
     let registry = common::plugin_formats::get_registry();
 
     let dir = tempdir().unwrap();

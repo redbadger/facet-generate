@@ -207,7 +207,7 @@ struct FormatsPlugin {
 }
 
 impl EmitterPlugin<CSharp> for FormatsPlugin {
-    fn referenced_formats(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
         self.formats.clone()
     }
 }

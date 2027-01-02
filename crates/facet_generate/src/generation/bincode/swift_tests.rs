@@ -97,24 +97,6 @@ fn module_helpers_emit_only_requested_features() {
     ");
 }
 
-#[test]
-fn has_type_body_true_for_a_unit_struct() {
-    use crate::generation::Container;
-    use crate::reflection::format::{ContainerFormat, Doc, QualifiedTypeName};
-
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<Swift>;
-    let config = CodeGeneratorConfig::new("test".to_string());
-
-    let name = QualifiedTypeName::root("Foo".to_string());
-    let format = ContainerFormat::UnitStruct(Doc::default());
-    let container = Container {
-        name: &name,
-        format: &format,
-    };
-    let ctx = EmitContext::top_level(&container, &config);
-    assert!(plugin.has_type_body(&ctx));
-}
-
 // ---------------------------------------------------------------------------
 // write_serialize_value — public helper for plugin authors
 // ---------------------------------------------------------------------------

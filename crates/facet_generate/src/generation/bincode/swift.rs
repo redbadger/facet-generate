@@ -10,7 +10,6 @@
 //! |---|---|
 //! | `imports` | `import Serde` |
 //! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
-//! | `has_type_body` | Always `true` |
 //! | `type_body` | `serialize` / `deserialize` methods + `bincodeSerialize` / `bincodeDeserialize` wrappers |
 //!
 //! # Bincode struct-field tuple serialisation
@@ -321,10 +320,6 @@ impl EmitterPlugin<Swift> for BincodePlugin {
             }
         }
         Ok(())
-    }
-
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
     }
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {

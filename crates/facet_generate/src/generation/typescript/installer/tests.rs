@@ -488,9 +488,9 @@ struct ReferencesPlugin {
 }
 
 impl EmitterPlugin<TypeScript> for ReferencesPlugin {
-    fn referenced_types(&self, config: &CodeGeneratorConfig) -> Vec<QualifiedTypeName> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == self.module {
-            self.types.clone()
+            self.types.iter().cloned().map(Format::TypeName).collect()
         } else {
             vec![]
         }
@@ -611,9 +611,8 @@ fn a_plugin_s_reference_to_an_unregistered_type_is_rejected() {
     };
     assert_eq!(
         error,
-        "plugin ReferencesPlugin { module: \"my-package\", types: [QualifiedTypeName { \
-         namespace: Named(\"kit\"), name: \"Presence\" }] } declares that module \
-         `my-package` references `kit::Presence`, which is not a type in the registry"
+        "plugin ReferencesPlugin declares that module `my-package` references \
+         `kit::Presence`, which is not a type in the registry"
     );
 }
 
@@ -657,9 +656,8 @@ fn every_module_is_planned_before_its_imports_are_checked() {
     };
     assert_eq!(
         error,
-        "plugin ReferencesPlugin { module: \"kv\", types: [QualifiedTypeName { \
-         namespace: Named(\"kit\"), name: \"Presence\" }] } declares that module \
-         `kv` references `kit::Presence`, which is not a type in the registry"
+        "plugin ReferencesPlugin declares that module `kv` references \
+         `kit::Presence`, which is not a type in the registry"
     );
     assert!(written_files(dir.path()).is_empty(), "nothing is written");
 }
@@ -993,7 +991,7 @@ struct FormatsPlugin {
 }
 
 impl EmitterPlugin<TypeScript> for FormatsPlugin {
-    fn referenced_formats(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
+    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
         if config.module_name() == self.module {
             self.formats.clone()
         } else {
@@ -1149,7 +1147,7 @@ fn a_plugin_s_referenced_format_naming_an_unregistered_type_is_rejected() {
     };
     assert!(
         error.ends_with(
-            "declares that module `my-package` uses a format that references \
+            "declares that module `my-package` references \
              `kit::Presence`, which is not a type in the registry"
         ),
         "{error}"
