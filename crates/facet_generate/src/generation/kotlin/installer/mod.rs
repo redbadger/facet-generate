@@ -42,7 +42,7 @@ use crate::{
         install, invalid,
         kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan, string_literal},
         module::{self, Module},
-        plugin::EmitterPlugin,
+        plugin::{self, EmitterPlugin},
         registry_references,
     },
     reflection::format::Namespace,
@@ -102,10 +102,36 @@ impl Installer {
     ///
     /// Multiple plugins can be added and they are invoked in the order they
     /// were registered.
+    ///
+    /// If the plugin has a [`module_of`](EmitterPlugin::module_of) type, it
+    /// writes only into the module of that type. To add a plugin that depends on
+    /// a condition, use [`maybe_plugin`](Self::maybe_plugin).
     #[must_use]
     pub fn plugin<P: EmitterPlugin<Kotlin> + 'static>(mut self, plugin: P) -> Self {
         self.plugins.push(std::sync::Arc::new(plugin));
         self
+    }
+
+    /// Add `plugin` if there is one.
+    ///
+    /// With `None`, the installer does not change. Use it for a plugin that
+    /// depends on a condition, and keep one chain of calls:
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet_generate::generation::{bincode::BincodePlugin, kotlin};
+    ///
+    /// let serialize = true;
+    /// let installer = kotlin::Installer::new("Example", "output")
+    ///     .maybe_plugin(serialize.then_some(BincodePlugin));
+    /// # let _ = installer;
+    /// ```
+    #[must_use]
+    pub fn maybe_plugin<P: EmitterPlugin<Kotlin> + 'static>(self, plugin: Option<P>) -> Self {
+        match plugin {
+            Some(plugin) => self.plugin(plugin),
+            None => self,
+        }
     }
 
     /// Set external packages to reference.
@@ -194,12 +220,63 @@ impl Installer {
     /// also fails before writing anything when the [`version`](Self::version)
     /// is empty or has only whitespace.
     ///
+    /// Also fails before writing anything when a plugin belongs to the module of
+    /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
+    /// registry, or that an external package supplies.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
+    }
+
+    /// Runs every check that [`generate`](Self::generate) runs before it writes,
+    /// and does not write anything.
+    ///
+    /// Call it before you delete the output of an earlier run. Then you still have
+    /// that output if a check fails. You do not have to call it only to generate,
+    /// because `generate` runs the same checks.
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet::Facet;
+    /// use facet_generate::{generation::kotlin, reflect};
+    ///
+    /// #[derive(Facet)]
+    /// struct Point {
+    ///     x: u32,
+    /// }
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let tmp = tempfile::tempdir()?;
+    /// # let output = tmp.path().join("output");
+    /// # std::fs::create_dir(&output)?;
+    /// let registry = reflect!(Point)?;
+    /// let installer = kotlin::Installer::new("Example", &output);
+    ///
+    /// installer.check(&registry)?;
+    /// std::fs::remove_dir_all(&output)?;
+    /// installer.generate(&registry)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that [`generate`](Self::generate) returns before it
+    /// writes. `generate` can also fail later, with an error that this method
+    /// does not find:
+    ///
+    /// - a file operation that fails
+    /// - an error that a plugin returns from a hook that writes code:
+    ///   `module_helpers`, `type_body_preamble`, `type_body`, `after_type` or
+    ///   `module_footer`. This method does not call those hooks
+    pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
+        let modules = module::split(&self.package_name, registry);
+        self.prepare(&modules)?;
+        Ok(())
     }
 
     /// Builds the plan of each module that the installer generates, and runs
@@ -211,6 +288,12 @@ impl Installer {
         modules: &'m BTreeMap<Module, Registry>,
     ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_version()?;
+        plugin::check_modules_of_plugins(
+            LANGUAGE,
+            &self.plugins,
+            modules,
+            &self.external_packages,
+        )?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
 
@@ -439,7 +522,7 @@ impl Installer {
 
         // Companion files live in the module's package directory, beside its
         // own source file.
-        for companion in generator.render_companion_files(plan)? {
+        for companion in KotlinCodeGenerator::render_companion_files(plan)? {
             std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
         }
 
@@ -510,11 +593,7 @@ impl Installer {
 
         // Collect manifest dependencies from active plugins. For example,
         // JsonPlugin contributes the kotlinx-serialization-json dependency.
-        let mut dependencies: Vec<String> = self
-            .plugins
-            .iter()
-            .flat_map(|p| p.manifest_dependencies())
-            .collect();
+        let mut dependencies = plugin::manifest_dependencies(&self.plugins);
 
         // Add external package dependencies
         for external_package in self.external_packages.values() {

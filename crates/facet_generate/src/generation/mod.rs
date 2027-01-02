@@ -250,3 +250,6 @@ mod generates_tests;
 
 #[cfg(all(test, feature = "generate"))]
 mod plugin_name_tests;
+
+#[cfg(all(test, feature = "generate"))]
+mod module_of_tests;

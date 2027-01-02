@@ -45,7 +45,7 @@ use crate::{
         install, invalid,
         module::{self, Module},
         naming::mentions,
-        plugin::{EmitterPlugin, RuntimeFile},
+        plugin::{self, EmitterPlugin, RuntimeFile},
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
@@ -94,6 +94,10 @@ impl Installer {
     }
 
     /// Add a plugin to be used during code generation.
+    ///
+    /// If the plugin has a [`module_of`](EmitterPlugin::module_of) type, it
+    /// writes only into the module of that type. To add a plugin that depends on
+    /// a condition, use [`maybe_plugin`](Self::maybe_plugin).
     #[must_use]
     pub fn plugin<P: crate::generation::plugin::EmitterPlugin<CSharp> + 'static>(
         mut self,
@@ -101,6 +105,28 @@ impl Installer {
     ) -> Self {
         self.plugins.push(std::sync::Arc::new(plugin));
         self
+    }
+
+    /// Add `plugin` if there is one.
+    ///
+    /// With `None`, the installer does not change. Use it for a plugin that
+    /// depends on a condition, and keep one chain of calls:
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet_generate::generation::{bincode::BincodePlugin, csharp};
+    ///
+    /// let serialize = true;
+    /// let installer = csharp::Installer::new("Example", "output")
+    ///     .maybe_plugin(serialize.then_some(BincodePlugin));
+    /// # let _ = installer;
+    /// ```
+    #[must_use]
+    pub fn maybe_plugin<P: EmitterPlugin<CSharp> + 'static>(self, plugin: Option<P>) -> Self {
+        match plugin {
+            Some(plugin) => self.plugin(plugin),
+            None => self,
+        }
     }
 
     /// Set external packages to reference.
@@ -191,12 +217,63 @@ impl Installer {
     /// elements, for which the JSON runtime has no converter. A format that a
     /// plugin declares gets the same two checks.
     ///
+    /// Also fails before writing anything when a plugin belongs to the module of
+    /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
+    /// registry, or that an external package supplies.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
+    }
+
+    /// Runs every check that [`generate`](Self::generate) runs before it writes,
+    /// and does not write anything.
+    ///
+    /// Call it before you delete the output of an earlier run. Then you still have
+    /// that output if a check fails. You do not have to call it only to generate,
+    /// because `generate` runs the same checks.
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet::Facet;
+    /// use facet_generate::{generation::csharp, reflect};
+    ///
+    /// #[derive(Facet)]
+    /// struct Point {
+    ///     x: u32,
+    /// }
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let tmp = tempfile::tempdir()?;
+    /// # let output = tmp.path().join("output");
+    /// # std::fs::create_dir(&output)?;
+    /// let registry = reflect!(Point)?;
+    /// let installer = csharp::Installer::new("Example", &output);
+    ///
+    /// installer.check(&registry)?;
+    /// std::fs::remove_dir_all(&output)?;
+    /// installer.generate(&registry)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that [`generate`](Self::generate) returns before it
+    /// writes. `generate` can also fail later, with an error that this method
+    /// does not find:
+    ///
+    /// - a file operation that fails
+    /// - an error that a plugin returns from a hook that writes code:
+    ///   `module_helpers`, `type_body`, `after_type` or `module_footer`. This
+    ///   method does not call those hooks
+    pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
+        let modules = module::split(&self.package_name, registry);
+        self.prepare(&modules)?;
+        Ok(())
     }
 
     /// Builds the plan of each module that the installer generates, and runs
@@ -208,6 +285,12 @@ impl Installer {
         modules: &'m BTreeMap<Module, Registry>,
     ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_external_namespaces()?;
+        plugin::check_modules_of_plugins(
+            LANGUAGE,
+            &self.plugins,
+            modules,
+            &self.external_packages,
+        )?;
         let generated =
             install::nested_modules(modules, &self.package_name, &self.external_packages);
 
@@ -228,7 +311,7 @@ impl Installer {
 
         // The checks of each module, before anything is written.
         for p in &planned {
-            self.generator(&p.config).validate(&p.plan)?;
+            CSharpCodeGenerator::validate(&p.plan)?;
         }
 
         Ok(planned)
@@ -472,8 +555,9 @@ impl Installer {
                     TypeName(name).to_string(),
                 );
             }
-            for name in self
-                .plugins
+            for name in p
+                .plan
+                .plugins()
                 .iter()
                 .flat_map(|plugin| plugin.module_declarations(p.plan.config()))
             {
@@ -625,7 +709,7 @@ impl Installer {
 
         // Companion files live in the module's namespace directory, beside its
         // own source file.
-        for companion in generator.render_companion_files(plan)? {
+        for companion in CSharpCodeGenerator::render_companion_files(plan)? {
             std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
         }
 
@@ -816,7 +900,7 @@ impl Installer {
         let updated_config = self.module_config(config.clone());
         let generator = self.generator(&updated_config);
         let plan = generator.plan(registry)?;
-        generator.validate(&plan)?;
+        CSharpCodeGenerator::validate(&plan)?;
         self.write_module(&updated_config, &plan)
     }
 

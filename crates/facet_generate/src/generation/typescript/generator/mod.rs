@@ -45,12 +45,20 @@ pub(crate) struct ModulePlan<'r> {
     /// The module's registry with every type reference requalified. The
     /// declarations are written from it.
     requalified: Registry,
+    /// The generator's plugins that write into the module (see
+    /// [`plugins_of_module`](plugin::plugins_of_module)).
+    plugins: Vec<Arc<dyn EmitterPlugin<TypeScript>>>,
 }
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
     pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
         &self.config
+    }
+
+    /// The plugins that write into the module.
+    pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<TypeScript>>] {
+        &self.plugins
     }
 }
 
@@ -81,6 +89,11 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     }
 
     /// Set pre-built plugins, returning the modified generator.
+    ///
+    /// The generator calls a plugin that has a
+    /// [`module_of`](EmitterPlugin::module_of) type only if the registry of the
+    /// module has that type. If it does not, the generator does not return an
+    /// error, because the type can be in another module.
     #[must_use]
     pub fn with_plugins(mut self, plugins: Vec<Arc<dyn EmitterPlugin<TypeScript>>>) -> Self {
         self.plugins = plugins;
@@ -95,7 +108,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// reference to a type that is not in the registry.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
         let plan = self.plan(registry)?;
-        self.validate(&plan)?;
+        Self::validate(&plan)?;
         self.write_module(out, &plan)
     }
 
@@ -112,13 +125,15 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
-        let config = self.module_config(registry)?;
+        let plugins = plugin::plugins_of_module(&self.plugins, registry);
+        let config = self.module_config(registry, &plugins)?;
         let requalified =
             plugin::requalify_registry(registry, |name| Self::requalify(&config, name));
         Ok(ModulePlan {
             config,
             original: registry,
             requalified,
+            plugins,
         })
     }
 
@@ -139,15 +154,15 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
     /// that names the first fault, or an error if a plugin fails to write its
     /// module helpers.
-    pub(crate) fn validate(&self, plan: &ModulePlan) -> Result<()> {
+    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
         check_reserved_names(
             plan.original,
             plan.config.declared_formats(),
             &naming::RULES,
         )?;
-        naming::check_plugin_imports(plan.original, &plan.config, &self.plugins)?;
+        naming::check_plugin_imports(plan.original, &plan.config, &plan.plugins)?;
         check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
-        naming::check_module_values(plan.original, &plan.config, &self.plugins)
+        naming::check_module_values(plan.original, &plan.config, &plan.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's
@@ -160,12 +175,16 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     ///
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
-    fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
+    fn module_config(
+        &self,
+        registry: &Registry,
+        plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+    ) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, registry_references(registry).iter());
-        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         config.reference_types(&plugin_references.types);
         Self::reference_requalified_types(&mut config, plugin_references.types.iter());
@@ -181,7 +200,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
-        let lang = self.lang(plan);
+        let lang = Self::lang(plan);
 
         Module::new(config).write(w, &lang)?;
 
@@ -198,9 +217,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     }
 
     /// The language tag the module of `plan` is written with. It carries
-    /// this generator's plugins. It reads the registry in registry spelling.
-    fn lang(&self, plan: &ModulePlan) -> TypeScript {
-        TypeScript::new(&plan.config, plan.original).with_plugins(&self.plugins)
+    /// the plugins of the plan. It reads the registry in registry spelling.
+    fn lang(plan: &ModulePlan) -> TypeScript {
+        TypeScript::new(&plan.config, plan.original).with_plugins(&plan.plugins)
     }
 
     /// Rewrites every type reference in `holder` with

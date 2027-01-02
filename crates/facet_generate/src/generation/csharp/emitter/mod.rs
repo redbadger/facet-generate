@@ -132,6 +132,9 @@ impl CSharp {
     ///
     /// Useful for adding custom plugins on top of the defaults returned by
     /// [`new`](Self::new).
+    ///
+    /// The tag always calls `plugin`. It does not read
+    /// [`module_of`](EmitterPlugin::module_of).
     #[must_use]
     pub fn with_plugin(mut self, plugin: Arc<dyn EmitterPlugin<Self>>) -> Self {
         self.plugins.push(plugin);

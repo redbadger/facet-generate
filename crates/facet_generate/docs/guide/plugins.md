@@ -65,12 +65,22 @@ typescript::Installer::new("shared", "generated/typescript")
 # }
 ```
 
+To add a plugin that depends on a condition, pass an `Option` to `maybe_plugin`, for example
+[`typescript::Installer::maybe_plugin`](crate::generation::typescript::Installer::maybe_plugin).
+
+If your program deletes the output of an earlier run, call the installer's `check` first, for
+example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
+the checks that `generate` runs before it writes, and does not write anything. It cannot find an
+error that a plugin returns from a hook that writes code.
+
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
 the module and type hooks. `runtime_files`, `manifest_dependencies` and `target_dependencies`
 are called only by the installer, and `companion_files` by the generator's own
 `companion_files` method (Swift, Kotlin and C#), which the installer calls to get the files it
-writes.
+writes. The generator calls a plugin with a [`module_of`](#choosing-the-module) type only if its
+registry has that type. It does not return an error for a missing type, because the type can be in
+another module.
 
 A hook may be called more than once for the same module — the TypeScript installer calls
 `module_helpers` and `imports` once to check for name collisions and again to write the module,
@@ -79,29 +89,80 @@ answer every time and have no side effects.
 
 ## The hooks
 
-| Hook | Called | Swift | Kotlin | C# | TS |
-|---|---|:-:|:-:|:-:|:-:|
-| `imports` | module header | ✓ | ✓ | ✓ | ✓ |
-| `module_helpers` | after imports, before types | ✓ | ✓ | ✓ | ✓ |
-| `module_declarations` | module header / C# name check and external mapping preflight / TS name check | | ✓ | ✓ | ✓ |
-| `runtime_declarations` | C# external mapping preflight | | | ✓ | |
-| `references` | once per module, before the header | ✓ | ✓ | ✓ | ✓ |
-| `type_annotations` | above a type | | ✓ | ✓ | |
-| `type_conformances` | after the type name | ✓ | | ✓ | |
-| `has_type_body` | before opening `{ }` | | ✓ | ✓ | |
-| `type_body_preamble` | start of a sealed interface | | ✓ | | |
-| `type_body` | end of a type body | ✓ | ✓ | ✓ | ✓ |
-| `after_type` | after every top-level type | ✓ | ✓ | ✓ | ✓ |
-| `module_footer` | after every type, once per module | ✓ | ✓ | ✓ | ✓ |
-| `field_annotations` | above a field | | ✓ | ✓ | |
-| `enum_variant_annotations` | before an `enum class` constant | | ✓ | | |
-| `runtime_files` | installer | ✓ | ✓ | ✓ | ✓ |
-| `companion_files` | installer | ✓ | ✓ | ✓ | |
-| `manifest_dependencies` | installer | ✓ | ✓ | ✓ | ✓ |
-| `target_dependencies` | installer | ✓ | | | |
+| Hook | Called | For | Swift | Kotlin | C# | TS |
+|---|---|---|:-:|:-:|:-:|:-:|
+| `imports` | module header | module | ✓ | ✓ | ✓ | ✓ |
+| `module_helpers` | after imports, before types | module | ✓ | ✓ | ✓ | ✓ |
+| `module_declarations` | module header / C# name check and external mapping preflight / TS name check | module | | ✓ | ✓ | ✓ |
+| `runtime_declarations` | C# external mapping preflight | package | | | ✓ | |
+| `references` | once per module, before the header | module | ✓ | ✓ | ✓ | ✓ |
+| `type_annotations` | above a type | type | | ✓ | ✓ | |
+| `type_conformances` | after the type name | type | ✓ | | ✓ | |
+| `has_type_body` | before opening `{ }` | type | | ✓ | ✓ | |
+| `type_body_preamble` | start of a sealed interface | type | | ✓ | | |
+| `type_body` | end of a type body | type | ✓ | ✓ | ✓ | ✓ |
+| `after_type` | after every top-level type | type | ✓ | ✓ | ✓ | ✓ |
+| `module_footer` | after every type, once per module | module | ✓ | ✓ | ✓ | ✓ |
+| `field_annotations` | above a field | type | | ✓ | ✓ | |
+| `enum_variant_annotations` | before an `enum class` constant | type | | ✓ | | |
+| `runtime_files` | installer | package | ✓ | ✓ | ✓ | ✓ |
+| `companion_files` | installer | module | ✓ | ✓ | ✓ | |
+| `manifest_dependencies` | installer | package | ✓ | ✓ | ✓ | ✓ |
+| `target_dependencies` | installer | module | ✓ | | | |
 
 A hook a language does not call is simply ignored there, so a plugin can implement the same
 hooks for every language and leave the unused ones in place.
+
+The column "For" gives the group of each hook. The hooks for a module are called for each
+module, and the hooks for a type are called for each type of a module. The hooks for the
+package do not depend on a module. Two methods are not in the table, because they describe the
+plugin: [`name`](crate::generation::plugin::EmitterPlugin::name) and
+[`module_of`](#choosing-the-module).
+
+### Choosing the module
+
+A plugin belongs to every module, unless it returns a type from
+[`module_of`](crate::generation::plugin::EmitterPlugin::module_of). Then its hooks for a module
+and for a type are called only in the module that generates that type. The hooks for the package
+are still called. So the plugin does not have to check in which module it is:
+
+**Rust**
+```rust
+# #[cfg(feature = "typescript")]
+# {
+use facet_generate::{
+    generation::{plugin::EmitterPlugin, typescript::TypeScript},
+    reflection::format::QualifiedTypeName,
+};
+
+/// Writes the code for one effect type into the module of that type.
+#[derive(Debug)]
+struct HandlerPlugin {
+    effect: QualifiedTypeName,
+}
+
+impl EmitterPlugin<TypeScript> for HandlerPlugin {
+    fn module_of(&self) -> Option<&QualifiedTypeName> {
+        Some(&self.effect)
+    }
+}
+# }
+```
+
+Return the registry name of the type. An installer fails before it writes anything if the type is
+not in the registry, or if an external package supplies it:
+
+**Error message**
+```text
+TypeScript: plugin `HandlerPlugin` belongs to the module of type `Effect` in the root namespace, which is not in the registry
+```
+
+To write into two modules, add the plugin two times, each time with a type of one module. If a
+plugin writes different code in each module, don't implement `module_of`. Each hook for a module
+gets the config of the module, so ask
+[`CodeGeneratorConfig::generates`](crate::generation::CodeGeneratorConfig::generates) whether
+this module generates a type that you know. Do not compare `module_name()`, which is different
+in each language (`kit` in Swift and TypeScript, `com.example.kit` in Kotlin).
 
 ### The context a type hook receives
 
@@ -232,8 +293,8 @@ both the runtime files and their local declarations.
 
 [`module_footer`](crate::generation::plugin::EmitterPlugin::module_footer) is the counterpart at
 the other end: it is written once per module, after every `after_type` output, in the order the
-plugins were registered. It is called for a namespaced module too, so a plugin picks its module
-with `config.generates(..)` or `config.namespace()`. The footer starts straight after the last
+plugins were registered. It is called for a namespaced module too, so a plugin for one module
+implements [`module_of`](#choosing-the-module). The footer starts straight after the last
 type's closing line with no blank line, so write a leading newline if you want one. As with
 `after_type`, a footer's names are not discovered automatically. Report them
 through `module_declarations`, so that the C# name check and external mapping
@@ -242,13 +303,6 @@ checks, the Kotlin import filter and the TypeScript name check see them.
 [`references`](crate::generation::plugin::EmitterPlugin::references) lists the
 [types](#declaring-the-types-you-reference) and the [formats](#declaring-the-formats-you-use) that
 your code uses and that no type of the module uses. Each of these has its own section.
-
-All of these except `runtime_declarations` take the module's config, so a plugin can act on one
-module only. Ask
-[`CodeGeneratorConfig::generates`](crate::generation::CodeGeneratorConfig::generates) whether
-this is the module that generates a type you know lives there, rather than comparing
-`module_name()`, which each language spells differently (`kit` in Swift and TypeScript,
-`com.example.kit` in Kotlin).
 
 ### Type hooks
 
@@ -584,22 +638,20 @@ fn presence() -> QualifiedTypeName {
 }
 
 # #[cfg(feature = "typescript")]
-fn app() -> QualifiedTypeName {
-    QualifiedTypeName::root("App".to_string())
-}
-
 #[derive(Debug)]
-struct CurrentPresence;
+struct CurrentPresence {
+    app: QualifiedTypeName,
+}
 
 # #[cfg(feature = "typescript")]
 impl EmitterPlugin<TypeScript> for CurrentPresence {
-    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
-        // Only the module that generates `App` refers to `Presence`.
-        if config.generates(&app()) {
-            vec![Format::TypeName(presence())]
-        } else {
-            vec![]
-        }
+    // Only the module that generates `App` refers to `Presence`.
+    fn module_of(&self) -> Option<&QualifiedTypeName> {
+        Some(&self.app)
+    }
+
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        vec![Format::TypeName(presence())]
     }
 
     fn module_helpers(
@@ -607,13 +659,10 @@ impl EmitterPlugin<TypeScript> for CurrentPresence {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.generates(&app()) {
-            let mut format = Format::TypeName(presence());
-            typescript::requalify_format(config, &mut format);
-            let presence = typescript::render_type(&format, config);
-            writeln!(w, "export type CurrentPresence = {presence};")?;
-        }
-        Ok(())
+        let mut format = Format::TypeName(presence());
+        typescript::requalify_format(config, &mut format);
+        let presence = typescript::render_type(&format, config);
+        writeln!(w, "export type CurrentPresence = {presence};")
     }
 }
 
@@ -628,7 +677,9 @@ let registry = RegistryBuilder::new()
 let dir = std::env::temp_dir().join("facet_generate_guide_plugins_references");
 # let _ = std::fs::remove_dir_all(&dir);
 typescript::Installer::new("shared", &dir)
-    .plugin(CurrentPresence)
+    .plugin(CurrentPresence {
+        app: QualifiedTypeName::root("App".to_string()),
+    })
     .generate(&registry)?;
 
 let root = std::fs::read_to_string(dir.join("shared.ts"))?;
@@ -708,26 +759,24 @@ struct App {
 }
 
 # #[cfg(feature = "typescript")]
-fn app() -> QualifiedTypeName {
-    QualifiedTypeName::root("App".to_string())
-}
-
-# #[cfg(feature = "typescript")]
 fn output() -> Format {
     Format::Option(Box::new(Format::U64))
 }
 
+# #[cfg(feature = "typescript")]
 #[derive(Debug)]
-struct WritesOutput;
+struct WritesOutput {
+    app: QualifiedTypeName,
+}
 
 # #[cfg(feature = "typescript")]
 impl EmitterPlugin<TypeScript> for WritesOutput {
-    fn references(&self, config: &CodeGeneratorConfig) -> Vec<Format> {
-        if config.generates(&app()) {
-            vec![output()]
-        } else {
-            vec![]
-        }
+    fn module_of(&self) -> Option<&QualifiedTypeName> {
+        Some(&self.app)
+    }
+
+    fn references(&self, _config: &CodeGeneratorConfig) -> Vec<Format> {
+        vec![output()]
     }
 
     fn module_footer(
@@ -735,22 +784,19 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         w: &mut dyn IndentWrite,
         config: &CodeGeneratorConfig,
     ) -> io::Result<()> {
-        if config.generates(&app()) {
-            let mut format = output();
-            typescript::requalify_format(config, &mut format);
-            let ty = typescript::code::render_type(&format, config);
-            let serialize = Code::from_writer(|w| {
-                bincode::typescript::write_serialize_value(w, "value", &format, config)
-            })?;
-            let function = code! {
-                export function serializeOutput(value: $ty, serializer: Serializer): void {
-                    $serialize
-                }
-            };
-            writeln!(w)?;
-            function.write(w)?;
-        }
-        Ok(())
+        let mut format = output();
+        typescript::requalify_format(config, &mut format);
+        let ty = typescript::code::render_type(&format, config);
+        let serialize = Code::from_writer(|w| {
+            bincode::typescript::write_serialize_value(w, "value", &format, config)
+        })?;
+        let function = code! {
+            export function serializeOutput(value: $ty, serializer: Serializer): void {
+                $serialize
+            }
+        };
+        writeln!(w)?;
+        function.write(w)
     }
 }
 
@@ -763,7 +809,9 @@ let dir = std::env::temp_dir().join("facet_generate_guide_plugins_formats");
 # let _ = std::fs::remove_dir_all(&dir);
 typescript::Installer::new("shared", &dir)
     .plugin(BincodePlugin)
-    .plugin(WritesOutput)
+    .plugin(WritesOutput {
+        app: QualifiedTypeName::root("App".to_string()),
+    })
     .generate(&registry)?;
 
 let root = std::fs::read_to_string(dir.join("shared.ts"))?;

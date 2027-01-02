@@ -60,12 +60,20 @@ pub(crate) struct ModulePlan<'r> {
     /// The members of the module's structs that need a box, found in
     /// `original`.
     indirection: Arc<Indirection>,
+    /// The generator's plugins that write into the module (see
+    /// [`plugins_of_module`](plugin::plugins_of_module)).
+    plugins: Vec<Arc<dyn EmitterPlugin<Swift>>>,
 }
 
 impl ModulePlan<'_> {
     /// The config the module is written with.
     pub(crate) const fn config(&self) -> &CodeGeneratorConfig {
         &self.config
+    }
+
+    /// The plugins that write into the module.
+    pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Swift>>] {
+        &self.plugins
     }
 }
 
@@ -101,6 +109,11 @@ impl<'a> SwiftCodeGenerator<'a> {
     }
 
     /// Set the pre-built plugin list, returning the modified generator.
+    ///
+    /// The generator calls a plugin that has a
+    /// [`module_of`](EmitterPlugin::module_of) type only if the registry of the
+    /// module has that type. If it does not, the generator does not return an
+    /// error, because the type can be in another module.
     #[must_use]
     pub fn with_plugins(mut self, plugins: Vec<Arc<dyn EmitterPlugin<Swift>>>) -> Self {
         self.plugins = plugins;
@@ -128,11 +141,11 @@ impl<'a> SwiftCodeGenerator<'a> {
     }
 
     /// The language tag the module of `plan` is written with. It carries
-    /// this generator's plugins, the type sets of the plan's conformance, and
+    /// the plugins of the plan, the type sets of the plan's conformance, and
     /// the plan's members that need a box.
-    fn lang(&self, plan: &ModulePlan) -> Swift {
+    fn lang(plan: &ModulePlan) -> Swift {
         Swift::decided_by(&plan.config, &plan.conformance, plan.indirection.clone())
-            .with_plugins(&self.plugins)
+            .with_plugins(&plan.plugins)
     }
 
     /// Produce a complete Swift source file for `registry`.
@@ -163,7 +176,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// reference to a type that is not in the registry.
     pub fn companion_files(&self, registry: &Registry) -> Result<Vec<CompanionFile>> {
         let plan = self.plan(registry)?;
-        self.render_companion_files(&plan)
+        Self::render_companion_files(&plan)
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -180,7 +193,8 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
     pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
-        let config = self.module_config(registry)?;
+        let plugins = plugin::plugins_of_module(&self.plugins, registry);
+        let config = self.module_config(registry, &plugins)?;
         // The checks and the declarations use the same conformance, decided
         // before the registry is requalified (#293).
         let conformance = self.conformance(&config, registry);
@@ -195,6 +209,7 @@ impl<'a> SwiftCodeGenerator<'a> {
             requalified,
             conformance,
             indirection,
+            plugins,
         })
     }
 
@@ -235,13 +250,17 @@ impl<'a> SwiftCodeGenerator<'a> {
     ///
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
-    fn module_config(&self, registry: &Registry) -> Result<CodeGeneratorConfig> {
+    fn module_config(
+        &self,
+        registry: &Registry,
+        plugins: &[Arc<dyn EmitterPlugin<Swift>>],
+    ) -> Result<CodeGeneratorConfig> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <Swift as Requalify>::requalify_enums(&mut config, registry);
         Self::reference_requalified_types(&mut config, &registry_references(registry));
 
-        let plugin_references = plugin::collect_references(&self.plugins, &config)?;
+        let plugin_references = plugin::collect_references(plugins, &config)?;
         config.use_formats(&plugin_references.formats);
         config.reference_types(&plugin_references.types);
         Self::reference_requalified_types(&mut config, &plugin_references.types);
@@ -254,7 +273,7 @@ impl<'a> SwiftCodeGenerator<'a> {
     pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
-        let lang = self.lang(plan);
+        let lang = Self::lang(plan);
 
         Module::new(config).write(w, &lang)?;
 
@@ -272,9 +291,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     }
 
     /// Render the companion files of the module of `plan`.
-    pub(crate) fn render_companion_files(&self, plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
+    pub(crate) fn render_companion_files(plan: &ModulePlan) -> Result<Vec<CompanionFile>> {
         let config = &plan.config;
-        let lang = self.lang(plan);
+        let lang = Self::lang(plan);
 
         render_companion_files(lang.plugins(), config, |imports| {
             let mut header = Vec::new();

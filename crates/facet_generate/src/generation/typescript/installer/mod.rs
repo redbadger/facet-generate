@@ -46,7 +46,7 @@ use crate::{
         install, invalid,
         json::JsonPlugin,
         module::{self, Module},
-        plugin::EmitterPlugin,
+        plugin::{self, EmitterPlugin},
         typescript::{TypeScript, TypeScriptCodeGenerator, emitter, generator::ModulePlan, naming},
     },
 };
@@ -112,10 +112,36 @@ impl Installer {
     /// Add a plugin to be used during code generation.
     ///
     /// When multiple plugins are added, they are invoked in the order they were registered.
+    ///
+    /// If the plugin has a [`module_of`](EmitterPlugin::module_of) type, it
+    /// writes only into the module of that type. To add a plugin that depends on
+    /// a condition, use [`maybe_plugin`](Self::maybe_plugin).
     #[must_use]
     pub fn plugin<P: EmitterPlugin<TypeScript> + 'static>(mut self, plugin: P) -> Self {
         self.plugins.push(std::sync::Arc::new(plugin));
         self
+    }
+
+    /// Add `plugin` if there is one.
+    ///
+    /// With `None`, the installer does not change. Use it for a plugin that
+    /// depends on a condition, and keep one chain of calls:
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet_generate::generation::{bincode::BincodePlugin, typescript};
+    ///
+    /// let serialize = true;
+    /// let installer = typescript::Installer::new("Example", "output")
+    ///     .maybe_plugin(serialize.then_some(BincodePlugin));
+    /// # let _ = installer;
+    /// ```
+    #[must_use]
+    pub fn maybe_plugin<P: EmitterPlugin<TypeScript> + 'static>(self, plugin: Option<P>) -> Self {
+        match plugin {
+            Some(plugin) => self.plugin(plugin),
+            None => self,
+        }
     }
 
     /// Set external packages to reference.
@@ -194,12 +220,63 @@ impl Installer {
     /// [`typescript_version`](Self::typescript_version) is empty or has only
     /// whitespace.
     ///
+    /// Also fails before writing anything when a plugin belongs to the module of
+    /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
+    /// registry, or that an external package supplies.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         let planned = self.prepare(&modules)?;
         self.write(&planned)
+    }
+
+    /// Runs every check that [`generate`](Self::generate) runs before it writes,
+    /// and does not write anything.
+    ///
+    /// Call it before you delete the output of an earlier run. Then you still have
+    /// that output if a check fails. You do not have to call it only to generate,
+    /// because `generate` runs the same checks.
+    ///
+    /// **Rust**
+    /// ```
+    /// use facet::Facet;
+    /// use facet_generate::{generation::typescript, reflect};
+    ///
+    /// #[derive(Facet)]
+    /// struct Point {
+    ///     x: u32,
+    /// }
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let tmp = tempfile::tempdir()?;
+    /// # let output = tmp.path().join("output");
+    /// # std::fs::create_dir(&output)?;
+    /// let registry = reflect!(Point)?;
+    /// let installer = typescript::Installer::new("Example", &output);
+    ///
+    /// installer.check(&registry)?;
+    /// std::fs::remove_dir_all(&output)?;
+    /// installer.generate(&registry)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error that [`generate`](Self::generate) returns before it
+    /// writes. `generate` can also fail later, with an error that this method
+    /// does not find:
+    ///
+    /// - a file operation that fails
+    /// - an error that a plugin returns from a hook that writes into a type, after
+    ///   a type or into the footer. This method does not call those hooks. It
+    ///   calls `module_helpers`, to read the names that the helpers declare
+    pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
+        let modules = module::split(&self.package_name, registry);
+        self.prepare(&modules)?;
+        Ok(())
     }
 
     /// Builds the plan of each module that the installer generates, and runs
@@ -211,6 +288,12 @@ impl Installer {
         modules: &'m BTreeMap<Module, Registry>,
     ) -> Result<Vec<Planned<'m>>, GenerationError> {
         self.check_typescript_version()?;
+        plugin::check_modules_of_plugins(
+            LANGUAGE,
+            &self.plugins,
+            modules,
+            &self.external_packages,
+        )?;
         self.check_files(modules)?;
 
         // Plan each module that the installer generates. A plan asks each
@@ -237,7 +320,7 @@ impl Installer {
 
         // The checks of each module, before anything is written.
         for p in &planned {
-            self.generator(&p.config).validate(&p.plan)?;
+            TypeScriptCodeGenerator::validate(&p.plan)?;
         }
 
         Ok(planned)
@@ -358,7 +441,7 @@ impl Installer {
         let module_config = plan.config();
 
         let file = format!("{}.ts", config.module_name());
-        let scope = emitter::module_scope(module_config, &self.plugins, &file)?;
+        let scope = emitter::module_scope(module_config, plan.plugins(), &file)?;
         let mut bindings = BTreeMap::<String, &str>::new();
         for name in module_config.referenced_namespaces() {
             let binding = name.to_upper_camel_case();
@@ -398,7 +481,7 @@ impl Installer {
                     .iter()
                     .find(|(global, constructs)| {
                         *global == binding
-                            && !self.plugins.is_empty()
+                            && !plan.plugins().is_empty()
                             && constructs.in_module(registry, module_config.declared_formats())
                     })
             {
@@ -626,7 +709,7 @@ impl Installer {
         let updated_config = self.module_config(config);
         let generator = self.generator(&updated_config);
         let plan = generator.plan(registry)?;
-        generator.validate(&plan)?;
+        TypeScriptCodeGenerator::validate(&plan)?;
         self.write_module(config.module_name(), &updated_config, &plan)
     }
 
