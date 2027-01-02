@@ -14,7 +14,7 @@
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
 //! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
 //! | `type_body` | `JsonSerialize` / `JsonDeserialize` methods (non-unit enums/structs) |
-//! | `after_type` | the type's `{Type}JsonConverter` |
+//! | `type_items` | the type's `{Type}JsonConverter` |
 //! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` |
 //!
 //! # Wire format
@@ -50,7 +50,7 @@ use crate::generation::{
         render_type_hiding, serde_runtime_files,
     },
     indent::IndentWrite,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{
@@ -124,21 +124,18 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         Ok(())
     }
 
+    /// The name of the class that [`module_helpers`](Self::module_helpers)
+    /// declares.
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        let mut names: Vec<_> = config
-            .registry_type_names()
-            .iter()
-            .filter(|name| config.generates(name))
-            .map(|name| converter_name(&name.name))
-            .collect();
         if config.has_feature(Feature::Char) {
-            names.push("JsonCharConverter".to_string());
+            vec!["JsonCharConverter".to_string()]
+        } else {
+            vec![]
         }
-        names
     }
 
     /// `[JsonConverter(typeof({Type}JsonConverter))]`, naming the converter
-    /// [`after_type`](Self::after_type) writes.
+    /// that [`type_items`](Self::type_items) returns.
     fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         if ctx.is_variant() {
             return vec![];
@@ -188,10 +185,12 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         ))
     }
 
-    /// Emits the type's `{Type}JsonConverter`, after the type.
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        writeln!(w)?;
-        Converter::new(ctx).class().write(w)
+    /// Returns the type's `{Type}JsonConverter`.
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        Ok(vec![Item::class(
+            converter_name(ctx.name()),
+            Converter::new(ctx).class(),
+        )])
     }
 }
 

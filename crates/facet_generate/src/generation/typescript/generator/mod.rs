@@ -99,7 +99,11 @@ impl Plan for ModulePlan<'_> {
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
-        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+        plugin_items::collect_items(
+            &TypeScriptCodeGenerator::lang(self),
+            &self.requalified,
+            &ModuleView::new(&self.config, self.original),
+        )
     }
 
     /// Fails if an item has the name of a type, of another item, of an import of
@@ -158,8 +162,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Returns an error if writing to `out` fails, or if a plugin declares a
     /// reference to a type that is not in the registry.
     ///
-    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
-    /// check of the registry. This function also returns an error, before it
+    /// Each plugin makes its items, with
+    /// [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
+    /// registry. This function also returns an error, before it
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. A module has one file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
@@ -235,10 +241,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         Module::new(config).write(w, &lang)?;
 
         for container in plan.requalified.iter().map(Container::from) {
-            container.write(w, &lang)?;
+            plugin_items::write_type(w, &container, &lang, plan.items())?;
         }
 
-        plugin_items::write_items(w, plan.items())
+        plugin_items::write_module_items(w, plan.items())
     }
 
     /// The language tag the module of `plan` is written with. It carries

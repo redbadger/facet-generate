@@ -9,8 +9,7 @@
 //! |---|---|
 //! | `module_helpers` | Feature helper snippets (`ArrayOfT`, `SetOfT`, …) |
 //! | `type_body` | `serialize` / `deserialize` methods for structs and enums |
-//! | `after_type` | `serialize{Enum}` / `deserialize{Enum}` beside an enum |
-//! | `module_declarations` | those two functions of each enum, which the TypeScript check compares with the other names of the module |
+//! | `type_items` | the functions `serialize{Enum}` and `deserialize{Enum}` of an enum |
 //!
 //! # TypeScript serialize/deserialize pattern
 //!
@@ -28,7 +27,7 @@ use crate::generation::{
     code::{Code, code},
     indent::IndentWrite,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
     typescript::{TypeScript, code, naming, param_name, tag_field_name},
 };
@@ -364,28 +363,32 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
 
     fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         if matches!(ctx.container.format, ContainerFormat::Enum(_)) {
-            // Enums are union types; serialize/deserialize are emitted via after_type
+            // An enum is a union type, so its functions are items (see `type_items`).
             return Ok(Code::default());
         }
         Ok(class_methods(ctx.name(), &ctx.fields(), ctx.config))
     }
 
-    /// `serialize{Enum}` and `deserialize{Enum}` for each enum of the module,
-    /// which [`after_type`](Self::after_type) writes. The module helpers are
-    /// not listed: the TypeScript check reads them from
-    /// [`module_helpers`](Self::module_helpers).
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        naming::enum_functions(config, naming::BINCODE_ENUM_FUNCTIONS)
-    }
-
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(EnumFormat {
+    /// Returns the functions `serialize{Enum}` and `deserialize{Enum}` of an
+    /// enum.
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        let ContainerFormat::Enum(EnumFormat {
             variants, tagging, ..
         }) = ctx.container.format
-        {
-            enum_functions(ctx.name(), variants, tagging, ctx.config).write(w)?;
-        }
-        Ok(())
+        else {
+            return Ok(vec![]);
+        };
+        let name = ctx.name();
+        Ok(vec![
+            Item::function(
+                naming::enum_function_name(naming::SERIALIZE, name),
+                serialize_function(name, variants, tagging, ctx.config),
+            ),
+            Item::function(
+                naming::enum_function_name(naming::DESERIALIZE, name),
+                deserialize_function(name, variants, tagging, ctx.config),
+            ),
+        ])
     }
 }
 
@@ -438,27 +441,6 @@ fn class_methods(name: &str, fields: &[Named<Format>], config: &CodeGeneratorCon
 // ---------------------------------------------------------------------------
 // Functions of an enum
 // ---------------------------------------------------------------------------
-
-/// The functions `serialize{Enum}` and `deserialize{Enum}` of the enum `name`.
-///
-/// They start with a blank line, which comes after the declarations of the
-/// enum.
-fn enum_functions(
-    name: &str,
-    variants: &BTreeMap<u32, Named<VariantFormat>>,
-    tagging: &EnumTagging,
-    config: &CodeGeneratorConfig,
-) -> Code {
-    let serialize = serialize_function(name, variants, tagging, config);
-    let deserialize = deserialize_function(name, variants, tagging, config);
-
-    code! {
-
-        $serialize
-
-        $deserialize
-    }
-}
 
 /// The function `serialize{Enum}`.
 fn serialize_function(

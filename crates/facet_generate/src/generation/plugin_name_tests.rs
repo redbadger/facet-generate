@@ -149,14 +149,14 @@ fn a_csharp_class() {
     };
     assert_eq!(
         csharp_error(declares("App"), &reflect!(App).unwrap()),
-        "C#: type `App` in the root namespace and the class `App` that `Verbose` declares \
-         would both be `App`; rename one of them with #[facet(rename = \"...\")]"
+        "C#: type `App` in the root namespace has the same name as `App`, which `Verbose` \
+         declares. Rename the type with `#[facet(rename = \"...\")]`"
     );
+    // A module declaration does not belong to a type, whatever its name is.
     assert_eq!(
         csharp_error(declares("AppBincode"), &reflect!(App, AppBincode).unwrap()),
-        "C#: type `AppBincode` in the root namespace and the class `AppBincode` that `Verbose` \
-         writes for the type `App` in the root namespace would both be `AppBincode`; rename one of \
-         them with #[facet(rename = \"...\")]"
+        "C#: type `AppBincode` in the root namespace has the same name as `AppBincode`, which \
+         `Verbose` declares. Rename the type with `#[facet(rename = \"...\")]`"
     );
 }
 
@@ -171,8 +171,8 @@ fn a_typescript_value() {
             },
             &registry
         ),
-        "TypeScript: `paint`, which `Verbose` declares and `paint`, which `Verbose` declares \
-         would both be `paint`; rename a type with #[facet(rename = \"...\")]"
+        "TypeScript: two declarations have the same name: `paint`, which `Verbose` declares, \
+         and `paint`, which `Verbose` declares. Change one of the names in `Verbose`"
     );
     assert_eq!(
         typescript_error(
@@ -183,9 +183,9 @@ fn a_typescript_value() {
             },
             &registry
         ),
-        "TypeScript: the function `serializeColor` that `Verbose` writes for the enum `Color` \
-         and the module helper `serializeColor` of `Verbose` would both be `serializeColor`; \
-         rename a type with #[facet(rename = \"...\")]"
+        "TypeScript: two declarations have the same name: `serializeColor`, which `Verbose` \
+         declares, and `serializeColor`, which `Verbose` declares. Change one of the names in \
+         `Verbose`"
     );
 }
 

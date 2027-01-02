@@ -570,9 +570,9 @@ fn type_named_like_the_class_of_another_type_is_rejected() {
     let registry = crate::reflect!(Color, ColorBincode).unwrap();
     assert_eq!(
         plugin_rejection(&bincode, &registry),
-        "C#: type `ColorBincode` in the root namespace and the class `ColorBincode` that \
-         `BincodePlugin` writes for the type `Color` in the root namespace would both be \
-         `ColorBincode`; rename one of them with #[facet(rename = \"...\")]"
+        "C#: type `ColorBincode` in the root namespace has the same name as `ColorBincode`, \
+         which `BincodePlugin` declares for type `Color` in the root namespace. Rename one of \
+         the types with `#[facet(rename = \"...\")]`"
     );
     assert!(plugin_accepts(&json, &registry));
     assert!(plugin_accepts(&[], &registry));
@@ -580,9 +580,9 @@ fn type_named_like_the_class_of_another_type_is_rejected() {
     let registry = crate::reflect!(Foo, FooJsonConverter).unwrap();
     assert_eq!(
         plugin_rejection(&json, &registry),
-        "C#: type `FooJsonConverter` in the root namespace and the class `FooJsonConverter` \
-         that `JsonPlugin` writes for the type `Foo` in the root namespace would both be \
-         `FooJsonConverter`; rename one of them with #[facet(rename = \"...\")]"
+        "C#: type `FooJsonConverter` in the root namespace has the same name as \
+         `FooJsonConverter`, which `JsonPlugin` declares for type `Foo` in the root namespace. \
+         Rename one of the types with `#[facet(rename = \"...\")]`"
     );
     assert!(plugin_accepts(&bincode, &registry));
     assert!(plugin_accepts(&[], &registry));
@@ -615,14 +615,14 @@ fn type_named_like_a_helper_class_is_rejected_beside_its_format() {
 
     let bincode: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(BincodePlugin)];
     let json: Vec<Arc<dyn EmitterPlugin<CSharp>>> = vec![Arc::new(JsonPlugin)];
-    let rename = "; rename one of them with #[facet(rename = \"...\")]";
+    let rename = "Rename the type with `#[facet(rename = \"...\")]`";
 
     let registry = crate::reflect!(CharSerde).unwrap();
     assert_eq!(
         plugin_rejection(&bincode, &registry),
         format!(
-            "C#: type `CharSerde` in the root namespace and the class `CharSerde` that \
-             `BincodePlugin` declares would both be `CharSerde`{rename}"
+            "C#: type `CharSerde` in the root namespace has the same name as `CharSerde`, which \
+             `BincodePlugin` declares. {rename}"
         )
     );
     assert!(plugin_accepts(&json, &registry));
@@ -632,9 +632,8 @@ fn type_named_like_a_helper_class_is_rejected_beside_its_format() {
     assert_eq!(
         plugin_rejection(&json, &registry),
         format!(
-            "C#: type `JsonCharConverter` in the root namespace and the class \
-             `JsonCharConverter` that `JsonPlugin` declares would both be \
-             `JsonCharConverter`{rename}"
+            "C#: type `JsonCharConverter` in the root namespace has the same name as \
+             `JsonCharConverter`, which `JsonPlugin` declares. {rename}"
         )
     );
     assert!(plugin_accepts(&bincode, &registry));
@@ -644,8 +643,8 @@ fn type_named_like_a_helper_class_is_rejected_beside_its_format() {
     assert_eq!(
         plugin_rejection(&bincode, &registry),
         format!(
-            "C#: type `UuidSerde` in the root namespace and the class `UuidSerde` that \
-             `BincodePlugin` declares would both be `UuidSerde`{rename}"
+            "C#: type `UuidSerde` in the root namespace has the same name as `UuidSerde`, which \
+             `BincodePlugin` declares. {rename}"
         )
     );
     assert!(plugin_accepts(&json, &registry));
@@ -781,18 +780,21 @@ fn rename_starting_with_a_digit_is_rejected() {
 // Plugin `module_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that marks `after_type` and adds an item, to make sure that the
-/// item comes one time, after every type and every `after_type` output.
+/// A plugin that adds an item to each type and an item to the module, to make
+/// sure that the item of the module comes one time, after every type and its
+/// item.
 #[derive(Debug)]
 struct ItemProbe;
 
 impl crate::generation::plugin::EmitterPlugin<CSharp> for ItemProbe {
-    fn after_type(
+    fn type_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// after_type: {}", ctx.name())
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        Ok(vec![crate::generation::plugin::Item::extension(
+            ctx.name(),
+            crate::generation::code::Code::raw(format!("// type item: {}", ctx.name())),
+        )])
     }
 
     fn module_items(
@@ -832,7 +834,7 @@ fn two_struct_registry() -> Registry {
 }
 
 #[test]
-fn an_item_comes_once_after_every_type_and_after_type() {
+fn a_module_item_comes_once_after_every_type_and_its_items() {
     let config = CodeGeneratorConfig::new("Company.Models".to_string());
     let registry = two_struct_registry();
     let output = render_output(&config, vec![Arc::new(ItemProbe)], &registry);
@@ -843,12 +845,12 @@ fn an_item_comes_once_after_every_type_and_after_type() {
         "{output}"
     );
     let item = output.find("// item: ").unwrap();
-    let last_after_type = output.find("// after_type: Second").unwrap();
+    let last_type_item = output.find("// type item: Second").unwrap();
     assert!(
-        output.find("// after_type: First").unwrap() < last_after_type,
+        output.find("// type item: First").unwrap() < last_type_item,
         "{output}"
     );
-    assert!(last_after_type < item, "{output}");
+    assert!(last_type_item < item, "{output}");
     assert!(output[..item].ends_with("\n\n"), "{output}");
     assert!(
         output.trim_end().ends_with("// item: Company.Models"),

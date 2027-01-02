@@ -62,7 +62,7 @@ use crate::{
         indent::IndentWrite,
         module::Module,
         plugin::{self, EmitContext, EmitterPlugin, VariantInfo, collect_code},
-        plugin_items::{self, PluginItem},
+        plugin_items::{self, LanguageTag, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
@@ -130,6 +130,16 @@ impl Kotlin {
     #[must_use]
     pub fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
         &self.plugins
+    }
+}
+
+impl LanguageTag for Kotlin {
+    fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
+        &self.plugins
+    }
+
+    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
+        EmitContext::top_level(container, &self.config)
     }
 }
 
@@ -214,6 +224,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     imports.retain(|import| {
         !declared
             .iter()
+            .filter(|declared| declared.item.is_none_or(PluginItem::is_hidden_by_import))
             .any(|declared| imported_name(import) == declared.name)
     });
 
@@ -283,18 +294,7 @@ impl Emitter<Kotlin> for Container<'_> {
             _ if shape.is_empty() => data_object(name, Site::TopLevel(self), doc, lang)?,
             _ => data_class(name, Site::TopLevel(self), &shape.members(), doc, lang)?,
         };
-        declaration.write(w)?;
-
-        // Plugin after-type hook — fires once per top-level type, after its
-        // closing brace. `data_class` / `data_object` deliberately do not call
-        // it: they are reused for sealed-interface variants, and `after_type`
-        // is a top-level-only hook.
-        let ctx = EmitContext::top_level(self, &lang.config);
-        for plugin in lang.plugins() {
-            plugin.after_type(w, &ctx)?;
-        }
-
-        Ok(())
+        declaration.write(w)
     }
 }
 

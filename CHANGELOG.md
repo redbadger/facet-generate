@@ -182,6 +182,52 @@ All notable changes to this project will be documented in this file.
   }
   ```
 
+- **`EmitterPlugin::type_items` replaces `after_type`.** A plugin now returns each declaration beside a type with its name, as an `Item`. The hook is called for the same types, in the same order and with the same context. It is called after the registry of every module passes its checks, and before anything is written. So an installer's `check` finds an error from it, and the names of the items are checked. An error gives the type to which the item belongs. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441) [#438](https://github.com/redbadger/facet-generate/issues/438):
+  - Return one item for each declaration. Delete the names of the items from `module_declarations`. That hook now lists only what `module_helpers` declares.
+  - Delete the blank line at the start of the code. The generator writes one before each item.
+  - If two names in a module are the same, the generator returns an error. To add members to a generated type, for example with a C# `partial class`, use `Item::extension`.
+  - Only a generator writes the items. `Container::write`, from the `Emitter` trait, writes only the type. If you call it directly, you do not get the declarations beside the type, such as `serializeColor` in TypeScript or `ColorBincode` in C#. Use the `output` function of a generator.
+  - Kotlin: the generator leaves out an import that would hide a class or an interface from `type_items`.
+
+  **Rust (before)**
+  ```rust
+  fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+      let name = csharp::type_name(ctx.name());
+      writeln!(w)?;
+      writeln!(w, "public static class {name}Codec {{ }}")
+  }
+
+  fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+      config
+          .registry_type_names()
+          .iter()
+          .filter(|name| config.generates(name))
+          .map(|name| format!("{}Codec", csharp::type_name(&name.name)))
+          .collect()
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+      let name = format!("{}Codec", csharp::type_name(ctx.name()));
+      let code = Code::raw(format!("public static class {name} {{ }}"));
+      Ok(vec![Item::class(name, code)])
+  }
+  ```
+
+- **C# and TypeScript: the error for a name that a plugin declares has a new text.** It is now the same in all four languages. If your tests compare the text, change them [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Error message (before)**
+  ```text
+  C#: type `ColorBincode` in the root namespace and the class `ColorBincode` that `BincodePlugin` writes for the type `Color` in the root namespace would both be `ColorBincode`; rename one of them with #[facet(rename = "...")]
+  ```
+
+  **Error message (after)**
+  ```text
+  C#: type `ColorBincode` in the root namespace has the same name as `ColorBincode`, which `BincodePlugin` declares for type `Color` in the root namespace. Rename one of the types with `#[facet(rename = "...")]`
+  ```
+
 - **`Item::in_own_file` replaces `companion_files` and `CompanionFile`.** The `companion_files` methods of `SwiftCodeGenerator`, `KotlinCodeGenerator` and `CSharpCodeGenerator` are gone too. Only an installer writes the files, and `output` returns an error for an item in its own file. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441):
   - The name of the file is the name of the item. You cannot choose another name. Items with the same name, such as a class and an extension of it, share one file.
   - Two plugins cannot both write a file for the same class. Before, the second file was ignored. Now this is an error, and so is a file with the name of the module's file.
@@ -225,7 +271,7 @@ All notable changes to this project will be documented in this file.
 
 ### 🚀 Features
 
-- **A plugin can add declarations as items.** Return them from the new hook `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. The hook gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **A plugin can add declarations as items.** Return them from the new hooks `EmitterPlugin::type_items`, for a declaration that belongs to one type, and `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. `module_items` gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can belong to the module of one type.** Return that type from the new hook `EmitterPlugin::module_of`. The hooks for a module and for a type are then called only in the module that generates the type, so the plugin does not have to call `config.generates`. The hooks for the package (`runtime_files`, `runtime_declarations` and `manifest_dependencies`) are still called. If the type is not in the registry, or if an external package supplies it, the installer returns an error before it writes anything. The default is `None`, so a plugin without this hook works as before. If your code calls a method `module_of` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::module_of(&plugin)` instead [#441](https://github.com/redbadger/facet-generate/issues/441)
 
   **Rust**

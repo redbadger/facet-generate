@@ -10,13 +10,13 @@
 //! |---|---|
 //! | `imports` | `kotlinx.serialization.*` and runtime serializer imports (Kotlin), `import Serde` (Swift), `Facet.Runtime.Json` and `System.Text.Json` usings (C#), `import * as $json` (TypeScript) |
 //! | `module_helpers` | `Bytes`, `UUID` and `BigInteger` JSON serializers (Kotlin); the `JsonCharConverter` class for a `char` (C#); the `char` adapter (Swift) |
-//! | `module_declarations` | the `Bytes` and `UUID` aliases, so no import hides them (Kotlin) |
+//! | `module_declarations` | the `Bytes` and `UUID` aliases, so no import hides them (Kotlin); the `JsonCharConverter` class (C#) |
 //! | `type_annotations` | `@Serializable`, naming the type's own serializer where it has one (Kotlin); `[JsonConverter]` naming the type's converter (C#) |
 //! | `enum_variant_annotations` | `@SerialName("…")` with the variant's wire name (Kotlin) |
 //! | `field_annotations` | `@SerialName("…")` (Kotlin), `[JsonPropertyName("…")]` (C#), with the wire name |
 //! | `type_conformances` | `Codable` (Swift) |
 //! | `type_body` | `val serialName` accessor for enum classes, and a nested `JsonSerializer` where needed (Kotlin); `CodingKeys`, `init(from:)` / `encode(to:)` where needed, and `jsonSerialize` / `jsonDeserialize` wrappers (Swift); `JsonSerialize` / `JsonDeserialize` wrappers (C#); static `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize` on a class (TypeScript) |
-//! | `after_type` | the type's `JsonConverter` (C#); an enum's `toJson{Enum}` / `fromJson{Enum}` and `jsonSerialize{Enum}` / `jsonDeserialize{Enum}` functions (TypeScript) |
+//! | `type_items` | the type's `{Type}JsonConverter` (C#); an enum's `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and `jsonDeserialize{Enum}` functions (TypeScript) |
 //! | `runtime_files` | the serde runtime and `JsonCoding.kt` (Kotlin); `JsonCoding.swift` (Swift); the core and serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` (C#); `serde/json.ts` (TypeScript) |
 //! | `manifest_dependencies` | the `kotlinx-serialization-json` Gradle dependency (Kotlin) |
 //!

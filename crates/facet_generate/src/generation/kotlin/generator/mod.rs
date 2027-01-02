@@ -79,14 +79,23 @@ impl Plan for ModulePlan<'_> {
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
-        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+        plugin_items::collect_items(
+            &KotlinCodeGenerator::lang(self),
+            &self.requalified,
+            &ModuleView::new(&self.config, self.original),
+        )
     }
 
     /// Fails if an item has the name of a type, of another item or of a module
     /// declaration.
     fn check_items(&self, items: &[PluginItem]) -> Result<()> {
         plugin_items::check_items(self.original, &naming::RULES, items)?;
-        plugin_items::check_items_with_declarations(&self.plugins, &self.config, items)
+        plugin_items::check_items_with_declarations(
+            naming::RULES.language,
+            &self.plugins,
+            &self.config,
+            items,
+        )
     }
 }
 
@@ -146,8 +155,10 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// [`references`](EmitterPlugin::references) also gets
     /// this error.
     ///
-    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
-    /// check of the registry. This function also returns an error, before it
+    /// Each plugin makes its items, with
+    /// [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
+    /// registry. This function also returns an error, before it
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. Only the
     /// installer writes such a file.
@@ -223,7 +234,7 @@ impl<'a> KotlinCodeGenerator<'a> {
     ) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
-        let lang = Self::lang(plan);
+        let lang = Self::lang(plan).with_items(plan.items());
 
         Module::new(config).write(w, &lang)?;
 
@@ -231,10 +242,10 @@ impl<'a> KotlinCodeGenerator<'a> {
             if i > 0 {
                 writeln!(w)?;
             }
-            container.write(w, &lang)?;
+            plugin_items::write_type(w, &container, &lang, plan.items())?;
         }
 
-        plugin_items::write_items(w, plan.items())
+        plugin_items::write_module_items(w, plan.items())
     }
 
     /// Renders the files of the items that go in their own file (see
@@ -247,7 +258,7 @@ impl<'a> KotlinCodeGenerator<'a> {
     /// Returns an error if an item cannot go in its own file.
     pub(crate) fn render_item_files(plan: &CheckedPlan<ModulePlan>) -> Result<Vec<ItemFile>> {
         let config = &plan.config;
-        let lang = Self::lang(plan);
+        let lang = Self::lang(plan).with_items(plan.items());
 
         plugin_items::item_files(
             naming::RULES.language,
@@ -260,10 +271,9 @@ impl<'a> KotlinCodeGenerator<'a> {
 
     /// The language tag the module of `plan` is written with. It carries
     /// the plugins of the plan. It reads the registry in registry spelling.
-    fn lang(plan: &CheckedPlan<ModulePlan>) -> Kotlin {
-        Kotlin::new(&plan.config, plan.original)
-            .with_plugins(&plan.plugins)
-            .with_items(plan.items())
+    /// It does not have the items of the plugins.
+    fn lang(plan: &ModulePlan) -> Kotlin {
+        Kotlin::new(&plan.config, plan.original).with_plugins(&plan.plugins)
     }
 
     /// Rewrites every type reference in `holder` with

@@ -104,18 +104,27 @@ impl Plan for ModulePlan<'_> {
         check_nested_options(self.original, &self.config)?;
         check_member_names(self.original)?;
         check_json_tuple_sizes(self.original, &self.plugins)?;
-        naming::check_plugin_declarations(self.original, &self.config, &self.plugins, &[])
+        naming::check_plugin_declarations(self.original, &self.config, &self.plugins)
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
-        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+        plugin_items::collect_items(
+            &CSharpCodeGenerator::lang(self),
+            &self.requalified,
+            &ModuleView::new(&self.config, self.original),
+        )
     }
 
     /// Fails if an item has the name of a type, of another item or of a module
     /// declaration.
     fn check_items(&self, items: &[PluginItem]) -> Result<()> {
         plugin_items::check_items(self.original, &naming::RULES, items)?;
-        naming::check_plugin_declarations(self.original, &self.config, &self.plugins, items)
+        plugin_items::check_items_with_declarations(
+            naming::RULES.language,
+            &self.plugins,
+            &self.config,
+            items,
+        )
     }
 }
 
@@ -185,8 +194,10 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// gets this error. It also returns such an error if a type has the
     /// name of a class that a plugin declares in the namespace.
     ///
-    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
-    /// check of the registry. This function also returns an error, before it
+    /// Each plugin makes its items, with
+    /// [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
+    /// registry. This function also returns an error, before it
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. Only the
     /// installer writes such a file.
@@ -274,10 +285,10 @@ impl<'a> CSharpCodeGenerator<'a> {
             if index > 0 {
                 writeln!(w)?;
             }
-            container.write(w, &lang)?;
+            plugin_items::write_type(w, &container, &lang, plan.items())?;
         }
 
-        plugin_items::write_items(w, plan.items())
+        plugin_items::write_module_items(w, plan.items())
     }
 
     /// Renders the files of the items that go in their own file (see

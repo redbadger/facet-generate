@@ -93,6 +93,7 @@ use crate::{
         invalid,
         module::Module,
         plugin::{self, EmitContext, EmitterPlugin},
+        plugin_items::LanguageTag,
         shape::{Shape, container_doc},
         swift::{
             conformance::{self, Conformance, NOT_HASHABLE},
@@ -179,12 +180,6 @@ impl Swift {
         }
     }
 
-    /// The plugin context of the top-level type `container`. It carries the
-    /// members that need a box.
-    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
-        EmitContext::top_level(container, &self.config).with_indirection(&self.indirection)
-    }
-
     /// Whether the type `name` (in the emitter's spelling) conforms to
     /// `Hashable`.
     fn is_hashable_type(&self, name: &QualifiedTypeName) -> bool {
@@ -224,6 +219,17 @@ impl Swift {
     pub(crate) fn with_plugins(mut self, plugins: &[Arc<dyn EmitterPlugin<Self>>]) -> Self {
         self.plugins.extend(plugins.iter().cloned());
         self
+    }
+}
+
+impl LanguageTag for Swift {
+    fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
+        &self.plugins
+    }
+
+    /// The context carries the members that need a box.
+    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
+        EmitContext::top_level(container, &self.config).with_indirection(&self.indirection)
     }
 }
 
@@ -312,16 +318,7 @@ impl Emitter<Swift> for Container<'_> {
             Shape::Enum(variants) => enum_(self, variants, doc, lang)?,
             shape => struct_(self, &shape.members(), doc, lang)?,
         };
-        declaration.write(w)?;
-
-        // Plugin after-type hook — fires once per top-level type, after its
-        // closing brace. Never called for individual enum cases.
-        let ctx = lang.context(self);
-        for plugin in lang.plugins() {
-            plugin.after_type(w, &ctx)?;
-        }
-
-        Ok(())
+        declaration.write(w)
     }
 }
 

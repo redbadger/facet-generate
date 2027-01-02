@@ -11,11 +11,11 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, GenerationError, IndentWrite, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::Code,
         json::JsonPlugin,
-        plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
+        plugin::{EmitterPlugin, Item, ModuleView},
         typescript::{TypeScript, installer::Installer},
     },
     reflect,
@@ -430,7 +430,7 @@ fn rejects_a_namespace_named_like_a_plugin_import() {
     );
 }
 
-/// Declares a class `Kit` after each type, and gives its name in
+/// Declares a class `Kit` in its helpers, and gives its name in
 /// `module_declarations`.
 #[derive(Debug)]
 struct KitDeclaration;
@@ -442,13 +442,6 @@ impl EmitterPlugin<TypeScript> for KitDeclaration {
         } else {
             vec![]
         }
-    }
-
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
-        if ctx.name() == "App" {
-            writeln!(w, "export class Kit {{}}")?;
-        }
-        Ok(())
     }
 }
 
@@ -1340,10 +1333,19 @@ fn rejects_a_constructor_function_named_like_a_function_of_a_plugin() {
             .map(|(registry, variant, function)| (registry, variant, function, Plugins::Json)),
     );
     for (registry, variant, function, plugins) in cases {
-        let message = identifier_rejection(&registry, plugins);
-        assert!(message.starts_with("TypeScript: "), "{message}");
-        assert!(message.contains(&format!("`{variant}`")), "{message}");
-        assert!(message.contains(&format!("`{function}`")), "{message}");
+        let plugin = match plugins {
+            Plugins::Json => "JsonPlugin",
+            _ => "BincodePlugin",
+        };
+        assert_eq!(
+            identifier_rejection(&registry, plugins),
+            format!(
+                "TypeScript: the constructor function of variant `{variant}` in the root \
+                 namespace has the same name as `{function}`, which `{plugin}` declares for type \
+                 `Color` in the root namespace. Rename the variant or the type with \
+                 `#[facet(rename = \"...\")]`"
+            )
+        );
     }
 }
 
@@ -1442,10 +1444,12 @@ fn rejects_a_constructor_function_named_like_a_helper_of_a_plugin() {
         use read_char::App;
         reflect!(App).unwrap()
     };
-    let message = identifier_rejection(&registry, Plugins::Bincode);
-    assert!(message.starts_with("TypeScript: "), "{message}");
-    assert!(message.contains("`Read::Char`"), "{message}");
-    assert!(message.contains("`readChar`"), "{message}");
+    assert_eq!(
+        identifier_rejection(&registry, Plugins::Bincode),
+        "TypeScript: the constructor function of variant `Read::Char` in the root namespace has \
+         the same name as `readChar`, which `BincodePlugin` declares. Rename the variant with \
+         `#[facet(rename = \"...\")]`"
+    );
 }
 
 /// A class with the name of the match function of an enum. The check
@@ -1519,10 +1523,12 @@ fn rejects_a_class_named_like_a_function_of_a_plugin() {
     use class_serialize_color::{Color, Other};
 
     let registry = reflect!(Other, Color).unwrap();
-    let message = identifier_rejection(&registry, Plugins::Bincode);
-    assert!(message.starts_with("TypeScript: "), "{message}");
-    assert!(message.contains("`serializeColor`"), "{message}");
-    assert!(message.contains("`Color`"), "{message}");
+    assert_eq!(
+        identifier_rejection(&registry, Plugins::Bincode),
+        "TypeScript: type `serializeColor` in the root namespace has the same name as \
+         `serializeColor`, which `BincodePlugin` declares for type `Color` in the root \
+         namespace. Rename one of the types with `#[facet(rename = \"...\")]`"
+    );
 }
 
 /// The `Uuid` helpers of the Bincode plugin declare the constant `HEX`, so a
@@ -1548,9 +1554,11 @@ fn rejects_a_class_named_like_a_constant_of_a_helper() {
     let registry = reflect!(App).unwrap();
     identifiers_allowed(&registry, Plugins::None);
     identifiers_allowed(&registry, Plugins::Json);
-    let message = identifier_rejection(&registry, Plugins::Bincode);
-    assert!(message.contains("the class `HEX`"), "{message}");
-    assert!(message.contains("the module helper `HEX`"), "{message}");
+    assert_eq!(
+        identifier_rejection(&registry, Plugins::Bincode),
+        "TypeScript: type `HEX` in the root namespace has the same name as `HEX`, which \
+         `BincodePlugin` declares. Rename the type with `#[facet(rename = \"...\")]`"
+    );
 }
 
 /// Enums named like the generic helpers of the Bincode plugin, each in a
@@ -1669,11 +1677,15 @@ fn allows_an_enum_named_like_a_helper_of_a_plugin_not_used() {
 #[test]
 fn rejects_an_enum_named_like_a_helper_of_a_plugin() {
     for (registry, name) in helper_enum_registries() {
-        let message = identifier_rejection(&registry, Plugins::Bincode);
-        assert!(message.starts_with("TypeScript: "), "{message}");
-        assert!(message.contains(&format!("`{name}`")), "{message}");
-        // `serialize{name}` or `deserialize{name}`.
-        assert!(message.contains(&format!("serialize{name}`")), "{message}");
+        assert_eq!(
+            identifier_rejection(&registry, Plugins::Bincode),
+            format!(
+                "TypeScript: two declarations have the same name: `serialize{name}`, which \
+                 `BincodePlugin` declares for type `{name}` in the root namespace, and \
+                 `serialize{name}`, which `BincodePlugin` declares. Rename the type with \
+                 `#[facet(rename = \"...\")]`"
+            )
+        );
     }
 }
 

@@ -48,7 +48,7 @@ mod checked_plan;
     feature = "kotlin",
     feature = "csharp"
 ))]
-mod plugin_items;
+pub(crate) mod plugin_items;
 
 #[cfg(all(
     test,
@@ -223,10 +223,20 @@ impl<'a> From<(&'a QualifiedTypeName, &'a ContainerFormat)> for Container<'a> {
 /// | AST node | What it emits |
 /// |---|---|
 /// | [`Module`](module::Module) | File header: imports, package/namespace declarations |
-/// | [`Container`] | A complete type: struct, enum, sealed class, etc. |
+/// | [`Container`] | A complete type: struct, enum, sealed class, etc., without the items of the plugins |
 /// | `Named<Format>` | A single field / property declaration |
 /// | `Format` | An inline type expression (e.g. `List<Int>`, `Optional<String>`) |
 /// | `Doc` | Documentation comment (`///`, `/** */`, etc.) |
+///
+/// # The items of the plugins
+///
+/// An emitter does not write an [`Item`](plugin::Item). Only a generator calls
+/// [`type_items`](plugin::EmitterPlugin::type_items) and
+/// [`module_items`](plugin::EmitterPlugin::module_items), checks the names of the
+/// items, and writes them. So if you call `write` on a [`Container`], you get the
+/// type without declarations that a plugin puts beside it, such as the
+/// `serialize{Enum}` function of `BincodePlugin` in TypeScript. To get them, use
+/// the `output` function of a generator.
 ///
 /// # Usage
 ///

@@ -18,14 +18,14 @@ use crate::{
     Registry,
     generation::{
         collision::{TypeName, VariantName},
-        config::{CodeGeneratorConfig, invalid},
+        config::CodeGeneratorConfig,
         csharp::emitter::CSharp,
         naming::{
             EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
             qualify,
         },
         plugin::EmitterPlugin,
-        plugin_items::{PluginItem, declared_names},
+        plugin_items::{DeclaredName, declaration_clash, declared_names, type_clash},
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -371,21 +371,22 @@ pub(crate) const BINCODE_SUFFIX: &str = "Bincode";
 /// The suffix of the converter class `{Type}JsonConverter` that the JSON
 /// plugin writes beside each type.
 pub(crate) const JSON_CONVERTER_SUFFIX: &str = "JsonConverter";
-/// The suffixes of the classes that the plugins of this crate write beside a
-/// type.
-const TYPE_CLASS_SUFFIXES: &[&str] = &[BINCODE_SUFFIX, JSON_CONVERTER_SUFFIX];
 
 /// Fails if a class at namespace scope has the name of a class that a plugin
-/// declares there (#358). Examples are a struct `ColorBincode` beside an enum
-/// `Color` that has unit variants only, with the Bincode plugin, and a struct
-/// `FooJsonConverter` beside a type `Foo`, with the JSON plugin.
+/// declares in its [`module_helpers`](EmitterPlugin::module_helpers) (#358). An
+/// example is a struct `UuidSerde` in a module with a `Uuid` field, with the
+/// Bincode plugin.
 ///
 /// The classes of the module are the types of `registry` that the module of
-/// `config` generates. The names of a plugin are those that [`declared_names`]
-/// gives: its module declarations, then its items. If the plugins did not make
-/// their items yet, `items` is empty. A variant record is nested in the record
-/// of its enum, so it is not at namespace scope, and the check does not compare
-/// it.
+/// `config` generates. The names of a plugin are its
+/// [`module_declarations`](EmitterPlugin::module_declarations). A variant record
+/// is nested in the record of its enum, so it is not at namespace scope, and the
+/// check does not compare it.
+///
+/// This check does not read the items of the plugins. The functions
+/// [`check_items`](crate::generation::plugin_items::check_items) and
+/// [`check_items_with_declarations`](crate::generation::plugin_items::check_items_with_declarations)
+/// compare them.
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
@@ -402,78 +403,29 @@ pub(crate) fn check_plugin_declarations(
     registry: &Registry,
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
-    items: &[PluginItem],
 ) -> io::Result<()> {
     let classes: BTreeMap<String, &QualifiedTypeName> = registry
         .keys()
         .filter(|name| config.generates(name))
         .map(|name| (type_case(&name.name), name))
         .collect();
-
-    let plugin_names: Vec<(String, String)> = declared_names(plugins, config, items)
-        .into_iter()
-        .map(|declared| {
-            let what = declared.item.map_or_else(
-                || {
-                    let plugin = &*plugins[declared.plugin_index];
-                    describe_plugin_name(&classes, plugin, &declared.name)
-                },
-                PluginItem::describe,
-            );
-            (declared.name, what)
-        })
-        .collect();
+    let plugin_names = declared_names(plugins, config, &[]);
 
     // 1. The names of the plugins with the classes of the module.
-    for (name, what) in &plugin_names {
-        if let Some(class) = classes.get(name) {
-            return Err(rename_one(&format!(
-                "{} and {what} would both be `{name}`",
-                TypeName(class)
-            )));
+    for declared in &plugin_names {
+        if let Some(class) = classes.get(&declared.name) {
+            return Err(type_clash(RULES.language, class, declared));
         }
     }
 
     // 2. The names of the plugins with each other.
-    let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
-    for (name, what) in &plugin_names {
-        if let Some(first) = seen.insert(name, what) {
-            return Err(rename_one(&format!(
-                "{first} and {what} would both be `{name}`"
-            )));
+    let mut seen: BTreeMap<&str, &DeclaredName> = BTreeMap::new();
+    for declared in &plugin_names {
+        if let Some(first) = seen.insert(&declared.name, declared) {
+            return Err(declaration_clash(RULES.language, first, declared));
         }
     }
     Ok(())
-}
-
-/// The error for two classes with one name that `message` describes.
-fn rename_one(message: &str) -> io::Error {
-    invalid(format!(
-        "C#: {message}; rename one of them with #[facet(rename = \"...\")]"
-    ))
-}
-
-/// The phrase that names `name`, which `plugin` gives in its
-/// [`module_declarations`](EmitterPlugin::module_declarations): the class
-/// that it writes for a type of `classes`, if the type and a suffix of
-/// [`TYPE_CLASS_SUFFIXES`] make `name`, and otherwise only the name.
-fn describe_plugin_name(
-    classes: &BTreeMap<String, &QualifiedTypeName>,
-    plugin: &dyn EmitterPlugin<CSharp>,
-    name: &str,
-) -> String {
-    let owner = TYPE_CLASS_SUFFIXES.iter().find_map(|suffix| {
-        name.strip_suffix(suffix)
-            .and_then(|owner| classes.get(owner))
-    });
-    match owner {
-        Some(owner) => format!(
-            "the class `{name}` that `{}` writes for the {}",
-            plugin.name(),
-            TypeName(owner).to_string().trim_end()
-        ),
-        None => format!("the class `{name}` that `{}` declares", plugin.name()),
-    }
 }
 
 /// Returns `true` if a type whose `UpperCamelCase` name is `name` is in scope

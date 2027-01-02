@@ -27,10 +27,10 @@
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
 //! | `type_body_preamble` | Start of type body, before variants | abstract method declarations |
 //! | `type_body` | Inside the type body, after fields | `fun patching(...)` |
-//! | `after_type` | After the closing brace of every top-level type | extension methods |
 //! | `module_helpers` | After imports, before types | feature helper snippets |
-//! | `module_items` | After the checks of the registry, before anything is written | a class, an interface or a function beside the types |
-//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, a TypeScript function from `after_type`, but not the name of an item |
+//! | `type_items` | For each type, after the checks of the registry and before anything is written | an extension, a function or a converter class for the type |
+//! | `module_items` | After `type_items` of every type, before anything is written | a class, an interface or a function beside the types |
+//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, but not the name of an item |
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
@@ -39,26 +39,29 @@
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
 //! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and helpers and imports its namespace |
 //!
-//! ## Where `after_type` fires
-//!
-//! `after_type` is called once for **every top-level container**, in all four
-//! languages, with a top-level [`EmitContext`] (never a variant one):
-//!
-//! | Language | Call sites |
-//! |---|---|
-//! | Swift | after `public struct` / `indirect public enum` |
-//! | Kotlin | after `data class`, `data object`, `enum class`, `sealed interface` |
-//! | TypeScript | after `export class` and after the union type + helpers of an enum |
-//! | C# | after `partial class`, `sealed record`, `public enum`, and the `abstract record` variant hierarchy |
-//!
-//! It is **not** called for the individual variants of an enum, so a plugin
-//! that only wants to act on one container shape must say so — see
-//! [`EmitterPlugin::after_type`].
-//!
 //! ## Where items land
 //!
-//! An [`Item`] is one declaration, with its name. The generator writes the
-//! items of a module after the types. An item that is
+//! An [`Item`] is one declaration, with its name. The generator is the only
+//! place that writes items. It calls [`type_items`](EmitterPlugin::type_items)
+//! one time for **every top-level type** of a module, in all four languages. It
+//! does not call the hook for the variants of an enum.
+//!
+//! In the file of a module, the items of a type come directly after that type:
+//!
+//! | Language | The items come after |
+//! |---|---|
+//! | Swift | the `public struct` or the `indirect public enum` |
+//! | Kotlin | the `data class`, the `data object`, the `enum class` or the `sealed interface` |
+//! | TypeScript | the `export class`, or the union type of an enum with its functions |
+//! | C# | the `partial class`, the `sealed record`, the `public enum` or the `abstract record` |
+//!
+//! The items of the module, from
+//! [`module_items`](EmitterPlugin::module_items), come after every type and its
+//! items. If a type or a module has items from more than one plugin, they are in
+//! the order of the plugins. The generator writes one blank line before each
+//! item.
+//!
+//! An item from either hook that is
 //! [in its own file](Item::in_own_file) goes into the directory of the module:
 //!
 //! | Language | File |
@@ -383,11 +386,14 @@ pub struct VariantInfo<'a> {
 /// [`code!`](super::code::code). An empty `Code` means nothing, so the emitter
 /// ignores it.
 ///
-/// [`module_helpers`](Self::module_helpers) and
-/// [`after_type`](Self::after_type) get a writer, `&mut dyn IndentWrite`. Write
-/// a block of code to it with [`Code::write`]. The functions in the
-/// [`indent`](super::indent) module, such as [`block`](super::indent::block),
-/// take a `dyn IndentWrite` too.
+/// [`type_items`](Self::type_items) and [`module_items`](Self::module_items)
+/// return [`Item`] values. Each one holds the `Code` of one declaration and its
+/// name.
+///
+/// [`module_helpers`](Self::module_helpers) gets a writer, `&mut dyn
+/// IndentWrite`. Write a block of code to it with [`Code::write`]. The functions
+/// in the [`indent`](super::indent) module, such as
+/// [`block`](super::indent::block), take a `dyn IndentWrite` too.
 ///
 /// # Names and formats from outside `EmitContext`
 ///
@@ -442,7 +448,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// | Hooks | Called |
     /// |---|---|
     /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_items`](Self::module_items), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
-    /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`after_type`](Self::after_type), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
+    /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`type_items`](Self::type_items), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
     /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
     ///
     /// The hook must return the same type each time.
@@ -514,8 +520,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// The Swift installer makes the target of a module depend on the `Serde`
     /// target only in one case. A plugin must return exactly `"Serde"` from
     /// this method for that module. If the code of a plugin uses a `Serde` type, the
-    /// plugin must return `"Serde"` here. This applies to code from
-    /// [`after_type`](Self::after_type), from an item and from all other hooks. A
+    /// plugin must return `"Serde"` here. This applies to the code of an item and
+    /// to the code from all other hooks. A
     /// `"Serde"` in the imports of [`Item::in_own_file`] alone does not add the
     /// dependency.
     ///
@@ -549,12 +555,13 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 
     /// The declarations that this plugin adds to the module, such as a class, an
     /// interface or a function. This hook is the recommended way to add a
-    /// declaration that does not belong to one type of the registry.
+    /// declaration that does not belong to one type of the registry. For a
+    /// declaration that belongs to one type, use
+    /// [`type_items`](Self::type_items).
     ///
     /// Called one time for each module, in the order in which the plugins were
-    /// added. The generator writes the items after every type and after every
-    /// [`after_type`](Self::after_type) output, with a blank line before each
-    /// item. An item can also go in a file of its own (see
+    /// added. The generator writes the items after every type and its items, with
+    /// a blank line before each item. An item can also go in a file of its own (see
     /// [`Item::in_own_file`]). To add items to the module of one type only,
     /// implement [`module_of`](Self::module_of).
     ///
@@ -609,10 +616,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         Ok(vec![])
     }
 
-    /// The names this plugin declares at module scope, such as a
-    /// `typealias` or a class from [`module_helpers`](Self::module_helpers) or
-    /// [`after_type`](Self::after_type). Do not give the names of the
-    /// [items](Self::module_items). The generator already has them.
+    /// The names that [`module_helpers`](Self::module_helpers) declares at module
+    /// scope, such as a `typealias` or a class. Do not give the names of the
+    /// items from [`type_items`](Self::type_items) and
+    /// [`module_items`](Self::module_items). The generator already has them.
     ///
     /// The Kotlin emitter leaves out any import of one of these names, from
     /// itself or any plugin, since an explicit import would hide the
@@ -626,14 +633,13 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # TypeScript
     ///
-    /// In TypeScript, give the values (functions, constants and classes) that
-    /// the plugin declares at module scope in
-    /// [`after_type`](Self::after_type), such as `serializeColor` beside an enum `Color`. Do not give the names that
+    /// In TypeScript, do not give the names that
     /// [`module_helpers`](Self::module_helpers) declares. The TypeScript
     /// generator reads those names from the code that the helpers write, so
-    /// it would see each of them two times. Give each name one time. Before it writes anything, the generator rejects a
-    /// module in which two of these values, a constructor function, a match
-    /// function or a class have one name.
+    /// it would see each of them two times. Before it writes anything, the
+    /// generator rejects a module in which two values have one name. The values
+    /// are the constructor functions, the match functions, the classes, the
+    /// names of the helpers and the items that are classes or functions.
     fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
         vec![]
     }
@@ -768,25 +774,75 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         Ok(Code::default())
     }
 
-    /// Extra code to emit after the type's closing brace.
+    /// The declarations that this plugin adds beside one type, such as an
+    /// extension, a function or a converter class. For a declaration that does
+    /// not belong to one type, use [`module_items`](Self::module_items).
     ///
-    /// Use this for extension methods, free functions and other declarations
-    /// that belong to one type and must appear outside it. For a declaration that
-    /// does not belong to one type, use [`module_items`](Self::module_items).
+    /// Called one time for **every top-level type** in every language, in the
+    /// order in which the plugins were added. The context is the context of the
+    /// type, so `ctx.is_variant()` is always `false`. To add items to some types
+    /// only, examine `ctx.container.format` (or
+    /// [`ctx.variants()`](EmitContext::variants)), and return `Ok(vec![])` for the
+    /// other types.
     ///
-    /// Called once for **every top-level container** in every language, with
-    /// a top-level context (`ctx.is_variant()` is always `false`) — see the
-    /// [module docs](self#where-after_type-fires) for the exact call sites.
-    /// An implementation that is only meaningful for one container shape must
-    /// therefore inspect `ctx.container.format` (or
-    /// [`ctx.variants()`](EmitContext::variants)) and return `Ok(())` for the
-    /// rest.
+    /// The generator writes the items directly after the type, with a blank line
+    /// before each item. So do not put a blank line at the start or at the end of
+    /// the code. An item can also go in a file of its own (see
+    /// [`Item::in_own_file`]).
+    ///
+    /// The generator calls this hook only if the registry has no fault that it can
+    /// find without the items. For an installer, this applies to the registry of
+    /// every module.
+    ///
+    /// # Names
+    ///
+    /// The generator compares the name of each item with the names of the types,
+    /// of the other items and of the imports. If the item does not have an
+    /// [origin](Item::origin), the error gives the type to which the item belongs:
+    ///
+    /// **Error message**
+    /// ```text
+    /// C#: type `ColorCodec` in the root namespace has the same name as `ColorCodec`, which `CodecPlugin` declares for type `Color` in the root namespace. Rename one of the types with `#[facet(rename = "...")]`
+    /// ```
+    ///
+    /// # Examples
+    ///
+    /// **Rust**
+    /// ```
+    /// # #[cfg(feature = "csharp")]
+    /// # {
+    /// use facet_generate::generation::{
+    ///     code::{Code, code},
+    ///     csharp::{self, CSharp},
+    ///     plugin::{EmitContext, EmitterPlugin, Item},
+    /// };
+    ///
+    /// /// Adds a static class `{Type}Codec` beside each type.
+    /// #[derive(Debug)]
+    /// struct CodecPlugin;
+    ///
+    /// impl EmitterPlugin<CSharp> for CodecPlugin {
+    ///     fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    ///         let type_name = csharp::type_name(ctx.name());
+    ///         let codec_name = format!("{type_name}Codec");
+    ///         let (ty, codec) = (Code::raw(type_name), Code::raw(&codec_name));
+    ///         let class = code! {
+    ///             public static class $codec {
+    ///                 public static string Name($ty value) => nameof($ty);
+    ///             }
+    ///         };
+    ///         Ok(vec![Item::class(codec_name, class)])
+    ///     }
+    /// }
+    /// # }
+    /// ```
     ///
     /// # Errors
     ///
-    /// Returns an error if writing the after-type code fails.
-    fn after_type(&self, _w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
-        Ok(())
+    /// Returns an error if the plugin cannot make its items. The installer then
+    /// does not write anything.
+    fn type_items(&self, _ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        Ok(vec![])
     }
 
     // ----- field-level hooks -----

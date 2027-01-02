@@ -18,14 +18,14 @@
 //! | `imports` | `using Facet.Runtime.Bincode;` |
 //! | `type_conformances` | `IBincodeSerializable`, `IBincodeDeserializable<T>` (non-unit enums/structs) |
 //! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods (non-unit enums/structs) |
-//! | `after_type` | `{EnumName}Bincode` static helper class for all-unit enums |
+//! | `type_items` | `{EnumName}Bincode` static helper class for all-unit enums |
 
 use std::collections::BTreeMap;
 use std::io;
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
-use heck::{ToLowerCamelCase, ToUpperCamelCase};
+use heck::ToLowerCamelCase;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature,
@@ -36,7 +36,7 @@ use crate::generation::{
     },
     indent::IndentWrite,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{
@@ -221,36 +221,21 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         Ok(())
     }
 
+    /// The names of the classes that [`module_helpers`](Self::module_helpers)
+    /// declares.
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        let mut names: Vec<_> = config
-            .registry_type_names()
-            .iter()
-            .filter(|name| config.generates(name))
-            .filter(|name| {
-                config.is_unit_enum(name)
-                    || config.is_unit_enum(&crate::generation::csharp::requalify(config, name))
-            })
-            .map(|name| {
-                format!(
-                    "{}{}",
-                    name.name.to_upper_camel_case(),
-                    naming::BINCODE_SUFFIX
-                )
-            })
-            .collect();
-        for (feature, name) in [(Feature::Uuid, "UuidSerde"), (Feature::Char, "CharSerde")] {
-            if config.has_feature(feature) {
-                names.push(name.to_string());
-            }
-        }
-        names
+        [(Feature::Uuid, "UuidSerde"), (Feature::Char, "CharSerde")]
+            .into_iter()
+            .filter(|(feature, _)| config.has_feature(*feature))
+            .map(|(_, name)| name.to_string())
+            .collect()
     }
 
     /// Injects `IBincodeSerializable` and `IBincodeDeserializable<T>` conformances.
     ///
     /// All-unit enums are plain C# `enum` types that cannot implement interfaces, so
-    /// they return an empty list here; their bincode helpers are emitted in
-    /// [`after_type`](Self::after_type) instead.
+    /// they return an empty list here. Their bincode helpers come from
+    /// [`type_items`](Self::type_items).
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
         if Shape::of_container(ctx.container.format).all_unit() {
             vec![]
@@ -265,7 +250,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 
     /// Returns the bincode methods for the type body.
     ///
-    /// - All-unit enum → nothing (helpers go in `after_type`)
+    /// - All-unit enum → nothing (the helpers are an item, from `type_items`)
     /// - Non-unit enum → abstract `Serialize`, per-variant helpers, static `Deserialize`
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
     fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
@@ -297,18 +282,19 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         Ok(body)
     }
 
-    /// Emits the `{EnumName}Bincode` static helper class after all-unit enum declarations.
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(EnumFormat {
-            variants: variants_map,
-            ..
-        }) = ctx.container.format
-            && Shape::of_container(ctx.container.format).all_unit()
-        {
-            writeln!(w)?;
-            return enum_bincode_helpers(&code::type_name(ctx.name()), variants_map).write(w);
-        }
-        Ok(())
+    /// Returns the `{EnumName}Bincode` static helper class of an all-unit enum.
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        let (ContainerFormat::Enum(EnumFormat { variants, .. }), true) = (
+            ctx.container.format,
+            Shape::of_container(ctx.container.format).all_unit(),
+        ) else {
+            return Ok(vec![]);
+        };
+        let enum_name = naming::type_case(ctx.name());
+        Ok(vec![Item::class(
+            format!("{enum_name}{}", naming::BINCODE_SUFFIX),
+            enum_bincode_helpers(&Code::raw(enum_name), variants),
+        )])
     }
 }
 

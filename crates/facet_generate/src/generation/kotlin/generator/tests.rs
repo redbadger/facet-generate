@@ -1307,18 +1307,21 @@ fn field_named_to_string_is_rejected() {
 // Plugin `module_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that marks `after_type` and adds an item, to make sure that the
-/// item comes one time, after every type and every `after_type` output.
+/// A plugin that adds an item to each type and an item to the module, to make
+/// sure that the item of the module comes one time, after every type and its
+/// item.
 #[derive(Debug)]
 struct ItemProbe;
 
 impl crate::generation::plugin::EmitterPlugin<Kotlin> for ItemProbe {
-    fn after_type(
+    fn type_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// after_type: {}", ctx.name())
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        Ok(vec![crate::generation::plugin::Item::extension(
+            ctx.name(),
+            crate::generation::code::Code::raw(format!("// type item: {}", ctx.name())),
+        )])
     }
 
     fn module_items(
@@ -1371,7 +1374,7 @@ fn render(
 }
 
 #[test]
-fn an_item_comes_once_after_every_type_and_after_type() {
+fn a_module_item_comes_once_after_every_type_and_its_items() {
     let config = CodeGeneratorConfig::new("com.example".to_string());
     let registry = two_struct_registry();
     let output = render(&config, vec![Arc::new(ItemProbe)], &registry);
@@ -1382,12 +1385,12 @@ fn an_item_comes_once_after_every_type_and_after_type() {
         "{output}"
     );
     let item = output.find("// item: ").unwrap();
-    let last_after_type = output.find("// after_type: Second").unwrap();
+    let last_type_item = output.find("// type item: Second").unwrap();
     assert!(
-        output.find("// after_type: First").unwrap() < last_after_type,
+        output.find("// type item: First").unwrap() < last_type_item,
         "{output}"
     );
-    assert!(last_after_type < item, "{output}");
+    assert!(last_type_item < item, "{output}");
     assert!(output[..item].ends_with("\n\n"), "{output}");
     assert!(
         output.trim_end().ends_with("// item: com.example"),

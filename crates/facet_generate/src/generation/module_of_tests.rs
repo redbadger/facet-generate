@@ -190,9 +190,9 @@ impl<L> EmitterPlugin<L> for Recorder {
         Ok(Code::default())
     }
 
-    fn after_type(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        self.record("after_type", Some(ctx.config));
-        Ok(())
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        self.record("type_items", Some(ctx.config));
+        Ok(vec![])
     }
 
     fn field_annotations(&self, _field: &Named<Format>, ctx: &EmitContext) -> Vec<Code> {
@@ -440,7 +440,12 @@ fn a_declared_name_is_checked_only_in_the_module_of_the_type() {
     csharp(request()).unwrap();
     typescript(request()).unwrap();
     for error in [csharp(row()).unwrap_err(), typescript(row()).unwrap_err()] {
-        assert!(error.to_string().contains("would both be `Row`"), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("has the same name as `Row`, which `Declares` declares"),
+            "{error}"
+        );
     }
 }
 
@@ -659,7 +664,7 @@ fn check_does_not_find_an_error_from_a_hook_that_writes() {
     struct Fails;
 
     impl<L> EmitterPlugin<L> for Fails {
-        fn after_type(&self, _w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
+        fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
             Err(io::Error::other("no code"))
         }
     }
