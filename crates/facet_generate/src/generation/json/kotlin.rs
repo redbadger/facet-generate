@@ -141,6 +141,9 @@ const BIGINT: &[FixedItem] = &[FixedItem::class(
 /// The name of the serializer object nested in each type that has one.
 const SERIALIZER: Code = code! { JsonSerializer };
 
+/// The runtime's serializer of `()` and of an empty tuple.
+const UNIT_SERIALIZER: Code = code! { JsonUnitSerializer };
+
 /// The parameter of the generated lambdas that read a JSON element.
 const ELEMENT: Code = code! { element };
 
@@ -506,80 +509,89 @@ impl<'a> Names<'a> {
         Self { config }
     }
 
-    fn builtin(&self, name: &'static str) -> String {
-        naming::builtin(name, self.config).into_owned()
+    fn builtin(&self, name: &'static str) -> Code {
+        Code::raw(naming::builtin(name, self.config))
     }
 
-    fn render(&self, format: &Format) -> String {
-        code::render_type(format, self.config).into_string()
+    fn render(&self, format: &Format) -> Code {
+        code::render_type(format, self.config)
     }
 
     /// A Kotlin expression for the serializer that writes a value of `format`
     /// the way `serde_json` writes the Rust value.
-    fn serializer(&self, format: &Format) -> String {
-        let builtin = |name| format!("{}.serializer()", self.builtin(name));
+    fn serializer(&self, format: &Format) -> Code {
+        let builtin = |name| {
+            let ty = self.builtin(name);
+            code! { $ty.serializer() }
+        };
         match format {
-            Format::TypeName(_) => format!("{}.serializer()", self.render(format)),
-            Format::Unit => "JsonUnitSerializer".to_string(),
+            Format::TypeName(_) => {
+                let ty = self.render(format);
+                code! { $ty.serializer() }
+            }
+            Format::Unit => UNIT_SERIALIZER,
             Format::Bool => builtin("Boolean"),
             Format::I8 => builtin("Byte"),
             Format::I16 => builtin("Short"),
             Format::I32 => builtin("Int"),
             Format::I64 => builtin("Long"),
+            Format::I128 | Format::U128 => code! { BigIntegerSerializer },
             Format::U8 => builtin("UByte"),
             Format::U16 => builtin("UShort"),
             Format::U32 => builtin("UInt"),
             Format::U64 => builtin("ULong"),
-            Format::I128 | Format::U128 => "BigIntegerSerializer".to_string(),
             Format::F32 => builtin("Float"),
             Format::F64 => builtin("Double"),
             Format::Char | Format::Str => builtin("String"),
-            Format::Bytes => "BytesSerializer".to_string(),
-            Format::Uuid => "UUIDSerializer".to_string(),
+            Format::Bytes => code! { BytesSerializer },
+            Format::Uuid => code! { UUIDSerializer },
             // Kotlin has no `T??`: an optional option is the same `T?`.
             Format::Option(inner) if is_nullable(inner) => match inner.as_ref() {
                 // `(T?,)` is declared as `T?`, so its `null` is this option's
                 // `None` (#359).
-                Format::Tuple(formats) if formats.len() == 1 => format!(
-                    "JsonSingleSerializer({}, optional = true)",
-                    self.serializer(&formats[0])
-                ),
+                Format::Tuple(formats) if formats.len() == 1 => {
+                    let element = self.serializer(&formats[0]);
+                    code! { JsonSingleSerializer($element, optional = true) }
+                }
                 _ => self.serializer(inner),
             },
-            Format::Option(inner) => format!("{}.nullable", self.serializer(inner)),
-            Format::Seq(inner) => format!("ListSerializer({})", self.serializer(inner)),
-            Format::TupleArray { content, size } => {
-                format!("JsonArraySerializer({}, {size})", self.serializer(content))
+            Format::Option(inner) => {
+                let inner = self.serializer(inner);
+                code! { $inner.nullable }
             }
-            Format::Set(inner) => format!("SetSerializer({})", self.serializer(inner)),
-            // A `null` key is an error, as in Rust.
-            Format::Map { key, value } if key_can_be_null(key, self.config) => format!(
-                "MapSerializer(JsonKeySerializer({}), {})",
-                self.serializer(key),
-                self.serializer(value)
-            ),
-            Format::Map { key, value } => format!(
-                "MapSerializer({}, {})",
-                self.serializer(key),
-                self.serializer(value)
-            ),
-            Format::Tuple(formats) => match formats.as_slice() {
-                [] => "JsonUnitSerializer".to_string(),
-                // Declared as its element, but written as an array of one.
-                [format] => format!("JsonSingleSerializer({})", self.serializer(format)),
-                _ => {
-                    let serializers = formats
-                        .iter()
-                        .map(|f| self.serializer(f))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    match formats.len() {
-                        2 => format!("JsonPairSerializer({serializers})"),
-                        3 => format!("JsonTripleSerializer({serializers})"),
-                        len => format!("JsonTuple{len}Serializer({serializers})"),
-                    }
+            Format::Seq(inner) => {
+                let inner = self.serializer(inner);
+                code! { ListSerializer($inner) }
+            }
+            Format::Set(inner) => {
+                let inner = self.serializer(inner);
+                code! { SetSerializer($inner) }
+            }
+            Format::Map { key, value } => {
+                let (key_serializer, value) = (self.serializer(key), self.serializer(value));
+                // A `null` key is an error, as in Rust.
+                let key = if key_can_be_null(key, self.config) {
+                    code! { JsonKeySerializer($key_serializer) }
+                } else {
+                    key_serializer
+                };
+                code! { MapSerializer($key, $value) }
+            }
+            Format::Tuple(formats) => {
+                let serializers: Vec<Code> = formats.iter().map(|f| self.serializer(f)).collect();
+                match formats.len() {
+                    0 => UNIT_SERIALIZER,
+                    // Declared as its element, but written as an array of one.
+                    1 => code! { JsonSingleSerializer($serializers) },
+                    2 => code! { JsonPairSerializer($(serializers ", ")) },
+                    3 => code! { JsonTripleSerializer($(serializers ", ")) },
+                    len => code! { JsonTuple$(len)Serializer($(serializers ", ")) },
                 }
-            },
+            }
+            Format::TupleArray { content, size } => {
+                let content = self.serializer(content);
+                code! { JsonArraySerializer($content, $size) }
+            }
         }
     }
 }
@@ -654,7 +666,7 @@ fn call(function: &Code, args: &[Code]) -> Code {
 
 /// `encode(serializer, value)`: the JSON of `value`, a value of `format`.
 fn encode(format: &Format, value: &Code, names: &Names) -> Code {
-    let serializer = Code::raw(names.serializer(format));
+    let serializer = names.serializer(format);
     code! { encode($serializer, $value) }
 }
 
@@ -689,7 +701,7 @@ fn internal_unit_payload(tagging: &EnumTagging, format: &Format, names: &Names) 
 /// `decode(serializer, element)`: the value of `format` the JSON `element`
 /// holds.
 fn decode(format: &Format, element: &Code, names: &Names) -> Code {
-    let serializer = Code::raw(names.serializer(format));
+    let serializer = names.serializer(format);
     code! { decode($serializer, $element) }
 }
 
@@ -793,8 +805,8 @@ fn unit_struct(name: &Code) -> Code {
 
 /// Rust writes a newtype struct as the value it wraps.
 fn newtype_struct(name: &Code, format: &Format, names: &Names) -> Code {
-    let value_type = Code::raw(names.render(format));
-    let value_serializer = Code::raw(names.serializer(format));
+    let value_type = names.render(format);
+    let value_serializer = names.serializer(format);
 
     code! {
         object $SERIALIZER : JsonNewTypeSerializer<$name, $value_type>(
@@ -850,7 +862,11 @@ fn enumeration(
             )
         })
         .unzip();
-    let content = Code::raw(if unit_enum { "_" } else { "content" });
+    let content = if unit_enum {
+        code! { _ }
+    } else {
+        code! { content }
+    };
 
     let to_json = code! {
         when (value) {

@@ -50,10 +50,7 @@
 
 use std::{collections::BTreeMap, io::Result, string::ToString, sync::Arc};
 
-use super::{
-    code,
-    naming::{self, builtin},
-};
+use super::{code, naming};
 use crate::{
     Registry,
     generation::{
@@ -556,105 +553,69 @@ pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
 
 impl Emitter<Kotlin> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        write_type(w, self, &lang.config)
+        write!(w, "{}", type_expression(self, &lang.config).as_str())
     }
 }
 
-/// Writes `format` as a Kotlin type expression. The [`Emitter`] of a
+/// Returns `format` as a Kotlin type expression. The [`Emitter`] of a
 /// [`Format`] and [`code::render_type`] both use it.
-pub(crate) fn write_type<W: IndentWrite + ?Sized>(
-    w: &mut W,
-    format: &Format,
-    config: &CodeGeneratorConfig,
-) -> Result<()> {
+pub(crate) fn type_expression(format: &Format, config: &CodeGeneratorConfig) -> Code {
+    let builtin = |name| Code::raw(naming::builtin(name, config));
+    let render = |format: &Format| type_expression(format, config);
     match format {
-        Format::TypeName(qualified_type_name) => {
-            write!(
-                w,
-                "{ty}",
-                ty = qualified_type_name.format(ToString::to_string, ".")
-            )
+        Format::TypeName(name) => Code::raw(name.format(ToString::to_string, ".")),
+        Format::Unit => builtin("Unit"),
+        Format::Bool => builtin("Boolean"),
+        Format::I8 => builtin("Byte"),
+        Format::I16 => builtin("Short"),
+        Format::I32 => builtin("Int"),
+        Format::I64 => builtin("Long"),
+        Format::I128 | Format::U128 => code! { BigInteger },
+        Format::U8 => builtin("UByte"),
+        Format::U16 => builtin("UShort"),
+        Format::U32 => builtin("UInt"),
+        Format::U64 => builtin("ULong"),
+        Format::F32 => builtin("Float"),
+        Format::F64 => builtin("Double"),
+        Format::Char | Format::Str => builtin("String"),
+        Format::Bytes => code! { Bytes },
+        Format::Uuid => code! { UUID },
+        Format::Option(inner) => {
+            let inner = render(inner);
+            code! { $inner? }
         }
-        Format::Unit => write!(w, "{}", builtin("Unit", config)),
-        Format::Bool => write!(w, "{}", builtin("Boolean", config)),
-        Format::I8 => write!(w, "{}", builtin("Byte", config)),
-        Format::I16 => write!(w, "{}", builtin("Short", config)),
-        Format::I32 => write!(w, "{}", builtin("Int", config)),
-        Format::I64 => write!(w, "{}", builtin("Long", config)),
-        Format::U8 => write!(w, "{}", builtin("UByte", config)),
-        Format::U16 => write!(w, "{}", builtin("UShort", config)),
-        Format::U32 => write!(w, "{}", builtin("UInt", config)),
-        Format::U64 => write!(w, "{}", builtin("ULong", config)),
-        Format::I128 | Format::U128 => write!(w, "BigInteger"),
-        Format::F32 => write!(w, "{}", builtin("Float", config)),
-        Format::F64 => write!(w, "{}", builtin("Double", config)),
-        Format::Char | Format::Str => write!(w, "{}", builtin("String", config)),
-        Format::Bytes => write!(w, "Bytes"),
-        Format::Uuid => write!(w, "UUID"),
-
-        Format::Option(format) => {
-            write_type(w, format, config)?;
-            write!(w, "?")
+        Format::Seq(inner)
+        | Format::TupleArray {
+            content: inner,
+            size: _,
+        } => {
+            let (list, inner) = (builtin("List"), render(inner));
+            code! { $list<$inner> }
         }
-        Format::Seq(format) => {
-            write!(w, "{}<", builtin("List", config))?;
-            write_type(w, format, config)?;
-            write!(w, ">")
-        }
-        Format::Set(format) => {
-            write!(w, "{}<", builtin("Set", config))?;
-            write_type(w, format, config)?;
-            write!(w, ">")
+        Format::Set(inner) => {
+            let (set, inner) = (builtin("Set"), render(inner));
+            code! { $set<$inner> }
         }
         Format::Map { key, value } => {
-            write!(w, "{}<", builtin("Map", config))?;
-            write_type(w, key, config)?;
-            write!(w, ", ")?;
-            write_type(w, value, config)?;
-            write!(w, ">")
+            let (map, key, value) = (builtin("Map"), render(key), render(value));
+            code! { $map<$key, $value> }
         }
         Format::Tuple(formats) => {
-            let len = formats.len();
-            match len {
-                0 => write!(w, "{}", builtin("Unit", config)),
-                1 => {
-                    // A single-element tuple is just the element itself
-                    write_type(w, &formats[0], config)
-                }
-                2 => {
-                    write!(w, "{}<", builtin("Pair", config))?;
-                    write_type(w, &formats[0], config)?;
-                    write!(w, ", ")?;
-                    write_type(w, &formats[1], config)?;
-                    write!(w, ">")
-                }
-                3 => {
-                    write!(w, "{}<", builtin("Triple", config))?;
-                    write_type(w, &formats[0], config)?;
-                    write!(w, ", ")?;
-                    write_type(w, &formats[1], config)?;
-                    write!(w, ", ")?;
-                    write_type(w, &formats[2], config)?;
-                    write!(w, ">")
-                }
+            let tuple = match formats.as_slice() {
+                [] => return builtin("Unit"),
+                // A single-element tuple is just the element itself.
+                [format] => return render(format),
+                [_, _] => builtin("Pair"),
+                [_, _, _] => builtin("Triple"),
+                // The serde runtime's `TupleN`, which the plugins import.
+                // `check_tuple_sizes` rejects a longer one.
                 _ => {
-                    // The serde runtime's `TupleN`, which the plugins
-                    // import; `check_tuple_sizes` rejects a longer one.
-                    write!(w, "Tuple{len}<")?;
-                    for (i, format) in formats.iter().enumerate() {
-                        if i > 0 {
-                            write!(w, ", ")?;
-                        }
-                        write_type(w, format, config)?;
-                    }
-                    write!(w, ">")
+                    let len = formats.len();
+                    code! { Tuple$len }
                 }
-            }
-        }
-        Format::TupleArray { content, size: _ } => {
-            write!(w, "{}<", builtin("List", config))?;
-            write_type(w, content, config)?;
-            write!(w, ">")
+            };
+            let types: Vec<Code> = formats.iter().map(render).collect();
+            code! { $tuple<$(types ", ")> }
         }
     }
 }

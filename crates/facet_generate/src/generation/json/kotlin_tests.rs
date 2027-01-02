@@ -163,7 +163,7 @@ fn serializers_compose_serde_shapes() {
     let names = Names::new(&cfg);
     let pair = Format::Tuple(vec![Format::U8, Format::Unit]);
     assert_eq!(
-        names.serializer(&Format::Seq(Box::new(pair))),
+        names.serializer(&Format::Seq(Box::new(pair))).as_str(),
         "ListSerializer(JsonPairSerializer(UByte.serializer(), JsonUnitSerializer))"
     );
     let map = Format::Map {
@@ -173,7 +173,7 @@ fn serializers_compose_serde_shapes() {
         ))))),
     };
     assert_eq!(
-        names.serializer(&map),
+        names.serializer(&map).as_str(),
         "MapSerializer(BigIntegerSerializer, String.serializer().nullable)"
     );
 }
@@ -241,6 +241,7 @@ fn a_map_key_that_can_be_null_has_a_key_serializer() {
         assert!(
             names
                 .serializer(&map_of(key))
+                .as_str()
                 .starts_with("MapSerializer(JsonKeySerializer(")
         );
     }
@@ -254,7 +255,7 @@ fn a_map_key_that_can_be_null_has_a_key_serializer() {
     let id = map_of(Format::TypeName(name("Id")));
     assert!(!has_serializer(&struct_of(id.clone()), &cfg));
     assert_eq!(
-        names.serializer(&id),
+        names.serializer(&id).as_str(),
         "MapSerializer(Id.serializer(), UByte.serializer())"
     );
 }

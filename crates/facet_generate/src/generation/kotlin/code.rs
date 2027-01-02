@@ -5,7 +5,7 @@
 //! it, so the output of a plugin agrees with the generated code. To get the text
 //! of a value, use [`Code::as_str`] or [`Code::into_string`].
 
-use super::{doc::write_doc, emitter::write_type, naming};
+use super::{doc::write_doc, emitter::type_expression, naming};
 use crate::{
     generation::{CodeGeneratorConfig, code::Code},
     reflection::format::Format,
@@ -127,12 +127,8 @@ pub fn string_literal(value: &str) -> Code {
 /// `config` gives the names of the types that the module declares. If one of them
 /// has the name of a builtin type, such as `Set`, the builtin type is written with
 /// its package.
-#[expect(
-    clippy::missing_panics_doc,
-    reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
-)]
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
-    Code::from_writer(|w| write_type(w, format, config)).expect("writing to a Vec cannot fail")
+    type_expression(format, config)
 }
 
 /// Returns a `KDoc` comment that holds `lines`.
