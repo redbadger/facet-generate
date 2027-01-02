@@ -230,22 +230,22 @@ fn struct_with_mixed_collections_and_pointers() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(VecOfSets, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
-            BincodeHelpers.SerializeOptionRef(OptionalBtree, serializer, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
-            BincodeHelpers.SerializeCollection(BoxedVec, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeOptionRef(ArcOption, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeArray(ArrayOfBoxes, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeCollection(VecOfSets, serializer, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeContainers.SerializeOptionRef(OptionalBtree, serializer, (item, s) => BincodeContainers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
+            BincodeContainers.SerializeCollection(BoxedVec, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeOptionRef(ArcOption, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeArray(ArrayOfBoxes, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var vecOfSets = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeSet(d, d => d.DeserializeStr()));
-            var optionalBtree = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
-            var boxedVec = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
-            var arcOption = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
-            var arrayOfBoxes = BincodeHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeI32());
+            var vecOfSets = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeSet(d, d => d.DeserializeStr()));
+            var optionalBtree = BincodeContainers.DeserializeOptionRef(deserializer, d => BincodeContainers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
+            var boxedVec = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var arcOption = BincodeContainers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var arrayOfBoxes = BincodeContainers.DeserializeArray(deserializer, 3, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 VecOfSets = vecOfSets,

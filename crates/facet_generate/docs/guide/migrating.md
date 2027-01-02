@@ -36,18 +36,18 @@ methods. Call each generator and installer directly, not through the `CodeGenera
 `SourceInstaller` trait. See [Calling the API](#calling-the-api).
 
 **If you use the generated code.** In C#, set each required property in an object initializer,
-and change the names of the runtime types, for example `FacetHelpers` to `BincodeHelpers`. Swift
-and Kotlin JSON write a one-element tuple as an array, so JSON that the old code stored does not
-read. An enum with an empty struct or tuple variant is no longer a plain enum in Kotlin and C#.
-Java callers of Kotlin methods that take `Bytes` see a new signature. See
+and change the names of the runtime types, for example `FacetHelpers` to `BincodeHelpers`. (0.24
+changes this name again, to `BincodeContainers`.) Swift and Kotlin JSON write a one-element
+tuple as an array, so JSON that the old code stored does not read. An enum with an empty struct
+or tuple variant is no longer a plain enum in Kotlin and C#. Java callers of Kotlin methods that
+take `Bytes` see a new signature. See
 [Changes to the generated code](#changes-to-the-generated-code).
 
 **If you write a plugin or read the registry.** `enum_variant_annotations` takes an
-`EmitContext`, not a name. Make a `RuntimeFile` or a `CompanionFile` with `new`. (0.24
-removes `CompanionFile`.) Use
-`code!` in place of `block` and `Newlines`. Remove the `?` after `visit`
-and `visit_mut`, and the arms for `Format::Variable`. Use the position of a variant, not its key,
-as its index. See [Plugin and tool authors](#plugin-and-tool-authors).
+`EmitContext`, not a name. Make a `RuntimeFile` or a `CompanionFile` with `new`. (0.24 removes
+`CompanionFile`.) Use `code!` in place of `block` and `Newlines`. Remove the `?` after `visit`
+and `visit_mut`, and the arms for `Format::Variable`. Use the position of a variant, not its
+key, as its index. See [Plugin and tool authors](#plugin-and-tool-authors).
 
 The [list at the end](#behaviour-changes-no-code-change-needed) gives the breaking changes that
 need no code change.
@@ -770,8 +770,12 @@ code. The runtime files have the new names too.
 | `IFacetDeserializable<T>` | `IBincodeDeserializable<T>` |
 | `FacetJson` | `JsonHelpers` |
 
-A type or a variant named `BincodeHelpers` now collides with the runtime, and the generator
-rejects it. Rename it with `#[facet(rename = "...")]`.
+0.24 changes two of these names again. `BincodeHelpers` becomes `BincodeContainers`, and
+`JsonHelpers` becomes the two classes `JsonConverters` and `JsonSyntax`.
+
+A type or a variant with the name of the Bincode class (`BincodeHelpers`, or `BincodeContainers`
+in 0.24) now collides with the runtime, and the generator rejects it. Rename it with
+`#[facet(rename = "...")]`.
 
 #### Equality
 

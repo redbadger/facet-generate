@@ -5,7 +5,7 @@
 //! 1. **Runtime files** — installs `Unit.cs` and `StructuralEquality.cs`
 //!    (core), then conditionally
 //!    `ISerializer.cs`/`IDeserializer.cs`/error types (serde),
-//!    `JsonSerde.cs` + `JsonHelpers.cs` (JSON), or
+//!    `JsonSerde.cs`, `JsonConverters.cs`, `JsonSyntax.cs` and `JsonEnum.cs` (JSON), or
 //!    `BincodeSerializer.cs`/`BincodeDeserializer.cs`/`IBincodeSerializable.cs`/
 //!    `IBincodeDeserializable.cs` (Bincode). All placed under `Facet/Runtime/`
 //!    subdirectories.

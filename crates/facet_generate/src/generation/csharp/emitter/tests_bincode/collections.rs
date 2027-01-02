@@ -33,18 +33,18 @@ fn struct_with_vec_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeCollection(Numbers, serializer, (item, s) => s.SerializeI32(item));
-            BincodeHelpers.SerializeCollection(NestedItems, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeContainers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeCollection(Numbers, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeCollection(NestedItems, serializer, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
-            var numbers = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeI32());
-            var nestedItems = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeStr()));
+            var items = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var numbers = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeI32());
+            var nestedItems = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeList(d, d => d.DeserializeStr()));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 Items = items,
@@ -102,18 +102,18 @@ fn struct_with_option_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeOptionRef(OptionalString, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeOption(OptionalNumber, serializer, (item, s) => s.SerializeI32(item));
-            BincodeHelpers.SerializeOption(OptionalBool, serializer, (item, s) => s.SerializeBool(item));
+            BincodeContainers.SerializeOptionRef(OptionalString, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeOption(OptionalNumber, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeOption(OptionalBool, serializer, (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var optionalString = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
-            var optionalNumber = BincodeHelpers.DeserializeOption(deserializer, d => d.DeserializeI32());
-            var optionalBool = BincodeHelpers.DeserializeOption(deserializer, d => d.DeserializeBool());
+            var optionalString = BincodeContainers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var optionalNumber = BincodeContainers.DeserializeOption(deserializer, d => d.DeserializeI32());
+            var optionalBool = BincodeContainers.DeserializeOption(deserializer, d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 OptionalString = optionalString,
@@ -167,16 +167,16 @@ fn struct_with_hashmap_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-            BincodeHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
+            BincodeContainers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-            var intToBool = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
+            var stringToInt = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+            var intToBool = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringToInt = stringToInt,
@@ -238,22 +238,22 @@ fn struct_with_nested_generics() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeOptionRef(OptionalList, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
-            BincodeHelpers.SerializeCollection(ListOfOptionals, serializer, (item, s) => BincodeHelpers.SerializeOption(item, s, (item, s) => s.SerializeI32(item)));
-            BincodeHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)));
-            BincodeHelpers.SerializeOptionRef(OptionalMap, serializer, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
-            BincodeHelpers.SerializeCollection(Complex, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => BincodeHelpers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)))));
+            BincodeContainers.SerializeOptionRef(OptionalList, serializer, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item)));
+            BincodeContainers.SerializeCollection(ListOfOptionals, serializer, (item, s) => BincodeContainers.SerializeOption(item, s, (item, s) => s.SerializeI32(item)));
+            BincodeContainers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)));
+            BincodeContainers.SerializeOptionRef(OptionalMap, serializer, (item, s) => BincodeContainers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item)));
+            BincodeContainers.SerializeCollection(Complex, serializer, (item, s) => BincodeContainers.SerializeOptionRef(item, s, (item, s) => BincodeContainers.SerializeMap(item, s, (item, s) => s.SerializeStr(item), (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeBool(item)))));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var optionalList = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeStr()));
-            var listOfOptionals = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOption(d, d => d.DeserializeI32()));
-            var mapToList = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeBool()));
-            var optionalMap = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
-            var complex = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => BincodeHelpers.DeserializeMap(d, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeBool()))));
+            var optionalList = BincodeContainers.DeserializeOptionRef(deserializer, d => BincodeContainers.DeserializeList(d, d => d.DeserializeStr()));
+            var listOfOptionals = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeOption(d, d => d.DeserializeI32()));
+            var mapToList = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeContainers.DeserializeList(d, d => d.DeserializeBool()));
+            var optionalMap = BincodeContainers.DeserializeOptionRef(deserializer, d => BincodeContainers.DeserializeMap(d, d => d.DeserializeStr(), d => d.DeserializeI32()));
+            var complex = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeOptionRef(d, d => BincodeContainers.DeserializeMap(d, d => d.DeserializeStr(), d => BincodeContainers.DeserializeList(d, d => d.DeserializeBool()))));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 OptionalList = optionalList,
@@ -313,18 +313,18 @@ fn struct_with_array_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeArray(FixedArray, serializer, (item, s) => s.SerializeI32(item));
-            BincodeHelpers.SerializeArray(ByteArray, serializer, (item, s) => s.SerializeU8(item));
-            BincodeHelpers.SerializeArray(StringArray, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeArray(FixedArray, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeArray(ByteArray, serializer, (item, s) => s.SerializeU8(item));
+            BincodeContainers.SerializeArray(StringArray, serializer, (item, s) => s.SerializeStr(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var fixedArray = BincodeHelpers.DeserializeArray(deserializer, 5, d => d.DeserializeI32());
-            var byteArray = BincodeHelpers.DeserializeArray(deserializer, 32, d => d.DeserializeU8());
-            var stringArray = BincodeHelpers.DeserializeArray(deserializer, 3, d => d.DeserializeStr());
+            var fixedArray = BincodeContainers.DeserializeArray(deserializer, 5, d => d.DeserializeI32());
+            var byteArray = BincodeContainers.DeserializeArray(deserializer, 32, d => d.DeserializeU8());
+            var stringArray = BincodeContainers.DeserializeArray(deserializer, 3, d => d.DeserializeStr());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 FixedArray = fixedArray,
@@ -378,16 +378,16 @@ fn struct_with_btreemap_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-            BincodeHelpers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
+            BincodeContainers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeMap(IntToBool, serializer, (item, s) => s.SerializeI32(item), (item, s) => s.SerializeBool(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-            var intToBool = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
+            var stringToInt = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+            var intToBool = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeI32(), d => d.DeserializeBool());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringToInt = stringToInt,
@@ -440,16 +440,16 @@ fn struct_with_hashset_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
-            var intSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
+            var stringSet = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeStr());
+            var intSet = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringSet = stringSet,
@@ -502,16 +502,16 @@ fn struct_with_btreeset_field() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
-            BincodeHelpers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
+            BincodeContainers.SerializeCollection(StringSet, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeCollection(IntSet, serializer, (item, s) => s.SerializeI32(item));
             serializer.DecreaseContainerDepth();
         }
 
         public static MyStruct Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var stringSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeStr());
-            var intSet = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeI32());
+            var stringSet = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeStr());
+            var intSet = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeI32());
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 StringSet = stringSet,
@@ -544,7 +544,7 @@ fn struct_with_btreeset_field() {
     "#);
 }
 
-/// Nullable value types (e.g. `float?` from `Option<f32>`) use `BincodeHelpers.SerializeOption`
+/// Nullable value types (e.g. `float?` from `Option<f32>`) use `BincodeContainers.SerializeOption`
 /// which handles `.Value` unwrapping internally.
 #[test]
 fn option_value_type_needs_dot_value_for_serialize() {
@@ -559,21 +559,21 @@ fn option_value_type_needs_dot_value_for_serialize() {
 
     let actual = emit!(HasOptionals as CSharp with BincodePlugin).unwrap();
     assert!(
-        actual.contains("BincodeHelpers.SerializeOption(MaybeFloat, serializer,"),
-        "float? should use BincodeHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeContainers.SerializeOption(MaybeFloat, serializer,"),
+        "float? should use BincodeContainers.SerializeOption\n{actual}"
     );
     assert!(
-        actual.contains("BincodeHelpers.SerializeOption(MaybeDouble, serializer,"),
-        "double? should use BincodeHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeContainers.SerializeOption(MaybeDouble, serializer,"),
+        "double? should use BincodeContainers.SerializeOption\n{actual}"
     );
     // A `char` is a `string`, a reference type.
     assert!(
-        actual.contains("BincodeHelpers.SerializeOptionRef(MaybeChar, serializer,"),
-        "string? should use BincodeHelpers.SerializeOptionRef\n{actual}"
+        actual.contains("BincodeContainers.SerializeOptionRef(MaybeChar, serializer,"),
+        "string? should use BincodeContainers.SerializeOptionRef\n{actual}"
     );
     assert!(
-        actual.contains("BincodeHelpers.SerializeOption(MaybeInt, serializer,"),
-        "int? should use BincodeHelpers.SerializeOption\n{actual}"
+        actual.contains("BincodeContainers.SerializeOption(MaybeInt, serializer,"),
+        "int? should use BincodeContainers.SerializeOption\n{actual}"
     );
 }
 
@@ -609,37 +609,37 @@ fn optional_c_style_enum_uses_nullable_value_methods() {
 
     assert!(
         actual.contains(
-            "BincodeHelpers.SerializeOption(Group, serializer, (item, s) => ContactGroupBincode.Serialize(item, s))"
+            "BincodeContainers.SerializeOption(Group, serializer, (item, s) => ContactGroupBincode.Serialize(item, s))"
         ),
         "optional C-style enum should use SerializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "BincodeHelpers.DeserializeOption(deserializer, d => ContactGroupBincode.Deserialize(d))"
+            "BincodeContainers.DeserializeOption(deserializer, d => ContactGroupBincode.Deserialize(d))"
         ),
         "optional C-style enum should use DeserializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "BincodeHelpers.SerializeCollection(Groups, serializer, (item, s) => BincodeHelpers.SerializeOption(item, s, (item, s) => ContactGroupBincode.Serialize(item, s)))"
+            "BincodeContainers.SerializeCollection(Groups, serializer, (item, s) => BincodeContainers.SerializeOption(item, s, (item, s) => ContactGroupBincode.Serialize(item, s)))"
         ),
         "optional C-style enum in a collection should use SerializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOption(d, d => ContactGroupBincode.Deserialize(d)))"
+            "BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeOption(d, d => ContactGroupBincode.Deserialize(d)))"
         ),
         "optional C-style enum in a collection should use DeserializeOption\n{actual}"
     );
     assert!(
         actual.contains(
-            "BincodeHelpers.SerializeOptionRef(Choice, serializer, (item, s) => item.Serialize(s))"
+            "BincodeContainers.SerializeOptionRef(Choice, serializer, (item, s) => item.Serialize(s))"
         ),
         "record-based enum should retain reference option methods\n{actual}"
     );
     assert!(
         actual.contains(
-            "BincodeHelpers.DeserializeOptionRef(deserializer, d => RecordChoice.Deserialize(d))"
+            "BincodeContainers.DeserializeOptionRef(deserializer, d => RecordChoice.Deserialize(d))"
         ),
         "record-based enum should retain reference option methods\n{actual}"
     );

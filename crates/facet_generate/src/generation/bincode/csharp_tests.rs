@@ -137,7 +137,7 @@ fn serialize_value_writes_each_element_of_a_tuple() {
     serializer.SerializeI32(output.Item1);
     serializer.SerializeStr(output.Item2.Item1);
     CharSerde.Serialize(output.Item2.Item2, serializer);
-    BincodeHelpers.SerializeCollection(output.Item3, serializer, (item, s) => { s.SerializeStr(item.Item1); CharSerde.Serialize(item.Item2, s); });
+    BincodeContainers.SerializeCollection(output.Item3, serializer, (item, s) => { s.SerializeStr(item.Item1); CharSerde.Serialize(item.Item2, s); });
     ");
 }
 

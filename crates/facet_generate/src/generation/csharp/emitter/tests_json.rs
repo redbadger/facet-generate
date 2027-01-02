@@ -52,7 +52,7 @@ fn unit_struct() {
 
         public override UnitStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.ReadUnit(ref reader, "UnitStruct");
+            JsonSyntax.ReadUnit(ref reader, "UnitStruct");
             return new UnitStruct();
         }
 
@@ -89,13 +89,13 @@ fn newtype_struct() {
     }
 
     public sealed class NewTypeJsonConverter : JsonConverter<NewType> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
 
         public override bool HandleNull => true;
 
         public override NewType Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new NewType { Value = JsonHelpers.Read(_0, ref reader, options) };
+            return new NewType { Value = JsonSyntax.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, NewType value, JsonSerializerOptions options)
@@ -105,12 +105,12 @@ fn newtype_struct() {
 
         public override NewType ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new NewType { Value = JsonHelpers.ReadKey(_0, ref reader, options) };
+            return new NewType { Value = JsonSyntax.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, NewType value, JsonSerializerOptions options)
         {
-            JsonHelpers.WriteKey(_0, writer, value.Value, options);
+            JsonSyntax.WriteKey(_0, writer, value.Value, options);
         }
     }
     ");
@@ -152,7 +152,7 @@ fn empty_tuple_struct_and_variant() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
+        private static readonly JsonConverter<byte> _0 = JsonConverters.U8;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -188,13 +188,13 @@ fn empty_tuple_struct_and_variant() {
                 case "Gone":
                 {
                     _enum.Payload(hasPayload, "Gone");
-                    JsonHelpers.StartArray(ref reader, "MyEnum.Gone");
-                    JsonHelpers.EndArray(ref reader, "MyEnum.Gone");
+                    JsonSyntax.StartArray(ref reader, "MyEnum.Gone");
+                    JsonSyntax.EndArray(ref reader, "MyEnum.Gone");
                     return new MyEnum.Gone();
                 }
                 case "Kept":
                     _enum.Payload(hasPayload, "Kept");
-                    return new MyEnum.Kept(JsonHelpers.Read(_0, ref reader, options));
+                    return new MyEnum.Kept(JsonSyntax.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -219,8 +219,8 @@ fn empty_tuple_struct_and_variant() {
 
         public override Skipped Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartArray(ref reader, "Skipped");
-            JsonHelpers.EndArray(ref reader, "Skipped");
+            JsonSyntax.StartArray(ref reader, "Skipped");
+            JsonSyntax.EndArray(ref reader, "Skipped");
             return new Skipped {  };
         }
 
@@ -260,17 +260,17 @@ fn tuple_struct() {
     }
 
     public sealed class TupleStructJsonConverter : JsonConverter<TupleStruct> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override TupleStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartArray(ref reader, "TupleStruct");
-            var e0 = JsonHelpers.Element(_0, ref reader, options, "TupleStruct");
-            var e1 = JsonHelpers.Element(_1, ref reader, options, "TupleStruct");
-            JsonHelpers.EndArray(ref reader, "TupleStruct");
+            JsonSyntax.StartArray(ref reader, "TupleStruct");
+            var e0 = JsonSyntax.Element(_0, ref reader, options, "TupleStruct");
+            var e1 = JsonSyntax.Element(_1, ref reader, options, "TupleStruct");
+            JsonSyntax.EndArray(ref reader, "TupleStruct");
             return new TupleStruct { Field0 = e0, Field1 = e1 };
         }
 
@@ -378,29 +378,29 @@ fn struct_with_fields_of_primitive_types() {
     }
 
     public sealed class StructWithFieldsJsonConverter : JsonConverter<StructWithFields> {
-        private static readonly JsonConverter<Unit> _0 = JsonHelpers.Unit;
-        private static readonly JsonConverter<Unit> _1 = JsonHelpers.Unit;
-        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
-        private static readonly JsonConverter<sbyte> _3 = JsonHelpers.I8;
-        private static readonly JsonConverter<short> _4 = JsonHelpers.I16;
-        private static readonly JsonConverter<int> _5 = JsonHelpers.I32;
-        private static readonly JsonConverter<long> _6 = JsonHelpers.I64;
-        private static readonly JsonConverter<Int128> _7 = JsonHelpers.I128;
-        private static readonly JsonConverter<byte> _8 = JsonHelpers.U8;
-        private static readonly JsonConverter<ushort> _9 = JsonHelpers.U16;
-        private static readonly JsonConverter<uint> _10 = JsonHelpers.U32;
-        private static readonly JsonConverter<ulong> _11 = JsonHelpers.U64;
-        private static readonly JsonConverter<UInt128> _12 = JsonHelpers.U128;
-        private static readonly JsonConverter<float> _13 = JsonHelpers.F32;
-        private static readonly JsonConverter<double> _14 = JsonHelpers.F64;
+        private static readonly JsonConverter<Unit> _0 = JsonConverters.Unit;
+        private static readonly JsonConverter<Unit> _1 = JsonConverters.Unit;
+        private static readonly JsonConverter<bool> _2 = JsonConverters.Bool;
+        private static readonly JsonConverter<sbyte> _3 = JsonConverters.I8;
+        private static readonly JsonConverter<short> _4 = JsonConverters.I16;
+        private static readonly JsonConverter<int> _5 = JsonConverters.I32;
+        private static readonly JsonConverter<long> _6 = JsonConverters.I64;
+        private static readonly JsonConverter<Int128> _7 = JsonConverters.I128;
+        private static readonly JsonConverter<byte> _8 = JsonConverters.U8;
+        private static readonly JsonConverter<ushort> _9 = JsonConverters.U16;
+        private static readonly JsonConverter<uint> _10 = JsonConverters.U32;
+        private static readonly JsonConverter<ulong> _11 = JsonConverters.U64;
+        private static readonly JsonConverter<UInt128> _12 = JsonConverters.U128;
+        private static readonly JsonConverter<float> _13 = JsonConverters.F32;
+        private static readonly JsonConverter<double> _14 = JsonConverters.F64;
         private static readonly JsonConverter<string> _15 = new JsonCharConverter();
-        private static readonly JsonConverter<string> _16 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _16 = JsonConverters.Str;
 
         public override bool HandleNull => true;
 
         public override StructWithFields Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "StructWithFields");
+            JsonSyntax.StartObject(ref reader, "StructWithFields");
             Unit f0 = default!;
             var has0 = false;
             Unit f1 = default!;
@@ -435,76 +435,76 @@ fn struct_with_fields_of_primitive_types() {
             var has15 = false;
             string f16 = default!;
             var has16 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "unit":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "phantom":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "bool":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "i8":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     case "i16":
-                        f4 = JsonHelpers.Read(_4, ref reader, options);
+                        f4 = JsonSyntax.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     case "i32":
-                        f5 = JsonHelpers.Read(_5, ref reader, options);
+                        f5 = JsonSyntax.Read(_5, ref reader, options);
                         has5 = true;
                         break;
                     case "i64":
-                        f6 = JsonHelpers.Read(_6, ref reader, options);
+                        f6 = JsonSyntax.Read(_6, ref reader, options);
                         has6 = true;
                         break;
                     case "i128":
-                        f7 = JsonHelpers.Read(_7, ref reader, options);
+                        f7 = JsonSyntax.Read(_7, ref reader, options);
                         has7 = true;
                         break;
                     case "u8":
-                        f8 = JsonHelpers.Read(_8, ref reader, options);
+                        f8 = JsonSyntax.Read(_8, ref reader, options);
                         has8 = true;
                         break;
                     case "u16":
-                        f9 = JsonHelpers.Read(_9, ref reader, options);
+                        f9 = JsonSyntax.Read(_9, ref reader, options);
                         has9 = true;
                         break;
                     case "u32":
-                        f10 = JsonHelpers.Read(_10, ref reader, options);
+                        f10 = JsonSyntax.Read(_10, ref reader, options);
                         has10 = true;
                         break;
                     case "u64":
-                        f11 = JsonHelpers.Read(_11, ref reader, options);
+                        f11 = JsonSyntax.Read(_11, ref reader, options);
                         has11 = true;
                         break;
                     case "u128":
-                        f12 = JsonHelpers.Read(_12, ref reader, options);
+                        f12 = JsonSyntax.Read(_12, ref reader, options);
                         has12 = true;
                         break;
                     case "f32":
-                        f13 = JsonHelpers.Read(_13, ref reader, options);
+                        f13 = JsonSyntax.Read(_13, ref reader, options);
                         has13 = true;
                         break;
                     case "f64":
-                        f14 = JsonHelpers.Read(_14, ref reader, options);
+                        f14 = JsonSyntax.Read(_14, ref reader, options);
                         has14 = true;
                         break;
                     case "char":
-                        f15 = JsonHelpers.Read(_15, ref reader, options);
+                        f15 = JsonSyntax.Read(_15, ref reader, options);
                         has15 = true;
                         break;
                     case "string":
-                        f16 = JsonHelpers.Read(_16, ref reader, options);
+                        f16 = JsonSyntax.Read(_16, ref reader, options);
                         has16 = true;
                         break;
                     default:
@@ -514,46 +514,46 @@ fn struct_with_fields_of_primitive_types() {
             }
             return new StructWithFields
             {
-                Unit = JsonHelpers.Required(has0, f0, "unit", "StructWithFields"),
-                Phantom = JsonHelpers.Required(has1, f1, "phantom", "StructWithFields"),
-                Bool = JsonHelpers.Required(has2, f2, "bool", "StructWithFields"),
-                I8 = JsonHelpers.Required(has3, f3, "i8", "StructWithFields"),
-                I16 = JsonHelpers.Required(has4, f4, "i16", "StructWithFields"),
-                I32 = JsonHelpers.Required(has5, f5, "i32", "StructWithFields"),
-                I64 = JsonHelpers.Required(has6, f6, "i64", "StructWithFields"),
-                I128 = JsonHelpers.Required(has7, f7, "i128", "StructWithFields"),
-                U8 = JsonHelpers.Required(has8, f8, "u8", "StructWithFields"),
-                U16 = JsonHelpers.Required(has9, f9, "u16", "StructWithFields"),
-                U32 = JsonHelpers.Required(has10, f10, "u32", "StructWithFields"),
-                U64 = JsonHelpers.Required(has11, f11, "u64", "StructWithFields"),
-                U128 = JsonHelpers.Required(has12, f12, "u128", "StructWithFields"),
-                F32 = JsonHelpers.Required(has13, f13, "f32", "StructWithFields"),
-                F64 = JsonHelpers.Required(has14, f14, "f64", "StructWithFields"),
-                Char = JsonHelpers.Required(has15, f15, "char", "StructWithFields"),
-                String = JsonHelpers.Required(has16, f16, "string", "StructWithFields"),
+                Unit = JsonSyntax.Required(has0, f0, "unit", "StructWithFields"),
+                Phantom = JsonSyntax.Required(has1, f1, "phantom", "StructWithFields"),
+                Bool = JsonSyntax.Required(has2, f2, "bool", "StructWithFields"),
+                I8 = JsonSyntax.Required(has3, f3, "i8", "StructWithFields"),
+                I16 = JsonSyntax.Required(has4, f4, "i16", "StructWithFields"),
+                I32 = JsonSyntax.Required(has5, f5, "i32", "StructWithFields"),
+                I64 = JsonSyntax.Required(has6, f6, "i64", "StructWithFields"),
+                I128 = JsonSyntax.Required(has7, f7, "i128", "StructWithFields"),
+                U8 = JsonSyntax.Required(has8, f8, "u8", "StructWithFields"),
+                U16 = JsonSyntax.Required(has9, f9, "u16", "StructWithFields"),
+                U32 = JsonSyntax.Required(has10, f10, "u32", "StructWithFields"),
+                U64 = JsonSyntax.Required(has11, f11, "u64", "StructWithFields"),
+                U128 = JsonSyntax.Required(has12, f12, "u128", "StructWithFields"),
+                F32 = JsonSyntax.Required(has13, f13, "f32", "StructWithFields"),
+                F64 = JsonSyntax.Required(has14, f14, "f64", "StructWithFields"),
+                Char = JsonSyntax.Required(has15, f15, "char", "StructWithFields"),
+                String = JsonSyntax.Required(has16, f16, "string", "StructWithFields"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, StructWithFields value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "unit", _0, value.Unit, options);
-            JsonHelpers.WriteField(writer, "phantom", _1, value.Phantom, options);
-            JsonHelpers.WriteField(writer, "bool", _2, value.Bool, options);
-            JsonHelpers.WriteField(writer, "i8", _3, value.I8, options);
-            JsonHelpers.WriteField(writer, "i16", _4, value.I16, options);
-            JsonHelpers.WriteField(writer, "i32", _5, value.I32, options);
-            JsonHelpers.WriteField(writer, "i64", _6, value.I64, options);
-            JsonHelpers.WriteField(writer, "i128", _7, value.I128, options);
-            JsonHelpers.WriteField(writer, "u8", _8, value.U8, options);
-            JsonHelpers.WriteField(writer, "u16", _9, value.U16, options);
-            JsonHelpers.WriteField(writer, "u32", _10, value.U32, options);
-            JsonHelpers.WriteField(writer, "u64", _11, value.U64, options);
-            JsonHelpers.WriteField(writer, "u128", _12, value.U128, options);
-            JsonHelpers.WriteField(writer, "f32", _13, value.F32, options);
-            JsonHelpers.WriteField(writer, "f64", _14, value.F64, options);
-            JsonHelpers.WriteField(writer, "char", _15, value.Char, options);
-            JsonHelpers.WriteField(writer, "string", _16, value.String, options);
+            JsonSyntax.WriteField(writer, "unit", _0, value.Unit, options);
+            JsonSyntax.WriteField(writer, "phantom", _1, value.Phantom, options);
+            JsonSyntax.WriteField(writer, "bool", _2, value.Bool, options);
+            JsonSyntax.WriteField(writer, "i8", _3, value.I8, options);
+            JsonSyntax.WriteField(writer, "i16", _4, value.I16, options);
+            JsonSyntax.WriteField(writer, "i32", _5, value.I32, options);
+            JsonSyntax.WriteField(writer, "i64", _6, value.I64, options);
+            JsonSyntax.WriteField(writer, "i128", _7, value.I128, options);
+            JsonSyntax.WriteField(writer, "u8", _8, value.U8, options);
+            JsonSyntax.WriteField(writer, "u16", _9, value.U16, options);
+            JsonSyntax.WriteField(writer, "u32", _10, value.U32, options);
+            JsonSyntax.WriteField(writer, "u64", _11, value.U64, options);
+            JsonSyntax.WriteField(writer, "u128", _12, value.U128, options);
+            JsonSyntax.WriteField(writer, "f32", _13, value.F32, options);
+            JsonSyntax.WriteField(writer, "f64", _14, value.F64, options);
+            JsonSyntax.WriteField(writer, "char", _15, value.Char, options);
+            JsonSyntax.WriteField(writer, "string", _16, value.String, options);
             writer.WriteEndObject();
         }
     }
@@ -601,21 +601,21 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner1JsonConverter : JsonConverter<Inner1> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
 
         public override bool HandleNull => true;
 
         public override Inner1 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Inner1");
+            JsonSyntax.StartObject(ref reader, "Inner1");
             string f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "field1":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -625,14 +625,14 @@ fn struct_with_fields_of_user_types() {
             }
             return new Inner1
             {
-                Field1 = JsonHelpers.Required(has0, f0, "field1", "Inner1"),
+                Field1 = JsonSyntax.Required(has0, f0, "field1", "Inner1"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Inner1 value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "field1", _0, value.Field1, options);
+            JsonSyntax.WriteField(writer, "field1", _0, value.Field1, options);
             writer.WriteEndObject();
         }
     }
@@ -654,13 +654,13 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner2JsonConverter : JsonConverter<Inner2> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
 
         public override bool HandleNull => true;
 
         public override Inner2 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Inner2 { Value = JsonHelpers.Read(_0, ref reader, options) };
+            return new Inner2 { Value = JsonSyntax.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, Inner2 value, JsonSerializerOptions options)
@@ -670,12 +670,12 @@ fn struct_with_fields_of_user_types() {
 
         public override Inner2 ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Inner2 { Value = JsonHelpers.ReadKey(_0, ref reader, options) };
+            return new Inner2 { Value = JsonSyntax.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Inner2 value, JsonSerializerOptions options)
         {
-            JsonHelpers.WriteKey(_0, writer, value.Value, options);
+            JsonSyntax.WriteKey(_0, writer, value.Value, options);
         }
     }
 
@@ -698,17 +698,17 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class Inner3JsonConverter : JsonConverter<Inner3> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override Inner3 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartArray(ref reader, "Inner3");
-            var e0 = JsonHelpers.Element(_0, ref reader, options, "Inner3");
-            var e1 = JsonHelpers.Element(_1, ref reader, options, "Inner3");
-            JsonHelpers.EndArray(ref reader, "Inner3");
+            JsonSyntax.StartArray(ref reader, "Inner3");
+            var e0 = JsonSyntax.Element(_0, ref reader, options, "Inner3");
+            var e1 = JsonSyntax.Element(_1, ref reader, options, "Inner3");
+            JsonSyntax.EndArray(ref reader, "Inner3");
             return new Inner3 { Field0 = e0, Field1 = e1 };
         }
 
@@ -745,35 +745,35 @@ fn struct_with_fields_of_user_types() {
     }
 
     public sealed class OuterJsonConverter : JsonConverter<Outer> {
-        private static readonly JsonConverter<Inner1> _0 = JsonHelpers.Of<Inner1>();
-        private static readonly JsonConverter<Inner2> _1 = JsonHelpers.Of<Inner2>();
-        private static readonly JsonConverter<Inner3> _2 = JsonHelpers.Of<Inner3>();
+        private static readonly JsonConverter<Inner1> _0 = JsonConverters.Of<Inner1>();
+        private static readonly JsonConverter<Inner2> _1 = JsonConverters.Of<Inner2>();
+        private static readonly JsonConverter<Inner3> _2 = JsonConverters.Of<Inner3>();
 
         public override bool HandleNull => true;
 
         public override Outer Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Outer");
+            JsonSyntax.StartObject(ref reader, "Outer");
             Inner1 f0 = default!;
             var has0 = false;
             Inner2 f1 = default!;
             var has1 = false;
             Inner3 f2 = default!;
             var has2 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "two":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "three":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -783,18 +783,18 @@ fn struct_with_fields_of_user_types() {
             }
             return new Outer
             {
-                One = JsonHelpers.Required(has0, f0, "one", "Outer"),
-                Two = JsonHelpers.Required(has1, f1, "two", "Outer"),
-                Three = JsonHelpers.Required(has2, f2, "three", "Outer"),
+                One = JsonSyntax.Required(has0, f0, "one", "Outer"),
+                Two = JsonSyntax.Required(has1, f1, "two", "Outer"),
+                Three = JsonSyntax.Required(has2, f2, "three", "Outer"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Outer value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
-            JsonHelpers.WriteField(writer, "two", _1, value.Two, options);
-            JsonHelpers.WriteField(writer, "three", _2, value.Three, options);
+            JsonSyntax.WriteField(writer, "one", _0, value.One, options);
+            JsonSyntax.WriteField(writer, "two", _1, value.Two, options);
+            JsonSyntax.WriteField(writer, "three", _2, value.Three, options);
             writer.WriteEndObject();
         }
     }
@@ -829,21 +829,21 @@ fn struct_with_field_that_is_a_2_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32);
+        private static readonly JsonConverter<(string, int)> _0 = JsonConverters.Tuple(JsonConverters.Str, JsonConverters.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             (string, int) f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -853,14 +853,14 @@ fn struct_with_field_that_is_a_2_tuple() {
             }
             return new MyStruct
             {
-                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
+                One = JsonSyntax.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
+            JsonSyntax.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -895,21 +895,21 @@ fn struct_with_field_that_is_a_3_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int, ushort)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32, JsonHelpers.U16);
+        private static readonly JsonConverter<(string, int, ushort)> _0 = JsonConverters.Tuple(JsonConverters.Str, JsonConverters.I32, JsonConverters.U16);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             (string, int, ushort) f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -919,14 +919,14 @@ fn struct_with_field_that_is_a_3_tuple() {
             }
             return new MyStruct
             {
-                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
+                One = JsonSyntax.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
+            JsonSyntax.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -961,21 +961,21 @@ fn struct_with_field_that_is_a_4_tuple() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<(string, int, ushort, float)> _0 = JsonHelpers.Tuple(JsonHelpers.Str, JsonHelpers.I32, JsonHelpers.U16, JsonHelpers.F32);
+        private static readonly JsonConverter<(string, int, ushort, float)> _0 = JsonConverters.Tuple(JsonConverters.Str, JsonConverters.I32, JsonConverters.U16, JsonConverters.F32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             (string, int, ushort, float) f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "one":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -985,14 +985,14 @@ fn struct_with_field_that_is_a_4_tuple() {
             }
             return new MyStruct
             {
-                One = JsonHelpers.Required(has0, f0, "one", "MyStruct"),
+                One = JsonSyntax.Required(has0, f0, "one", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "one", _0, value.One, options);
+            JsonSyntax.WriteField(writer, "one", _0, value.One, options);
             writer.WriteEndObject();
         }
     }
@@ -1161,8 +1161,8 @@ fn enum_with_unit_struct_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    JsonHelpers.StartObject(ref reader, "MyEnum.Variant1");
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    JsonSyntax.StartObject(ref reader, "MyEnum.Variant1");
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         reader.Skip();
                     }
@@ -1204,7 +1204,7 @@ fn enum_with_1_tuple_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1232,7 +1232,7 @@ fn enum_with_1_tuple_variants() {
             {
                 case "Variant1":
                     _enum.Payload(hasPayload, "Variant1");
-                    return new MyEnum.Variant1(JsonHelpers.Read(_0, ref reader, options));
+                    return new MyEnum.Variant1(JsonSyntax.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -1272,8 +1272,8 @@ fn enum_with_newtype_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1304,10 +1304,10 @@ fn enum_with_newtype_variants() {
             {
                 case "Variant1":
                     _enum.Payload(hasPayload, "Variant1");
-                    return new MyEnum.Variant1(JsonHelpers.Read(_0, ref reader, options));
+                    return new MyEnum.Variant1(JsonSyntax.Read(_0, ref reader, options));
                 case "Variant2":
                     _enum.Payload(hasPayload, "Variant2");
-                    return new MyEnum.Variant2(JsonHelpers.Read(_1, ref reader, options));
+                    return new MyEnum.Variant2(JsonSyntax.Read(_1, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -1347,11 +1347,11 @@ fn enum_with_tuple_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
-        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
-        private static readonly JsonConverter<double> _3 = JsonHelpers.F64;
-        private static readonly JsonConverter<byte> _4 = JsonHelpers.U8;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
+        private static readonly JsonConverter<bool> _2 = JsonConverters.Bool;
+        private static readonly JsonConverter<double> _3 = JsonConverters.F64;
+        private static readonly JsonConverter<byte> _4 = JsonConverters.U8;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1396,20 +1396,20 @@ fn enum_with_tuple_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    JsonHelpers.StartArray(ref reader, "MyEnum.Variant1");
-                    var e0 = JsonHelpers.Element(_0, ref reader, options, "MyEnum.Variant1");
-                    var e1 = JsonHelpers.Element(_1, ref reader, options, "MyEnum.Variant1");
-                    JsonHelpers.EndArray(ref reader, "MyEnum.Variant1");
+                    JsonSyntax.StartArray(ref reader, "MyEnum.Variant1");
+                    var e0 = JsonSyntax.Element(_0, ref reader, options, "MyEnum.Variant1");
+                    var e1 = JsonSyntax.Element(_1, ref reader, options, "MyEnum.Variant1");
+                    JsonSyntax.EndArray(ref reader, "MyEnum.Variant1");
                     return new MyEnum.Variant1(e0, e1);
                 }
                 case "Variant2":
                 {
                     _enum.Payload(hasPayload, "Variant2");
-                    JsonHelpers.StartArray(ref reader, "MyEnum.Variant2");
-                    var e0 = JsonHelpers.Element(_2, ref reader, options, "MyEnum.Variant2");
-                    var e1 = JsonHelpers.Element(_3, ref reader, options, "MyEnum.Variant2");
-                    var e2 = JsonHelpers.Element(_4, ref reader, options, "MyEnum.Variant2");
-                    JsonHelpers.EndArray(ref reader, "MyEnum.Variant2");
+                    JsonSyntax.StartArray(ref reader, "MyEnum.Variant2");
+                    var e0 = JsonSyntax.Element(_2, ref reader, options, "MyEnum.Variant2");
+                    var e1 = JsonSyntax.Element(_3, ref reader, options, "MyEnum.Variant2");
+                    var e2 = JsonSyntax.Element(_4, ref reader, options, "MyEnum.Variant2");
+                    JsonSyntax.EndArray(ref reader, "MyEnum.Variant2");
                     return new MyEnum.Variant2(e0, e1, e2);
                 }
                 default:
@@ -1448,8 +1448,8 @@ fn enum_with_struct_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1466,8 +1466,8 @@ fn enum_with_struct_variants() {
                 case MyEnum.Variant1 v:
                     _enum.WriteStructVariant(writer, "Variant1", w =>
                     {
-                        JsonHelpers.WriteField(w, "field1", _0, v.Field1, options);
-                        JsonHelpers.WriteField(w, "field2", _1, v.Field2, options);
+                        JsonSyntax.WriteField(w, "field1", _0, v.Field1, options);
+                        JsonSyntax.WriteField(w, "field2", _1, v.Field2, options);
                     });
                     break;
                 default:
@@ -1482,21 +1482,21 @@ fn enum_with_struct_variants() {
                 case "Variant1":
                 {
                     _enum.Payload(hasPayload, "Variant1");
-                    JsonHelpers.StartObject(ref reader, "MyEnum.Variant1");
+                    JsonSyntax.StartObject(ref reader, "MyEnum.Variant1");
                     string f0 = default!;
                     var has0 = false;
                     int f1 = default!;
                     var has1 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "field1":
-                                f0 = JsonHelpers.Read(_0, ref reader, options);
+                                f0 = JsonSyntax.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             case "field2":
-                                f1 = JsonHelpers.Read(_1, ref reader, options);
+                                f1 = JsonSyntax.Read(_1, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -1505,8 +1505,8 @@ fn enum_with_struct_variants() {
                         }
                     }
                     return new MyEnum.Variant1(
-                        JsonHelpers.Required(has0, f0, "field1", "MyEnum.Variant1"),
-                        JsonHelpers.Required(has1, f1, "field2", "MyEnum.Variant1"));
+                        JsonSyntax.Required(has0, f0, "field1", "MyEnum.Variant1"),
+                        JsonSyntax.Required(has1, f1, "field2", "MyEnum.Variant1"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -1553,10 +1553,10 @@ fn enum_with_mixed_variants() {
     }
 
     public sealed class MyEnumJsonConverter : JsonConverter<MyEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _2 = JsonHelpers.I32;
-        private static readonly JsonConverter<bool> _3 = JsonHelpers.Bool;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<string> _1 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _2 = JsonConverters.I32;
+        private static readonly JsonConverter<bool> _3 = JsonConverters.Bool;
         private static readonly JsonEnum _enum = new("MyEnum");
 
         public override bool HandleNull => true;
@@ -1588,7 +1588,7 @@ fn enum_with_mixed_variants() {
                 case MyEnum.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        JsonHelpers.WriteField(w, "field", _3, v.Field, options);
+                        JsonSyntax.WriteField(w, "field", _3, v.Field, options);
                     });
                     break;
                 default:
@@ -1605,28 +1605,28 @@ fn enum_with_mixed_variants() {
                     return new MyEnum.Unit();
                 case "NewType":
                     _enum.Payload(hasPayload, "NewType");
-                    return new MyEnum.NewType(JsonHelpers.Read(_0, ref reader, options));
+                    return new MyEnum.NewType(JsonSyntax.Read(_0, ref reader, options));
                 case "Tuple":
                 {
                     _enum.Payload(hasPayload, "Tuple");
-                    JsonHelpers.StartArray(ref reader, "MyEnum.Tuple");
-                    var e0 = JsonHelpers.Element(_1, ref reader, options, "MyEnum.Tuple");
-                    var e1 = JsonHelpers.Element(_2, ref reader, options, "MyEnum.Tuple");
-                    JsonHelpers.EndArray(ref reader, "MyEnum.Tuple");
+                    JsonSyntax.StartArray(ref reader, "MyEnum.Tuple");
+                    var e0 = JsonSyntax.Element(_1, ref reader, options, "MyEnum.Tuple");
+                    var e1 = JsonSyntax.Element(_2, ref reader, options, "MyEnum.Tuple");
+                    JsonSyntax.EndArray(ref reader, "MyEnum.Tuple");
                     return new MyEnum.Tuple(e0, e1);
                 }
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    JsonHelpers.StartObject(ref reader, "MyEnum.Struct");
+                    JsonSyntax.StartObject(ref reader, "MyEnum.Struct");
                     bool f0 = default!;
                     var has0 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "field":
-                                f0 = JsonHelpers.Read(_3, ref reader, options);
+                                f0 = JsonSyntax.Read(_3, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -1635,7 +1635,7 @@ fn enum_with_mixed_variants() {
                         }
                     }
                     return new MyEnum.Struct(
-                        JsonHelpers.Required(has0, f0, "field", "MyEnum.Struct"));
+                        JsonSyntax.Required(has0, f0, "field", "MyEnum.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -1681,35 +1681,35 @@ fn struct_with_vec_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonHelpers.List(JsonHelpers.Str);
-        private static readonly JsonConverter<ObservableCollection<int>> _1 = JsonHelpers.List(JsonHelpers.I32);
-        private static readonly JsonConverter<ObservableCollection<ObservableCollection<string>>> _2 = JsonHelpers.List(JsonHelpers.List(JsonHelpers.Str));
+        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonConverters.List(JsonConverters.Str);
+        private static readonly JsonConverter<ObservableCollection<int>> _1 = JsonConverters.List(JsonConverters.I32);
+        private static readonly JsonConverter<ObservableCollection<ObservableCollection<string>>> _2 = JsonConverters.List(JsonConverters.List(JsonConverters.Str));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             ObservableCollection<string> f0 = default!;
             var has0 = false;
             ObservableCollection<int> f1 = default!;
             var has1 = false;
             ObservableCollection<ObservableCollection<string>> f2 = default!;
             var has2 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "items":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "numbers":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "nested_items":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -1719,18 +1719,18 @@ fn struct_with_vec_field() {
             }
             return new MyStruct
             {
-                Items = JsonHelpers.Required(has0, f0, "items", "MyStruct"),
-                Numbers = JsonHelpers.Required(has1, f1, "numbers", "MyStruct"),
-                NestedItems = JsonHelpers.Required(has2, f2, "nested_items", "MyStruct"),
+                Items = JsonSyntax.Required(has0, f0, "items", "MyStruct"),
+                Numbers = JsonSyntax.Required(has1, f1, "numbers", "MyStruct"),
+                NestedItems = JsonSyntax.Required(has2, f2, "nested_items", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "items", _0, value.Items, options);
-            JsonHelpers.WriteField(writer, "numbers", _1, value.Numbers, options);
-            JsonHelpers.WriteField(writer, "nested_items", _2, value.NestedItems, options);
+            JsonSyntax.WriteField(writer, "items", _0, value.Items, options);
+            JsonSyntax.WriteField(writer, "numbers", _1, value.Numbers, options);
+            JsonSyntax.WriteField(writer, "nested_items", _2, value.NestedItems, options);
             writer.WriteEndObject();
         }
     }
@@ -1774,30 +1774,30 @@ fn struct_with_option_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string?> _0 = JsonHelpers.OptionRef(JsonHelpers.Str);
-        private static readonly JsonConverter<int?> _1 = JsonHelpers.Option(JsonHelpers.I32);
-        private static readonly JsonConverter<bool?> _2 = JsonHelpers.Option(JsonHelpers.Bool);
+        private static readonly JsonConverter<string?> _0 = JsonConverters.OptionRef(JsonConverters.Str);
+        private static readonly JsonConverter<int?> _1 = JsonConverters.Option(JsonConverters.I32);
+        private static readonly JsonConverter<bool?> _2 = JsonConverters.Option(JsonConverters.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             string? f0 = default;
             int? f1 = default;
             bool? f2 = default;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "optional_string":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         break;
                     case "optional_number":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         break;
                     case "optional_bool":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -1815,9 +1815,9 @@ fn struct_with_option_field() {
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "optional_string", _0, value.OptionalString, options);
-            JsonHelpers.WriteField(writer, "optional_number", _1, value.OptionalNumber, options);
-            JsonHelpers.WriteField(writer, "optional_bool", _2, value.OptionalBool, options);
+            JsonSyntax.WriteField(writer, "optional_string", _0, value.OptionalString, options);
+            JsonSyntax.WriteField(writer, "optional_number", _1, value.OptionalNumber, options);
+            JsonSyntax.WriteField(writer, "optional_bool", _2, value.OptionalBool, options);
             writer.WriteEndObject();
         }
     }
@@ -1856,28 +1856,28 @@ fn struct_with_hashmap_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32);
-        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonHelpers.Map(JsonHelpers.I32, JsonHelpers.Bool);
+        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonConverters.Map(JsonConverters.Str, JsonConverters.I32);
+        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonConverters.Map(JsonConverters.I32, JsonConverters.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             Dictionary<string, int> f0 = default!;
             var has0 = false;
             Dictionary<int, bool> f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_to_int":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_to_bool":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -1887,16 +1887,16 @@ fn struct_with_hashmap_field() {
             }
             return new MyStruct
             {
-                StringToInt = JsonHelpers.Required(has0, f0, "string_to_int", "MyStruct"),
-                IntToBool = JsonHelpers.Required(has1, f1, "int_to_bool", "MyStruct"),
+                StringToInt = JsonSyntax.Required(has0, f0, "string_to_int", "MyStruct"),
+                IntToBool = JsonSyntax.Required(has1, f1, "int_to_bool", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
-            JsonHelpers.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
+            JsonSyntax.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
+            JsonSyntax.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
             writer.WriteEndObject();
         }
     }
@@ -1947,17 +1947,17 @@ fn struct_with_nested_generics() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<string>?> _0 = JsonHelpers.OptionRef(JsonHelpers.List(JsonHelpers.Str));
-        private static readonly JsonConverter<ObservableCollection<int?>> _1 = JsonHelpers.List(JsonHelpers.Option(JsonHelpers.I32));
-        private static readonly JsonConverter<Dictionary<string, ObservableCollection<bool>>> _2 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.List(JsonHelpers.Bool));
-        private static readonly JsonConverter<Dictionary<string, int>?> _3 = JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32));
-        private static readonly JsonConverter<ObservableCollection<Dictionary<string, ObservableCollection<bool>>?>> _4 = JsonHelpers.List(JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.List(JsonHelpers.Bool))));
+        private static readonly JsonConverter<ObservableCollection<string>?> _0 = JsonConverters.OptionRef(JsonConverters.List(JsonConverters.Str));
+        private static readonly JsonConverter<ObservableCollection<int?>> _1 = JsonConverters.List(JsonConverters.Option(JsonConverters.I32));
+        private static readonly JsonConverter<Dictionary<string, ObservableCollection<bool>>> _2 = JsonConverters.Map(JsonConverters.Str, JsonConverters.List(JsonConverters.Bool));
+        private static readonly JsonConverter<Dictionary<string, int>?> _3 = JsonConverters.OptionRef(JsonConverters.Map(JsonConverters.Str, JsonConverters.I32));
+        private static readonly JsonConverter<ObservableCollection<Dictionary<string, ObservableCollection<bool>>?>> _4 = JsonConverters.List(JsonConverters.OptionRef(JsonConverters.Map(JsonConverters.Str, JsonConverters.List(JsonConverters.Bool))));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             ObservableCollection<string>? f0 = default;
             ObservableCollection<int?> f1 = default!;
             var has1 = false;
@@ -1966,26 +1966,26 @@ fn struct_with_nested_generics() {
             Dictionary<string, int>? f3 = default;
             ObservableCollection<Dictionary<string, ObservableCollection<bool>>?> f4 = default!;
             var has4 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "optional_list":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         break;
                     case "list_of_optionals":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "map_to_list":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "optional_map":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         break;
                     case "complex":
-                        f4 = JsonHelpers.Read(_4, ref reader, options);
+                        f4 = JsonSyntax.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -1996,21 +1996,21 @@ fn struct_with_nested_generics() {
             return new MyStruct
             {
                 OptionalList = f0,
-                ListOfOptionals = JsonHelpers.Required(has1, f1, "list_of_optionals", "MyStruct"),
-                MapToList = JsonHelpers.Required(has2, f2, "map_to_list", "MyStruct"),
+                ListOfOptionals = JsonSyntax.Required(has1, f1, "list_of_optionals", "MyStruct"),
+                MapToList = JsonSyntax.Required(has2, f2, "map_to_list", "MyStruct"),
                 OptionalMap = f3,
-                Complex = JsonHelpers.Required(has4, f4, "complex", "MyStruct"),
+                Complex = JsonSyntax.Required(has4, f4, "complex", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "optional_list", _0, value.OptionalList, options);
-            JsonHelpers.WriteField(writer, "list_of_optionals", _1, value.ListOfOptionals, options);
-            JsonHelpers.WriteField(writer, "map_to_list", _2, value.MapToList, options);
-            JsonHelpers.WriteField(writer, "optional_map", _3, value.OptionalMap, options);
-            JsonHelpers.WriteField(writer, "complex", _4, value.Complex, options);
+            JsonSyntax.WriteField(writer, "optional_list", _0, value.OptionalList, options);
+            JsonSyntax.WriteField(writer, "list_of_optionals", _1, value.ListOfOptionals, options);
+            JsonSyntax.WriteField(writer, "map_to_list", _2, value.MapToList, options);
+            JsonSyntax.WriteField(writer, "optional_map", _3, value.OptionalMap, options);
+            JsonSyntax.WriteField(writer, "complex", _4, value.Complex, options);
             writer.WriteEndObject();
         }
     }
@@ -2054,35 +2054,35 @@ fn struct_with_array_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<int[]> _0 = JsonHelpers.Array(JsonHelpers.I32, 5);
-        private static readonly JsonConverter<byte[]> _1 = JsonHelpers.Array(JsonHelpers.U8, 32);
-        private static readonly JsonConverter<string[]> _2 = JsonHelpers.Array(JsonHelpers.Str, 3);
+        private static readonly JsonConverter<int[]> _0 = JsonConverters.Array(JsonConverters.I32, 5);
+        private static readonly JsonConverter<byte[]> _1 = JsonConverters.Array(JsonConverters.U8, 32);
+        private static readonly JsonConverter<string[]> _2 = JsonConverters.Array(JsonConverters.Str, 3);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             int[] f0 = default!;
             var has0 = false;
             byte[] f1 = default!;
             var has1 = false;
             string[] f2 = default!;
             var has2 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "fixed_array":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "byte_array":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "string_array":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -2092,18 +2092,18 @@ fn struct_with_array_field() {
             }
             return new MyStruct
             {
-                FixedArray = JsonHelpers.Required(has0, f0, "fixed_array", "MyStruct"),
-                ByteArray = JsonHelpers.Required(has1, f1, "byte_array", "MyStruct"),
-                StringArray = JsonHelpers.Required(has2, f2, "string_array", "MyStruct"),
+                FixedArray = JsonSyntax.Required(has0, f0, "fixed_array", "MyStruct"),
+                ByteArray = JsonSyntax.Required(has1, f1, "byte_array", "MyStruct"),
+                StringArray = JsonSyntax.Required(has2, f2, "string_array", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "fixed_array", _0, value.FixedArray, options);
-            JsonHelpers.WriteField(writer, "byte_array", _1, value.ByteArray, options);
-            JsonHelpers.WriteField(writer, "string_array", _2, value.StringArray, options);
+            JsonSyntax.WriteField(writer, "fixed_array", _0, value.FixedArray, options);
+            JsonSyntax.WriteField(writer, "byte_array", _1, value.ByteArray, options);
+            JsonSyntax.WriteField(writer, "string_array", _2, value.StringArray, options);
             writer.WriteEndObject();
         }
     }
@@ -2142,28 +2142,28 @@ fn struct_with_btreemap_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32);
-        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonHelpers.Map(JsonHelpers.I32, JsonHelpers.Bool);
+        private static readonly JsonConverter<Dictionary<string, int>> _0 = JsonConverters.Map(JsonConverters.Str, JsonConverters.I32);
+        private static readonly JsonConverter<Dictionary<int, bool>> _1 = JsonConverters.Map(JsonConverters.I32, JsonConverters.Bool);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             Dictionary<string, int> f0 = default!;
             var has0 = false;
             Dictionary<int, bool> f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_to_int":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_to_bool":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2173,16 +2173,16 @@ fn struct_with_btreemap_field() {
             }
             return new MyStruct
             {
-                StringToInt = JsonHelpers.Required(has0, f0, "string_to_int", "MyStruct"),
-                IntToBool = JsonHelpers.Required(has1, f1, "int_to_bool", "MyStruct"),
+                StringToInt = JsonSyntax.Required(has0, f0, "string_to_int", "MyStruct"),
+                IntToBool = JsonSyntax.Required(has1, f1, "int_to_bool", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
-            JsonHelpers.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
+            JsonSyntax.WriteField(writer, "string_to_int", _0, value.StringToInt, options);
+            JsonSyntax.WriteField(writer, "int_to_bool", _1, value.IntToBool, options);
             writer.WriteEndObject();
         }
     }
@@ -2221,28 +2221,28 @@ fn struct_with_hashset_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<HashSet<string>> _0 = JsonHelpers.Set(JsonHelpers.Str);
-        private static readonly JsonConverter<HashSet<int>> _1 = JsonHelpers.Set(JsonHelpers.I32);
+        private static readonly JsonConverter<HashSet<string>> _0 = JsonConverters.Set(JsonConverters.Str);
+        private static readonly JsonConverter<HashSet<int>> _1 = JsonConverters.Set(JsonConverters.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             HashSet<string> f0 = default!;
             var has0 = false;
             HashSet<int> f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_set":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_set":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2252,16 +2252,16 @@ fn struct_with_hashset_field() {
             }
             return new MyStruct
             {
-                StringSet = JsonHelpers.Required(has0, f0, "string_set", "MyStruct"),
-                IntSet = JsonHelpers.Required(has1, f1, "int_set", "MyStruct"),
+                StringSet = JsonSyntax.Required(has0, f0, "string_set", "MyStruct"),
+                IntSet = JsonSyntax.Required(has1, f1, "int_set", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "string_set", _0, value.StringSet, options);
-            JsonHelpers.WriteField(writer, "int_set", _1, value.IntSet, options);
+            JsonSyntax.WriteField(writer, "string_set", _0, value.StringSet, options);
+            JsonSyntax.WriteField(writer, "int_set", _1, value.IntSet, options);
             writer.WriteEndObject();
         }
     }
@@ -2300,28 +2300,28 @@ fn struct_with_btreeset_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<HashSet<string>> _0 = JsonHelpers.Set(JsonHelpers.Str);
-        private static readonly JsonConverter<HashSet<int>> _1 = JsonHelpers.Set(JsonHelpers.I32);
+        private static readonly JsonConverter<HashSet<string>> _0 = JsonConverters.Set(JsonConverters.Str);
+        private static readonly JsonConverter<HashSet<int>> _1 = JsonConverters.Set(JsonConverters.I32);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             HashSet<string> f0 = default!;
             var has0 = false;
             HashSet<int> f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "string_set":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "int_set":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2331,16 +2331,16 @@ fn struct_with_btreeset_field() {
             }
             return new MyStruct
             {
-                StringSet = JsonHelpers.Required(has0, f0, "string_set", "MyStruct"),
-                IntSet = JsonHelpers.Required(has1, f1, "int_set", "MyStruct"),
+                StringSet = JsonSyntax.Required(has0, f0, "string_set", "MyStruct"),
+                IntSet = JsonSyntax.Required(has1, f1, "int_set", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "string_set", _0, value.StringSet, options);
-            JsonHelpers.WriteField(writer, "int_set", _1, value.IntSet, options);
+            JsonSyntax.WriteField(writer, "string_set", _0, value.StringSet, options);
+            JsonSyntax.WriteField(writer, "int_set", _1, value.IntSet, options);
             writer.WriteEndObject();
         }
     }
@@ -2380,28 +2380,28 @@ fn struct_with_box_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "boxed_string":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "boxed_int":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2411,16 +2411,16 @@ fn struct_with_box_field() {
             }
             return new MyStruct
             {
-                BoxedString = JsonHelpers.Required(has0, f0, "boxed_string", "MyStruct"),
-                BoxedInt = JsonHelpers.Required(has1, f1, "boxed_int", "MyStruct"),
+                BoxedString = JsonSyntax.Required(has0, f0, "boxed_string", "MyStruct"),
+                BoxedInt = JsonSyntax.Required(has1, f1, "boxed_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "boxed_string", _0, value.BoxedString, options);
-            JsonHelpers.WriteField(writer, "boxed_int", _1, value.BoxedInt, options);
+            JsonSyntax.WriteField(writer, "boxed_string", _0, value.BoxedString, options);
+            JsonSyntax.WriteField(writer, "boxed_int", _1, value.BoxedInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2459,28 +2459,28 @@ fn struct_with_rc_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "rc_string":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "rc_int":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2490,16 +2490,16 @@ fn struct_with_rc_field() {
             }
             return new MyStruct
             {
-                RcString = JsonHelpers.Required(has0, f0, "rc_string", "MyStruct"),
-                RcInt = JsonHelpers.Required(has1, f1, "rc_int", "MyStruct"),
+                RcString = JsonSyntax.Required(has0, f0, "rc_string", "MyStruct"),
+                RcInt = JsonSyntax.Required(has1, f1, "rc_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "rc_string", _0, value.RcString, options);
-            JsonHelpers.WriteField(writer, "rc_int", _1, value.RcInt, options);
+            JsonSyntax.WriteField(writer, "rc_string", _0, value.RcString, options);
+            JsonSyntax.WriteField(writer, "rc_int", _1, value.RcInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2538,28 +2538,28 @@ fn struct_with_arc_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "arc_string":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "arc_int":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -2569,16 +2569,16 @@ fn struct_with_arc_field() {
             }
             return new MyStruct
             {
-                ArcString = JsonHelpers.Required(has0, f0, "arc_string", "MyStruct"),
-                ArcInt = JsonHelpers.Required(has1, f1, "arc_int", "MyStruct"),
+                ArcString = JsonSyntax.Required(has0, f0, "arc_string", "MyStruct"),
+                ArcInt = JsonSyntax.Required(has1, f1, "arc_int", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "arc_string", _0, value.ArcString, options);
-            JsonHelpers.WriteField(writer, "arc_int", _1, value.ArcInt, options);
+            JsonSyntax.WriteField(writer, "arc_string", _0, value.ArcString, options);
+            JsonSyntax.WriteField(writer, "arc_int", _1, value.ArcInt, options);
             writer.WriteEndObject();
         }
     }
@@ -2630,17 +2630,17 @@ fn struct_with_mixed_collections_and_pointers() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<ObservableCollection<HashSet<string>>> _0 = JsonHelpers.List(JsonHelpers.Set(JsonHelpers.Str));
-        private static readonly JsonConverter<Dictionary<string, int>?> _1 = JsonHelpers.OptionRef(JsonHelpers.Map(JsonHelpers.Str, JsonHelpers.I32));
-        private static readonly JsonConverter<ObservableCollection<string>> _2 = JsonHelpers.List(JsonHelpers.Str);
-        private static readonly JsonConverter<string?> _3 = JsonHelpers.OptionRef(JsonHelpers.Str);
-        private static readonly JsonConverter<int[]> _4 = JsonHelpers.Array(JsonHelpers.I32, 3);
+        private static readonly JsonConverter<ObservableCollection<HashSet<string>>> _0 = JsonConverters.List(JsonConverters.Set(JsonConverters.Str));
+        private static readonly JsonConverter<Dictionary<string, int>?> _1 = JsonConverters.OptionRef(JsonConverters.Map(JsonConverters.Str, JsonConverters.I32));
+        private static readonly JsonConverter<ObservableCollection<string>> _2 = JsonConverters.List(JsonConverters.Str);
+        private static readonly JsonConverter<string?> _3 = JsonConverters.OptionRef(JsonConverters.Str);
+        private static readonly JsonConverter<int[]> _4 = JsonConverters.Array(JsonConverters.I32, 3);
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             ObservableCollection<HashSet<string>> f0 = default!;
             var has0 = false;
             Dictionary<string, int>? f1 = default;
@@ -2649,26 +2649,26 @@ fn struct_with_mixed_collections_and_pointers() {
             string? f3 = default;
             int[] f4 = default!;
             var has4 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "vec_of_sets":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "optional_btree":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         break;
                     case "boxed_vec":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "arc_option":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         break;
                     case "array_of_boxes":
-                        f4 = JsonHelpers.Read(_4, ref reader, options);
+                        f4 = JsonSyntax.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -2678,22 +2678,22 @@ fn struct_with_mixed_collections_and_pointers() {
             }
             return new MyStruct
             {
-                VecOfSets = JsonHelpers.Required(has0, f0, "vec_of_sets", "MyStruct"),
+                VecOfSets = JsonSyntax.Required(has0, f0, "vec_of_sets", "MyStruct"),
                 OptionalBtree = f1,
-                BoxedVec = JsonHelpers.Required(has2, f2, "boxed_vec", "MyStruct"),
+                BoxedVec = JsonSyntax.Required(has2, f2, "boxed_vec", "MyStruct"),
                 ArcOption = f3,
-                ArrayOfBoxes = JsonHelpers.Required(has4, f4, "array_of_boxes", "MyStruct"),
+                ArrayOfBoxes = JsonSyntax.Required(has4, f4, "array_of_boxes", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "vec_of_sets", _0, value.VecOfSets, options);
-            JsonHelpers.WriteField(writer, "optional_btree", _1, value.OptionalBtree, options);
-            JsonHelpers.WriteField(writer, "boxed_vec", _2, value.BoxedVec, options);
-            JsonHelpers.WriteField(writer, "arc_option", _3, value.ArcOption, options);
-            JsonHelpers.WriteField(writer, "array_of_boxes", _4, value.ArrayOfBoxes, options);
+            JsonSyntax.WriteField(writer, "vec_of_sets", _0, value.VecOfSets, options);
+            JsonSyntax.WriteField(writer, "optional_btree", _1, value.OptionalBtree, options);
+            JsonSyntax.WriteField(writer, "boxed_vec", _2, value.BoxedVec, options);
+            JsonSyntax.WriteField(writer, "arc_option", _3, value.ArcOption, options);
+            JsonSyntax.WriteField(writer, "array_of_boxes", _4, value.ArrayOfBoxes, options);
             writer.WriteEndObject();
         }
     }
@@ -2738,35 +2738,35 @@ fn struct_with_bytes_field() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<byte[]> _0 = JsonHelpers.Bytes;
-        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
-        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
+        private static readonly JsonConverter<byte[]> _0 = JsonConverters.Bytes;
+        private static readonly JsonConverter<string> _1 = JsonConverters.Str;
+        private static readonly JsonConverter<byte[]> _2 = JsonConverters.Bytes;
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             byte[] f0 = default!;
             var has0 = false;
             string f1 = default!;
             var has1 = false;
             byte[] f2 = default!;
             var has2 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "data":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "name":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "header":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     default:
@@ -2776,18 +2776,18 @@ fn struct_with_bytes_field() {
             }
             return new MyStruct
             {
-                Data = JsonHelpers.Required(has0, f0, "data", "MyStruct"),
-                Name = JsonHelpers.Required(has1, f1, "name", "MyStruct"),
-                Header = JsonHelpers.Required(has2, f2, "header", "MyStruct"),
+                Data = JsonSyntax.Required(has0, f0, "data", "MyStruct"),
+                Name = JsonSyntax.Required(has1, f1, "name", "MyStruct"),
+                Header = JsonSyntax.Required(has2, f2, "header", "MyStruct"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "data", _0, value.Data, options);
-            JsonHelpers.WriteField(writer, "name", _1, value.Name, options);
-            JsonHelpers.WriteField(writer, "header", _2, value.Header, options);
+            JsonSyntax.WriteField(writer, "data", _0, value.Data, options);
+            JsonSyntax.WriteField(writer, "name", _1, value.Name, options);
+            JsonSyntax.WriteField(writer, "header", _2, value.Header, options);
             writer.WriteEndObject();
         }
     }
@@ -2836,16 +2836,16 @@ fn struct_with_bytes_field_and_slice() {
     }
 
     public sealed class MyStructJsonConverter : JsonConverter<MyStruct> {
-        private static readonly JsonConverter<byte[]> _0 = JsonHelpers.Bytes;
-        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
-        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
-        private static readonly JsonConverter<ObservableCollection<byte>?> _3 = JsonHelpers.OptionRef(JsonHelpers.List(JsonHelpers.U8));
+        private static readonly JsonConverter<byte[]> _0 = JsonConverters.Bytes;
+        private static readonly JsonConverter<string> _1 = JsonConverters.Str;
+        private static readonly JsonConverter<byte[]> _2 = JsonConverters.Bytes;
+        private static readonly JsonConverter<ObservableCollection<byte>?> _3 = JsonConverters.OptionRef(JsonConverters.List(JsonConverters.U8));
 
         public override bool HandleNull => true;
 
         public override MyStruct Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "MyStruct");
+            JsonSyntax.StartObject(ref reader, "MyStruct");
             byte[] f0 = default!;
             var has0 = false;
             string f1 = default!;
@@ -2853,24 +2853,24 @@ fn struct_with_bytes_field_and_slice() {
             byte[] f2 = default!;
             var has2 = false;
             ObservableCollection<byte>? f3 = default;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "data":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "name":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "header":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "optional_bytes":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -2879,9 +2879,9 @@ fn struct_with_bytes_field_and_slice() {
             }
             return new MyStruct
             {
-                Data = JsonHelpers.Required(has0, f0, "data", "MyStruct"),
-                Name = JsonHelpers.Required(has1, f1, "name", "MyStruct"),
-                Header = JsonHelpers.Required(has2, f2, "header", "MyStruct"),
+                Data = JsonSyntax.Required(has0, f0, "data", "MyStruct"),
+                Name = JsonSyntax.Required(has1, f1, "name", "MyStruct"),
+                Header = JsonSyntax.Required(has2, f2, "header", "MyStruct"),
                 OptionalBytes = f3,
             };
         }
@@ -2889,10 +2889,10 @@ fn struct_with_bytes_field_and_slice() {
         public override void Write(Utf8JsonWriter writer, MyStruct value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "data", _0, value.Data, options);
-            JsonHelpers.WriteField(writer, "name", _1, value.Name, options);
-            JsonHelpers.WriteField(writer, "header", _2, value.Header, options);
-            JsonHelpers.WriteField(writer, "optional_bytes", _3, value.OptionalBytes, options);
+            JsonSyntax.WriteField(writer, "data", _0, value.Data, options);
+            JsonSyntax.WriteField(writer, "name", _1, value.Name, options);
+            JsonSyntax.WriteField(writer, "header", _2, value.Header, options);
+            JsonSyntax.WriteField(writer, "optional_bytes", _3, value.OptionalBytes, options);
             writer.WriteEndObject();
         }
     }
@@ -2940,16 +2940,16 @@ fn keyword_fields_struct() {
     }
 
     public sealed class KeywordFieldsJsonConverter : JsonConverter<KeywordFields> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
-        private static readonly JsonConverter<bool> _2 = JsonHelpers.Bool;
-        private static readonly JsonConverter<bool> _3 = JsonHelpers.Bool;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
+        private static readonly JsonConverter<bool> _2 = JsonConverters.Bool;
+        private static readonly JsonConverter<bool> _3 = JsonConverters.Bool;
 
         public override bool HandleNull => true;
 
         public override KeywordFields Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "KeywordFields");
+            JsonSyntax.StartObject(ref reader, "KeywordFields");
             string f0 = default!;
             var has0 = false;
             int f1 = default!;
@@ -2958,24 +2958,24 @@ fn keyword_fields_struct() {
             var has2 = false;
             bool f3 = default!;
             var has3 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "default":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "in":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "object":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "import":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     default:
@@ -2985,20 +2985,20 @@ fn keyword_fields_struct() {
             }
             return new KeywordFields
             {
-                Default = JsonHelpers.Required(has0, f0, "default", "KeywordFields"),
-                In = JsonHelpers.Required(has1, f1, "in", "KeywordFields"),
-                Object = JsonHelpers.Required(has2, f2, "object", "KeywordFields"),
-                Import = JsonHelpers.Required(has3, f3, "import", "KeywordFields"),
+                Default = JsonSyntax.Required(has0, f0, "default", "KeywordFields"),
+                In = JsonSyntax.Required(has1, f1, "in", "KeywordFields"),
+                Object = JsonSyntax.Required(has2, f2, "object", "KeywordFields"),
+                Import = JsonSyntax.Required(has3, f3, "import", "KeywordFields"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, KeywordFields value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "default", _0, value.Default, options);
-            JsonHelpers.WriteField(writer, "in", _1, value.In, options);
-            JsonHelpers.WriteField(writer, "object", _2, value.Object, options);
-            JsonHelpers.WriteField(writer, "import", _3, value.Import, options);
+            JsonSyntax.WriteField(writer, "default", _0, value.Default, options);
+            JsonSyntax.WriteField(writer, "in", _1, value.In, options);
+            JsonSyntax.WriteField(writer, "object", _2, value.Object, options);
+            JsonSyntax.WriteField(writer, "import", _3, value.Import, options);
             writer.WriteEndObject();
         }
     }
@@ -3041,9 +3041,9 @@ fn keyword_enum() {
     }
 
     public sealed class KeywordEnumJsonConverter : JsonConverter<KeywordEnum> {
-        private static readonly JsonConverter<string> _0 = JsonHelpers.Str;
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
-        private static readonly JsonConverter<string> _2 = JsonHelpers.Str;
+        private static readonly JsonConverter<string> _0 = JsonConverters.Str;
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
+        private static readonly JsonConverter<string> _2 = JsonConverters.Str;
         private static readonly JsonEnum _enum = new("KeywordEnum");
 
         public override bool HandleNull => true;
@@ -3066,8 +3066,8 @@ fn keyword_enum() {
                 case KeywordEnum.Where v:
                     _enum.WriteStructVariant(writer, "Where", w =>
                     {
-                        JsonHelpers.WriteField(w, "in", _1, v.In, options);
-                        JsonHelpers.WriteField(w, "default", _2, v.Default, options);
+                        JsonSyntax.WriteField(w, "in", _1, v.In, options);
+                        JsonSyntax.WriteField(w, "default", _2, v.Default, options);
                     });
                     break;
                 default:
@@ -3084,25 +3084,25 @@ fn keyword_enum() {
                     return new KeywordEnum.Default();
                 case "Switch":
                     _enum.Payload(hasPayload, "Switch");
-                    return new KeywordEnum.Switch(JsonHelpers.Read(_0, ref reader, options));
+                    return new KeywordEnum.Switch(JsonSyntax.Read(_0, ref reader, options));
                 case "Where":
                 {
                     _enum.Payload(hasPayload, "Where");
-                    JsonHelpers.StartObject(ref reader, "KeywordEnum.Where");
+                    JsonSyntax.StartObject(ref reader, "KeywordEnum.Where");
                     int f0 = default!;
                     var has0 = false;
                     string f1 = default!;
                     var has1 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "in":
-                                f0 = JsonHelpers.Read(_1, ref reader, options);
+                                f0 = JsonSyntax.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             case "default":
-                                f1 = JsonHelpers.Read(_2, ref reader, options);
+                                f1 = JsonSyntax.Read(_2, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -3111,8 +3111,8 @@ fn keyword_enum() {
                         }
                     }
                     return new KeywordEnum.Where(
-                        JsonHelpers.Required(has0, f0, "in", "KeywordEnum.Where"),
-                        JsonHelpers.Required(has1, f1, "default", "KeywordEnum.Where"));
+                        JsonSyntax.Required(has0, f0, "in", "KeywordEnum.Where"),
+                        JsonSyntax.Required(has1, f1, "default", "KeywordEnum.Where"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -3152,21 +3152,21 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
     }
 
     public sealed class WireJsonConverter : JsonConverter<Wire> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
 
         public override bool HandleNull => true;
 
         public override Wire Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Wire");
+            JsonSyntax.StartObject(ref reader, "Wire");
             uint f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "json_serde":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3176,14 +3176,14 @@ fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {
             }
             return new Wire
             {
-                JsonSerde = JsonHelpers.Required(has0, f0, "json_serde", "Wire"),
+                JsonSerde = JsonSyntax.Required(has0, f0, "json_serde", "Wire"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Wire value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "json_serde", _0, value.JsonSerde, options);
+            JsonSyntax.WriteField(writer, "json_serde", _0, value.JsonSerde, options);
             writer.WriteEndObject();
         }
     }
@@ -3241,10 +3241,10 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<Presence> _0 = JsonHelpers.Of<Presence>();
-        private static readonly JsonConverter<uint> _1 = JsonHelpers.U32;
-        private static readonly JsonConverter<Presence> _2 = JsonHelpers.Of<Presence>();
-        private static readonly JsonConverter<uint> _3 = JsonHelpers.U32;
+        private static readonly JsonConverter<Presence> _0 = JsonConverters.Of<Presence>();
+        private static readonly JsonConverter<uint> _1 = JsonConverters.U32;
+        private static readonly JsonConverter<Presence> _2 = JsonConverters.Of<Presence>();
+        private static readonly JsonConverter<uint> _3 = JsonConverters.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -3264,8 +3264,8 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
                 case Event.Seen v:
                     _enum.WriteStructVariant(writer, "Seen", w =>
                     {
-                        JsonHelpers.WriteField(w, "presence", _1, v.Presence, options);
-                        JsonHelpers.WriteField(w, "other", _2, v.Other, options);
+                        JsonSyntax.WriteField(w, "presence", _1, v.Presence, options);
+                        JsonSyntax.WriteField(w, "other", _2, v.Other, options);
                     });
                     break;
                 case Event.Value:
@@ -3285,25 +3285,25 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
             {
                 case "Presence":
                     _enum.Payload(hasPayload, "Presence");
-                    return new Event.Presence(JsonHelpers.Read(_0, ref reader, options));
+                    return new Event.Presence(JsonSyntax.Read(_0, ref reader, options));
                 case "Seen":
                 {
                     _enum.Payload(hasPayload, "Seen");
-                    JsonHelpers.StartObject(ref reader, "Event.Seen");
+                    JsonSyntax.StartObject(ref reader, "Event.Seen");
                     uint f0 = default!;
                     var has0 = false;
                     Presence f1 = default!;
                     var has1 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "presence":
-                                f0 = JsonHelpers.Read(_1, ref reader, options);
+                                f0 = JsonSyntax.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             case "other":
-                                f1 = JsonHelpers.Read(_2, ref reader, options);
+                                f1 = JsonSyntax.Read(_2, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -3312,15 +3312,15 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
                         }
                     }
                     return new Event.Seen(
-                        JsonHelpers.Required(has0, f0, "presence", "Event.Seen"),
-                        JsonHelpers.Required(has1, f1, "other", "Event.Seen"));
+                        JsonSyntax.Required(has0, f0, "presence", "Event.Seen"),
+                        JsonSyntax.Required(has1, f1, "other", "Event.Seen"));
                 }
                 case "Value":
                     _enum.Unit(hasPayload, ref reader, "Value");
                     return new Event.Value();
                 case "Wrap":
                     _enum.Payload(hasPayload, "Wrap");
-                    return new Event.Wrap(JsonHelpers.Read(_3, ref reader, options));
+                    return new Event.Wrap(JsonSyntax.Read(_3, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -3345,21 +3345,21 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
     }
 
     public sealed class PresenceJsonConverter : JsonConverter<Presence> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
 
         public override bool HandleNull => true;
 
         public override Presence Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Presence");
+            JsonSyntax.StartObject(ref reader, "Presence");
             uint f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "x":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3369,14 +3369,14 @@ fn variants_named_like_a_payload_type_or_a_sibling_property() {
             }
             return new Presence
             {
-                X = JsonHelpers.Required(has0, f0, "x", "Presence"),
+                X = JsonSyntax.Required(has0, f0, "x", "Presence"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Presence value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "x", _0, value.X, options);
+            JsonSyntax.WriteField(writer, "x", _0, value.X, options);
             writer.WriteEndObject();
         }
     }
@@ -3436,28 +3436,28 @@ fn renamed_fields_and_variants() {
     }
 
     public sealed class HolderJsonConverter : JsonConverter<Holder> {
-        private static readonly JsonConverter<Renamed> _0 = JsonHelpers.Of<Renamed>();
-        private static readonly JsonConverter<Dictionary<Level, byte>> _1 = JsonHelpers.Map(JsonHelpers.Of<Level>(), JsonHelpers.U8);
+        private static readonly JsonConverter<Renamed> _0 = JsonConverters.Of<Renamed>();
+        private static readonly JsonConverter<Dictionary<Level, byte>> _1 = JsonConverters.Map(JsonConverters.Of<Level>(), JsonConverters.U8);
 
         public override bool HandleNull => true;
 
         public override Holder Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Holder");
+            JsonSyntax.StartObject(ref reader, "Holder");
             Renamed f0 = default!;
             var has0 = false;
             Dictionary<Level, byte> f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "renamed":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "by_level":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -3467,16 +3467,16 @@ fn renamed_fields_and_variants() {
             }
             return new Holder
             {
-                Renamed = JsonHelpers.Required(has0, f0, "renamed", "Holder"),
-                ByLevel = JsonHelpers.Required(has1, f1, "by_level", "Holder"),
+                Renamed = JsonSyntax.Required(has0, f0, "renamed", "Holder"),
+                ByLevel = JsonSyntax.Required(has1, f1, "by_level", "Holder"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Holder value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "renamed", _0, value.Renamed, options);
-            JsonHelpers.WriteField(writer, "by_level", _1, value.ByLevel, options);
+            JsonSyntax.WriteField(writer, "renamed", _0, value.Renamed, options);
+            JsonSyntax.WriteField(writer, "by_level", _1, value.ByLevel, options);
             writer.WriteEndObject();
         }
     }
@@ -3581,34 +3581,34 @@ fn renamed_fields_and_variants() {
     }
 
     public sealed class RenamedJsonConverter : JsonConverter<Renamed> {
-        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
-        private static readonly JsonConverter<string> _1 = JsonHelpers.Str;
-        private static readonly JsonConverter<byte?> _2 = JsonHelpers.Option(JsonHelpers.U8);
+        private static readonly JsonConverter<byte> _0 = JsonConverters.U8;
+        private static readonly JsonConverter<string> _1 = JsonConverters.Str;
+        private static readonly JsonConverter<byte?> _2 = JsonConverters.Option(JsonConverters.U8);
 
         public override bool HandleNull => true;
 
         public override Renamed Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Renamed");
+            JsonSyntax.StartObject(ref reader, "Renamed");
             byte f0 = default!;
             var has0 = false;
             string f1 = default!;
             var has1 = false;
             byte? f2 = default;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "snakeCaseField":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "$ref":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "with-dash":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         break;
                     default:
                         reader.Skip();
@@ -3617,8 +3617,8 @@ fn renamed_fields_and_variants() {
             }
             return new Renamed
             {
-                SnakeCaseField = JsonHelpers.Required(has0, f0, "snakeCaseField", "Renamed"),
-                Ref = JsonHelpers.Required(has1, f1, "$ref", "Renamed"),
+                SnakeCaseField = JsonSyntax.Required(has0, f0, "snakeCaseField", "Renamed"),
+                Ref = JsonSyntax.Required(has1, f1, "$ref", "Renamed"),
                 WithDash = f2,
             };
         }
@@ -3626,9 +3626,9 @@ fn renamed_fields_and_variants() {
         public override void Write(Utf8JsonWriter writer, Renamed value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "snakeCaseField", _0, value.SnakeCaseField, options);
-            JsonHelpers.WriteField(writer, "$ref", _1, value.Ref, options);
-            JsonHelpers.WriteField(writer, "with-dash", _2, value.WithDash, options);
+            JsonSyntax.WriteField(writer, "snakeCaseField", _0, value.SnakeCaseField, options);
+            JsonSyntax.WriteField(writer, "$ref", _1, value.Ref, options);
+            JsonSyntax.WriteField(writer, "with-dash", _2, value.WithDash, options);
             writer.WriteEndObject();
         }
     }
@@ -3677,8 +3677,8 @@ fn internally_tagged_enum() {
     }
 
     public sealed class InternalJsonConverter : JsonConverter<Internal> {
-        private static readonly JsonConverter<Point> _0 = JsonHelpers.Of<Point>();
-        private static readonly JsonConverter<int> _1 = JsonHelpers.I32;
+        private static readonly JsonConverter<Point> _0 = JsonConverters.Of<Point>();
+        private static readonly JsonConverter<int> _1 = JsonConverters.I32;
         private static readonly JsonEnum _enum = new("Internal", tag: "type");
 
         public override bool HandleNull => true;
@@ -3701,7 +3701,7 @@ fn internally_tagged_enum() {
                 case Internal.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        JsonHelpers.WriteField(w, "x", _1, v.X, options);
+                        JsonSyntax.WriteField(w, "x", _1, v.X, options);
                     });
                     break;
                 default:
@@ -3718,19 +3718,19 @@ fn internally_tagged_enum() {
                     return new Internal.Unit();
                 case "Wrapped":
                     _enum.Payload(hasPayload, "Wrapped");
-                    return new Internal.Wrapped(JsonHelpers.Read(_0, ref reader, options));
+                    return new Internal.Wrapped(JsonSyntax.Read(_0, ref reader, options));
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    JsonHelpers.StartObject(ref reader, "Internal.Struct");
+                    JsonSyntax.StartObject(ref reader, "Internal.Struct");
                     int f0 = default!;
                     var has0 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "x":
-                                f0 = JsonHelpers.Read(_1, ref reader, options);
+                                f0 = JsonSyntax.Read(_1, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -3739,7 +3739,7 @@ fn internally_tagged_enum() {
                         }
                     }
                     return new Internal.Struct(
-                        JsonHelpers.Required(has0, f0, "x", "Internal.Struct"));
+                        JsonSyntax.Required(has0, f0, "x", "Internal.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -3765,21 +3765,21 @@ fn internally_tagged_enum() {
     }
 
     public sealed class PointJsonConverter : JsonConverter<Point> {
-        private static readonly JsonConverter<int> _0 = JsonHelpers.I32;
+        private static readonly JsonConverter<int> _0 = JsonConverters.I32;
 
         public override bool HandleNull => true;
 
         public override Point Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Point");
+            JsonSyntax.StartObject(ref reader, "Point");
             int f0 = default!;
             var has0 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "x":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     default:
@@ -3789,14 +3789,14 @@ fn internally_tagged_enum() {
             }
             return new Point
             {
-                X = JsonHelpers.Required(has0, f0, "x", "Point"),
+                X = JsonSyntax.Required(has0, f0, "x", "Point"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Point value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "x", _0, value.X, options);
+            JsonSyntax.WriteField(writer, "x", _0, value.X, options);
             writer.WriteEndObject();
         }
     }
@@ -3907,10 +3907,10 @@ fn adjacently_tagged_enum() {
     }
 
     public sealed class AdjacentJsonConverter : JsonConverter<Adjacent> {
-        private static readonly JsonConverter<byte?> _0 = JsonHelpers.Option(JsonHelpers.U8);
-        private static readonly JsonConverter<byte> _1 = JsonHelpers.U8;
-        private static readonly JsonConverter<string> _2 = JsonHelpers.Str;
-        private static readonly JsonConverter<string> _3 = JsonHelpers.Str;
+        private static readonly JsonConverter<byte?> _0 = JsonConverters.Option(JsonConverters.U8);
+        private static readonly JsonConverter<byte> _1 = JsonConverters.U8;
+        private static readonly JsonConverter<string> _2 = JsonConverters.Str;
+        private static readonly JsonConverter<string> _3 = JsonConverters.Str;
         private static readonly JsonEnum _enum = new("Adjacent", tag: "t", content: "c");
 
         public override bool HandleNull => true;
@@ -3942,7 +3942,7 @@ fn adjacently_tagged_enum() {
                 case Adjacent.Struct v:
                     _enum.WriteStructVariant(writer, "Struct", w =>
                     {
-                        JsonHelpers.WriteField(w, "name", _3, v.Name, options);
+                        JsonSyntax.WriteField(w, "name", _3, v.Name, options);
                     });
                     break;
                 default:
@@ -3959,28 +3959,28 @@ fn adjacently_tagged_enum() {
                     return new Adjacent.Unit();
                 case "NewType":
                     _enum.Payload(hasPayload, "NewType");
-                    return new Adjacent.NewType(JsonHelpers.Read(_0, ref reader, options));
+                    return new Adjacent.NewType(JsonSyntax.Read(_0, ref reader, options));
                 case "Tuple":
                 {
                     _enum.Payload(hasPayload, "Tuple");
-                    JsonHelpers.StartArray(ref reader, "Adjacent.Tuple");
-                    var e0 = JsonHelpers.Element(_1, ref reader, options, "Adjacent.Tuple");
-                    var e1 = JsonHelpers.Element(_2, ref reader, options, "Adjacent.Tuple");
-                    JsonHelpers.EndArray(ref reader, "Adjacent.Tuple");
+                    JsonSyntax.StartArray(ref reader, "Adjacent.Tuple");
+                    var e0 = JsonSyntax.Element(_1, ref reader, options, "Adjacent.Tuple");
+                    var e1 = JsonSyntax.Element(_2, ref reader, options, "Adjacent.Tuple");
+                    JsonSyntax.EndArray(ref reader, "Adjacent.Tuple");
                     return new Adjacent.Tuple(e0, e1);
                 }
                 case "Struct":
                 {
                     _enum.Payload(hasPayload, "Struct");
-                    JsonHelpers.StartObject(ref reader, "Adjacent.Struct");
+                    JsonSyntax.StartObject(ref reader, "Adjacent.Struct");
                     string f0 = default!;
                     var has0 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "name":
-                                f0 = JsonHelpers.Read(_3, ref reader, options);
+                                f0 = JsonSyntax.Read(_3, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -3989,7 +3989,7 @@ fn adjacently_tagged_enum() {
                         }
                     }
                     return new Adjacent.Struct(
-                        JsonHelpers.Required(has0, f0, "name", "Adjacent.Struct"));
+                        JsonSyntax.Required(has0, f0, "name", "Adjacent.Struct"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -4050,18 +4050,18 @@ fn struct_with_tuples_bytes_and_big_integers() {
     }
 
     public sealed class MixedJsonConverter : JsonConverter<Mixed> {
-        private static readonly JsonConverter<(byte, string)> _0 = JsonHelpers.Tuple(JsonHelpers.U8, JsonHelpers.Str);
-        private static readonly JsonConverter<ObservableCollection<Unit>> _1 = JsonHelpers.List(JsonHelpers.Unit);
-        private static readonly JsonConverter<byte[]> _2 = JsonHelpers.Bytes;
-        private static readonly JsonConverter<UInt128> _3 = JsonHelpers.U128;
-        private static readonly JsonConverter<Dictionary<Int128, string?>> _4 = JsonHelpers.Map(JsonHelpers.I128, JsonHelpers.OptionRef(new JsonCharConverter()));
-        private static readonly JsonConverter<ushort[]> _5 = JsonHelpers.Array(JsonHelpers.U16, 3);
+        private static readonly JsonConverter<(byte, string)> _0 = JsonConverters.Tuple(JsonConverters.U8, JsonConverters.Str);
+        private static readonly JsonConverter<ObservableCollection<Unit>> _1 = JsonConverters.List(JsonConverters.Unit);
+        private static readonly JsonConverter<byte[]> _2 = JsonConverters.Bytes;
+        private static readonly JsonConverter<UInt128> _3 = JsonConverters.U128;
+        private static readonly JsonConverter<Dictionary<Int128, string?>> _4 = JsonConverters.Map(JsonConverters.I128, JsonConverters.OptionRef(new JsonCharConverter()));
+        private static readonly JsonConverter<ushort[]> _5 = JsonConverters.Array(JsonConverters.U16, 3);
 
         public override bool HandleNull => true;
 
         public override Mixed Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Mixed");
+            JsonSyntax.StartObject(ref reader, "Mixed");
             (byte, string) f0 = default!;
             var has0 = false;
             ObservableCollection<Unit> f1 = default!;
@@ -4074,32 +4074,32 @@ fn struct_with_tuples_bytes_and_big_integers() {
             var has4 = false;
             ushort[] f5 = default!;
             var has5 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "pair":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "units":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "bytes":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "big":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         has3 = true;
                         break;
                     case "by_big":
-                        f4 = JsonHelpers.Read(_4, ref reader, options);
+                        f4 = JsonSyntax.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     case "array":
-                        f5 = JsonHelpers.Read(_5, ref reader, options);
+                        f5 = JsonSyntax.Read(_5, ref reader, options);
                         has5 = true;
                         break;
                     default:
@@ -4109,24 +4109,24 @@ fn struct_with_tuples_bytes_and_big_integers() {
             }
             return new Mixed
             {
-                Pair = JsonHelpers.Required(has0, f0, "pair", "Mixed"),
-                Units = JsonHelpers.Required(has1, f1, "units", "Mixed"),
-                Bytes = JsonHelpers.Required(has2, f2, "bytes", "Mixed"),
-                Big = JsonHelpers.Required(has3, f3, "big", "Mixed"),
-                ByBig = JsonHelpers.Required(has4, f4, "by_big", "Mixed"),
-                Array = JsonHelpers.Required(has5, f5, "array", "Mixed"),
+                Pair = JsonSyntax.Required(has0, f0, "pair", "Mixed"),
+                Units = JsonSyntax.Required(has1, f1, "units", "Mixed"),
+                Bytes = JsonSyntax.Required(has2, f2, "bytes", "Mixed"),
+                Big = JsonSyntax.Required(has3, f3, "big", "Mixed"),
+                ByBig = JsonSyntax.Required(has4, f4, "by_big", "Mixed"),
+                Array = JsonSyntax.Required(has5, f5, "array", "Mixed"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Mixed value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "pair", _0, value.Pair, options);
-            JsonHelpers.WriteField(writer, "units", _1, value.Units, options);
-            JsonHelpers.WriteField(writer, "bytes", _2, value.Bytes, options);
-            JsonHelpers.WriteField(writer, "big", _3, value.Big, options);
-            JsonHelpers.WriteField(writer, "by_big", _4, value.ByBig, options);
-            JsonHelpers.WriteField(writer, "array", _5, value.Array, options);
+            JsonSyntax.WriteField(writer, "pair", _0, value.Pair, options);
+            JsonSyntax.WriteField(writer, "units", _1, value.Units, options);
+            JsonSyntax.WriteField(writer, "bytes", _2, value.Bytes, options);
+            JsonSyntax.WriteField(writer, "big", _3, value.Big, options);
+            JsonSyntax.WriteField(writer, "by_big", _4, value.ByBig, options);
+            JsonSyntax.WriteField(writer, "array", _5, value.Array, options);
             writer.WriteEndObject();
         }
     }
@@ -4174,12 +4174,12 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
-        private static readonly JsonConverter<byte> _1 = JsonHelpers.U8;
-        private static readonly JsonConverter<byte> _2 = JsonHelpers.U8;
-        private static readonly JsonConverter<uint> _3 = JsonHelpers.U32;
-        private static readonly JsonConverter<uint> _4 = JsonHelpers.U32;
-        private static readonly JsonConverter<uint> _5 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
+        private static readonly JsonConverter<byte> _1 = JsonConverters.U8;
+        private static readonly JsonConverter<byte> _2 = JsonConverters.U8;
+        private static readonly JsonConverter<uint> _3 = JsonConverters.U32;
+        private static readonly JsonConverter<uint> _4 = JsonConverters.U32;
+        private static readonly JsonConverter<uint> _5 = JsonConverters.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -4196,14 +4196,14 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 case Event.Presence v:
                     _enum.WriteStructVariant(writer, "Presence", w =>
                     {
-                        JsonHelpers.WriteField(w, "presence", _0, v.Presence_, options);
-                        JsonHelpers.WriteField(w, "status", _1, v.Status, options);
+                        JsonSyntax.WriteField(w, "presence", _0, v.Presence_, options);
+                        JsonSyntax.WriteField(w, "status", _1, v.Status, options);
                     });
                     break;
                 case Event.Status v:
                     _enum.WriteStructVariant(writer, "Status", w =>
                     {
-                        JsonHelpers.WriteField(w, "status", _2, v.Status_, options);
+                        JsonSyntax.WriteField(w, "status", _2, v.Status_, options);
                     });
                     break;
                 case Event.Value v:
@@ -4230,21 +4230,21 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                 case "Presence":
                 {
                     _enum.Payload(hasPayload, "Presence");
-                    JsonHelpers.StartObject(ref reader, "Event.Presence");
+                    JsonSyntax.StartObject(ref reader, "Event.Presence");
                     uint f0 = default!;
                     var has0 = false;
                     byte f1 = default!;
                     var has1 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "presence":
-                                f0 = JsonHelpers.Read(_0, ref reader, options);
+                                f0 = JsonSyntax.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             case "status":
-                                f1 = JsonHelpers.Read(_1, ref reader, options);
+                                f1 = JsonSyntax.Read(_1, ref reader, options);
                                 has1 = true;
                                 break;
                             default:
@@ -4253,21 +4253,21 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                         }
                     }
                     return new Event.Presence(
-                        JsonHelpers.Required(has0, f0, "presence", "Event.Presence"),
-                        JsonHelpers.Required(has1, f1, "status", "Event.Presence"));
+                        JsonSyntax.Required(has0, f0, "presence", "Event.Presence"),
+                        JsonSyntax.Required(has1, f1, "status", "Event.Presence"));
                 }
                 case "Status":
                 {
                     _enum.Payload(hasPayload, "Status");
-                    JsonHelpers.StartObject(ref reader, "Event.Status");
+                    JsonSyntax.StartObject(ref reader, "Event.Status");
                     byte f0 = default!;
                     var has0 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "status":
-                                f0 = JsonHelpers.Read(_2, ref reader, options);
+                                f0 = JsonSyntax.Read(_2, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -4276,18 +4276,18 @@ fn variants_with_a_property_named_like_the_variant_rename_it() {
                         }
                     }
                     return new Event.Status(
-                        JsonHelpers.Required(has0, f0, "status", "Event.Status"));
+                        JsonSyntax.Required(has0, f0, "status", "Event.Status"));
                 }
                 case "Value":
                     _enum.Payload(hasPayload, "Value");
-                    return new Event.Value(JsonHelpers.Read(_3, ref reader, options));
+                    return new Event.Value(JsonSyntax.Read(_3, ref reader, options));
                 case "Field0":
                 {
                     _enum.Payload(hasPayload, "Field0");
-                    JsonHelpers.StartArray(ref reader, "Event.Field0");
-                    var e0 = JsonHelpers.Element(_4, ref reader, options, "Event.Field0");
-                    var e1 = JsonHelpers.Element(_5, ref reader, options, "Event.Field0");
-                    JsonHelpers.EndArray(ref reader, "Event.Field0");
+                    JsonSyntax.StartArray(ref reader, "Event.Field0");
+                    var e0 = JsonSyntax.Element(_4, ref reader, options, "Event.Field0");
+                    var e1 = JsonSyntax.Element(_5, ref reader, options, "Event.Field0");
+                    JsonSyntax.EndArray(ref reader, "Event.Field0");
                     return new Event.Field0(e0, e1);
                 }
                 default:
@@ -4345,17 +4345,17 @@ fn one_element_tuples_are_one_element_arrays() {
     }
 
     public sealed class SinglesJsonConverter : JsonConverter<Singles> {
-        private static readonly JsonConverter<byte> _0 = JsonHelpers.Tuple(JsonHelpers.U8);
-        private static readonly JsonConverter<string> _1 = JsonHelpers.Tuple(JsonHelpers.Str);
-        private static readonly JsonConverter<ObservableCollection<byte>> _2 = JsonHelpers.List(JsonHelpers.Tuple(JsonHelpers.U8));
-        private static readonly JsonConverter<string?> _3 = JsonHelpers.OptionRef(JsonHelpers.Tuple(JsonHelpers.Str));
-        private static readonly JsonConverter<(byte, ushort)> _4 = JsonHelpers.Tuple(JsonHelpers.Tuple(JsonHelpers.U8), JsonHelpers.U16);
+        private static readonly JsonConverter<byte> _0 = JsonConverters.Tuple(JsonConverters.U8);
+        private static readonly JsonConverter<string> _1 = JsonConverters.Tuple(JsonConverters.Str);
+        private static readonly JsonConverter<ObservableCollection<byte>> _2 = JsonConverters.List(JsonConverters.Tuple(JsonConverters.U8));
+        private static readonly JsonConverter<string?> _3 = JsonConverters.OptionRef(JsonConverters.Tuple(JsonConverters.Str));
+        private static readonly JsonConverter<(byte, ushort)> _4 = JsonConverters.Tuple(JsonConverters.Tuple(JsonConverters.U8), JsonConverters.U16);
 
         public override bool HandleNull => true;
 
         public override Singles Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Singles");
+            JsonSyntax.StartObject(ref reader, "Singles");
             byte f0 = default!;
             var has0 = false;
             string f1 = default!;
@@ -4365,27 +4365,27 @@ fn one_element_tuples_are_one_element_arrays() {
             string? f3 = default;
             (byte, ushort) f4 = default!;
             var has4 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "number":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "text":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     case "list":
-                        f2 = JsonHelpers.Read(_2, ref reader, options);
+                        f2 = JsonSyntax.Read(_2, ref reader, options);
                         has2 = true;
                         break;
                     case "maybe_text":
-                        f3 = JsonHelpers.Read(_3, ref reader, options);
+                        f3 = JsonSyntax.Read(_3, ref reader, options);
                         break;
                     case "nested":
-                        f4 = JsonHelpers.Read(_4, ref reader, options);
+                        f4 = JsonSyntax.Read(_4, ref reader, options);
                         has4 = true;
                         break;
                     default:
@@ -4395,22 +4395,22 @@ fn one_element_tuples_are_one_element_arrays() {
             }
             return new Singles
             {
-                Number = JsonHelpers.Required(has0, f0, "number", "Singles"),
-                Text = JsonHelpers.Required(has1, f1, "text", "Singles"),
-                List = JsonHelpers.Required(has2, f2, "list", "Singles"),
+                Number = JsonSyntax.Required(has0, f0, "number", "Singles"),
+                Text = JsonSyntax.Required(has1, f1, "text", "Singles"),
+                List = JsonSyntax.Required(has2, f2, "list", "Singles"),
                 MaybeText = f3,
-                Nested = JsonHelpers.Required(has4, f4, "nested", "Singles"),
+                Nested = JsonSyntax.Required(has4, f4, "nested", "Singles"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Singles value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "number", _0, value.Number, options);
-            JsonHelpers.WriteField(writer, "text", _1, value.Text, options);
-            JsonHelpers.WriteField(writer, "list", _2, value.List, options);
-            JsonHelpers.WriteField(writer, "maybe_text", _3, value.MaybeText, options);
-            JsonHelpers.WriteField(writer, "nested", _4, value.Nested, options);
+            JsonSyntax.WriteField(writer, "number", _0, value.Number, options);
+            JsonSyntax.WriteField(writer, "text", _1, value.Text, options);
+            JsonSyntax.WriteField(writer, "list", _2, value.List, options);
+            JsonSyntax.WriteField(writer, "maybe_text", _3, value.MaybeText, options);
+            JsonSyntax.WriteField(writer, "nested", _4, value.Nested, options);
             writer.WriteEndObject();
         }
     }
@@ -4455,17 +4455,17 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class Field1JsonConverter : JsonConverter<Field1> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
-        private static readonly JsonConverter<uint> _1 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
+        private static readonly JsonConverter<uint> _1 = JsonConverters.U32;
 
         public override bool HandleNull => true;
 
         public override Field1 Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartArray(ref reader, "Field1");
-            var e0 = JsonHelpers.Element(_0, ref reader, options, "Field1");
-            var e1 = JsonHelpers.Element(_1, ref reader, options, "Field1");
-            JsonHelpers.EndArray(ref reader, "Field1");
+            JsonSyntax.StartArray(ref reader, "Field1");
+            var e0 = JsonSyntax.Element(_0, ref reader, options, "Field1");
+            var e1 = JsonSyntax.Element(_1, ref reader, options, "Field1");
+            JsonSyntax.EndArray(ref reader, "Field1");
             return new Field1 { Field0 = e0, Field1_ = e1 };
         }
 
@@ -4499,28 +4499,28 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class KeysJsonConverter : JsonConverter<Keys> {
-        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonHelpers.List(JsonHelpers.Str);
-        private static readonly JsonConverter<ulong> _1 = JsonHelpers.U64;
+        private static readonly JsonConverter<ObservableCollection<string>> _0 = JsonConverters.List(JsonConverters.Str);
+        private static readonly JsonConverter<ulong> _1 = JsonConverters.U64;
 
         public override bool HandleNull => true;
 
         public override Keys Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Keys");
+            JsonSyntax.StartObject(ref reader, "Keys");
             ObservableCollection<string> f0 = default!;
             var has0 = false;
             ulong f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "keys":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "next_cursor":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -4530,16 +4530,16 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
             }
             return new Keys
             {
-                Keys_ = JsonHelpers.Required(has0, f0, "keys", "Keys"),
-                NextCursor = JsonHelpers.Required(has1, f1, "next_cursor", "Keys"),
+                Keys_ = JsonSyntax.Required(has0, f0, "keys", "Keys"),
+                NextCursor = JsonSyntax.Required(has1, f1, "next_cursor", "Keys"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Keys value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "keys", _0, value.Keys_, options);
-            JsonHelpers.WriteField(writer, "next_cursor", _1, value.NextCursor, options);
+            JsonSyntax.WriteField(writer, "keys", _0, value.Keys_, options);
+            JsonSyntax.WriteField(writer, "next_cursor", _1, value.NextCursor, options);
             writer.WriteEndObject();
         }
     }
@@ -4561,13 +4561,13 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
     }
 
     public sealed class ValueJsonConverter : JsonConverter<Value> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
 
         public override bool HandleNull => true;
 
         public override Value Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Value { Value_ = JsonHelpers.Read(_0, ref reader, options) };
+            return new Value { Value_ = JsonSyntax.Read(_0, ref reader, options) };
         }
 
         public override void Write(Utf8JsonWriter writer, Value value, JsonSerializerOptions options)
@@ -4577,12 +4577,12 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
 
         public override Value ReadAsPropertyName(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            return new Value { Value_ = JsonHelpers.ReadKey(_0, ref reader, options) };
+            return new Value { Value_ = JsonSyntax.ReadKey(_0, ref reader, options) };
         }
 
         public override void WriteAsPropertyName(Utf8JsonWriter writer, Value value, JsonSerializerOptions options)
         {
-            JsonHelpers.WriteKey(_0, writer, value.Value_, options);
+            JsonSyntax.WriteKey(_0, writer, value.Value_, options);
         }
     }
     "#);
@@ -4645,7 +4645,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class EventJsonConverter : JsonConverter<Event> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
         private static readonly JsonEnum _enum = new("Event");
 
         public override bool HandleNull => true;
@@ -4676,7 +4676,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
             {
                 case "Event":
                     _enum.Payload(hasPayload, "Event");
-                    return new Event.Event_(JsonHelpers.Read(_0, ref reader, options));
+                    return new Event.Event_(JsonSyntax.Read(_0, ref reader, options));
                 case "Other":
                     _enum.Unit(hasPayload, ref reader, "Other");
                     return new Event.Other();
@@ -4705,7 +4705,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class HolderJsonConverter : JsonConverter<Holder> {
-        private static readonly JsonConverter<uint> _0 = JsonHelpers.U32;
+        private static readonly JsonConverter<uint> _0 = JsonConverters.U32;
         private static readonly JsonEnum _enum = new("Holder");
 
         public override bool HandleNull => true;
@@ -4722,7 +4722,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 case Holder.Holder_ v:
                     _enum.WriteStructVariant(writer, "Holder", w =>
                     {
-                        JsonHelpers.WriteField(w, "holder", _0, v.Holder, options);
+                        JsonSyntax.WriteField(w, "holder", _0, v.Holder, options);
                     });
                     break;
                 default:
@@ -4737,15 +4737,15 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                 case "Holder":
                 {
                     _enum.Payload(hasPayload, "Holder");
-                    JsonHelpers.StartObject(ref reader, "Holder.Holder");
+                    JsonSyntax.StartObject(ref reader, "Holder.Holder");
                     uint f0 = default!;
                     var has0 = false;
-                    while (JsonHelpers.NextField(ref reader, out var key))
+                    while (JsonSyntax.NextField(ref reader, out var key))
                     {
                         switch (key)
                         {
                             case "holder":
-                                f0 = JsonHelpers.Read(_0, ref reader, options);
+                                f0 = JsonSyntax.Read(_0, ref reader, options);
                                 has0 = true;
                                 break;
                             default:
@@ -4754,7 +4754,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                         }
                     }
                     return new Holder.Holder_(
-                        JsonHelpers.Required(has0, f0, "holder", "Holder.Holder"));
+                        JsonSyntax.Required(has0, f0, "holder", "Holder.Holder"));
                 }
                 default:
                     throw _enum.Unknown(variant);
@@ -4783,7 +4783,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
     }
 
     public sealed class SignalJsonConverter : JsonConverter<Signal> {
-        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
+        private static readonly JsonConverter<byte> _0 = JsonConverters.U8;
         private static readonly JsonEnum _enum = new("Signal");
 
         public override bool HandleNull => true;
@@ -4817,7 +4817,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
                     return new Signal.Signal_();
                 case "Level":
                     _enum.Payload(hasPayload, "Level");
-                    return new Signal.Level(JsonHelpers.Read(_0, ref reader, options));
+                    return new Signal.Level(JsonSyntax.Read(_0, ref reader, options));
                 default:
                     throw _enum.Unknown(variant);
             }
@@ -5044,28 +5044,28 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
     }
 
     public sealed class TextJsonConverter : JsonConverter<Text> {
-        private static readonly JsonConverter<byte> _0 = JsonHelpers.U8;
-        private static readonly JsonConverter<Mark> _1 = JsonHelpers.Of<Mark>();
+        private static readonly JsonConverter<byte> _0 = JsonConverters.U8;
+        private static readonly JsonConverter<Mark> _1 = JsonConverters.Of<Mark>();
 
         public override bool HandleNull => true;
 
         public override Text Read(ref Utf8JsonReader reader, global::System.Type typeToConvert, JsonSerializerOptions options)
         {
-            JsonHelpers.StartObject(ref reader, "Text");
+            JsonSyntax.StartObject(ref reader, "Text");
             byte f0 = default!;
             var has0 = false;
             Mark f1 = default!;
             var has1 = false;
-            while (JsonHelpers.NextField(ref reader, out var key))
+            while (JsonSyntax.NextField(ref reader, out var key))
             {
                 switch (key)
                 {
                     case "a\u2028b":
-                        f0 = JsonHelpers.Read(_0, ref reader, options);
+                        f0 = JsonSyntax.Read(_0, ref reader, options);
                         has0 = true;
                         break;
                     case "mark":
-                        f1 = JsonHelpers.Read(_1, ref reader, options);
+                        f1 = JsonSyntax.Read(_1, ref reader, options);
                         has1 = true;
                         break;
                     default:
@@ -5075,16 +5075,16 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
             }
             return new Text
             {
-                AB = JsonHelpers.Required(has0, f0, "a\u2028b", "Text"),
-                Mark = JsonHelpers.Required(has1, f1, "mark", "Text"),
+                AB = JsonSyntax.Required(has0, f0, "a\u2028b", "Text"),
+                Mark = JsonSyntax.Required(has1, f1, "mark", "Text"),
             };
         }
 
         public override void Write(Utf8JsonWriter writer, Text value, JsonSerializerOptions options)
         {
             writer.WriteStartObject();
-            JsonHelpers.WriteField(writer, "a\u2028b", _0, value.AB, options);
-            JsonHelpers.WriteField(writer, "mark", _1, value.Mark, options);
+            JsonSyntax.WriteField(writer, "a\u2028b", _0, value.AB, options);
+            JsonSyntax.WriteField(writer, "mark", _1, value.Mark, options);
             writer.WriteEndObject();
         }
     }

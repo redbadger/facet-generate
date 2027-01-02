@@ -16,7 +16,7 @@
 //! | `type_body` | `val serialName` accessor for enum classes, and a nested `JsonSerializer` where needed (Kotlin); `CodingKeys`, `init(from:)` / `encode(to:)` where needed, and `jsonSerialize` / `jsonDeserialize` wrappers (Swift); `JsonSerialize` / `JsonDeserialize` wrappers (C#); static `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize` on a class (TypeScript) |
 //! | `type_items` | the type's `{Type}JsonConverter` (C#); an enum's `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and `jsonDeserialize{Enum}` functions (TypeScript) |
 //! | `module_items` | the serializers for `Bytes`, `UUID` and `BigInteger`, and the `Bytes` and `UUID` aliases (Kotlin); the `JsonCharConverter` class for a `char` (C#); the `char` adapter (Swift) |
-//! | `runtime_files` | the serde runtime and `JsonCoding.kt` (Kotlin); `JsonCoding.swift` (Swift); the core and serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` (C#); `serde/json.ts` (TypeScript) |
+//! | `runtime_files` | the serde runtime and `JsonCoding.kt` (Kotlin); `JsonCoding.swift` (Swift); the core and serde runtime, `JsonSerde.cs`, `JsonConverters.cs`, `JsonSyntax.cs` and `JsonEnum.cs` (C#); `serde/json.ts` (TypeScript) |
 //! | `manifest_dependencies` | the `kotlinx-serialization-json` Gradle dependency (Kotlin) |
 //!
 

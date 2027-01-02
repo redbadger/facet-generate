@@ -15,7 +15,7 @@
 //! | `type_body` | `JsonSerialize` / `JsonDeserialize` methods (non-unit enums/structs) |
 //! | `type_items` | the type's `{Type}JsonConverter` |
 //! | `module_items` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
-//! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` |
+//! | `runtime_files` | the serde runtime, `JsonSerde.cs`, `JsonConverters.cs`, `JsonSyntax.cs` and `JsonEnum.cs` |
 //!
 //! # Wire format
 //!
@@ -33,9 +33,11 @@
 //! | float | number, always with a fraction or an exponent; `null` when not finite |
 //! | enum | externally tagged — `"Unit"`, `{"NewType": …}`, `{"Tuple": […]}`, `{"Struct": {…}}` — or internally / adjacently tagged per `#[facet(tag, content)]` |
 //!
-//! Each converter is built from the runtime's `JsonHelpers` converters, composed
-//! as the field's format is, and reaches another generated type through the
-//! converter its own attribute names.
+//! Each converter is built from the runtime's `JsonConverters`, composed
+//! as the field's format is. It reads and writes the objects and arrays around
+//! them with `JsonSyntax`, and the variants of an enum with `JsonEnum`. It
+//! reaches another generated type through the converter that the attribute of
+//! that type names.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -69,9 +71,10 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             .iter()
             .copied()
             .chain([
-                JSON_HELPERS,
+                JSON_CONVERTERS,
                 "Facet.Runtime.Json.JsonEnum",
                 "Facet.Runtime.Json.JsonSerde",
+                "Facet.Runtime.Json.JsonSyntax",
             ])
             .map(str::to_string)
             .collect()
@@ -87,8 +90,16 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
                 contents: include_bytes!("../../../runtime/csharp/json/JsonSerde.cs").to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Json/JsonHelpers.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/json/JsonHelpers.cs").to_vec(),
+                relative_path: "Facet/Runtime/Json/JsonConverters.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/json/JsonConverters.cs").to_vec(),
+            },
+            RuntimeFile {
+                relative_path: "Facet/Runtime/Json/JsonSyntax.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/json/JsonSyntax.cs").to_vec(),
+            },
+            RuntimeFile {
+                relative_path: "Facet/Runtime/Json/JsonEnum.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/json/JsonEnum.cs").to_vec(),
             },
         ]);
         files
@@ -193,7 +204,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 /// code unit) cannot hold outside the BMP, so the generated types declare it
 /// as a `string`. `serde_json` writes it as a JSON string holding that one
 /// scalar, as a value and as an object key, and rejects any other string.
-/// The runtime's `JsonHelpers.Str` checks nothing, so this is generated rather
+/// The runtime's `JsonConverters.Str` checks nothing, so this is generated rather
 /// than added to the runtime, and an external serde package needs nothing
 /// new. Every type is qualified, since a generated type could shadow it.
 const CHAR: &[FixedItem] = &[FixedItem::class(
@@ -268,12 +279,12 @@ fn converter_name(name: &str) -> String {
 }
 
 /// The full CLR name of the runtime class that holds the JSON converters, such as
-/// `JsonHelpers.Tuple`. Only the JSON plugin declares this class in its
+/// `JsonConverters.Tuple`. Only the JSON plugin declares this class in its
 /// [`runtime_declarations`](EmitterPlugin::runtime_declarations).
-pub(crate) const JSON_HELPERS: &str = "Facet.Runtime.Json.JsonHelpers";
+pub(crate) const JSON_CONVERTERS: &str = "Facet.Runtime.Json.JsonConverters";
 
 /// The most elements a tuple can have with the JSON plugin: the runtime's
-/// `JsonHelpers.Tuple` converters stop at twelve elements.
+/// `JsonConverters.Tuple` converters stop at twelve elements.
 pub(crate) const MAX_TUPLE_LEN: usize = 12;
 
 /// The members every converter inherits from `JsonConverter<T>`, which hide a
@@ -307,8 +318,10 @@ struct Converter<'a> {
     name: &'a str,
     /// The C# spelling of the type inside its converter.
     type_name: Code,
-    /// The C# spelling of the runtime class `JsonHelpers`.
-    json_helpers: Code,
+    /// The C# spelling of the runtime class `JsonConverters`.
+    json_converters: Code,
+    /// The C# spelling of the runtime class `JsonSyntax`.
+    json_syntax: Code,
     hidden: Vec<String>,
     /// The type and expression of each field `_0`, `_1`, … holding a
     /// converter, in the order the payloads are written.
@@ -332,7 +345,8 @@ impl<'a> Converter<'a> {
             format: ctx.container.format,
             name,
             type_name,
-            json_helpers: qualified("JsonHelpers", "Facet.Runtime.Json", config),
+            json_converters: qualified("JsonConverters", "Facet.Runtime.Json", config),
+            json_syntax: qualified("JsonSyntax", "Facet.Runtime.Json", config),
             hidden,
             converters: vec![],
         };
@@ -365,7 +379,7 @@ impl<'a> Converter<'a> {
         type_expression(format, self.config, &self.hidden)
     }
 
-    /// The last argument of `JsonHelpers.Set` or `JsonHelpers.Map`: a comparer,
+    /// The last argument of `JsonConverters.Set` or `JsonConverters.Map`: a comparer,
     /// when an element or key of `format` needs one to compare by content
     /// (redbadger/facet-generate#347), or an empty value. Without it, the set or
     /// dictionary finds a `byte[]` or collection key by reference.
@@ -380,15 +394,15 @@ impl<'a> Converter<'a> {
     /// A C# expression for the converter that writes a value of `format` the
     /// way `serde_json` writes the Rust value.
     fn converter(&self, format: &Format) -> Code {
-        let json = &self.json_helpers;
+        let converters = &self.json_converters;
         let builtin = |name: &'static str| {
             let name = Code::raw(name);
-            code! { $json.$name }
+            code! { $converters.$name }
         };
         match format {
             Format::TypeName(_) => {
                 let ty = self.render(format);
-                code! { $json.Of<$ty>() }
+                code! { $converters.Of<$ty>() }
             }
             Format::Unit => builtin("Unit"),
             Format::Bool => builtin("Bool"),
@@ -419,28 +433,28 @@ impl<'a> Converter<'a> {
             }
             Format::Seq(inner) => {
                 let inner = self.converter(inner);
-                code! { $json.List($inner) }
+                code! { $converters.List($inner) }
             }
             Format::Set(inner) => {
                 let comparer = self.key_comparer(inner).with_prefix(", ");
                 let inner = self.converter(inner);
-                code! { $json.Set($inner$comparer) }
+                code! { $converters.Set($inner$comparer) }
             }
             Format::Map { key, value } => {
                 let comparer = self.key_comparer(key).with_prefix(", ");
                 let (key, value) = (self.converter(key), self.converter(value));
-                code! { $json.Map($key, $value$comparer) }
+                code! { $converters.Map($key, $value$comparer) }
             }
             Format::Tuple(formats) if formats.is_empty() => builtin("Unit"),
             // A one-element tuple is declared as its element, but
             // `serde_json` writes it as a one-element array.
             Format::Tuple(formats) => {
-                let converters: Vec<Code> = formats.iter().map(|f| self.converter(f)).collect();
-                code! { $json.Tuple($(converters ", ")) }
+                let elements: Vec<Code> = formats.iter().map(|f| self.converter(f)).collect();
+                code! { $converters.Tuple($(elements ", ")) }
             }
             Format::TupleArray { content, size } => {
                 let content = self.converter(content);
-                code! { $json.Array($content, $size) }
+                code! { $converters.Array($content, $size) }
             }
         }
     }
@@ -511,7 +525,7 @@ impl<'a> Converter<'a> {
     /// A braced struct with no fields left is an empty `Struct` in the
     /// registry, not a unit struct, and is written as `{}`.
     fn unit_struct_methods(&self) -> Code {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let ty = &self.type_name;
         let label = code::string_literal(self.name);
         let read = self.read_signature("Read");
@@ -520,7 +534,7 @@ impl<'a> Converter<'a> {
         code! {
             $read
             {
-                $json.ReadUnit(ref reader, $label);
+                $syntax.ReadUnit(ref reader, $label);
                 return new $ty();
             }
 
@@ -532,11 +546,11 @@ impl<'a> Converter<'a> {
     }
 
     /// Rust writes a newtype struct as the value it wraps, and a newtype of a
-    /// map key as that key. The key goes through `JsonHelpers.WriteKey`, which
+    /// map key as that key. The key goes through `JsonSyntax.WriteKey`, which
     /// throws for a `null` key, as Rust does for a `None` key. Thus a newtype
     /// over an `Option` can be a map key (redbadger/facet-generate#399).
     fn newtype_struct_methods(&self) -> Code {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let ty = &self.type_name;
         let property = Code::raw(naming::property_name(self.name, "value"));
         let read = self.read_signature("Read");
@@ -547,7 +561,7 @@ impl<'a> Converter<'a> {
         code! {
             $read
             {
-                return new $ty { $property = $json.Read(_0, ref reader, options) };
+                return new $ty { $property = $syntax.Read(_0, ref reader, options) };
             }
 
             $write
@@ -557,12 +571,12 @@ impl<'a> Converter<'a> {
 
             $read_key
             {
-                return new $ty { $property = $json.ReadKey(_0, ref reader, options) };
+                return new $ty { $property = $syntax.ReadKey(_0, ref reader, options) };
             }
 
             $write_key
             {
-                $json.WriteKey(_0, writer, value.$property, options);
+                $syntax.WriteKey(_0, writer, value.$property, options);
             }
         }
     }
@@ -646,19 +660,19 @@ impl<'a> Converter<'a> {
     /// The statements that read `count` array elements into `e0`, `e1`, … with
     /// the converters from `_{first}`.
     fn read_elements(&self, first: usize, count: usize, label: &str) -> Code {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let label = code::string_literal(label);
         let elements: Vec<Code> = (0..count)
             .map(|index| {
                 let converter = first + index;
-                code! { var e$index = $json.Element(_$converter, ref reader, options, $label); }
+                code! { var e$index = $syntax.Element(_$converter, ref reader, options, $label); }
             })
             .collect();
 
         code! {
-            $json.StartArray(ref reader, $label);
+            $syntax.StartArray(ref reader, $label);
             $elements
-            $json.EndArray(ref reader, $label);
+            $syntax.EndArray(ref reader, $label);
         }
     }
 
@@ -666,7 +680,7 @@ impl<'a> Converter<'a> {
     /// converters from `_{first}`. The local `has0` and so on is `true` when the object has the
     /// key of a field that is not optional.
     fn read_fields(&self, first: usize, fields: &[Named<Format>], label: &str) -> Code {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let label = code::string_literal(label);
         let locals: Vec<Code> = fields
             .iter()
@@ -695,7 +709,7 @@ impl<'a> Converter<'a> {
                     let set_has = (!is_optional(&field.value)).then(|| code! { has$index = true; });
                     code! {
                         case $key:
-                            f$index = $json.Read(_$converter, ref reader, options);
+                            f$index = $syntax.Read(_$converter, ref reader, options);
                             $set_has
                             break;
                     }
@@ -713,9 +727,9 @@ impl<'a> Converter<'a> {
         };
 
         code! {
-            $json.StartObject(ref reader, $label);
+            $syntax.StartObject(ref reader, $label);
             $locals
-            while ($json.NextField(ref reader, out var key))
+            while ($syntax.NextField(ref reader, out var key))
             {
                 $read_field
             }
@@ -725,7 +739,7 @@ impl<'a> Converter<'a> {
     /// The expressions that hold the values of `fields`, after the code from
     /// [`read_fields`](Self::read_fields).
     fn field_values(&self, fields: &[Named<Format>], label: &str) -> Vec<Code> {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let label = code::string_literal(label);
         fields
             .iter()
@@ -735,7 +749,7 @@ impl<'a> Converter<'a> {
                     code! { f$index }
                 } else {
                     let key = code::string_literal(&field.name);
-                    code! { $json.Required(has$index, f$index, $key, $label) }
+                    code! { $syntax.Required(has$index, f$index, $key, $label) }
                 }
             })
             .collect()
@@ -752,7 +766,7 @@ impl<'a> Converter<'a> {
         properties: &[Code],
         value: &Code,
     ) -> Vec<Code> {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         fields
             .iter()
             .zip(properties)
@@ -760,7 +774,7 @@ impl<'a> Converter<'a> {
             .map(|(i, (field, property))| {
                 let key = code::string_literal(&field.name);
                 let converter = first + i;
-                code! { $json.WriteField($writer, $key, _$converter, $value.$property, options); }
+                code! { $syntax.WriteField($writer, $key, _$converter, $value.$property, options); }
             })
             .collect()
     }
@@ -955,7 +969,7 @@ impl<'a> Converter<'a> {
         first: usize,
         unit_enum: bool,
     ) -> Code {
-        let json = &self.json_helpers;
+        let syntax = &self.json_syntax;
         let ty = &self.type_name;
         let name = self.variant_name(variant, unit_enum);
         let wire = code::string_literal(&variant.name);
@@ -983,7 +997,7 @@ impl<'a> Converter<'a> {
                     {
                         _enum.Payload(hasPayload, $wire);
                         $read_unit
-                        return new $ty.$name($json.Read(_$first, ref unit, options));
+                        return new $ty.$name($syntax.Read(_$first, ref unit, options));
                     }
                 }
             }
@@ -991,7 +1005,7 @@ impl<'a> Converter<'a> {
                 code! {
                     case $wire:
                         _enum.Payload(hasPayload, $wire);
-                        return new $ty.$name($json.Read(_$first, ref reader, options));
+                        return new $ty.$name($syntax.Read(_$first, ref reader, options));
                 }
             }
             VariantFormat::Tuple(formats) => {
@@ -1048,8 +1062,7 @@ impl<'a> Converter<'a> {
     /// the chain. `label` names the variant in the error.
     ///
     /// The code names the types of `System.Text.Json` in full, so the usings
-    /// do not change. It uses only the runtime calls of 0.23.0, so it also
-    /// builds with a runtime that 0.23.0 generated.
+    /// do not change.
     fn read_internal_unit(&self, label: &str) -> Code {
         let message = code::string_literal(&format!(
             "{label} holds (): its object must hold only the tag"

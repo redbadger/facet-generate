@@ -166,7 +166,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
             .chain([
                 "Facet.Runtime.Bincode.BincodeDeserializer",
                 "Facet.Runtime.Bincode.BincodeSerializer",
-                "Facet.Runtime.Bincode.BincodeHelpers",
+                "Facet.Runtime.Bincode.BincodeContainers",
                 "Facet.Runtime.Bincode.IBincodeDeserializable`1",
                 "Facet.Runtime.Bincode.IBincodeSerializable",
             ])
@@ -202,8 +202,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                 .to_vec(),
             },
             RuntimeFile {
-                relative_path: "Facet/Runtime/Bincode/BincodeHelpers.cs".to_string(),
-                contents: include_bytes!("../../../runtime/csharp/bincode/BincodeHelpers.cs")
+                relative_path: "Facet/Runtime/Bincode/BincodeContainers.cs".to_string(),
+                contents: include_bytes!("../../../runtime/csharp/bincode/BincodeContainers.cs")
                     .to_vec(),
             },
         ]);
@@ -225,7 +225,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// The class `UuidSerde` if the module has a UUID, and the class `CharSerde`
     /// if it has a `char`.
     ///
-    /// The functions for collections (`BincodeHelpers`) are in a shared runtime
+    /// The functions for collections (`BincodeContainers`) are in a shared runtime
     /// file, so only these two are in the module. `CharSerde` is generated, and
     /// not in the runtime, so that an external serde package needs nothing new.
     fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
@@ -314,7 +314,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 /// it looks at the namespace, so a property or nested type of the same name
 /// hides a type: a class with a property `Presence` of any type but `Presence`
 /// turns `Presence.Deserialize(d)` in its static `Deserialize` into a call on
-/// the instance property (CS0120), and a property `BincodeHelpers` does the same
+/// the instance property (CS0120), and a property `BincodeContainers` does the same
 /// to a runtime class. `members` holds the names of every property and nested
 /// type in scope, and a static call on a type whose first name segment is one
 /// of them is written through its `global::` qualified name instead.
@@ -421,8 +421,8 @@ impl<'a> Scope<'a> {
         }
     }
 
-    fn bincode_helpers(&self) -> Code {
-        self.class_target("BincodeHelpers", &code! { Facet.Runtime.Bincode })
+    fn bincode_containers(&self) -> Code {
+        self.class_target("BincodeContainers", &code! { Facet.Runtime.Bincode })
     }
 
     /// `UuidSerde` is emitted into every module's own namespace.
@@ -727,7 +727,7 @@ fn local_name(name: &str) -> Code {
 /// # Examples
 ///
 /// - `I32` with value `x` and serializer `s` → `s.SerializeI32(x)`
-/// - `Seq(I32)` with value `items` → `BincodeHelpers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
+/// - `Seq(I32)` with value `items` → `BincodeContainers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
 /// - C-style enum with value `color` → `ColorBincode.Serialize(color, serializer)`
 ///
 /// A `Tuple` has one statement for each element, so it is not handled here. Use
@@ -745,7 +745,7 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
         };
         return code! { $serde.Serialize($value, $serializer) };
     }
-    let helpers = scope.bincode_helpers();
+    let containers = scope.bincode_containers();
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
             let target = scope.type_target(qtn, "Bincode");
@@ -762,12 +762,12 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
                 _ => code! { SerializeCollection },
             };
             let write_item = serialize_lambda(inner, scope);
-            code! { $helpers.$method($value, $serializer, $write_item) }
+            code! { $containers.$method($value, $serializer, $write_item) }
         }
         Format::Map { key, value: item } => {
             let write_key = serialize_lambda(key, scope);
             let write_value = serialize_lambda(item, scope);
-            code! { $helpers.SerializeMap($value, $serializer, $write_key, $write_value) }
+            code! { $containers.SerializeMap($value, $serializer, $write_key, $write_value) }
         }
         Format::Tuple(_) => unreachable!("tuples are handled by callers"),
         _ => unreachable!("leaf formats are handled above"),
@@ -780,7 +780,7 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
 /// # Examples
 ///
 /// - `I32` with deserializer `deserializer` → `deserializer.DeserializeI32()`
-/// - `Seq(I32)` → `BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeI32())`
+/// - `Seq(I32)` → `BincodeContainers.DeserializeList(deserializer, d => d.DeserializeI32())`
 /// - C-style enum → `ColorBincode.Deserialize(deserializer)`
 ///
 /// A `Tuple` has one statement for each element, so it is not handled here. Use
@@ -798,7 +798,7 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
         };
         return code! { $serde.Deserialize($deserializer) };
     }
-    let helpers = scope.bincode_helpers();
+    let containers = scope.bincode_containers();
     match format {
         Format::TypeName(qtn) => {
             let suffix = if scope.cfg.is_unit_enum(qtn) {
@@ -812,26 +812,26 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
         Format::Option(inner) => {
             let method = option_deserialize_method(inner, scope.cfg);
             let read_item = deserialize_lambda(inner, scope);
-            code! { $helpers.$method($deserializer, $read_item) }
+            code! { $containers.$method($deserializer, $read_item) }
         }
         Format::Seq(inner) => {
             let read_item = deserialize_lambda(inner, scope);
-            code! { $helpers.DeserializeList($deserializer, $read_item) }
+            code! { $containers.DeserializeList($deserializer, $read_item) }
         }
         Format::Set(inner) => {
             let read_item = deserialize_lambda(inner, scope);
             let comparer = key_comparer(inner, scope).with_prefix(", ");
-            code! { $helpers.DeserializeSet($deserializer, $read_item$comparer) }
+            code! { $containers.DeserializeSet($deserializer, $read_item$comparer) }
         }
         Format::Map { key, value } => {
             let read_key = deserialize_lambda(key, scope);
             let read_value = deserialize_lambda(value, scope);
             let comparer = key_comparer(key, scope).with_prefix(", ");
-            code! { $helpers.DeserializeMap($deserializer, $read_key, $read_value$comparer) }
+            code! { $containers.DeserializeMap($deserializer, $read_key, $read_value$comparer) }
         }
         Format::TupleArray { content, size } => {
             let read_item = deserialize_lambda(content, scope);
-            code! { $helpers.DeserializeArray($deserializer, $size, $read_item) }
+            code! { $containers.DeserializeArray($deserializer, $size, $read_item) }
         }
         Format::Tuple(_) => unreachable!("tuples are handled by callers"),
         _ => unreachable!("leaf formats are handled above"),
@@ -1003,7 +1003,7 @@ fn deserialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
 // Methods for an option
 // ---------------------------------------------------------------------------
 
-/// Returns the `BincodeHelpers` method name for serializing an `Option<T>`.
+/// Returns the `BincodeContainers` method name for serializing an `Option<T>`.
 ///
 /// Value types (including C-style enums) use `SerializeOption`; reference types
 /// use `SerializeOptionRef`.
@@ -1015,7 +1015,7 @@ fn option_serialize_method(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
     }
 }
 
-/// Returns the `BincodeHelpers` method name for deserializing an `Option<T>`.
+/// Returns the `BincodeContainers` method name for deserializing an `Option<T>`.
 ///
 /// Value types (including C-style enums) use `DeserializeOption`; reference
 /// types use `DeserializeOptionRef`.

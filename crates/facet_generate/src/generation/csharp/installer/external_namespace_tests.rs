@@ -338,6 +338,8 @@ enum RuntimeCodec {
 #[case::bincode_serializer("Facet.Runtime.Bincode", "BincodeSerializer", RuntimeCodec::Bincode)]
 #[case::json_serde("Facet.Runtime.Json", "JsonSerde", RuntimeCodec::Json)]
 #[case::json_enum("Facet.Runtime.Json", "JsonEnum", RuntimeCodec::Json)]
+#[case::json_converters("Facet.Runtime.Json", "JsonConverters", RuntimeCodec::Json)]
+#[case::json_syntax("Facet.Runtime.Json", "JsonSyntax", RuntimeCodec::Json)]
 #[case::runtime_namespace("Facet.Runtime", "Serde", RuntimeCodec::Core)]
 fn installed_runtime_types_participate_in_collision_checks(
     #[case] namespace: &str,

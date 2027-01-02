@@ -92,9 +92,9 @@ Drawing/
 │       └── Geometry.cs          Point (namespace "geometry")
 └── Facet/Runtime/               the runtime
     ├── Bincode/
+    │   ├── BincodeContainers.cs
     │   ├── BincodeDeserializer.cs
     │   ├── BincodeSerializer.cs
-    │   ├── BincodeHelpers.cs
     │   ├── IBincodeDeserializable.cs
     │   └── IBincodeSerializable.cs
     └── Serde/
@@ -144,8 +144,8 @@ The runtime is written under `Facet/Runtime/`, in the namespaces
 | Plugins | Runtime files |
 |---|---|
 | none | `Serde/Unit.cs`, `Serde/StructuralEquality.cs` |
-| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `StructuralEquality`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IBincodeSerializable`, `IBincodeDeserializable`, `BincodeHelpers`) |
-| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `Serde/` and `Json/` (`JsonSerde`, `JsonHelpers`) |
+| [`BincodePlugin`](crate::generation::bincode::BincodePlugin) | `Serde/` (`Unit`, `StructuralEquality`, `ISerializer`, `IDeserializer`, the errors) and `Bincode/` (`BincodeSerializer`, `BincodeDeserializer`, `IBincodeSerializable`, `IBincodeDeserializable`, `BincodeContainers`) |
+| [`JsonPlugin`](crate::generation::json::JsonPlugin) | `Serde/` and `Json/` (`JsonSerde`, `JsonConverters`, `JsonSyntax`, `JsonEnum`) |
 | both | the union of the two |
 
 `Unit.cs` is written even without a plugin, because Rust's `()` becomes the
@@ -480,14 +480,14 @@ builtin through its `global::` name, such as
 - **Bincode.** `BincodePlugin` implements `IBincodeSerializable` and
   `IBincodeDeserializable<T>`, with `Serialize` / `Deserialize` and the
   `BincodeSerialize` / `BincodeDeserialize` wrappers. The functions for
-  collections, maps and options live once, in `BincodeHelpers.cs`, rather than in
+  collections, maps and options live once, in `BincodeContainers.cs`, rather than in
   each module.
 - **JSON.** `JsonPlugin` writes a `JsonConverter` for each type, attaches it
   with `[JsonConverter]`, and adds `JsonSerialize` / `JsonDeserialize`.
 - **Tuples.** A tuple becomes a `ValueTuple`, `(A, B)`, and a one-element
   tuple is declared as its element. With `JsonPlugin` a one-element tuple is
   still written as a one-element array, `[x]`, as `serde_json` writes it. The
-  JSON converters of the runtime (`JsonHelpers.Tuple`) stop at twelve elements.
+  JSON converters of the runtime (`JsonConverters.Tuple`) stop at twelve elements.
   With `JsonPlugin`, a type that holds a longer tuple is rejected before
   anything is written. Only a hand-built registry can hold such a tuple.
 - **Nested options.** C# cannot declare an `Option<Option<T>>`: `T??` is not a

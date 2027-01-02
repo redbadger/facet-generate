@@ -63,9 +63,9 @@ public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincode
     public void Serialize(ISerializer serializer)
     {
         serializer.IncreaseContainerDepth();
-        BincodeHelpers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
-        BincodeHelpers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeI32(item)));
-        BincodeHelpers.SerializeOptionRef(OptionOfVecOfSet, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item))));
+        BincodeContainers.SerializeMap(StringToInt, serializer, (item, s) => s.SerializeStr(item), (item, s) => s.SerializeI32(item));
+        BincodeContainers.SerializeMap(MapToList, serializer, (item, s) => s.SerializeStr(item), (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeI32(item)));
+        BincodeContainers.SerializeOptionRef(OptionOfVecOfSet, serializer, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeStr(item))));
         Parent.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -73,9 +73,9 @@ public partial class MyStruct : ObservableObject, IBincodeSerializable, IBincode
     public static MyStruct Deserialize(IDeserializer deserializer)
     {
         deserializer.IncreaseContainerDepth();
-        var stringToInt = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
-        var mapToList = BincodeHelpers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeHelpers.DeserializeList(d, d => d.DeserializeI32()));
-        var optionOfVecOfSet = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => BincodeHelpers.DeserializeSet(d, d => d.DeserializeStr())));
+        var stringToInt = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => d.DeserializeI32());
+        var mapToList = BincodeContainers.DeserializeMap(deserializer, d => d.DeserializeStr(), d => BincodeContainers.DeserializeList(d, d => d.DeserializeI32()));
+        var optionOfVecOfSet = BincodeContainers.DeserializeOptionRef(deserializer, d => BincodeContainers.DeserializeList(d, d => BincodeContainers.DeserializeSet(d, d => d.DeserializeStr())));
         var parent = Parent.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new MyStruct {
