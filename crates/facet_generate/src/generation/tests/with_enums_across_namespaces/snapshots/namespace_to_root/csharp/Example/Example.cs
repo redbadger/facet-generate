@@ -56,7 +56,7 @@ public enum Level {
 }
 
 /// <summary>
-/// Bincode serialization helpers for <see cref="Level"/>.
+/// Reads and writes <see cref="Level"/> in the Bincode format.
 /// </summary>
 public static class LevelBincode {
     public static void Serialize(Level value, ISerializer serializer)

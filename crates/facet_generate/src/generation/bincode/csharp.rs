@@ -639,7 +639,7 @@ fn enum_bincode_class(enum_name: &Code, variants: &BTreeMap<u32, Named<VariantFo
 
     code! {
         /// <summary>
-        /// Bincode serialization helpers for <see cref="«enum_name»"/>.
+        /// Reads and writes <see cref="«enum_name»"/> in the Bincode format.
         /// </summary>
         public static class $(enum_name)Bincode {
             public static void Serialize($enum_name value, ISerializer serializer)

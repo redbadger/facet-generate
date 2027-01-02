@@ -88,7 +88,7 @@ public enum Status {
 }
 
 /// <summary>
-/// Bincode serialization helpers for <see cref="Status"/>.
+/// Reads and writes <see cref="Status"/> in the Bincode format.
 /// </summary>
 public static class StatusBincode {
     public static void Serialize(Status value, ISerializer serializer)

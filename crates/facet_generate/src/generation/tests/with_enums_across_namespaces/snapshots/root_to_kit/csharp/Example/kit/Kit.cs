@@ -61,7 +61,7 @@ public enum Presence {
 }
 
 /// <summary>
-/// Bincode serialization helpers for <see cref="Presence"/>.
+/// Reads and writes <see cref="Presence"/> in the Bincode format.
 /// </summary>
 public static class PresenceBincode {
     public static void Serialize(Presence value, ISerializer serializer)

@@ -55,7 +55,7 @@ fn enum_with_unit_variants() {
     }
 
     /// <summary>
-    /// Bincode serialization helpers for <see cref="EnumWithUnitVariants"/>.
+    /// Reads and writes <see cref="EnumWithUnitVariants"/> in the Bincode format.
     /// </summary>
     public static class EnumWithUnitVariantsBincode {
         public static void Serialize(EnumWithUnitVariants value, ISerializer serializer)
@@ -912,7 +912,7 @@ fn variant_property_named_like_a_static_class_qualifies_calls_on_it() {
     }
 
     /// <summary>
-    /// Bincode serialization helpers for <see cref="Mood"/>.
+    /// Reads and writes <see cref="Mood"/> in the Bincode format.
     /// </summary>
     public static class MoodBincode {
         public static void Serialize(Mood value, ISerializer serializer)
@@ -2103,7 +2103,7 @@ fn enum_with_a_skipped_unit_variant() {
     }
 
     /// <summary>
-    /// Bincode serialization helpers for <see cref="Level"/>.
+    /// Reads and writes <see cref="Level"/> in the Bincode format.
     /// </summary>
     public static class LevelBincode {
         public static void Serialize(Level value, ISerializer serializer)
@@ -2296,7 +2296,7 @@ fn enum_with_a_skipped_first_variant() {
     }
 
     /// <summary>
-    /// Bincode serialization helpers for <see cref="Mode"/>.
+    /// Reads and writes <see cref="Mode"/> in the Bincode format.
     /// </summary>
     public static class ModeBincode {
         public static void Serialize(Mode value, ISerializer serializer)
