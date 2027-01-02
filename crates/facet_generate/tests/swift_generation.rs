@@ -16,7 +16,7 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::code,
         json::JsonPlugin,
@@ -737,7 +737,7 @@ impl EmitterPlugin<SwiftLang> for NamesPresencePlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         if module.config().module_name() != "Example" {
             return Ok(vec![]);
         }
@@ -797,7 +797,7 @@ impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);
@@ -1482,7 +1482,7 @@ struct SeparatorDocPlugin {
 }
 
 impl EmitterPlugin<SwiftLang> for SeparatorDocPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let separator = self.separator;
         let lines = vec![
             format!("{separator}A doc that a plugin writes,"),

@@ -3,12 +3,12 @@
 //! A message has the short name of the plugin's type. It does not have the
 //! `Debug` output of the plugin, which can hold a large amount of data.
 
-use std::{fmt::Debug, io, marker::PhantomData};
+use std::{fmt::Debug, marker::PhantomData};
 
 use facet::Facet;
 
 use super::{
-    CodeGeneratorConfig,
+    CodeGeneratorConfig, GenerationError,
     bincode::BincodePlugin,
     code::Code,
     csharp,
@@ -34,7 +34,7 @@ impl<L> EmitterPlugin<L> for Verbose {
         self.formats.clone()
     }
 
-    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let function = |name: &&str| {
             let code = Code::raw(format!("function {name}() {{}}"));
             Item::function(*name, code)

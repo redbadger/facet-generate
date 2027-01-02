@@ -17,13 +17,7 @@ use facet_generate::generation::{
     plugin::{EmitContext, EmitterPlugin},
     swift,
 };
-use std::{
-    fmt::Write as _,
-    fs::File,
-    io::{self, Write as _},
-    path::Path,
-    process::Command,
-};
+use std::{fmt::Write as _, fs::File, io::Write as _, path::Path, process::Command};
 
 #[test]
 fn test_swift_runtime_autotests() {
@@ -1752,10 +1746,10 @@ impl EmitterPlugin<swift::Swift> for CodablePlugin {
         vec![code! { Codable }]
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let fields = ctx.fields();
         if !fields.iter().any(|field| ctx.is_indirect(&field.name)) {
-            return Ok(Code::default());
+            return Code::default();
         }
         let (mut names, mut decode, mut arguments, mut encode) = (vec![], vec![], vec![], vec![]);
         for field in &fields {
@@ -1772,7 +1766,7 @@ impl EmitterPlugin<swift::Swift> for CodablePlugin {
             names.push(name);
         }
 
-        Ok(code! {
+        code! {
 
             enum CodingKeys: String, CodingKey {
                 case $(names ", ")
@@ -1788,7 +1782,7 @@ impl EmitterPlugin<swift::Swift> for CodablePlugin {
                 var container = encoder.container(keyedBy: CodingKeys.self)
                 $encode
             }
-        })
+        }
     }
 }
 

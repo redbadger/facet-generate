@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use facet::Facet;
 use facet_generate::generation::{
-    CodeGeneratorConfig,
+    CodeGeneratorConfig, GenerationError,
     bincode::BincodePlugin,
     code::code,
     json::JsonPlugin,
@@ -320,7 +320,7 @@ impl EmitterPlugin<typescript::TypeScript> for NamesPresencePlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         if module.config().module_name() != "example" {
             return Ok(vec![]);
         }
@@ -368,7 +368,7 @@ impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);
@@ -405,7 +405,7 @@ impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
         UsesFormatsPlugin.references(config)
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);

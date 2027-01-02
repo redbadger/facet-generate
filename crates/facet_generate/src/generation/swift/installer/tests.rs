@@ -24,7 +24,7 @@ use indoc::indoc;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::code,
         module::split,
@@ -55,7 +55,7 @@ impl EmitterPlugin<Swift> for FfiPlugin {
         vec![r#".product(name: "Shared", package: "Shared")"#.to_string()]
     }
 
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let bridge = code! {
             public struct FfiBridge {
                 public init() {}

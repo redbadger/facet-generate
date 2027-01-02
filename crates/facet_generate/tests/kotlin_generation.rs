@@ -29,7 +29,7 @@ use facet::Facet;
 use facet_generate::{
     self as fg, Registry,
     generation::{
-        CodeGeneratorConfig,
+        CodeGeneratorConfig, GenerationError,
         bincode::BincodePlugin,
         code::code,
         json::JsonPlugin,
@@ -328,7 +328,7 @@ fn test_that_kotlin_code_with_a_variant_named_like_its_enum_compiles() {
 struct BytesHandlerPlugin;
 
 impl EmitterPlugin<Kotlin> for BytesHandlerPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let handler = code! { class Handler(val data: Bytes) };
         Ok(vec![
             Item::class("Handler", handler).in_own_file(["import com.novi.serde.Bytes"]),
@@ -377,7 +377,7 @@ impl EmitterPlugin<Kotlin> for UsesFormatsPlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);

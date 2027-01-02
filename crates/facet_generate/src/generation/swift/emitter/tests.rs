@@ -26,7 +26,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
-    io,
     rc::Rc,
     sync::Arc,
 };
@@ -35,7 +34,7 @@ use crate as fg;
 use facet::Facet;
 
 use super::*;
-use crate::generation::plugin::Item;
+use crate::generation::{GenerationError, plugin::Item};
 use crate::{emit, emit_two_modules, generation::swift::SwiftCodeGenerator};
 
 #[test]
@@ -1128,7 +1127,7 @@ fn type_in_root_and_map_in_named_namespace() {
 struct TypeItemsProbe;
 
 impl EmitterPlugin<Swift> for TypeItemsProbe {
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> std::result::Result<Vec<Item>, GenerationError> {
         let call = format!(
             "// type_items: {} (variant: {})",
             ctx.name(),
@@ -1864,14 +1863,11 @@ impl IndirectProbe {
 }
 
 impl EmitterPlugin<Swift> for IndirectProbe {
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
-        Ok(Code::raw(format!(
-            "// type_body: [{}]",
-            Self::indirect_members(ctx)
-        )))
+    fn type_body(&self, ctx: &EmitContext) -> Code {
+        Code::raw(format!("// type_body: [{}]", Self::indirect_members(ctx)))
     }
 
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> std::result::Result<Vec<Item>, GenerationError> {
         let members = format!("// type_items: [{}]", Self::indirect_members(ctx));
         Ok(vec![Item::extension(ctx.name(), Code::raw(members))])
     }

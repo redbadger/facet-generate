@@ -87,7 +87,7 @@ fn type_body_is_empty_for_a_unit_enum() {
     };
     let ctx = EmitContext::top_level(&container, &config);
 
-    assert_eq!(plugin.type_body(&ctx).unwrap(), Code::default());
+    assert_eq!(plugin.type_body(&ctx), Code::default());
 }
 
 // ---------------------------------------------------------------------------

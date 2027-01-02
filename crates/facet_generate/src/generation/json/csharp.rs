@@ -39,12 +39,11 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
 
 use heck::ToUpperCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature,
+    CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     csharp::{
         CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
@@ -113,7 +112,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
     }
 
     /// The class `JsonCharConverter`, if the module has a `char`.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         let items = if config.has_feature(Feature::Char) {
             CHAR
@@ -151,9 +150,9 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
     ///
     /// An all-unit enum is a plain C# `enum`, which can't have methods, so its
     /// body is empty.
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         if Shape::of_container(ctx.container.format).all_unit() {
-            return Ok(Code::default());
+            return Code::default();
         }
         // A property (or, in a variant hierarchy, a nested variant record)
         // named `JsonSerde` would hide the runtime class, so reach it through
@@ -171,14 +170,11 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         } else {
             JSON_SERDE.to_string()
         };
-        Ok(json_helpers(
-            &code::type_name(ctx.name()),
-            &Code::raw(json_serde),
-        ))
+        json_helpers(&code::type_name(ctx.name()), &Code::raw(json_serde))
     }
 
     /// Returns the type's `{Type}JsonConverter`.
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![Item::class(
             converter_name(ctx.name()),
             Converter::new(ctx).class(),

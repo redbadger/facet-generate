@@ -60,7 +60,7 @@ impl<L> EmitterPlugin<L> for CorePlugin {
         self.type_name.as_ref()
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         // The formats that the plugin declares are in the config.
         let core = if module
             .config()
@@ -91,7 +91,7 @@ impl<L> EmitterPlugin<L> for CorePlugin {
 struct FunctionPlugin(&'static str);
 
 impl<L> EmitterPlugin<L> for FunctionPlugin {
-    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![Item::function(
             self.0,
             Code::raw(format!("function {}() {{}}", self.0)),
@@ -220,7 +220,7 @@ fn an_item_is_compared_with_the_declared_name_of_a_type() {
     struct InterfacePlugin(&'static str);
 
     impl<L> EmitterPlugin<L> for InterfacePlugin {
-        fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+        fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
             let code = Code::raw(format!("interface {} {{}}", self.0));
             Ok(vec![Item::interface(self.0, code)])
         }
@@ -444,7 +444,7 @@ impl<L> EmitterPlugin<L> for ItemsPlugin {
         self.imports.iter().map(ToString::to_string).collect()
     }
 
-    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(self.items.clone())
     }
 }
@@ -786,7 +786,7 @@ fn a_plugin_sees_the_types_of_its_module() {
     struct NamesPlugin;
 
     impl<L> EmitterPlugin<L> for NamesPlugin {
-        fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
             let names: Vec<_> = module.registry().keys().map(ToString::to_string).collect();
             let names = Code::raw(format!("// Names {}", names.join(", ")));
             Ok(vec![Item::class("Names", names)])
@@ -815,8 +815,8 @@ fn an_error_from_the_hook_leaves_the_output_directory_empty() {
     struct FailsPlugin;
 
     impl<L> EmitterPlugin<L> for FailsPlugin {
-        fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
-            Err(io::Error::other("no items today"))
+        fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
+            Err(io::Error::other("no items today").into())
         }
     }
 
@@ -837,6 +837,109 @@ fn an_error_from_the_hook_leaves_the_output_directory_empty() {
         })*};
     }
     assert_fails!(swift, kotlin, csharp, typescript);
+}
+
+/// Fails with the error that `error` makes, in `type_items` or in `module_items`.
+#[derive(Debug, Clone, Copy)]
+struct RejectsPlugin {
+    in_type_items: bool,
+    error: fn() -> GenerationError,
+}
+
+impl RejectsPlugin {
+    /// The plugin that fails in each of the two hooks.
+    fn both(error: fn() -> GenerationError) -> [Self; 2] {
+        [true, false].map(|in_type_items| Self {
+            in_type_items,
+            error,
+        })
+    }
+
+    fn items(self, in_type_items: bool) -> Result<Vec<Item>, GenerationError> {
+        if self.in_type_items == in_type_items {
+            return Err((self.error)());
+        }
+        Ok(vec![])
+    }
+}
+
+impl<L> EmitterPlugin<L> for RejectsPlugin {
+    fn type_items(&self, _ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
+        self.items(true)
+    }
+
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
+        self.items(false)
+    }
+}
+
+fn rejected() -> GenerationError {
+    GenerationError::Invalid("`Core` does not have a name".to_string())
+}
+
+fn not_found() -> GenerationError {
+    io::Error::new(io::ErrorKind::NotFound, "no template").into()
+}
+
+fn bad_json() -> GenerationError {
+    serde_json::from_str::<u32>("no").unwrap_err().into()
+}
+
+/// A caller can tell an input that a plugin rejects from a file that it can't
+/// read.
+#[test]
+fn an_installer_returns_the_error_of_an_item_hook_unchanged() {
+    macro_rules! assert_unchanged {
+        ($($language:ident),*) => {$(
+            for error in [rejected, not_found, bad_json] {
+                for plugin in RejectsPlugin::both(error) {
+                    let dir = tempfile::tempdir().unwrap();
+                    let registry = &reflect!(Core).unwrap();
+                    let installer =
+                        || $language::Installer::new("Example", dir.path()).plugin(plugin);
+                    for result in [installer().check(registry), installer().generate(registry)] {
+                        let (actual, expected) = (result.unwrap_err(), error());
+                        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+                        assert_eq!(actual.to_string(), expected.to_string());
+                        assert!(dir.path().read_dir().unwrap().next().is_none());
+                    }
+                }
+            }
+        )*};
+    }
+    assert_unchanged!(swift, kotlin, csharp, typescript);
+}
+
+/// An input that a plugin rejects gives the same kind of error as an input that
+/// the generator rejects.
+#[test]
+fn the_output_of_a_generator_has_the_error_of_an_item_hook() {
+    macro_rules! assert_error {
+        ($($language:ident :: $generator:ident),*) => {$(
+            for (error, kind) in [
+                (rejected as fn() -> GenerationError, io::ErrorKind::InvalidInput),
+                (not_found, io::ErrorKind::NotFound),
+            ] {
+                for plugin in RejectsPlugin::both(error) {
+                    let config = CodeGeneratorConfig::new("Example".to_string());
+                    let mut out = Vec::new();
+                    let actual = $language::$generator::new(&config)
+                        .with_plugins(vec![Arc::new(plugin)])
+                        .output(&mut out, &reflect!(Core).unwrap())
+                        .unwrap_err();
+                    assert_eq!(actual.kind(), kind);
+                    assert_eq!(actual.to_string(), error().to_string());
+                    assert!(out.is_empty());
+                }
+            }
+        )*};
+    }
+    assert_error!(
+        swift::SwiftCodeGenerator,
+        kotlin::KotlinCodeGenerator,
+        csharp::CSharpCodeGenerator,
+        typescript::TypeScriptCodeGenerator
+    );
 }
 
 /// `output` writes one file, so it cannot write the file of an item. It must not
@@ -1089,7 +1192,7 @@ impl<L> EmitterPlugin<L> for TypeItemsPlugin {
         self.import.iter().map(ToString::to_string).collect()
     }
 
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         assert!(!ctx.is_variant());
         Ok((self.items)(ctx.name()))
     }

@@ -20,14 +20,13 @@
 
 use std::{
     collections::BTreeMap,
-    io,
     sync::{Arc, Mutex},
 };
 
 use facet_generate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Container,
+        CodeGeneratorConfig, Container, GenerationError,
         bincode::BincodePlugin,
         csharp::{self, CSharp, CSharpCodeGenerator, CSharpConfig},
         kotlin::{self, Kotlin, KotlinCodeGenerator},
@@ -113,7 +112,7 @@ fn registry() -> Registry {
 struct Capture(Mutex<Option<CodeGeneratorConfig>>);
 
 impl<L> EmitterPlugin<L> for Capture {
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         *self.0.lock().unwrap() = Some(ctx.config.clone());
         Ok(vec![])
     }
@@ -221,7 +220,7 @@ fn check<L: Requalify>(
         let container = Container::from((&name, format));
         let ctx = EmitContext::top_level(&container, &config);
 
-        let body = plugin.type_body(&ctx).unwrap().into_string();
+        let body = plugin.type_body(&ctx).into_string();
 
         assert!(!body.trim().is_empty(), "type_body returned nothing");
         assert!(

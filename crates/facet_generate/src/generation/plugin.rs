@@ -72,6 +72,12 @@
 //! Unlike a [`RuntimeFile`], the file of an item is also written when the serde
 //! runtime comes from an external package.
 
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
 use std::io;
 #[cfg(any(
     feature = "swift",
@@ -100,7 +106,7 @@ use super::code::code;
 use super::config::DeclaredFormat;
 #[cfg(feature = "swift")]
 use super::swift::indirect::Indirection;
-use super::{CodeGeneratorConfig, Container, shape::Shape};
+use super::{CodeGeneratorConfig, Container, GenerationError, shape::Shape};
 pub use super::{item::Item, module_view::ModuleView};
 use crate::Registry;
 #[cfg(any(
@@ -388,6 +394,10 @@ pub struct VariantInfo<'a> {
 /// return [`Item`] values. Each one holds the `Code` of one declaration and its
 /// name.
 ///
+/// Only these two hooks can fail. They are called before anything is written, so
+/// an error from a plugin does not leave a part of the output. A plugin rejects
+/// its input with [`GenerationError::Invalid`].
+///
 /// No hook gets a writer. If you have code that needs one, such as the functions
 /// in the [`indent`](super::indent) module, call [`Code::from_writer`].
 ///
@@ -563,6 +573,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// # #[cfg(feature = "swift")]
     /// # {
     /// use facet_generate::generation::{
+    ///     GenerationError,
     ///     code::code,
     ///     plugin::{EmitterPlugin, Item, ModuleView},
     ///     swift::Swift,
@@ -572,7 +583,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// struct LoggerPlugin;
     ///
     /// impl EmitterPlugin<Swift> for LoggerPlugin {
-    ///     fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    ///     fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
     ///         let logger = code! {
     ///             public struct Logger {
     ///                 public init() {}
@@ -586,9 +597,13 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Errors
     ///
-    /// Returns an error if the plugin cannot make its items. The installer then
-    /// does not write anything.
-    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+    /// Returns an error if the plugin cannot make its items. To reject the input,
+    /// return [`GenerationError::Invalid`] with a message that says why. An
+    /// installer returns the same error, and does not write anything. The `output`
+    /// of a generator returns an `io::Error`, which has the kind
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) and the same message for an
+    /// `Invalid`.
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![])
     }
 
@@ -644,12 +659,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// [`type_body`](Self::type_body). To write nothing, return
     /// `Code::default()`, as the default does.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the plugin can't make the code. The emitter returns
-    /// the same error, and does not write any part of the type.
-    fn type_body_preamble(&self, _ctx: &EmitContext) -> io::Result<Code> {
-        Ok(Code::default())
+    /// This hook can't fail. To reject a type, return an error from
+    /// [`type_items`](Self::type_items).
+    fn type_body_preamble(&self, _ctx: &EmitContext) -> Code {
+        Code::default()
     }
 
     /// Extra code to emit inside the type body, after all fields / variants
@@ -682,10 +695,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// enum that has variants. It does not write one for an output that it
     /// ignores.
     ///
-    /// # Errors
-    ///
-    /// Returns an error if the plugin can't make the code. The emitter returns
-    /// the same error, and does not write any part of the type.
+    /// This hook can't fail. To reject a type, return an error from
+    /// [`type_items`](Self::type_items), which is called before anything is
+    /// written.
     ///
     /// # Examples
     ///
@@ -704,22 +716,22 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// struct TypeNamePlugin;
     ///
     /// impl EmitterPlugin<Kotlin> for TypeNamePlugin {
-    ///     fn type_body(&self, ctx: &EmitContext) -> std::io::Result<Code> {
+    ///     fn type_body(&self, ctx: &EmitContext) -> Code {
     ///         if ctx.is_variant() {
-    ///             return Ok(Code::default());
+    ///             return Code::default();
     ///         }
     ///         let name = kotlin::code::string_literal(ctx.name());
-    ///         Ok(code! {
+    ///         code! {
     ///             companion object {
     ///                 const val TYPE_NAME = $name
     ///             }
-    ///         })
+    ///         }
     ///     }
     /// }
     /// # }
     /// ```
-    fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
-        Ok(Code::default())
+    fn type_body(&self, _ctx: &EmitContext) -> Code {
+        Code::default()
     }
 
     /// The declarations that this plugin adds beside one type, such as an
@@ -760,6 +772,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// # #[cfg(feature = "csharp")]
     /// # {
     /// use facet_generate::generation::{
+    ///     GenerationError,
     ///     code::code,
     ///     csharp::{self, CSharp},
     ///     plugin::{EmitContext, EmitterPlugin, Item},
@@ -770,7 +783,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// struct CodecPlugin;
     ///
     /// impl EmitterPlugin<CSharp> for CodecPlugin {
-    ///     fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    ///     fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
     ///         let ty = csharp::code::type_name(ctx.name());
     ///         let codec = code! { $(ty)Codec };
     ///         let class = code! {
@@ -786,9 +799,11 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Errors
     ///
-    /// Returns an error if the plugin cannot make its items. The installer then
-    /// does not write anything.
-    fn type_items(&self, _ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    /// Returns an error if the plugin cannot make its items, or if it rejects the
+    /// type. The errors are the same as for [`module_items`](Self::module_items).
+    /// For an example, see the guide section
+    /// [An error from a plugin](crate::guide::plugins#an-error-from-a-plugin).
+    fn type_items(&self, _ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![])
     }
 
@@ -945,7 +960,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// field of the module. So the items that the format adds take part in
     /// the checks for two names that are the same. If the target language
     /// cannot declare a format, generation fails with an
-    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that names the
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error that names the
     /// plugin and the module. Examples are a Kotlin tuple with more elements
     /// than the serde runtime has, a C# `Option<Option<T>>`, and a Swift set
     /// whose element type is not `Hashable`.
@@ -960,7 +975,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// one of its own types had a field of that type. To declare only a type,
     /// return a [`Format::TypeName`]. The name must be a type in the registry,
     /// or generation fails with an
-    /// [`InvalidInput`](io::ErrorKind::InvalidInput) error that gives the
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error that gives the
     /// [`name`](Self::name) of the plugin and the type.
     ///
     /// The plugin does not add the import or the target dependency itself. Do
@@ -1458,51 +1473,40 @@ pub(crate) fn collect_references<L>(
 /// The output of one hook of every plugin, in order, to insert in a
 /// [`code!`](super::code::code) block. The output of each plugin starts on a new
 /// line. The value is empty if [`hook_outputs`] has no items.
-///
-/// # Errors
-///
-/// Returns the first error of a hook.
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
     feature = "kotlin",
     feature = "csharp"
 ))]
-pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> io::Result<Code>
+pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> Code
 where
-    F: Fn(&dyn EmitterPlugin<L>) -> io::Result<Code>,
+    F: Fn(&dyn EmitterPlugin<L>) -> Code,
 {
-    let outputs = hook_outputs(plugins, hook)?;
-    Ok(code! { $outputs })
+    let outputs = hook_outputs(plugins, hook);
+    code! { $outputs }
 }
 
 /// The output of one hook of each plugin, in order. An output that has only
 /// whitespace is ignored.
-///
-/// # Errors
-///
-/// Returns the first error of a hook.
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
     feature = "kotlin",
     feature = "csharp"
 ))]
-pub(crate) fn hook_outputs<L, F>(
-    plugins: &[Arc<dyn EmitterPlugin<L>>],
-    hook: F,
-) -> io::Result<Vec<Code>>
+pub(crate) fn hook_outputs<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> Vec<Code>
 where
-    F: Fn(&dyn EmitterPlugin<L>) -> io::Result<Code>,
+    F: Fn(&dyn EmitterPlugin<L>) -> Code,
 {
     let mut outputs = Vec::new();
     for plugin in plugins {
-        let output = hook(plugin.as_ref())?;
+        let output = hook(plugin.as_ref());
         if !output.as_str().trim().is_empty() {
             outputs.push(output);
         }
     }
-    Ok(outputs)
+    outputs
 }
 
 /// The values that one hook of every plugin returns, in order, such as the

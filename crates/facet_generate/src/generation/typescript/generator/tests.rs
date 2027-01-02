@@ -933,7 +933,8 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for ItemProbe {
     fn type_items(
         &self,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         Ok(vec![crate::generation::plugin::Item::extension(
             ctx.name(),
             crate::generation::code::Code::raw(format!("// type item: {}", ctx.name())),
@@ -943,7 +944,8 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for ItemProbe {
     fn module_items(
         &self,
         module: &crate::generation::plugin::ModuleView,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         let code = format!("// item: {}", module.config().module_name());
         Ok(vec![crate::generation::plugin::Item::class(
             "item",
@@ -1002,7 +1004,8 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for TaggedProbe {
     fn type_items(
         &self,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         let code = format!("// type item {}: {}", self.0, ctx.name());
         Ok(vec![crate::generation::plugin::Item::extension(
             ctx.name(),
@@ -1013,7 +1016,8 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for TaggedProbe {
     fn module_items(
         &self,
         _module: &crate::generation::plugin::ModuleView,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         Ok(vec![crate::generation::plugin::Item::interface(
             self.0,
             crate::generation::code::Code::raw(format!("// item {}", self.0)),

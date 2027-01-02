@@ -23,14 +23,13 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
 use heck::ToLowerCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature,
+    CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     csharp::{
         CSharp, code, naming, needs_deep_equality, render_comparer, serde_runtime_files,
@@ -229,7 +228,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// The helpers for collections (`BincodeHelpers`) are in a shared runtime
     /// file, so only these two are in the module. `CharSerde` is generated, and
     /// not in the runtime, so that an external serde package needs nothing new.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         Ok(config
             .features()
@@ -261,14 +260,14 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// - All-unit enum → nothing (the helpers are an item, from `type_items`)
     /// - Non-unit enum → abstract `Serialize`, per-variant helpers, static `Deserialize`
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
-        let body = if let ContainerFormat::Enum(EnumFormat {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
+        if let ContainerFormat::Enum(EnumFormat {
             variants: variants_map,
             ..
         }) = ctx.container.format
         {
             if Shape::of_container(ctx.container.format).all_unit() {
-                return Ok(Code::default());
+                return Code::default();
             }
             let scope = Scope::new(ctx.config).with_members(
                 variants_map
@@ -286,12 +285,11 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .map(|(property, f)| (property.clone(), Some(&f.value))),
             );
             class_bincode_methods(&code::type_name(ctx.name()), &fields, &properties, &scope)
-        };
-        Ok(body)
+        }
     }
 
     /// Returns the `{EnumName}Bincode` static helper class of an all-unit enum.
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         let (ContainerFormat::Enum(EnumFormat { variants, .. }), true) = (
             ctx.container.format,
             Shape::of_container(ctx.container.format).all_unit(),

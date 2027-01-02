@@ -11,7 +11,7 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        ExternalPackage, PackageLocation,
+        ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::{Code, code},
         csharp,
@@ -778,7 +778,7 @@ impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for UsesFormatsPlugin
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);
@@ -1236,7 +1236,7 @@ struct SeparatorDocPlugin {
 }
 
 impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for SeparatorDocPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let separator = self.separator;
         let lines = vec![
             format!("{separator}A doc that a plugin writes,"),

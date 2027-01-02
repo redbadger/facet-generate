@@ -32,7 +32,7 @@ use crate as fg;
 use facet::Facet;
 
 use super::*;
-use crate::generation::plugin::Item;
+use crate::generation::{GenerationError, plugin::Item};
 use crate::{emit, emit_two_modules, generation::typescript::TypeScriptCodeGenerator};
 
 #[test]
@@ -1037,7 +1037,7 @@ fn type_in_root_and_named_namespace() {
 struct TypeItemsProbe;
 
 impl EmitterPlugin<TypeScript> for TypeItemsProbe {
-    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> std::result::Result<Vec<Item>, GenerationError> {
         let call = format!(
             "// type_items: {} (variant: {})",
             ctx.name(),

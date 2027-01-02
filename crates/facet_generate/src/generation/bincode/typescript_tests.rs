@@ -203,7 +203,7 @@ fn type_body_enum_emits_nothing() {
     let config = CodeGeneratorConfig::new("test".to_string());
     let ctx = EmitContext::top_level(&container, &config);
 
-    assert_eq!(plugin.type_body(&ctx).unwrap(), Code::default());
+    assert_eq!(plugin.type_body(&ctx), Code::default());
 }
 
 // ---------------------------------------------------------------------------

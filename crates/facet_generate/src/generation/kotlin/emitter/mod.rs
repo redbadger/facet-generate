@@ -273,11 +273,11 @@ impl Emitter<Kotlin> for Container<'_> {
         let doc = container_doc(format);
         let declaration = match shape {
             Shape::Enum(variants) if shape.all_unit() => {
-                enum_class(name, variants, doc, lang, self)?
+                enum_class(name, variants, doc, lang, self)
             }
-            Shape::Enum(variants) => sealed_interface(name, variants, doc, lang, self)?,
-            _ if shape.is_empty() => data_object(name, Site::TopLevel(self), doc, lang)?,
-            _ => data_class(name, Site::TopLevel(self), &shape.members(), doc, lang)?,
+            Shape::Enum(variants) => sealed_interface(name, variants, doc, lang, self),
+            _ if shape.is_empty() => data_object(name, Site::TopLevel(self), doc, lang),
+            _ => data_class(name, Site::TopLevel(self), &shape.members(), doc, lang),
         };
         declaration.write(w)
     }
@@ -343,7 +343,7 @@ impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
                 write!(w, "{}", constant.as_str())
             }
             VariantContext::SealedInterface { container, index } => {
-                sealed_variant(variant, container, index, lang)?.write(w)
+                sealed_variant(variant, container, index, lang).write(w)
             }
         }
     }
@@ -397,7 +397,7 @@ fn sealed_variant(
     container: &Container,
     index: usize,
     lang: &Kotlin,
-) -> Result<Code> {
+) -> Code {
     let Named {
         name,
         doc,
@@ -723,7 +723,7 @@ impl Site<'_> {
 /// A variant object implements its `sealed interface`. Encoding-specific body
 /// code (e.g. serialize / deserialize methods) is delegated to plugins via the
 /// `type_body` hook.
-fn data_object(name: &Code, site: Site, doc: &Doc, lang: &Kotlin) -> Result<Code> {
+fn data_object(name: &Code, site: Site, doc: &Doc, lang: &Kotlin) -> Code {
     let doc = code::doc(doc.comments());
     let implements = site.interface().map(|name| name.with_prefix(": "));
 
@@ -745,13 +745,7 @@ fn data_object(name: &Code, site: Site, doc: &Doc, lang: &Kotlin) -> Result<Code
 /// code (e.g. serialize / deserialize methods) is delegated to plugins via the
 /// `type_body` hook, and annotations on each property to the
 /// `field_annotations` hook.
-fn data_class(
-    name: &Code,
-    site: Site,
-    fields: &[Named<Format>],
-    doc: &Doc,
-    lang: &Kotlin,
-) -> Result<Code> {
+fn data_class(name: &Code, site: Site, fields: &[Named<Format>], doc: &Doc, lang: &Kotlin) -> Code {
     let doc = code::doc(doc.comments());
     let implements = site.interface().map(|name| name.with_prefix(" : "));
 
@@ -785,7 +779,7 @@ fn enum_class(
     doc: &Doc,
     lang: &Kotlin,
     container: &Container,
-) -> Result<Code> {
+) -> Code {
     let ctx = &EmitContext::top_level(container, &lang.config);
 
     let doc = code::doc(doc.comments());
@@ -797,16 +791,16 @@ fn enum_class(
         .enumerate()
         .map(|(position, variant)| enum_constant(variant, container, position, lang))
         .collect();
-    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx));
 
-    Ok(code! {
+    code! {
         $doc
         $annotations
         enum class $name {
             $(constants ",\n");
             $body
         }
-    })
+    }
 }
 
 /// Emits a Kotlin `sealed interface` — used when at least one variant
@@ -821,20 +815,20 @@ fn sealed_interface(
     doc: &Doc,
     lang: &Kotlin,
     container: &Container,
-) -> Result<Code> {
+) -> Code {
     let ctx = &EmitContext::top_level(container, &lang.config);
 
     let doc = code::doc(doc.comments());
     let annotations = plugin::type_annotations(lang.plugins(), ctx);
-    let preamble = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body_preamble(ctx))?;
-    let variants = variants
+    let preamble = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body_preamble(ctx));
+    let variants: Vec<Code> = variants
         .values()
         .enumerate()
         .map(|(index, variant)| sealed_variant(variant, container, index, lang))
-        .collect::<Result<Vec<_>>>()?;
-    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+        .collect();
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx));
 
-    Ok(code! {
+    code! {
         $doc
         $annotations
         sealed interface $name {
@@ -842,22 +836,22 @@ fn sealed_interface(
             $(variants "\n\n")
             $body
         }
-    })
+    }
 }
 
 /// Adds a `{ }` block with the plugins' type bodies to `declaration`, if any
 /// plugin returns one.
-fn with_plugin_body(declaration: Code, lang: &Kotlin, ctx: &EmitContext) -> Result<Code> {
-    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+fn with_plugin_body(declaration: Code, lang: &Kotlin, ctx: &EmitContext) -> Code {
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx));
     if body.as_str().is_empty() {
-        return Ok(declaration);
+        return declaration;
     }
 
-    Ok(code! {
+    code! {
         $declaration {
             $body
         }
-    })
+    }
 }
 
 /// Annotations for the start of a line, with a space after each one.

@@ -1,8 +1,6 @@
 //! A plugin for the tests of what the emitters do with the output of a hook, and
 //! a function that calls a hook without a generator.
 
-use std::io;
-
 use super::{
     code::Code,
     plugin::{EmitContext, EmitterPlugin},
@@ -10,14 +8,12 @@ use super::{
 use crate::reflection::format::{Format, Named};
 
 /// Returns `body` for each type body. Each annotation hook returns
-/// `annotations`, and `type_conformances` returns `conformances`. If there is an
-/// `error`, `type_body` fails with it.
+/// `annotations`, and `type_conformances` returns `conformances`.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct HookProbe {
     pub(crate) body: &'static str,
     pub(crate) annotations: &'static [&'static str],
     pub(crate) conformances: &'static [&'static str],
-    pub(crate) error: Option<&'static str>,
 }
 
 impl HookProbe {
@@ -34,7 +30,6 @@ impl HookProbe {
             body,
             annotations: &[],
             conformances: &[],
-            error: None,
         }
     }
 
@@ -44,9 +39,8 @@ impl HookProbe {
 }
 
 impl<L> EmitterPlugin<L> for HookProbe {
-    fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
-        self.error
-            .map_or_else(|| Ok(Code::raw(self.body)), |e| Err(io::Error::other(e)))
+    fn type_body(&self, _ctx: &EmitContext) -> Code {
+        Code::raw(self.body)
     }
 
     fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {

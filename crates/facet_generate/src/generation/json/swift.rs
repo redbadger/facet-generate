@@ -44,12 +44,11 @@
 //! own shapes for them differ from Rust's.
 
 use std::collections::BTreeMap;
-use std::io;
 
 use heck::ToUpperCamelCase as _;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature,
+    CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     item::FixedItem,
     naming::qualify_helper,
@@ -82,7 +81,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
     }
 
     /// The adapter of a `char`, if the module has one.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         let items = if config.has_feature(Feature::Char) {
             CHAR
@@ -105,7 +104,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         vec![Code::raw(naming::builtin("Codable", ctx.config))]
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let names = Names::new(ctx.config);
         let coding = match ctx.container.format {
             ContainerFormat::UnitStruct(_) => unit_struct(&names),
@@ -120,12 +119,12 @@ impl EmitterPlugin<Swift> for JsonPlugin {
 
         // The body starts with a blank line, which comes after the initializer
         // or the cases.
-        Ok(code! {
+        code! {
 
             $coding
 
             $wrappers
-        })
+        }
     }
 }
 

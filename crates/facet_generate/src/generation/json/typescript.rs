@@ -37,12 +37,10 @@
 //! The generated code reaches the runtime only through the `$json` import,
 //! which no generated name can shadow, and names no global itself.
 
-use std::io;
-
 use heck::ToUpperCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, SERDE_NAMESPACE,
+    CodeGeneratorConfig, GenerationError, SERDE_NAMESPACE,
     code::{Code, code},
     plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
@@ -77,17 +75,17 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         }]
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let codec = Codec { config: ctx.config };
         match ctx.container.format {
-            ContainerFormat::Enum(..) => Ok(Code::default()),
-            format => Ok(codec.class_methods(ctx.name(), format)),
+            ContainerFormat::Enum(..) => Code::default(),
+            format => codec.class_methods(ctx.name(), format),
         }
     }
 
     /// Returns the functions `toJson{Enum}`, `fromJson{Enum}`,
     /// `jsonSerialize{Enum}` and `jsonDeserialize{Enum}` of an enum.
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         let ContainerFormat::Enum(EnumFormat {
             variants, tagging, ..
         }) = ctx.container.format
