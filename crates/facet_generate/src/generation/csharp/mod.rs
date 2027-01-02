@@ -41,7 +41,7 @@ pub(crate) mod naming;
 pub use config::CSharpConfig;
 pub use emitter::{CSharp, requalify, requalify_format};
 pub(crate) use emitter::{
-    is_value_type, needs_deep_equality, render_comparer, render_type_hiding, unwrap_single,
+    is_value_type, needs_deep_equality, render_comparer, type_expression, unwrap_single,
 };
 pub use generator::CSharpCodeGenerator;
 pub use installer::Installer;

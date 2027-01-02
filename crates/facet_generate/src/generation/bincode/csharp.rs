@@ -397,41 +397,42 @@ impl<'a> Scope<'a> {
 
     /// The name to call a static member of `qualified_type_name` (with
     /// `suffix` appended, as in `{Enum}Bincode`) through.
-    fn type_target(&self, qualified_type_name: &QualifiedTypeName, suffix: &str) -> String {
+    fn type_target(&self, qualified_type_name: &QualifiedTypeName, suffix: &str) -> Code {
         let name = format!(
             "{}{suffix}",
             naming::format_qualified_type_name(qualified_type_name)
         );
         let type_name = suffix.is_empty().then_some(qualified_type_name);
-        if self.hides(&name, type_name) {
+        Code::raw(if self.hides(&name, type_name) {
             naming::global_name(&name, &qualified_type_name.namespace, self.cfg)
         } else {
             name
-        }
+        })
     }
 
     /// The name to call the static class `name`, declared in `namespace`,
     /// through.
-    fn helper_target(&self, name: &'static str, namespace: &str) -> String {
+    fn helper_target(&self, name: &'static str, namespace: &Code) -> Code {
+        let target = Code::raw(name);
         if self.hides(name, None) {
-            format!("global::{namespace}.{name}")
+            code! { global::$namespace.$target }
         } else {
-            name.to_string()
+            target
         }
     }
 
-    fn bincode_helpers(&self) -> String {
-        self.helper_target("BincodeHelpers", "Facet.Runtime.Bincode")
+    fn bincode_helpers(&self) -> Code {
+        self.helper_target("BincodeHelpers", &code! { Facet.Runtime.Bincode })
     }
 
     /// `UuidSerde` is emitted into every module's own namespace.
-    fn uuid_serde(&self) -> String {
-        self.helper_target("UuidSerde", &naming::namespace_name(self.cfg.module_name()))
+    fn uuid_serde(&self) -> Code {
+        self.helper_target("UuidSerde", &code::namespace_name(self.cfg.module_name()))
     }
 
     /// `CharSerde` is emitted into every module's own namespace.
-    fn char_serde(&self) -> String {
-        self.helper_target("CharSerde", &naming::namespace_name(self.cfg.module_name()))
+    fn char_serde(&self) -> Code {
+        self.helper_target("CharSerde", &code::namespace_name(self.cfg.module_name()))
     }
 }
 
@@ -742,13 +743,12 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
             Leaf::Char => scope.char_serde(),
             Leaf::Uuid => scope.uuid_serde(),
         };
-        let serde = Code::raw(serde);
         return code! { $serde.Serialize($value, $serializer) };
     }
-    let helpers = Code::raw(scope.bincode_helpers());
+    let helpers = scope.bincode_helpers();
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
-            let helper = Code::raw(scope.type_target(qtn, "Bincode"));
+            let helper = scope.type_target(qtn, "Bincode");
             code! { $helper.Serialize($value, $serializer) }
         }
         Format::TypeName(_) => code! { $value.Serialize($serializer) },
@@ -756,11 +756,11 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
         | Format::Seq(inner)
         | Format::Set(inner)
         | Format::TupleArray { content: inner, .. } => {
-            let method = Code::raw(match format {
+            let method = match format {
                 Format::Option(_) => option_serialize_helper(inner, scope.cfg),
-                Format::TupleArray { .. } => "SerializeArray",
-                _ => "SerializeCollection",
-            });
+                Format::TupleArray { .. } => code! { SerializeArray },
+                _ => code! { SerializeCollection },
+            };
             let write_item = serialize_lambda(inner, scope);
             code! { $helpers.$method($value, $serializer, $write_item) }
         }
@@ -796,10 +796,9 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
             Leaf::Char => scope.char_serde(),
             Leaf::Uuid => scope.uuid_serde(),
         };
-        let serde = Code::raw(serde);
         return code! { $serde.Deserialize($deserializer) };
     }
-    let helpers = Code::raw(scope.bincode_helpers());
+    let helpers = scope.bincode_helpers();
     match format {
         Format::TypeName(qtn) => {
             let suffix = if scope.cfg.is_unit_enum(qtn) {
@@ -807,11 +806,11 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
             } else {
                 ""
             };
-            let target = Code::raw(scope.type_target(qtn, suffix));
+            let target = scope.type_target(qtn, suffix);
             code! { $target.Deserialize($deserializer) }
         }
         Format::Option(inner) => {
-            let method = Code::raw(option_deserialize_helper(inner, scope.cfg));
+            let method = option_deserialize_helper(inner, scope.cfg);
             let read_item = deserialize_lambda(inner, scope);
             code! { $helpers.$method($deserializer, $read_item) }
         }
@@ -967,7 +966,7 @@ fn key_comparer(format: &Format, scope: &Scope<'_>) -> Code {
         .iter()
         .map(|member| member.name.clone())
         .collect();
-    Code::raw(render_comparer(format, scope.cfg, &hidden))
+    render_comparer(format, scope.cfg, &hidden)
 }
 
 /// The lambda that reads an item of `format`: `d => expr`.
@@ -1008,11 +1007,11 @@ fn deserialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
 ///
 /// Value types (including C-style enums) use `SerializeOption`; reference types
 /// use `SerializeOptionRef`.
-fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> &'static str {
+fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
     if is_csharp_value_type(inner, cfg) {
-        "SerializeOption"
+        code! { SerializeOption }
     } else {
-        "SerializeOptionRef"
+        code! { SerializeOptionRef }
     }
 }
 
@@ -1020,11 +1019,11 @@ fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> &'stati
 ///
 /// Value types (including C-style enums) use `DeserializeOption`; reference
 /// types use `DeserializeOptionRef`.
-fn option_deserialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> &'static str {
+fn option_deserialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
     if is_csharp_value_type(inner, cfg) {
-        "DeserializeOption"
+        code! { DeserializeOption }
     } else {
-        "DeserializeOptionRef"
+        code! { DeserializeOptionRef }
     }
 }
 

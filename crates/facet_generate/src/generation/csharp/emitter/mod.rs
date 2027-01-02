@@ -73,9 +73,7 @@
 
 use super::{
     code,
-    naming::{
-        self, builtin, format_qualified_type_name, global_name, namespace_name, variant_properties,
-    },
+    naming::{self, format_qualified_type_name, global_name, namespace_name, variant_properties},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -446,7 +444,7 @@ fn variant_record(
     let properties: Vec<Property> = variant_properties(enum_name, variant)
         .into_iter()
         .map(|(name, format)| Property {
-            ty: Code::raw(render_type_hiding(format, &lang.config, nested)),
+            ty: type_expression(format, &lang.config, nested),
             name: Code::raw(name),
             format,
         })
@@ -543,7 +541,7 @@ fn deep_equality(
     for (index, Property { ty, name, format }) in properties.iter().enumerate() {
         if needs_deep_equality(format) {
             let comparer = Code::raw(unused_name(&format!("_comparer{index}"), hidden));
-            let value = Code::raw(render_comparer(format, config, hidden));
+            let value = render_comparer(format, config, hidden);
             comparers.push(code! {
                 private static readonly global::System.Collections.Generic.IEqualityComparer<$ty> $comparer = $value;
             });
@@ -647,37 +645,48 @@ pub(crate) fn render_comparer(
     format: &Format,
     config: &CodeGeneratorConfig,
     hidden: &[String],
-) -> String {
+) -> Code {
     let format = unwrap_single(format);
     if !needs_deep_equality(format) {
-        return format!(
-            "global::System.Collections.Generic.EqualityComparer<{}>.Default",
-            render_type_hiding(format, config, hidden)
-        );
+        let ty = type_expression(format, config, hidden);
+        return code! { global::System.Collections.Generic.EqualityComparer<$ty>.Default };
     }
     let structural = if hidden.iter().any(|name| name == "StructuralEquality") {
-        "global::Facet.Runtime.Serde.StructuralEquality".to_string()
+        code! { global::Facet.Runtime.Serde.StructuralEquality }
     } else {
-        builtin("StructuralEquality", config).into_owned()
+        Code::raw(naming::builtin("StructuralEquality", config))
     };
-    let inner = |format: &Format| render_comparer(format, config, hidden);
+    let render = |format: &Format| render_comparer(format, config, hidden);
     match format {
-        Format::Bytes => format!("{structural}.Bytes"),
-        Format::Seq(element) => format!("{structural}.List({})", inner(element)),
-        Format::TupleArray { content, size: _ } => {
-            format!("{structural}.Array({})", inner(content))
+        Format::Bytes => code! { $structural.Bytes },
+        Format::Option(inner) => {
+            let method = if is_value_type(inner, config) {
+                code! { Nullable }
+            } else {
+                code! { NullableRef }
+            };
+            let inner = render(inner);
+            code! { $structural.$method($inner) }
         }
-        Format::Set(element) => format!("{structural}.Set({})", inner(element)),
+        Format::Seq(inner) => {
+            let inner = render(inner);
+            code! { $structural.List($inner) }
+        }
+        Format::Set(inner) => {
+            let inner = render(inner);
+            code! { $structural.Set($inner) }
+        }
         Format::Map { key, value } => {
-            format!("{structural}.Map({}, {})", inner(key), inner(value))
+            let (key, value) = (render(key), render(value));
+            code! { $structural.Map($key, $value) }
         }
-        Format::Option(element) if is_value_type(element, config) => {
-            format!("{structural}.Nullable({})", inner(element))
-        }
-        Format::Option(element) => format!("{structural}.NullableRef({})", inner(element)),
         Format::Tuple(formats) => {
-            let comparers: Vec<String> = formats.iter().map(inner).collect();
+            let comparers: Vec<Code> = formats.iter().map(render).collect();
             tuple_comparer(&structural, &comparers)
+        }
+        Format::TupleArray { content, size: _ } => {
+            let content = render(content);
+            code! { $structural.Array($content) }
         }
         _ => unreachable!("only the formats above need deep equality"),
     }
@@ -687,16 +696,13 @@ pub(crate) fn render_comparer(
 /// seven elements holds the rest in a nested `TRest`, so past seven the last
 /// comparer is the tuple comparer of the rest. For eight elements, `TRest` is
 /// a one-element `ValueTuple`, and its comparer is a one-element `Tuple`.
-fn tuple_comparer(structural: &str, comparers: &[String]) -> String {
+fn tuple_comparer(structural: &Code, comparers: &[Code]) -> Code {
     if comparers.len() <= 7 {
-        format!("{structural}.Tuple({})", comparers.join(", "))
+        code! { $structural.Tuple($(comparers ", ")) }
     } else {
         let (head, rest) = comparers.split_at(7);
-        format!(
-            "{structural}.Tuple({}, {})",
-            head.join(", "),
-            tuple_comparer(structural, rest)
-        )
+        let rest = tuple_comparer(structural, rest);
+        code! { $structural.Tuple($(head ", "), $rest) }
     }
 }
 
@@ -980,70 +986,77 @@ pub(crate) fn is_value_type(format: &Format, config: &CodeGeneratorConfig) -> bo
     ) || matches!(format, Format::TypeName(name) if config.is_unit_enum(name))
 }
 
-/// [`code::render_type`] inside a type whose members named `hidden` would hide a
-/// type of the same name: a type whose first name segment is one of them is
-/// written through its `global::` name, which they can't hide.
-pub(crate) fn render_type_hiding(
+/// Returns `format` as a C# type expression, inside a type whose members named
+/// `hidden` would hide a type of the same name. A type whose first name segment
+/// is one of them is written through its `global::` name, which they can't hide.
+/// [`code::render_type`] uses it without a hidden name.
+pub(crate) fn type_expression(
     format: &Format,
     config: &CodeGeneratorConfig,
     hidden: &[String],
-) -> String {
-    let render = |format: &Format| render_type_hiding(format, config, hidden);
+) -> Code {
+    let builtin = |name| Code::raw(naming::builtin(name, config));
+    let render = |format: &Format| type_expression(format, config, hidden);
     match format {
         Format::TypeName(qualified_type_name) => {
             let name = format_qualified_type_name(qualified_type_name);
             let first = name.split('.').next().unwrap_or(&name);
-            if hidden.iter().any(|hidden| hidden == first) {
+            Code::raw(if hidden.iter().any(|hidden| hidden == first) {
                 global_name(&name, &qualified_type_name.namespace, config)
             } else {
                 name
-            }
+            })
         }
-        Format::Unit => builtin("Unit", config).into_owned(),
-        Format::Bool => "bool".to_string(),
-        Format::I8 => "sbyte".to_string(),
-        Format::I16 => "short".to_string(),
-        Format::I32 => "int".to_string(),
-        Format::I64 => "long".to_string(),
-        Format::I128 => builtin("Int128", config).into_owned(),
-        Format::U8 => "byte".to_string(),
-        Format::U16 => "ushort".to_string(),
-        Format::U32 => "uint".to_string(),
-        Format::U64 => "ulong".to_string(),
-        Format::U128 => builtin("UInt128", config).into_owned(),
-        Format::F32 => "float".to_string(),
-        Format::F64 => "double".to_string(),
+        Format::Unit => builtin("Unit"),
+        Format::Bool => code! { bool },
+        Format::I8 => code! { sbyte },
+        Format::I16 => code! { short },
+        Format::I32 => code! { int },
+        Format::I64 => code! { long },
+        Format::I128 => builtin("Int128"),
+        Format::U8 => code! { byte },
+        Format::U16 => code! { ushort },
+        Format::U32 => code! { uint },
+        Format::U64 => code! { ulong },
+        Format::U128 => builtin("UInt128"),
+        Format::F32 => code! { float },
+        Format::F64 => code! { double },
         // A C# `char` is one UTF-16 code unit, which can't hold a Rust `char`
         // outside the BMP, such as an emoji. A string can hold any Unicode
         // scalar value, and the plugins check that it holds exactly one.
-        Format::Char | Format::Str => "string".to_string(),
-        Format::Bytes => "byte[]".to_string(),
-        Format::Uuid => builtin("Guid", config).into_owned(),
-        Format::Option(inner) => format!("{}?", render(inner)),
-        Format::Seq(inner) => format!(
-            "{}<{}>",
-            builtin("ObservableCollection", config),
-            render(inner)
-        ),
-        Format::Set(inner) => format!("{}<{}>", builtin("HashSet", config), render(inner)),
+        Format::Char | Format::Str => code! { string },
+        Format::Bytes => code! { byte[] },
+        Format::Uuid => builtin("Guid"),
+        Format::Option(inner) => {
+            let inner = render(inner);
+            code! { $inner? }
+        }
+        Format::Seq(inner) => {
+            let (collection, inner) = (builtin("ObservableCollection"), render(inner));
+            code! { $collection<$inner> }
+        }
+        Format::Set(inner) => {
+            let (set, inner) = (builtin("HashSet"), render(inner));
+            code! { $set<$inner> }
+        }
         Format::Map { key, value } => {
-            format!(
-                "{}<{}, {}>",
-                builtin("Dictionary", config),
-                render(key),
-                render(value)
-            )
+            let (map, key, value) = (builtin("Dictionary"), render(key), render(value));
+            code! { $map<$key, $value> }
         }
         Format::Tuple(formats) => {
             match formats.as_slice() {
-                [] => return builtin("Unit", config).into_owned(),
+                [] => return builtin("Unit"),
+                // A single-element tuple is just the element itself.
                 [format] => return render(format),
                 _ => {}
             }
-            let values = formats.iter().map(render).collect::<Vec<_>>().join(", ");
-            format!("({values})")
+            let types: Vec<Code> = formats.iter().map(render).collect();
+            code! { ($(types ", ")) }
         }
-        Format::TupleArray { content, size: _ } => format!("{}[]", render(content)),
+        Format::TupleArray { content, size: _ } => {
+            let content = render(content);
+            code! { $content[] }
+        }
     }
 }
 
