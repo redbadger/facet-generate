@@ -5,7 +5,7 @@
 //! it, so the output of a plugin agrees with the generated code. To get the text
 //! of a value, use [`Code::as_str`] or [`Code::into_string`].
 
-use super::{doc::write_doc, emitter::render_type_hiding, naming};
+use super::{doc::write_doc, emitter::type_expression, naming};
 use crate::{
     generation::{CodeGeneratorConfig, code::Code},
     reflection::format::Format,
@@ -169,7 +169,7 @@ pub fn string_literal(value: &str) -> Code {
 /// has the name of a builtin type, such as `HashSet` or `Dictionary`, the builtin
 /// type is written with its `global::` qualified name.
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
-    Code::raw(render_type_hiding(format, config, &[]))
+    type_expression(format, config, &[])
 }
 
 /// Returns an XML doc comment that holds `lines`.

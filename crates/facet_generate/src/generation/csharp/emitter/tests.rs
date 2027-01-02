@@ -1495,7 +1495,7 @@ fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
     let bytes = option(Format::Tuple(vec![Format::Bytes]));
     assert_eq!(code::render_type(&bytes, &config).as_str(), "byte[]?");
     assert_eq!(
-        render_comparer(&bytes, &config, &[]),
+        render_comparer(&bytes, &config, &[]).as_str(),
         "StructuralEquality.NullableRef(StructuralEquality.Bytes)"
     );
 
@@ -1508,7 +1508,7 @@ fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
         "(byte[], uint)?"
     );
     assert_eq!(
-        render_comparer(&pair, &config, &[]),
+        render_comparer(&pair, &config, &[]).as_str(),
         "StructuralEquality.Nullable(StructuralEquality.Tuple(StructuralEquality.Bytes, \
          global::System.Collections.Generic.EqualityComparer<uint>.Default))"
     );

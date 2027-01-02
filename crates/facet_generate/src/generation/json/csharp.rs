@@ -47,7 +47,7 @@ use crate::generation::{
     code::{Code, code},
     csharp::{
         CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
-        render_type_hiding, serde_runtime_files,
+        serde_runtime_files, type_expression,
     },
     item::FixedItem,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
@@ -165,12 +165,13 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
                 .iter()
                 .any(|property| property == JSON_SERDE),
         };
+        let json_serde = Code::raw(JSON_SERDE);
         let json_serde = if hides_json_serde {
-            format!("global::Facet.Runtime.Json.{JSON_SERDE}")
+            code! { global::Facet.Runtime.Json.$json_serde }
         } else {
-            JSON_SERDE.to_string()
+            json_serde
         };
-        json_helpers(&code::type_name(ctx.name()), &Code::raw(json_serde))
+        json_helpers(&code::type_name(ctx.name()), &json_serde)
     }
 
     /// Returns the type's `{Type}JsonConverter`.
@@ -225,6 +226,18 @@ const CHAR: &[FixedItem] = &[FixedItem::class(
         }
     },
 )];
+
+/// The parameter of the generated `Write` method that holds the JSON writer.
+const WRITER: Code = code! { writer };
+
+/// The parameter of the generated `Write` method that holds the value.
+const VALUE: Code = code! { value };
+
+/// The parameter of the generated lambda that writes the payload of a variant.
+const PAYLOAD_WRITER: Code = code! { w };
+
+/// The local that holds the record of a variant with a payload.
+const VARIANT: Code = code! { v };
 
 /// The runtime class the JSON helpers call, in `Facet.Runtime.Json`.
 const JSON_SERDE: &str = "JsonSerde";
@@ -307,27 +320,25 @@ impl<'a> Converter<'a> {
         let config = ctx.config;
         let name = ctx.container.name.name.as_str();
         let hidden: Vec<String> = INHERITED.iter().map(ToString::to_string).collect();
-        let bare = name.to_upper_camel_case();
-        let type_name = if hidden.contains(&bare) {
-            format!(
-                "global::{}.{bare}",
-                naming::namespace_name(config.module_name())
-            )
+        let type_name = code::type_name(name);
+        let type_name = if hidden.iter().any(|hidden| hidden == type_name.as_str()) {
+            let namespace = code::namespace_name(config.module_name());
+            code! { global::$namespace.$type_name }
         } else {
-            bare
+            type_name
         };
         let mut converter = Self {
             config,
             format: ctx.container.format,
             name,
-            type_name: Code::raw(type_name),
+            type_name,
             json_helpers: qualified("JsonHelpers", "Facet.Runtime.Json", config),
             hidden,
             converters: vec![],
         };
         for format in payload_formats(ctx.container.format) {
             let ty = converter.render(format);
-            let expr = Code::raw(converter.converter(format));
+            let expr = converter.converter(format);
             converter.converters.push((ty, expr));
         }
         converter
@@ -351,29 +362,34 @@ impl<'a> Converter<'a> {
     }
 
     fn render(&self, format: &Format) -> Code {
-        Code::raw(render_type_hiding(format, self.config, &self.hidden))
+        type_expression(format, self.config, &self.hidden)
     }
 
-    /// `, comparer` after the arguments of `JsonHelpers.Set` or `JsonHelpers.Map`,
-    /// when an element or key of `format` needs a comparer to compare by
-    /// content (redbadger/facet-generate#347), and nothing otherwise. Without
-    /// it, the set or dictionary finds a `byte[]` or collection key by
-    /// reference.
-    fn key_comparer(&self, format: &Format) -> String {
+    /// The last argument of `JsonHelpers.Set` or `JsonHelpers.Map`: a comparer,
+    /// when an element or key of `format` needs one to compare by content
+    /// (redbadger/facet-generate#347), or an empty value. Without it, the set or
+    /// dictionary finds a `byte[]` or collection key by reference.
+    fn key_comparer(&self, format: &Format) -> Code {
         if needs_deep_equality(format) {
-            format!(", {}", render_comparer(format, self.config, &self.hidden))
+            render_comparer(format, self.config, &self.hidden)
         } else {
-            String::new()
+            Code::default()
         }
     }
 
     /// A C# expression for the converter that writes a value of `format` the
     /// way `serde_json` writes the Rust value.
-    fn converter(&self, format: &Format) -> String {
-        let json = self.json_helpers.as_str();
-        let builtin = |name: &str| format!("{json}.{name}");
+    fn converter(&self, format: &Format) -> Code {
+        let json = &self.json_helpers;
+        let builtin = |name: &'static str| {
+            let name = Code::raw(name);
+            code! { $json.$name }
+        };
         match format {
-            Format::TypeName(_) => format!("{json}.Of<{}>()", self.render(format).as_str()),
+            Format::TypeName(_) => {
+                let ty = self.render(format);
+                code! { $json.Of<$ty>() }
+            }
             Format::Unit => builtin("Unit"),
             Format::Bool => builtin("Bool"),
             Format::I8 => builtin("I8"),
@@ -388,49 +404,44 @@ impl<'a> Converter<'a> {
             Format::U128 => builtin("U128"),
             Format::F32 => builtin("F32"),
             Format::F64 => builtin("F64"),
-            Format::Char => "new JsonCharConverter()".to_string(),
+            Format::Char => code! { new JsonCharConverter() },
             Format::Str => builtin("Str"),
             Format::Bytes => builtin("Bytes"),
             Format::Uuid => builtin("Uuid"),
             Format::Option(inner) => {
-                let option = if is_value_type(inner, self.config) {
+                let option = builtin(if is_value_type(inner, self.config) {
                     "Option"
                 } else {
                     "OptionRef"
-                };
-                format!("{json}.{option}({})", self.converter(inner))
+                });
+                let inner = self.converter(inner);
+                code! { $option($inner) }
             }
-            Format::Seq(inner) => format!("{json}.List({})", self.converter(inner)),
+            Format::Seq(inner) => {
+                let inner = self.converter(inner);
+                code! { $json.List($inner) }
+            }
             Format::Set(inner) => {
-                format!(
-                    "{json}.Set({}{})",
-                    self.converter(inner),
-                    self.key_comparer(inner)
-                )
+                let comparer = self.key_comparer(inner).with_prefix(", ");
+                let inner = self.converter(inner);
+                code! { $json.Set($inner$comparer) }
+            }
+            Format::Map { key, value } => {
+                let comparer = self.key_comparer(key).with_prefix(", ");
+                let (key, value) = (self.converter(key), self.converter(value));
+                code! { $json.Map($key, $value$comparer) }
+            }
+            Format::Tuple(formats) if formats.is_empty() => builtin("Unit"),
+            // A one-element tuple is declared as its element, but
+            // `serde_json` writes it as a one-element array.
+            Format::Tuple(formats) => {
+                let converters: Vec<Code> = formats.iter().map(|f| self.converter(f)).collect();
+                code! { $json.Tuple($(converters ", ")) }
             }
             Format::TupleArray { content, size } => {
-                format!("{json}.Array({}, {size})", self.converter(content))
+                let content = self.converter(content);
+                code! { $json.Array($content, $size) }
             }
-            Format::Map { key, value } => format!(
-                "{json}.Map({}, {}{})",
-                self.converter(key),
-                self.converter(value),
-                self.key_comparer(key)
-            ),
-            Format::Tuple(formats) => match formats.as_slice() {
-                [] => builtin("Unit"),
-                // A one-element tuple is declared as its element, but
-                // `serde_json` writes it as a one-element array.
-                [format] => format!("{json}.Tuple({})", self.converter(format)),
-                _ => format!(
-                    "{json}.Tuple({})",
-                    formats
-                        .iter()
-                        .map(|f| self.converter(f))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            },
         }
     }
 
@@ -570,7 +581,7 @@ impl<'a> Converter<'a> {
             .map(|(index, property)| code! { $property = e$index })
             .collect();
         let read_elements = self.read_elements(0, formats.len(), self.name);
-        let write_elements = write_elements("writer", 0, &properties, "value");
+        let write_elements = write_elements(&WRITER, 0, &properties, &VALUE);
         let read = self.read_signature("Read");
         let write = self.write_signature("Write");
 
@@ -612,7 +623,7 @@ impl<'a> Converter<'a> {
                 };
             }
         };
-        let write_fields = self.write_fields("writer", 0, fields, &properties, "value");
+        let write_fields = self.write_fields(&WRITER, 0, fields, &properties, &VALUE);
         let read = self.read_signature("Read");
         let write = self.write_signature("Write");
 
@@ -735,15 +746,13 @@ impl<'a> Converter<'a> {
     /// from `_{first}`.
     fn write_fields(
         &self,
-        writer: &'static str,
+        writer: &Code,
         first: usize,
         fields: &[Named<Format>],
         properties: &[Code],
-        value: &'static str,
+        value: &Code,
     ) -> Vec<Code> {
         let json = &self.json_helpers;
-        let writer = Code::raw(writer);
-        let value = Code::raw(value);
         fields
             .iter()
             .zip(properties)
@@ -895,21 +904,21 @@ impl<'a> Converter<'a> {
                 // An externally tagged enum writes a unit variant as an
                 // object in the object of an internal tag. A newtype struct
                 // that wraps such an enum does the same.
-                let method = Code::raw(match (tagging, format.as_ref()) {
+                let method = match (tagging, format.as_ref()) {
                     (EnumTagging::Internal { .. }, Format::TypeName(name))
                         if self.config.external_unit_variants(name).is_some() =>
                     {
-                        "WriteExternalVariant"
+                        code! { WriteExternalVariant }
                     }
-                    _ => "WriteVariant",
-                });
+                    _ => code! { WriteVariant },
+                };
                 let property = &properties[0];
                 code! {
                     _enum.$method(writer, $wire, w => _$first.Write(w, v.$property, options));
                 }
             }
             VariantFormat::Tuple(_) => {
-                let write_elements = write_elements("w", first, &properties, "v");
+                let write_elements = write_elements(&PAYLOAD_WRITER, first, &properties, &VARIANT);
                 code! {
                     _enum.WriteVariant(writer, $wire, w =>
                     {
@@ -918,7 +927,8 @@ impl<'a> Converter<'a> {
                 }
             }
             VariantFormat::Struct(fields) => {
-                let write_fields = self.write_fields("w", first, fields, &properties, "v");
+                let write_fields =
+                    self.write_fields(&PAYLOAD_WRITER, first, fields, &properties, &VARIANT);
                 code! {
                     _enum.WriteStructVariant(writer, $wire, w =>
                     {
@@ -1059,14 +1069,7 @@ impl<'a> Converter<'a> {
 
 /// The statements that write the C# `properties` of `value`, its `Field0`,
 /// `Field1`, …, as an array, with the converters from `_{first}`.
-fn write_elements(
-    writer: &'static str,
-    first: usize,
-    properties: &[Code],
-    value: &'static str,
-) -> Code {
-    let writer = Code::raw(writer);
-    let value = Code::raw(value);
+fn write_elements(writer: &Code, first: usize, properties: &[Code], value: &Code) -> Code {
     let elements: Vec<Code> = properties
         .iter()
         .enumerate()
@@ -1086,11 +1089,13 @@ fn write_elements(
 /// `name`, one of the runtime's or `System.Text.Json`'s types, qualified
 /// when the module declares a type of the same name.
 fn qualified(name: &str, namespace: &str, config: &CodeGeneratorConfig) -> Code {
-    Code::raw(if naming::shadows(name, config) {
-        format!("global::{namespace}.{name}")
+    let type_name = Code::raw(name);
+    if naming::shadows(name, config) {
+        let namespace = Code::raw(namespace);
+        code! { global::$namespace.$type_name }
     } else {
-        name.to_string()
-    })
+        type_name
+    }
 }
 
 /// The arguments constructing an enum's `JsonEnum`, with its tagging.
