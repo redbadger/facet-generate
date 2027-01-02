@@ -230,19 +230,19 @@ impl Installer {
     /// would get the same property name. With the JSON plugin, it also fails
     /// before writing anything when a type holds a tuple of more than twelve
     /// elements, for which the JSON runtime has no converter. A format that a
-    /// plugin declares gets the same two checks.
+    /// plugin declares also cannot hold an `Option<Option<T>>`.
     ///
     /// Also fails before writing anything when a plugin belongs to the module of
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
-    /// Each plugin makes its items, with
-    /// [`type_items`](EmitterPlugin::type_items) and
-    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
-    /// registry, for every module. This method also fails before
-    /// writing anything when a plugin cannot make its items, when an item has the
-    /// same name as a type or another declaration, or when an item
-    /// goes in a file that the module cannot have.
+    /// Each plugin checks every module, with [`check`](EmitterPlugin::check), only
+    /// after every check of the registry, for every module. Then each plugin makes
+    /// its items, with [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items). This method also fails before
+    /// writing anything when a plugin rejects a module or cannot make its items,
+    /// when an item has the same name as a type or another declaration, or when an
+    /// item goes in a file that the module cannot have.
     ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].

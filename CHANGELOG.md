@@ -47,7 +47,7 @@ All notable changes to this project will be documented in this file.
   ```
 
   As before, a type that is not in the registry is an error. The error now has the same text for a type and for a type in a format: "declares that module `shared` references `ROOT::Missing`". Before, the text for a format was "uses a format that references"
-- **`type_body` and `type_body_preamble` of `EmitterPlugin` return a `Code`.** They do not get a writer any more, and they do not return an `io::Result`. Return the code that you wrote before, for example from `code!`. If there is nothing to write, return `Code::default()`. If your code needs a writer, call `Code::from_writer`. These hooks can't fail. If your plugin returned an error to reject a type, return it from `type_items`, which is called before anything is written. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **`type_body` and `type_body_preamble` of `EmitterPlugin` return a `Code`.** They do not get a writer any more, and they do not return an `io::Result`. Return the code that you wrote before, for example from `code!`. If there is nothing to write, return `Code::default()`. If your code needs a writer, call `Code::from_writer`. These hooks can't fail. If your plugin returned an error to reject a type, return it from the new hook `check`, which is called before anything is written. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
 
   **Rust (before)**
   ```rust
@@ -431,6 +431,18 @@ All notable changes to this project will be documented in this file.
   }
   ```
 
+- **A plugin can reject its input.** Implement the new hook `EmitterPlugin::check`, which gets a `ModuleView` and is called one time for each module. It is called after the registry of every module passes the checks of the generator, and before any plugin makes its items. If it returns an error, the installer returns that error and does not write anything. The default accepts every module, so a plugin without this hook works as before. If your code calls a method `check` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::check(&plugin)` instead [#433](https://github.com/redbadger/facet-generate/issues/433)
+
+  **Rust**
+  ```rust
+  fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+      if module.registry().len() > 255 {
+          return Err(GenerationError::Invalid("MyPlugin: a module can have 255 types".to_string()));
+      }
+      Ok(())
+  }
+  ```
+
 - **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds each error of a plugin. It does not find a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
@@ -452,6 +464,7 @@ All notable changes to this project will be documented in this file.
 
 ### 🐛 Bug Fixes
 
+- **C#: only `JsonPlugin` has the JSON tuple limit.** `JsonPlugin` rejects a tuple of more than twelve elements. Before, the generator applied this limit for each plugin with `Facet.Runtime.Json.JsonConverters` in its `runtime_declarations`. A plugin of another author that declares this class now generates such a tuple. If your plugin calls the hooks of `JsonPlugin`, call its `check` too, or the limit does not apply [#433](https://github.com/redbadger/facet-generate/issues/433)
 - **TypeScript: a type with the name `tuple`, `seq`, `optional`, `uuid` or `listTuple` generates.** Before, the generator compared the `UpperCamelCase` name, such as `Tuple`, with the names that the generated code uses, and returned an error. TypeScript types keep the name from the registry, so `tuple` and `Tuple` are different names [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **TypeScript: a plugin declaration with the name of an imported namespace is an error.** An example is a class `Kit` from a plugin in a module that has `import * as Kit from "./kit"`. Before, the generator wrote a module that did not type-check. A declaration with the name of an import of a plugin is an error too [#494](https://github.com/redbadger/facet-generate/issues/494)
 - **C# and TypeScript: an import that two plugins return is written one time.** Before, the module had it two times. TypeScript rejects the second one, and C# gives a warning [#495](https://github.com/redbadger/facet-generate/issues/495)

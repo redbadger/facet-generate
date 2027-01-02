@@ -9,6 +9,7 @@
 //!
 //! | Extension point | What it provides |
 //! |---|---|
+//! | `check` | an error for a tuple of more than twelve elements, for which the runtime has no converter |
 //! | `imports` | `using Facet.Runtime.Json;`, `using System.Text.Json;` and `using System.Text.Json.Serialization;` |
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
 //! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
@@ -54,6 +55,7 @@ use crate::generation::{
     item::FixedItem,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
+    tuple_size,
 };
 use crate::reflection::format::{
     ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
@@ -71,7 +73,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             .iter()
             .copied()
             .chain([
-                JSON_CONVERTERS,
+                "Facet.Runtime.Json.JsonConverters",
                 "Facet.Runtime.Json.JsonEnum",
                 "Facet.Runtime.Json.JsonSerde",
                 "Facet.Runtime.Json.JsonSyntax",
@@ -103,6 +105,26 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
             },
         ]);
         files
+    }
+
+    /// Rejects a module that has a tuple of more than twelve elements.
+    ///
+    /// The converter of a tuple uses the runtime's `JsonConverters.Tuple`, which
+    /// stops at twelve elements. The type declarations and the Bincode methods have no
+    /// limit, so without this plugin a tuple can have any number of elements.
+    ///
+    /// The check does not read the formats that the plugins declare. This plugin
+    /// writes a converter only for each field of a type of the module, so it does
+    /// not use `JsonConverters.Tuple` for a declared tuple.
+    fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+        tuple_size::check_tuple_sizes(
+            module.registry(),
+            naming::RULES.language,
+            MAX_TUPLE_LEN,
+            &format!(
+                "the JSON runtime's `JsonConverters.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
+            ),
+        )
     }
 
     /// Returns `using` directives for JSON support.
@@ -278,14 +300,9 @@ fn converter_name(name: &str) -> String {
     )
 }
 
-/// The full CLR name of the runtime class that holds the JSON converters, such as
-/// `JsonConverters.Tuple`. Only the JSON plugin declares this class in its
-/// [`runtime_declarations`](EmitterPlugin::runtime_declarations).
-pub(crate) const JSON_CONVERTERS: &str = "Facet.Runtime.Json.JsonConverters";
-
 /// The most elements a tuple can have with the JSON plugin: the runtime's
 /// `JsonConverters.Tuple` converters stop at twelve elements.
-pub(crate) const MAX_TUPLE_LEN: usize = 12;
+const MAX_TUPLE_LEN: usize = 12;
 
 /// The members every converter inherits from `JsonConverter<T>`, which hide a
 /// type of the same name inside it.

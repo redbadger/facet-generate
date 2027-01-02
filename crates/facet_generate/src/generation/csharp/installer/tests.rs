@@ -1778,6 +1778,44 @@ fn an_item_for_a_plugin_s_referenced_format_collides_with_a_type() {
         .unwrap();
 }
 
+/// Only the JSON plugin has the limit of `JsonConverters.Tuple`. A plugin of
+/// another author that declares the same runtime class does not get it (#433).
+#[test]
+fn a_plugin_that_declares_the_json_runtime_class_does_not_get_the_json_tuple_limit() {
+    use crate::{
+        generation::csharp::CSharpCodeGenerator,
+        reflection::format::{ContainerFormat, Doc},
+    };
+
+    /// Has its own class `JsonConverters`, which has no limit.
+    #[derive(Debug)]
+    struct OtherJsonPlugin;
+
+    impl EmitterPlugin<CSharp> for OtherJsonPlugin {
+        fn runtime_declarations(&self) -> Vec<String> {
+            vec!["Facet.Runtime.Json.JsonConverters".to_string()]
+        }
+    }
+
+    let registry = Registry::from([(
+        QualifiedTypeName::root("Wide".to_string()),
+        ContainerFormat::NewTypeStruct(Box::new(Format::Tuple(vec![Format::U8; 13])), Doc::new()),
+    )]);
+
+    Installer::new("Example", tempfile::tempdir().unwrap().path())
+        .plugin(OtherJsonPlugin)
+        .generate(&registry)
+        .unwrap();
+
+    let config = CodeGeneratorConfig::new("Example".to_string());
+    let mut out = Vec::new();
+    CSharpCodeGenerator::new(&config)
+        .with_plugins(vec![std::sync::Arc::new(OtherJsonPlugin)])
+        .output(&mut out, &registry)
+        .unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("class Wide"));
+}
+
 /// With the JSON plugin, a tuple of more than twelve elements that a plugin
 /// declares is accepted. The JSON plugin writes a converter only for each
 /// field of a type of the module, so it does not use `JsonConverters.Tuple` for

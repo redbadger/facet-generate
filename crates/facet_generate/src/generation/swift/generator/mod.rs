@@ -99,6 +99,10 @@ impl Plan for ModulePlan<'_> {
         check_identifiers(self.original, &naming::RULES, &naming::IDENTIFIERS)
     }
 
+    fn check_with_plugins(&self) -> Result<(), GenerationError> {
+        plugin::check_module(&self.plugins, &ModuleView::new(&self.config, self.original))
+    }
+
     fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
         plugin_items::collect_items(
             &SwiftCodeGenerator::lang(self),
@@ -195,13 +199,13 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// has a name that the generated code cannot use, or a map key or set
     /// element that is not `Hashable`.
     ///
-    /// Each plugin makes its items, with
+    /// Each plugin checks the module, with [`check`](EmitterPlugin::check), only
+    /// after every check of the registry. Then each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
-    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
-    /// registry. This function also returns an error, before it
-    /// writes anything, if a plugin cannot make its items, if an item has the
-    /// name of a type, or if an item goes in its own file. Only the
-    /// installer writes such a file.
+    /// [`module_items`](EmitterPlugin::module_items). This function also returns an
+    /// error, before it writes anything, if a plugin rejects the module or cannot
+    /// make its items, if an item has the name of a type, or if an item goes in its
+    /// own file. Only the installer writes such a file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         plugin_items::reject_item_files(

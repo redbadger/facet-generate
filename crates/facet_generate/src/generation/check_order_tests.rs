@@ -1,5 +1,6 @@
 //! Tests of the order of the checks. First come the checks that do not need the
-//! items of the plugins, for every module. Then the plugins make their items
+//! items of the plugins, for every module. Then the plugins check every module
+//! ([`EmitterPlugin::check`]). Then they make their items
 //! ([`EmitterPlugin::type_items`] and [`EmitterPlugin::module_items`]), and then
 //! come the checks of the items.
 
@@ -29,27 +30,30 @@ enum Color {
     Green,
 }
 
-/// The hook of `RecordsItems` that fails.
+/// A hook of `RecordsCalls` that can fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hook {
+    Check,
     Type,
     Module,
 }
 
-/// Records each call of `type_items`, as the name of the type, and each call of
+/// Records each call of `check`, as `check` and the namespace of the module, each
+/// call of `type_items`, as the name of the type, and each call of
 /// `module_items`, as the namespace of the module. The hook `fails` fails in the
 /// module of the namespace `fails_in`. In the other modules, `type_items` returns
 /// `type_items` and `module_items` returns `items`.
 #[derive(Debug, Clone)]
-struct RecordsItems {
+struct RecordsCalls {
     calls: Arc<Mutex<Vec<String>>>,
     fails_in: Namespace,
     fails: Hook,
     items: Vec<Item>,
     type_items: Vec<Item>,
+    module_of: Option<QualifiedTypeName>,
 }
 
-impl RecordsItems {
+impl RecordsCalls {
     fn failing_in(namespace: Namespace) -> Self {
         Self {
             calls: Arc::default(),
@@ -57,6 +61,19 @@ impl RecordsItems {
             fails: Hook::Module,
             items: vec![],
             type_items: vec![],
+            module_of: None,
+        }
+    }
+
+    /// A plugin of which no hook fails, because no module has the namespace.
+    fn accepting() -> Self {
+        Self::failing_in(Namespace::Named("none".to_string()))
+    }
+
+    fn rejecting(namespace: Namespace) -> Self {
+        Self {
+            fails: Hook::Check,
+            ..Self::failing_in(namespace)
         }
     }
 
@@ -64,7 +81,10 @@ impl RecordsItems {
     fn record(&self, hook: Hook, call: String, config: &CodeGeneratorConfig) -> io::Result<()> {
         self.calls.lock().unwrap().push(call);
         if hook == self.fails && *config.namespace() == self.fails_in {
-            return Err(io::Error::other("no items today"));
+            return Err(io::Error::other(match hook {
+                Hook::Check => "not this module",
+                Hook::Type | Hook::Module => "no items today",
+            }));
         }
         Ok(())
     }
@@ -74,7 +94,17 @@ impl RecordsItems {
     }
 }
 
-impl<L> EmitterPlugin<L> for RecordsItems {
+impl<L> EmitterPlugin<L> for RecordsCalls {
+    fn module_of(&self) -> Option<&QualifiedTypeName> {
+        self.module_of.as_ref()
+    }
+
+    fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+        let config = module.config();
+        self.record(Hook::Check, format!("check {}", config.namespace()), config)?;
+        Ok(())
+    }
+
     fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         self.record(Hook::Type, ctx.container.name.to_string(), ctx.config)?;
         Ok(self.type_items.clone())
@@ -89,6 +119,13 @@ impl<L> EmitterPlugin<L> for RecordsItems {
 
 fn kit() -> Namespace {
     Namespace::Named("kit".to_string())
+}
+
+/// A registry with the struct `Core` in ROOT and the struct `Row` in `kit`.
+fn two_modules() -> Registry {
+    let mut registry = in_namespace(holder("Row", Format::U32), &kit());
+    registry.extend(holder("Core", Format::U32));
+    registry
 }
 
 /// A registry with the struct `name`, which has one field of `format`.
@@ -165,12 +202,12 @@ fn faults(language: &str) -> Vec<(Registry, &'static str)> {
 
 /// Checks that `check` and `generate` of the installer of `$language` return an
 /// error that contains `$expected`, and do not write anything. `$calls` are the
-/// namespaces of the modules for which `$plugin` must be asked for its items.
+/// calls that `$plugin` must record.
 macro_rules! assert_installer_rejects {
     ($language:ident, $registry:expr, $plugin:expr, $expected:expr, $calls:expr) => {{
         let dir = tempfile::tempdir().unwrap();
         for entry in ["check", "generate"] {
-            let plugin: RecordsItems = $plugin;
+            let plugin: RecordsCalls = $plugin;
             let installer = $language::Installer::new("Example", dir.path())
                 .plugin(BincodePlugin)
                 .plugin(plugin.clone());
@@ -197,7 +234,7 @@ macro_rules! tests_of {
             #[test]
             fn a_generator_checks_the_registry_before_it_asks_for_items() {
                 for (registry, expected) in faults(stringify!($language)) {
-                    let plugin = RecordsItems::failing_in(Namespace::Root);
+                    let plugin = RecordsCalls::failing_in(Namespace::Root);
                     let config = CodeGeneratorConfig::new("Example".to_string());
                     let mut out = Vec::new();
                     let error = $language::$generator::new(&config)
@@ -214,7 +251,7 @@ macro_rules! tests_of {
             #[test]
             fn install_module_checks_the_registry_before_it_asks_for_items() {
                 for (registry, expected) in faults(stringify!($language)) {
-                    let plugin = RecordsItems::failing_in(Namespace::Root);
+                    let plugin = RecordsCalls::failing_in(Namespace::Root);
                     let config = CodeGeneratorConfig::new("Example".to_string());
                     let dir = tempfile::tempdir().unwrap();
                     let error = $language::Installer::new("Example", dir.path())
@@ -235,7 +272,7 @@ macro_rules! tests_of {
                     assert_installer_rejects!(
                         $language,
                         &registry,
-                        RecordsItems::failing_in(Namespace::Root),
+                        RecordsCalls::failing_in(Namespace::Root),
                         expected,
                         &[]
                     );
@@ -252,7 +289,7 @@ macro_rules! tests_of {
                     assert_installer_rejects!(
                         $language,
                         &registry,
-                        RecordsItems::failing_in(Namespace::Root),
+                        RecordsCalls::failing_in(Namespace::Root),
                         expected,
                         &[]
                     );
@@ -274,7 +311,7 @@ macro_rules! tests_of {
                 assert_installer_rejects!(
                     $language,
                     &registry,
-                    RecordsItems::failing_in(Namespace::Root),
+                    RecordsCalls::failing_in(Namespace::Root),
                     "type `Kit` in the root namespace",
                     &[]
                 );
@@ -284,18 +321,24 @@ macro_rules! tests_of {
             /// the second module.
             #[test]
             fn an_installer_asks_for_the_items_of_every_module_before_it_checks_them() {
-                let mut registry = in_namespace(holder("Row", Format::U32), &kit());
-                registry.extend(holder("Core", Format::U32));
+                let registry = two_modules();
                 for (name, code) in [("Core", "class Core {}"), ("Other", "class Misnamed {}")] {
                     assert_installer_rejects!(
                         $language,
                         &registry,
-                        RecordsItems {
+                        RecordsCalls {
                             items: vec![Item::class(name, Code::raw(code))],
-                            ..RecordsItems::failing_in(kit())
+                            ..RecordsCalls::failing_in(kit())
                         },
                         "no items today",
-                        &["ROOT::Core", "ROOT", "kit::Row", "kit"]
+                        &[
+                            "check ROOT",
+                            "check kit",
+                            "ROOT::Core",
+                            "ROOT",
+                            "kit::Row",
+                            "kit"
+                        ]
                     );
                 }
             }
@@ -304,21 +347,112 @@ macro_rules! tests_of {
             /// the module in which `type_items` fails.
             #[test]
             fn an_installer_asks_for_the_items_of_every_type_before_it_checks_them() {
-                let mut registry = in_namespace(holder("Row", Format::U32), &kit());
-                registry.extend(holder("Core", Format::U32));
+                let registry = two_modules();
                 for (name, code) in [("Core", "class Core {}"), ("Other", "class Misnamed {}")] {
                     assert_installer_rejects!(
                         $language,
                         &registry,
-                        RecordsItems {
+                        RecordsCalls {
                             fails: Hook::Type,
                             type_items: vec![Item::class(name, Code::raw(code))],
-                            ..RecordsItems::failing_in(kit())
+                            ..RecordsCalls::failing_in(kit())
                         },
                         "no items today",
-                        &["ROOT::Core", "ROOT", "kit::Row"]
+                        &["check ROOT", "check kit", "ROOT::Core", "ROOT", "kit::Row"]
                     );
                 }
+            }
+
+            /// A plugin can check each module one time, and no plugin makes its
+            /// items before every plugin checked every module.
+            #[test]
+            fn the_plugins_check_every_module_before_they_make_items() {
+                let first = RecordsCalls::accepting();
+                // The two plugins record their calls in one list.
+                let second = first.clone();
+                let dir = tempfile::tempdir().unwrap();
+                $language::Installer::new("Example", dir.path())
+                    .plugin(first.clone())
+                    .plugin(second)
+                    .generate(&two_modules())
+                    .unwrap();
+                assert_eq!(
+                    first.calls(),
+                    [
+                        "check ROOT",
+                        "check ROOT",
+                        "check kit",
+                        "check kit",
+                        "ROOT::Core",
+                        "ROOT::Core",
+                        "ROOT",
+                        "ROOT",
+                        "kit::Row",
+                        "kit::Row",
+                        "kit",
+                        "kit",
+                    ]
+                );
+            }
+
+            /// The plugin rejects the second module, and is not asked for the
+            /// items of the first one.
+            #[test]
+            fn an_installer_does_not_ask_for_items_if_a_plugin_rejects_a_module() {
+                assert_installer_rejects!(
+                    $language,
+                    &two_modules(),
+                    RecordsCalls::rejecting(kit()),
+                    "not this module",
+                    &["check ROOT", "check kit"]
+                );
+            }
+
+            #[test]
+            fn a_plugin_with_a_type_checks_only_the_module_of_the_type() {
+                let plugin = RecordsCalls {
+                    module_of: Some(QualifiedTypeName::namespaced(
+                        "kit".to_string(),
+                        "Row".to_string(),
+                    )),
+                    ..RecordsCalls::rejecting(Namespace::Root)
+                };
+                let dir = tempfile::tempdir().unwrap();
+                $language::Installer::new("Example", dir.path())
+                    .plugin(plugin.clone())
+                    .generate(&two_modules())
+                    .unwrap();
+                assert_eq!(plugin.calls(), ["check kit", "kit::Row", "kit"]);
+            }
+
+            #[test]
+            fn a_generator_does_not_write_if_a_plugin_rejects_the_module() {
+                let plugin = RecordsCalls::rejecting(Namespace::Root);
+                let config = CodeGeneratorConfig::new("Example".to_string());
+                let mut out = Vec::new();
+                let error = $language::$generator::new(&config)
+                    .with_plugins(vec![Arc::new(plugin.clone())])
+                    .output(&mut out, &holder("Core", Format::U32))
+                    .unwrap_err()
+                    .to_string();
+                assert_eq!(error, "not this module");
+                assert_eq!(plugin.calls(), ["check ROOT"]);
+                assert!(out.is_empty());
+            }
+
+            #[test]
+            fn install_module_does_not_write_if_a_plugin_rejects_the_module() {
+                let plugin = RecordsCalls::rejecting(Namespace::Root);
+                let config = CodeGeneratorConfig::new("Example".to_string());
+                let dir = tempfile::tempdir().unwrap();
+                let error = $language::Installer::new("Example", dir.path())
+                    .plugin(plugin.clone())
+                    .install_module(&config, &holder("Core", Format::U32))
+                    .unwrap_err()
+                    .to_string();
+                assert_eq!(error, "not this module");
+                assert_eq!(plugin.calls(), ["check ROOT"]);
+                assert!(dir.path().read_dir().unwrap().next().is_none());
             }
         }
     };

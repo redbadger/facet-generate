@@ -93,6 +93,10 @@ impl Plan for ModulePlan<'_> {
         naming::check_module_values(self.original, &[])
     }
 
+    fn check_with_plugins(&self) -> Result<(), GenerationError> {
+        plugin::check_module(&self.plugins, &ModuleView::new(&self.config, self.original))
+    }
+
     fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
         plugin_items::collect_items(
             &TypeScriptCodeGenerator::lang(self),
@@ -161,12 +165,13 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// Returns an error if writing to `out` fails, or if a plugin declares a
     /// reference to a type that is not in the registry.
     ///
-    /// Each plugin makes its items, with
+    /// Each plugin checks the module, with [`check`](EmitterPlugin::check), only
+    /// after every check of the registry. Then each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
-    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
-    /// registry. This function also returns an error, before it
-    /// writes anything, if a plugin cannot make its items, if an item has the
-    /// name of a type, or if an item goes in its own file. A module has one file.
+    /// [`module_items`](EmitterPlugin::module_items). This function also returns an
+    /// error, before it writes anything, if a plugin rejects the module or cannot
+    /// make its items, if an item has the name of a type, or if an item goes in its
+    /// own file. A module has one file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         self.write_module(out, &plan)?;
