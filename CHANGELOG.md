@@ -285,7 +285,8 @@ All notable changes to this project will be documented in this file.
 - **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook for the code of a type or for the helpers, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
-  - `Code::into_string` is new. It returns the text without a copy.
+  - `Code::into_string` is new. It returns the text as a `String`.
+  - A block without a hole can be a constant, as in `const SERIALIZER: Code = code! { serializer };`. Its text is made at compile time.
   - `Code` is `#[must_use]`, so Rust gives a warning if you make a block and do not write it.
   - Only `facet_generate` can implement `Insert` and `InsertList`. To insert a type of your own, make a `Code` from it
 

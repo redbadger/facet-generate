@@ -54,9 +54,9 @@
 //! blank lines in [`code!`] is a part of the API too.
 //!
 //! Some items are public only because [`code!`] expands to them: `Part`,
-//! `Code::from_lines` and the methods of [`Insert`] and [`InsertList`]. They are
-//! hidden in the docs, and they are not for direct use, because any release can
-//! change them.
+//! `Code::from_lines`, `Code::from_static` and the methods of [`Insert`] and
+//! [`InsertList`]. They are hidden in the docs, and they are not for direct use,
+//! because any release can change them.
 
 use std::{borrow::Cow, io, mem};
 
@@ -168,6 +168,24 @@ use std::{borrow::Cow, io, mem};
 /// a `«name»` in a string literal is also text. Kotlin has strings with `$name`,
 /// and a value in a string literal must be escaped.
 ///
+/// # Constants
+///
+/// A block without a hole can be the value of a `const` or a `static`. Its text
+/// is made at compile time, so it is not copied when you use the constant:
+///
+/// **Rust**
+///
+/// ```
+/// use facet_generate::generation::code::{Code, code};
+///
+/// const SERIALIZER: Code = code! { serializer };
+///
+/// let call = code! { value.serialize($SERIALIZER); };
+/// assert_eq!(call.as_str(), "value.serialize(serializer);");
+/// ```
+///
+/// A block with a hole can't be a constant, because its text is made at run time.
+///
 /// # The name of this crate
 ///
 /// The macro expands to paths that start with `::facet_generate`. So it doesn't
@@ -211,7 +229,7 @@ const LEVEL: &str = "    ";
 #[must_use = "a `Code` value does nothing until you write it or insert it in a block"]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Code {
-    text: String,
+    text: Cow<'static, str>,
 }
 
 impl Code {
@@ -239,7 +257,7 @@ impl Code {
         if text.ends_with('\n') {
             text.pop();
         }
-        Self { text }
+        Self { text: text.into() }
     }
 
     /// Returns the code with `prefix` before its first line, or an empty value
@@ -277,7 +295,7 @@ impl Code {
             return Self::default();
         }
         Self {
-            text: format!("{prefix}{}{suffix}", self.text),
+            text: format!("{prefix}{}{suffix}", self.text).into(),
         }
     }
 
@@ -287,14 +305,17 @@ impl Code {
         &self.text
     }
 
-    /// Returns the text as a `String`, without a final newline and without a copy.
+    /// Returns the text as a `String`, without a final newline.
+    ///
+    /// The text is copied only if the value is from a [`code!`] block without a
+    /// hole.
     ///
     /// Use it for an API that takes a `String`. To write the code, use
     /// [`write`](Self::write), which also changes the indentation to that of the
     /// writer.
     #[must_use]
     pub fn into_string(self) -> String {
-        self.text
+        self.text.into_owned()
     }
 
     /// Returns the lines that `f` writes, without one final newline.
@@ -338,6 +359,15 @@ impl Code {
             .try_for_each(|line| write_line(w, line, &mut level));
         set_level(w, &mut level, 0);
         result
+    }
+
+    /// Returns the text of a block without a hole, which the macro makes. Only
+    /// the expansion of [`code!`] calls it.
+    #[doc(hidden)]
+    pub const fn from_static(text: &'static str) -> Self {
+        Self {
+            text: Cow::Borrowed(text),
+        }
     }
 
     /// Joins the lines of a block. Only the expansion of [`code!`] calls it.
@@ -400,7 +430,7 @@ impl Code {
         if let Above::EmptySection { blank, .. } = above {
             text.truncate(blank.start);
         }
-        Self { text }
+        Self { text: text.into() }
     }
 }
 
@@ -726,7 +756,7 @@ fn join<'a>(items: impl Iterator<Item = Cow<'a, Code>>, separator: &str) -> Code
         }
         text.push_str(item.as_str());
     }
-    Code { text }
+    Code { text: text.into() }
 }
 
 #[cfg(test)]

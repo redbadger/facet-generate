@@ -67,7 +67,7 @@ fn handler_api(effect: &Effect, config: &CodeGeneratorConfig) -> Code {
     }
 }
 
-fn sink() -> Code {
+const fn sink() -> Code {
     code! {
         /**
          * Receives the items of a streaming effect.
