@@ -27,7 +27,7 @@ use std::sync::Arc;
 use facet::Facet;
 
 use super::*;
-use crate::generation::plugin::Item;
+use crate::generation::{GenerationError, plugin::Item};
 
 use crate::{self as fg, emit};
 
@@ -842,7 +842,7 @@ fn struct_with_external_namespace_type() {
 struct TypeItemsProbe;
 
 impl EmitterPlugin<CSharp> for TypeItemsProbe {
-    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> std::result::Result<Vec<Item>, GenerationError> {
         let call = format!(
             "// type_items: {} (variant: {})",
             ctx.name(),

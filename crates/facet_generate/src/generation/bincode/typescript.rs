@@ -19,12 +19,11 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io;
 
 use heck::ToUpperCamelCase;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
+    CodeGeneratorConfig, Feature, GenerationError, SERDE_NAMESPACE,
     code::{Code, code},
     item::FixedItem,
     naming::qualify_helper,
@@ -417,7 +416,7 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
 
     /// The functions that read and write the generic containers, the UUIDs and
     /// the `char`s of the module, and the constant `HEX` that they use.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         Ok(config
             .features()
@@ -427,17 +426,17 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
             .collect())
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         if matches!(ctx.container.format, ContainerFormat::Enum(_)) {
             // An enum is a union type, so its functions are items (see `type_items`).
-            return Ok(Code::default());
+            return Code::default();
         }
-        Ok(class_methods(ctx.name(), &ctx.fields(), ctx.config))
+        class_methods(ctx.name(), &ctx.fields(), ctx.config)
     }
 
     /// Returns the functions `serialize{Enum}` and `deserialize{Enum}` of an
     /// enum.
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         let ContainerFormat::Enum(EnumFormat {
             variants, tagging, ..
         }) = ctx.container.format

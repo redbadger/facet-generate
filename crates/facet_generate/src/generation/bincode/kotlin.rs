@@ -8,11 +8,12 @@
 //! generate the correct import statements are computed on-the-fly from the
 //! [`CodeGeneratorConfig`] passed to every [`EmitterPlugin`] method.
 
-use std::{borrow::Cow, collections::BTreeMap, io};
+use std::{borrow::Cow, collections::BTreeMap};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
-    BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
+    BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, GenerationError, PackageLocation,
+    SERDE_NAMESPACE,
     code::{Code, code},
     item::FixedItem,
     kotlin::{Kotlin, code, naming, serde_runtime_files},
@@ -924,7 +925,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// The functions that read and write the generic containers, the 128-bit
     /// integers, the UUIDs and the `char`s of the module. Most of them extend
     /// `Serializer`, `Deserializer` or the type that they write.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         Ok(config
             .features()
@@ -940,21 +941,21 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// Only returns code for non-all-unit `Enum` containers at top level (i.e.
     /// sealed interfaces). All other entity types get their serialize
     /// declarations from [`type_body`](Self::type_body).
-    fn type_body_preamble(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body_preamble(&self, ctx: &EmitContext) -> Code {
         let shape = Shape::of_container(ctx.container.format);
         if ctx.is_variant() || !matches!(shape, Shape::Enum(_)) || shape.all_unit() {
-            return Ok(Code::default());
+            return Code::default();
         }
 
         // Sealed interface preamble. It ends with a blank line, which comes
         // before the first variant.
         let bincode_serialize = bincode_serialize(ctx.config);
-        Ok(code! {
+        code! {
             fun serialize(serializer: Serializer)
 
             $bincode_serialize
 
-        })
+        }
     }
 
     /// Main type-body generation for bincode.
@@ -962,11 +963,11 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// Produces serialize / deserialize methods (and companion objects) for
     /// every kind of Kotlin entity: `data object`, `data class`,
     /// `enum class`, and `sealed interface`.
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let name = &code::type_name(ctx.name());
         let fields = ctx.fields();
 
-        let body = if let Some(variant_info) = &ctx.variant {
+        if let Some(variant_info) = &ctx.variant {
             // ---- Variant inside a sealed interface ----
             //
             // Check variant first, because the container of a variant context
@@ -984,8 +985,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         } else {
             // ---- Non-enum containers (data object / data class) ----
             top_level_body(name, &fields, ctx.config)
-        };
-        Ok(body)
+        }
     }
 }
 

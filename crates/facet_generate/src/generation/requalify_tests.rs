@@ -23,12 +23,11 @@
 
 use std::{
     collections::BTreeMap,
-    io,
     sync::{Arc, Mutex},
 };
 
 use super::{
-    CodeGeneratorConfig,
+    CodeGeneratorConfig, GenerationError,
     code::Code,
     module,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
@@ -50,12 +49,12 @@ struct Capture {
 }
 
 impl<L> EmitterPlugin<L> for Capture {
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         *self.emitted.lock().unwrap() = Some(ctx.config.clone());
         Ok(vec![])
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         *self.items.lock().unwrap() = Some(module.config().clone());
         Ok(vec![])
     }

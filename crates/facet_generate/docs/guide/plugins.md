@@ -71,8 +71,7 @@ To add a plugin that depends on a condition, pass an `Option` to `maybe_plugin`,
 If your program deletes the output of an earlier run, call the installer's `check` first, for
 example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
 the checks that `generate` runs before it writes, and does not write anything. It asks each plugin
-for its [items](#items), so it finds an error from them. It cannot find an error that a plugin
-returns from a hook for the code in a type, such as `type_body`.
+for its [items](#items), so it finds each error of a plugin.
 
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
@@ -220,7 +219,7 @@ These hooks return a [`Code`](crate::generation::code::Code), and we recommend t
 
 | Hooks | Return |
 |---|---|
-| `type_body`, `type_body_preamble` | `io::Result<Code>`, a block of code |
+| `type_body`, `type_body_preamble` | `Code`, a block of code |
 | `type_annotations`, `type_conformances`, `field_annotations`, `enum_variant_annotations` | `Vec<Code>`, one value for each annotation or conformance |
 
 An empty `Code` means nothing. So if your plugin does not write into a type, return
@@ -234,11 +233,11 @@ language:
 - The emitter puts the indentation of the type body before every line that is not empty, so start
   at the left margin. It does not change the rest of the line. This includes a line that has only
   spaces, because it can be in a multi-line string literal.
-- If the hook returns an error, the emitter returns the same error and does not write any part
-  of the type.
 
-`type_items` and `module_items` return a `Vec` of [items](#items). An `Item` holds the `Code` of one
-declaration and its name.
+These hooks can't fail. To reject a type, [return an error from `type_items`](#an-error-from-a-plugin).
+
+`type_items` and `module_items` return a `Result` with a `Vec` of [items](#items). An `Item` holds the
+`Code` of one declaration and its name.
 
 A hook does not get a writer. If you have code that writes to one, collect its output with
 [`Code::from_writer`](crate::generation::code::Code::from_writer). To write a `{ }` block or an
@@ -292,6 +291,7 @@ Each [`Item`](crate::generation::plugin::Item) holds the name of the declaration
 # #[cfg(feature = "kotlin")]
 # {
 use facet_generate::generation::{
+    GenerationError,
     code::code,
     kotlin::Kotlin,
     plugin::{EmitterPlugin, Item, ModuleView},
@@ -302,7 +302,7 @@ use facet_generate::generation::{
 struct LoggerPlugin;
 
 impl EmitterPlugin<Kotlin> for LoggerPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let logger = code! {
             interface Logger {
                 fun log(message: String)
@@ -343,6 +343,7 @@ each type:
 # #[cfg(feature = "csharp")]
 # {
 use facet_generate::generation::{
+    GenerationError,
     code::code,
     csharp::{self, CSharp},
     plugin::{EmitContext, EmitterPlugin, Item},
@@ -353,7 +354,7 @@ use facet_generate::generation::{
 struct CodecPlugin;
 
 impl EmitterPlugin<CSharp> for CodecPlugin {
-    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         let ty = csharp::code::type_name(ctx.name());
         let codec = code! { $(ty)Codec };
         let class = code! {
@@ -410,6 +411,48 @@ function `fun <T> List<T>.serialize()`. A function can also extend a type parame
 If a user of your plugin chooses the name of an item, for example through the name of a group, call
 [`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from. An
 item from `type_items` doesn't need an origin. Without one, the error gives the type.
+
+#### An error from a plugin
+
+If your plugin can't generate code for the input, return
+[`GenerationError::Invalid`](crate::generation::GenerationError::Invalid) from `type_items` or
+`module_items`. Write in the message what is wrong, because the error does not add the name of your
+plugin. This plugin rejects an enum:
+
+**Rust**
+```rust
+# #[cfg(feature = "swift")]
+# {
+use facet_generate::generation::{
+    GenerationError,
+    plugin::{EmitContext, EmitterPlugin, Item},
+    swift::Swift,
+};
+
+/// Adds code to structs only.
+#[derive(Debug)]
+struct StructPlugin;
+
+impl EmitterPlugin<Swift> for StructPlugin {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
+        if ctx.variants().is_some() {
+            return Err(GenerationError::Invalid(format!(
+                "StructPlugin: `{}` is an enum",
+                ctx.name()
+            )));
+        }
+        Ok(vec![])
+    }
+}
+# }
+```
+
+These two hooks are the only ones that can fail. They are called before anything is written, so the
+output directory stays as it was. An installer's `check` and `generate` return the same error. The
+`output` of a generator returns an `io::Error` with the same message, and its kind is `InvalidInput`.
+
+The `?` operator changes an `io::Error` into a `GenerationError`. So if a hook reads a file that is
+missing, the error is a [`GenerationError::Io`](crate::generation::GenerationError::Io).
 
 #### An item in its own file
 
@@ -656,9 +699,8 @@ module: `typescript::is_reserved_word` returns a `bool`.
 
 [`code!`](crate::generation::code::code) makes a block of generated code from bare code, so the
 Rust source looks like its output. The result is a [`Code`](crate::generation::code::Code), and
-[many hooks return one](#the-code-that-a-hook-returns). In a hook that gets a writer,
-[`Code::write`](crate::generation::code::Code::write) writes it with the indentation of the
-writer. So your hook doesn't change the indentation itself.
+[many hooks return one](#the-code-that-a-hook-returns). The emitter writes it with the indentation
+of the place where it goes. So your hook doesn't change the indentation itself.
 
 **Rust**
 ```rust
@@ -733,14 +775,12 @@ does not otherwise reference it, and gets the import it needs by declaring the r
 
 **Rust**
 ```rust
-use std::io;
-
 use facet::Facet;
 # #[cfg(feature = "typescript")]
 use facet_generate::{
     self as fg,
     generation::{
-        CodeGeneratorConfig,
+        CodeGeneratorConfig, GenerationError,
         code::code,
         plugin::{EmitterPlugin, Item, ModuleView},
         typescript::{self, TypeScript},
@@ -785,7 +825,7 @@ impl EmitterPlugin<TypeScript> for CurrentPresence {
         vec![Format::TypeName(presence())]
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let mut format = Format::TypeName(presence());
         typescript::requalify_format(module.config(), &mut format);
         let presence = typescript::code::render_type(&format, module.config());
@@ -862,13 +902,11 @@ module uses an option:
 
 **Rust**
 ```rust
-use std::io;
-
 use facet::Facet;
 # #[cfg(feature = "typescript")]
 use facet_generate::{
     generation::{
-        CodeGeneratorConfig,
+        CodeGeneratorConfig, GenerationError,
         bincode::{self, BincodePlugin},
         code::{Code, code},
         plugin::{EmitterPlugin, Item, ModuleView},
@@ -906,7 +944,7 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         vec![output()]
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         let mut format = output();
         typescript::requalify_format(config, &mut format);
@@ -955,7 +993,7 @@ write a `{ }` block for that class.
 
 **Rust**
 ```rust
-use std::{io, sync::Arc};
+use std::sync::Arc;
 
 use facet::Facet;
 # #[cfg(all(feature = "kotlin", feature = "typescript"))]
@@ -984,31 +1022,31 @@ impl TypeNamePlugin {
 
 # #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<TypeScript> for TypeNamePlugin {
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         if !Self::applies(ctx) {
-            return Ok(Code::default());
+            return Code::default();
         }
         let name = typescript::code::string_literal(ctx.name());
         // The blank line comes after the constructor.
-        Ok(code! {
+        code! {
 
             static readonly typeName = $name;
-        })
+        }
     }
 }
 
 # #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<Kotlin> for TypeNamePlugin {
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         if !Self::applies(ctx) {
-            return Ok(Code::default());
+            return Code::default();
         }
         let name = kotlin::code::string_literal(ctx.name());
-        Ok(code! {
+        code! {
             companion object {
                 const val TYPE_NAME = $name
             }
-        })
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 use facet::Facet;
 
 use super::*;
-use crate::{emit, generation::hook_probe::HookProbe, reflect};
+use crate::{emit, generation::hook_probe::HookProbe};
 
 #[derive(Facet)]
 struct Point {
@@ -70,25 +70,4 @@ fn a_line_that_has_only_spaces_keeps_them() {
         actual.contains("\n    a\n        \n      \n\n    b\n}"),
         "{actual}"
     );
-}
-
-#[test]
-fn a_type_with_an_error_is_not_written() {
-    let registry = reflect!(Point).unwrap();
-    let config = CodeGeneratorConfig::new("test".to_string());
-    let probe = HookProbe {
-        error: Some("no body"),
-        ..HookProbe::body("a\n")
-    };
-    let lang = TypeScript::new(&config, &registry).with_plugin(Arc::new(probe));
-    let mut out = Vec::new();
-    let mut w = crate::generation::indent::IndentedWriter::new(&mut out, config.indent());
-    let (name, format) = registry.first_key_value().unwrap();
-
-    let error = Container::from((name, format))
-        .write(&mut w, &lang)
-        .unwrap_err();
-
-    assert_eq!(error.to_string(), "no body");
-    assert_eq!(out, b"");
 }

@@ -25,12 +25,11 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
 
 use heck::ToLowerCamelCase as _;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature,
+    CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     item::FixedItem,
     naming::qualify_helper,
@@ -369,7 +368,7 @@ impl EmitterPlugin<Swift> for BincodePlugin {
     /// The functions that read and write the generic containers and the UUIDs of
     /// the module, and the extensions of `Serializer` and `Deserializer` for a
     /// `char`.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         Ok(config
             .features()
@@ -379,15 +378,13 @@ impl EmitterPlugin<Swift> for BincodePlugin {
             .collect())
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let name = &code::type_name(ctx.name());
-        let body = if let ContainerFormat::Enum(EnumFormat { variants, .. }) = ctx.container.format
-        {
+        if let ContainerFormat::Enum(EnumFormat { variants, .. }) = ctx.container.format {
             enum_body(name, variants, ctx.config)
         } else {
             struct_body(name, &ctx.fields(), ctx.config)
-        };
-        Ok(body)
+        }
     }
 }
 

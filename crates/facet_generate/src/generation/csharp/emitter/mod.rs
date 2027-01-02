@@ -231,9 +231,9 @@ impl Emitter<CSharp> for Container<'_> {
                 let variants: Vec<_> = variants.values().collect();
                 variant_record_hierarchy(name, &variants, doc, lang, &ctx)?
             }
-            Shape::Unit | Shape::Struct([]) => sealed_record(name, doc, lang, &ctx)?,
+            Shape::Unit | Shape::Struct([]) => sealed_record(name, doc, lang, &ctx),
             Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
-                class(name, &shape.members(), doc, lang, &ctx)?
+                class(name, &shape.members(), doc, lang, &ctx)
             }
         };
         declaration.write(w)
@@ -284,7 +284,7 @@ impl Emitter<CSharp> for Doc {
 }
 
 /// Emits a C# `sealed record`, for a type with no members.
-fn sealed_record(name: &str, doc: &Doc, lang: &CSharp, ctx: &EmitContext) -> Result<Code> {
+fn sealed_record(name: &str, doc: &Doc, lang: &CSharp, ctx: &EmitContext) -> Code {
     let doc = code::doc(doc.comments());
     let annotations = plugin::type_annotations(lang.plugins(), ctx);
     let name = code::type_name(name);
@@ -295,16 +295,16 @@ fn sealed_record(name: &str, doc: &Doc, lang: &CSharp, ctx: &EmitContext) -> Res
         public sealed record $name$conformances
     };
 
-    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx));
     if body.as_str().is_empty() {
-        return Ok(code! { $declaration; });
+        return code! { $declaration; };
     }
 
-    Ok(code! {
+    code! {
         $declaration {
             $body
         }
-    })
+    }
 }
 
 /// Emits a C# `partial class` with a property for each of `fields`.
@@ -314,7 +314,7 @@ fn class(
     doc: &Doc,
     lang: &CSharp,
     ctx: &EmitContext,
-) -> Result<Code> {
+) -> Code {
     let doc = code::doc(doc.comments());
     let annotations = plugin::type_annotations(lang.plugins(), ctx);
     let class_name = code::type_name(name);
@@ -325,9 +325,9 @@ fn class(
         public partial class $class_name : ObservableObject$conformances
     };
 
-    let bodies = type_bodies(lang, ctx, !fields.is_empty())?;
+    let bodies = type_bodies(lang, ctx, !fields.is_empty());
     if fields.is_empty() && bodies.is_empty() {
-        return Ok(code! { $declaration {} });
+        return code! { $declaration {} };
     }
     let properties: Vec<Code> = fields
         .iter()
@@ -338,12 +338,12 @@ fn class(
         })
         .collect();
 
-    Ok(code! {
+    code! {
         $declaration {
             $properties
             $bodies
         }
-    })
+    }
 }
 
 /// Emits a C# `enum`, for an enum with only unit variants.
@@ -414,7 +414,7 @@ fn variant_record_hierarchy(
         .zip(&nested)
         .map(|(variant, record)| variant_record(variant, record, name, &nested, partial, lang))
         .collect::<Result<Vec<_>>>()?;
-    let bodies = type_bodies(lang, ctx, !variants.is_empty())?;
+    let bodies = type_bodies(lang, ctx, !variants.is_empty());
 
     Ok(code! {
         $doc
@@ -584,13 +584,13 @@ fn conformance_list(lang: &CSharp, ctx: &EmitContext) -> Code {
 
 /// Each `type_body` of the plugins that is not empty. If `separate` is true, a
 /// blank line comes before each one.
-fn type_bodies(lang: &CSharp, ctx: &EmitContext, separate: bool) -> Result<Vec<Code>> {
-    let bodies = plugin::hook_outputs(lang.plugins(), |plugin| plugin.type_body(ctx))?;
-    Ok(if separate {
+fn type_bodies(lang: &CSharp, ctx: &EmitContext, separate: bool) -> Vec<Code> {
+    let bodies = plugin::hook_outputs(lang.plugins(), |plugin| plugin.type_body(ctx));
+    if separate {
         bodies.iter().map(|body| body.with_prefix("\n")).collect()
     } else {
         bodies
-    })
+    }
 }
 
 /// `name`, with more leading underscores until it is not one of `taken`.

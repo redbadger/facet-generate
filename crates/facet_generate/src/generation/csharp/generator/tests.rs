@@ -784,7 +784,8 @@ impl crate::generation::plugin::EmitterPlugin<CSharp> for ItemProbe {
     fn type_items(
         &self,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         Ok(vec![crate::generation::plugin::Item::extension(
             ctx.name(),
             crate::generation::code::Code::raw(format!("// type item: {}", ctx.name())),
@@ -794,7 +795,8 @@ impl crate::generation::plugin::EmitterPlugin<CSharp> for ItemProbe {
     fn module_items(
         &self,
         module: &crate::generation::plugin::ModuleView,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+    ) -> std::result::Result<Vec<crate::generation::plugin::Item>, crate::generation::GenerationError>
+    {
         let code = format!("// item: {}", module.config().module_name());
         Ok(vec![crate::generation::plugin::Item::class(
             "item",

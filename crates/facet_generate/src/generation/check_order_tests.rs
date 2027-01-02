@@ -11,7 +11,7 @@ use std::{
 use facet::Facet;
 
 use super::{
-    CodeGeneratorConfig,
+    CodeGeneratorConfig, GenerationError,
     bincode::BincodePlugin,
     code::Code,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
@@ -75,12 +75,12 @@ impl RecordsItems {
 }
 
 impl<L> EmitterPlugin<L> for RecordsItems {
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         self.record(Hook::Type, ctx.container.name.to_string(), ctx.config)?;
         Ok(self.type_items.clone())
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         self.record(Hook::Module, config.namespace().to_string(), config)?;
         Ok(self.items.clone())

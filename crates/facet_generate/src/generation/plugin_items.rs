@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, fmt, io, sync::Arc};
 #[cfg(any(feature = "kotlin", feature = "swift", feature = "csharp"))]
 use super::CodeGeneratorConfig;
 use super::{
-    Container, Emitter,
+    Container, Emitter, GenerationError,
     collision::TypeName,
     indent::IndentWrite,
     invalid,
@@ -131,7 +131,8 @@ impl fmt::Display for PluginItem {
 ///
 /// # Errors
 ///
-/// Returns an error if a plugin cannot make its items.
+/// Returns the error of a plugin that cannot make its items, with the
+/// [`GenerationError`] inside.
 pub(crate) fn collect_items<L: LanguageTag>(
     lang: &L,
     requalified: &Registry,
@@ -139,7 +140,11 @@ pub(crate) fn collect_items<L: LanguageTag>(
 ) -> io::Result<Vec<PluginItem>> {
     let mut items = type_items(lang, requalified)?;
     for plugin in lang.plugins().iter().enumerate() {
-        for item in plugin.1.module_items(view)? {
+        for item in plugin
+            .1
+            .module_items(view)
+            .map_err(GenerationError::into_io)?
+        {
             items.push(PluginItem::new(plugin, None, item));
         }
     }
@@ -151,7 +156,8 @@ pub(crate) fn collect_items<L: LanguageTag>(
 ///
 /// # Errors
 ///
-/// Returns an error if a plugin cannot make its items.
+/// Returns the error of a plugin that cannot make its items, with the
+/// [`GenerationError`] inside.
 pub(crate) fn type_items<L: LanguageTag>(
     lang: &L,
     registry: &Registry,
@@ -160,7 +166,11 @@ pub(crate) fn type_items<L: LanguageTag>(
     for container in registry.iter().map(Container::from) {
         let ctx = lang.context(&container);
         for plugin in lang.plugins().iter().enumerate() {
-            for item in plugin.1.type_items(&ctx)? {
+            for item in plugin
+                .1
+                .type_items(&ctx)
+                .map_err(GenerationError::into_io)?
+            {
                 items.push(PluginItem::new(plugin, Some(container.name), item));
             }
         }
@@ -319,8 +329,7 @@ pub(crate) fn check_constants(
 ///
 /// # Errors
 ///
-/// Returns an error if a plugin cannot make its code for the type, or if writing
-/// to `w` fails.
+/// Returns an error if writing to `w` fails.
 pub(crate) fn write_type<'a, W: IndentWrite, L>(
     w: &mut W,
     container: &Container<'a>,

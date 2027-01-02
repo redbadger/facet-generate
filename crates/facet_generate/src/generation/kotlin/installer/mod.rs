@@ -288,13 +288,8 @@ impl Installer {
     /// # Errors
     ///
     /// Returns the error that [`generate`](Self::generate) returns before it
-    /// writes. `generate` can also fail later, with an error that this method
-    /// does not find:
-    ///
-    /// - a file operation that fails
-    /// - an error that a plugin returns from `type_body_preamble` or `type_body`.
-    ///   This method does not call those hooks. It does call `type_items` and
-    ///   `module_items`, so it finds an error from the items
+    /// writes. This includes each error of a plugin. `generate` can also fail
+    /// later, if a file operation fails.
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;

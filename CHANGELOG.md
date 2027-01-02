@@ -47,7 +47,7 @@ All notable changes to this project will be documented in this file.
   ```
 
   As before, a type that is not in the registry is an error. The error now has the same text for a type and for a type in a format: "declares that module `shared` references `ROOT::Missing`". Before, the text for a format was "uses a format that references"
-- **`type_body` and `type_body_preamble` of `EmitterPlugin` return a `Code`.** They do not get a writer any more. Return the code that you wrote before, for example from `code!`. If there is nothing to write, return `Code::default()`. If your code needs a writer, call `Code::from_writer`. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **`type_body` and `type_body_preamble` of `EmitterPlugin` return a `Code`.** They do not get a writer any more, and they do not return an `io::Result`. Return the code that you wrote before, for example from `code!`. If there is nothing to write, return `Code::default()`. If your code needs a writer, call `Code::from_writer`. These hooks can't fail. If your plugin returned an error to reject a type, return it from `type_items`, which is called before anything is written. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
 
   **Rust (before)**
   ```rust
@@ -66,16 +66,16 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+  fn type_body(&self, ctx: &EmitContext) -> Code {
       if ctx.is_variant() {
-          return Ok(Code::default());
+          return Code::default();
       }
       let name = kotlin::code::string_literal(ctx.name());
-      Ok(code! { fun typeName(): String = $name })
+      code! { fun typeName(): String = $name }
   }
 
-  fn type_body_preamble(&self, _ctx: &EmitContext) -> io::Result<Code> {
-      Ok(code! { fun typeName(): String })
+  fn type_body_preamble(&self, _ctx: &EmitContext) -> Code {
+      code! { fun typeName(): String }
   }
   ```
 
@@ -97,11 +97,11 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+  fn type_body(&self, ctx: &EmitContext) -> Code {
       if ctx.is_variant() {
-          return Ok(Code::default());
+          return Code::default();
       }
-      Ok(code! { fun isGenerated(): Boolean = true })
+      code! { fun isGenerated(): Boolean = true }
   }
   ```
 
@@ -161,6 +161,7 @@ All notable changes to this project will be documented in this file.
   - Return one item for each declaration. Delete `module_declarations`, because the generator gets the names from the items.
   - Delete the blank line at the start of the code. The generator writes one before each item.
   - If the code has a statement that declares nothing, put the statement in the item that it uses.
+  - The error type is `GenerationError`, and not `io::Error`. To reject the input, return `GenerationError::Invalid` with a message. An installer returns the same error. A `?` still converts an `io::Error`.
 
   **Rust (before)**
   ```rust
@@ -176,13 +177,13 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+  fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
       let bridge = code! { public protocol CoreBridge {} };
       Ok(vec![Item::interface("CoreBridge", bridge)])
   }
   ```
 
-- **`EmitterPlugin::type_items` replaces `after_type`.** A plugin now returns each declaration beside a type with its name, as an `Item`. The hook is called for the same types, in the same order and with the same context. It is called after the registry of every module passes its checks, and before anything is written. So an installer's `check` finds an error from it, and the names of the items are checked. An error gives the type to which the item belongs. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441) [#438](https://github.com/redbadger/facet-generate/issues/438):
+- **`EmitterPlugin::type_items` replaces `after_type`.** A plugin now returns each declaration beside a type with its name, as an `Item`. The hook is called for the same types, in the same order and with the same context. It is called after the registry of every module passes its checks, and before anything is written. So an installer's `check` finds an error from it, and the names of the items are checked. An error gives the type to which the item belongs. The error type is `GenerationError`, as for `module_items`. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441) [#438](https://github.com/redbadger/facet-generate/issues/438):
   - Return one item for each declaration. Delete `module_declarations`, because the generator gets the names from the items.
   - Delete the blank line at the start of the code. The generator writes one before each item.
   - If two names in a module are the same, the generator returns an error. To add members to a generated type, for example with a C# `partial class`, use `Item::extension`.
@@ -209,7 +210,7 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+  fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
       let ty = csharp::code::type_name(ctx.name());
       let codec = code! { $(ty)Codec };
       let code = code! { public static class $codec { } };
@@ -247,7 +248,7 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+  fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
       if !module.config().has_feature(Feature::Uuid) {
           return Ok(vec![]);
       }
@@ -291,7 +292,7 @@ All notable changes to this project will be documented in this file.
 
   **Rust (after)**
   ```rust
-  fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+  fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
       let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
       Ok(vec![
           Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]),
@@ -378,7 +379,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook for the code of a type, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds each error of a plugin. It does not find a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
   - `Code::into_string` is new. It returns the text as a `String`.

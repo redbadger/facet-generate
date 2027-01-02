@@ -117,7 +117,7 @@ fn type_body_preamble_noop_for_enum_class() {
     };
     let ctx = EmitContext::top_level(&container, &cfg);
 
-    assert_eq!(plugin.type_body_preamble(&ctx).unwrap(), Code::default());
+    assert_eq!(plugin.type_body_preamble(&ctx), Code::default());
 }
 
 // ---------------------------------------------------------------------------

@@ -20,7 +20,7 @@ use facet::Facet;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::Code,
         json::JsonPlugin,
@@ -1004,7 +1004,7 @@ impl EmitterPlugin<TypeScript> for FormatsPlugin {
         }
     }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         if module.config().module_name() != self.module {
             return Ok(vec![]);
         }

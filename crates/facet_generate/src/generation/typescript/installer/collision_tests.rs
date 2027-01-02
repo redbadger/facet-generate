@@ -456,7 +456,7 @@ fn rejects_a_namespace_named_like_an_item(
             Some(&APP)
         }
 
-        fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
             Ok(vec![self.0.clone()])
         }
     }

@@ -19,12 +19,11 @@
 
 use std::{
     collections::BTreeMap,
-    io,
     sync::{Arc, Mutex},
 };
 
 use super::{
-    CodeGeneratorConfig,
+    CodeGeneratorConfig, GenerationError,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
 use crate::{
@@ -57,12 +56,12 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         self.record(ctx.config);
         Ok(vec![])
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         self.record(module.config());
         Ok(vec![])
     }

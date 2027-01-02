@@ -11,7 +11,7 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        ExternalPackage, PackageLocation,
+        ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::Code,
         csharp,
@@ -229,7 +229,7 @@ if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
 struct ExternalEnumHelper(csharp::CSharpConfig);
 
 impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         let color = QualifiedTypeName::namespaced("geometry".to_string(), "Color".to_string());
         let mut format = Format::TypeName(color.clone());

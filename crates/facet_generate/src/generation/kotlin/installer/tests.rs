@@ -19,7 +19,7 @@ use crate as fg;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::{Code, code},
         json::JsonPlugin,
@@ -231,7 +231,7 @@ fn external_package_values_are_escaped() {
 struct FfiPlugin;
 
 impl EmitterPlugin<Kotlin> for FfiPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
         Ok(vec![
             Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]),
@@ -283,7 +283,7 @@ struct ImportingPlugin {
 }
 
 impl EmitterPlugin<Kotlin> for ImportingPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let handler = Item::class("Handler", Code::raw(self.code));
         Ok(vec![handler.in_own_file(self.imports.iter().copied())])
     }

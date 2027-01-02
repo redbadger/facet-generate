@@ -32,7 +32,7 @@ use crate::{self as fg};
 use facet::Facet;
 
 use super::*;
-use crate::generation::plugin::Item;
+use crate::generation::{GenerationError, plugin::Item};
 use crate::{emit, emit_two_modules, generation::kotlin::KotlinCodeGenerator};
 
 #[test]
@@ -866,12 +866,12 @@ fn type_in_root_and_named_namespace() {
 struct DocPlugin;
 
 impl EmitterPlugin<Kotlin> for DocPlugin {
-    fn type_body(&self, _ctx: &EmitContext) -> std::io::Result<Code> {
+    fn type_body(&self, _ctx: &EmitContext) -> Code {
         let doc = code::doc(&["Returns the name.", "", "Ends a */ comment."]);
-        Ok(code! {
+        code! {
             $doc
             fun name(): String = "point"
-        })
+        }
     }
 }
 
@@ -908,7 +908,7 @@ fn plugin_writes_a_doc_comment_at_the_body_indentation() {
 struct TypeItemsProbe;
 
 impl EmitterPlugin<Kotlin> for TypeItemsProbe {
-    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> std::result::Result<Vec<Item>, GenerationError> {
         let call = format!(
             "// type_items: {} (variant: {})",
             ctx.name(),
@@ -1041,11 +1041,11 @@ fn enum_variant_annotations_receives_the_variant_context() {
 struct SealedVariantProbe;
 
 impl EmitterPlugin<Kotlin> for SealedVariantProbe {
-    fn type_body(&self, ctx: &EmitContext) -> std::io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         let Some(variant) = &ctx.variant else {
-            return Ok(Code::default());
+            return Code::default();
         };
-        Ok(Code::raw(format!(
+        Code::raw(format!(
             "// name: {}, identifier: {}, ctx.name(): {}, parent: {}, container: {}, variants: {:?}",
             variant.name,
             variant.identifier,
@@ -1053,7 +1053,7 @@ impl EmitterPlugin<Kotlin> for SealedVariantProbe {
             variant.parent_name,
             ctx.container.name.name,
             ctx.variants().map(BTreeMap::len),
-        )))
+        ))
     }
 }
 

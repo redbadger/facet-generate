@@ -4,7 +4,6 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io,
     path::Path,
     sync::{Arc, Mutex},
 };
@@ -12,7 +11,7 @@ use std::{
 use facet::Facet;
 
 use super::{
-    CodeGeneratorConfig, ExternalPackage, PackageLocation,
+    CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
     bincode::BincodePlugin,
     code::Code,
     csharp,
@@ -150,7 +149,7 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         self.record("module_items", Some(module.config()));
         Ok(vec![])
     }
@@ -165,17 +164,17 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn type_body_preamble(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body_preamble(&self, ctx: &EmitContext) -> Code {
         self.record("type_body_preamble", Some(ctx.config));
-        Ok(Code::default())
+        Code::default()
     }
 
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         self.record("type_body", Some(ctx.config));
-        Ok(Code::default())
+        Code::default()
     }
 
-    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         self.record("type_items", Some(ctx.config));
         Ok(vec![])
     }
@@ -292,7 +291,7 @@ impl<L> EmitterPlugin<L> for ItemPlugin {
         self.module_of.as_ref()
     }
 
-    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let code = Code::raw(format!("// {}", self.name));
         Ok(vec![Item::class(self.name, code)])
     }
@@ -619,27 +618,6 @@ fn contents(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         }
     }
     files
-}
-
-/// An error from a hook that writes code occurs only in `generate`.
-#[test]
-fn check_does_not_find_an_error_from_a_hook_that_writes() {
-    #[derive(Debug)]
-    struct Fails;
-
-    impl<L> EmitterPlugin<L> for Fails {
-        fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
-            Err(io::Error::other("no code"))
-        }
-    }
-
-    let registry = &reflect!(Request).unwrap();
-    for_each_language!(language => {
-        let dir = tempfile::tempdir().unwrap();
-        let installer = language::Installer::new("Example", dir.path()).plugin(Fails);
-        installer.check(registry).unwrap();
-        assert_eq!(installer.generate(registry).unwrap_err().to_string(), "no code");
-    });
 }
 
 #[test]

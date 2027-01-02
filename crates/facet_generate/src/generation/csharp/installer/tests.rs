@@ -23,7 +23,7 @@ use facet::Facet;
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        CodeGeneratorConfig, ExternalPackage, GenerationError, PackageLocation,
         bincode::BincodePlugin,
         code::code,
         csharp::{CSharp, Installer},
@@ -459,7 +459,7 @@ fn test_generate_json_encoding_installs_serde_but_not_bincode() {
 struct FfiPlugin;
 
 impl EmitterPlugin<CSharp> for FfiPlugin {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let bridge = code! { public sealed class FfiBridge; };
         Ok(vec![
             Item::class("FfiBridge", bridge).in_own_file(["using Example.Shared;"]),

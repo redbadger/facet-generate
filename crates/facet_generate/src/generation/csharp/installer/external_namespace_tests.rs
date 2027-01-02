@@ -239,7 +239,7 @@ fn mapped_types_cannot_bind_to_builtin_plugin_helpers(
 struct ItemHelper(Item);
 
 impl EmitterPlugin<CSharp> for ItemHelper {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![self.0.clone()])
     }
 }
@@ -285,7 +285,7 @@ fn a_generic_item_does_not_conflict_with_a_mapped_type(#[case] code: Code) {
 struct EnumConditionalHelper;
 
 impl EmitterPlugin<CSharp> for EnumConditionalHelper {
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let local = QualifiedTypeName::root("Local".to_string());
         let rendered = crate::generation::csharp::requalify(module.config(), &local);
         if !module.config().is_unit_enum(&rendered) {
@@ -432,7 +432,7 @@ struct SourceSpellingHelper {
 }
 
 impl EmitterPlugin<CSharp> for SourceSpellingHelper {
-    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+    fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         if self.runtime {
             return Ok(vec![]);
         }

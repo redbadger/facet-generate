@@ -46,10 +46,9 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
 
 use crate::generation::{
-    CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
+    CodeGeneratorConfig, Feature, GenerationError, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
     item::FixedItem,
     kotlin::{Kotlin, code, naming, serde_runtime_files},
@@ -283,7 +282,7 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// A `KSerializer` for each of `Bytes`, `UUID` and `BigInteger` that the
     /// module uses. For `Bytes` and `UUID`, an alias binds the serializer to the
     /// name that the emitter writes.
-    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+    fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         Ok(config
             .features()
@@ -360,15 +359,15 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
 
     /// The `serialName` accessor of an all-unit enum class, and the nested
     /// `JsonSerializer` of a type that has one.
-    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+    fn type_body(&self, ctx: &EmitContext) -> Code {
         if ctx.is_variant() {
-            return Ok(Code::default());
+            return Code::default();
         }
 
         let format = ctx.container.format;
         let accessor = Shape::of_container(format).all_unit().then(serial_name);
         if !has_serializer(format, ctx.config) {
-            return Ok(code! { $accessor });
+            return code! { $accessor };
         }
         let name = code::type_name(ctx.name());
         let names = Names::new(ctx.config);
@@ -389,10 +388,10 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
                 }
             }
         };
-        Ok(code! {
+        code! {
             $accessor
             $serializer
-        })
+        }
     }
 }
 

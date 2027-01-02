@@ -310,39 +310,47 @@ pub enum GenerationError {
     Json(#[from] serde_json::Error),
 }
 
-/// An `io::Error` from a check of the input is [`GenerationError::Invalid`]. Each other
-/// `io::Error` is [`GenerationError::Io`].
+/// An `io::Error` from a check of the input is [`GenerationError::Invalid`]. An error from a
+/// plugin keeps its variant. Each other `io::Error` is [`GenerationError::Io`].
 impl From<std::io::Error> for GenerationError {
     fn from(error: std::io::Error) -> Self {
-        let message = error
-            .get_ref()
-            .and_then(|inner| inner.downcast_ref::<Invalid>())
-            .map(|Invalid(message)| message.clone());
-        message.map_or(Self::Io(error), Self::Invalid)
+        error
+            .downcast::<Carried>()
+            .map_or_else(Self::Io, |Carried(error)| error)
     }
 }
 
-/// The message of an input that cannot be generated, inside an `io::Error`.
+/// A [`GenerationError`] inside an `io::Error`.
 ///
 /// The code that writes the generated source returns `io::Result`, so a check deep in it
-/// returns its error as an `io::Error`. This type marks the error, so that the conversion to
-/// [`GenerationError`] gives [`GenerationError::Invalid`].
-#[derive(Debug)]
-struct Invalid(String);
-
-impl std::fmt::Display for Invalid {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Invalid {}
+/// returns its error as an `io::Error`. So does the code that calls the item hooks of a
+/// plugin. This type marks the error, so that the conversion to [`GenerationError`] gives
+/// the error that is inside.
+#[derive(Debug, Error)]
+#[error(transparent)]
+struct Carried(GenerationError);
 
 /// The error for an input that cannot be generated: an `io::Error` of kind
 /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) with `message`. It converts to
 /// [`GenerationError::Invalid`].
 pub(crate) fn invalid(message: impl Into<String>) -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::InvalidInput, Invalid(message.into()))
+    GenerationError::Invalid(message.into()).into_io()
+}
+
+impl GenerationError {
+    /// The error as an `io::Error`, for code that returns `io::Result`. The kind is
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) for [`Invalid`](Self::Invalid). The
+    /// conversion back to `GenerationError` gives the same error.
+    ///
+    /// This is not a `From` implementation, because that would be part of the public API.
+    pub(crate) fn into_io(self) -> std::io::Error {
+        let kind = match self {
+            Self::Io(error) => return error,
+            Self::Invalid(_) => std::io::ErrorKind::InvalidInput,
+            Self::Json(_) => std::io::ErrorKind::Other,
+        };
+        std::io::Error::new(kind, Carried(self))
+    }
 }
 
 impl CodeGeneratorConfig {
@@ -1861,6 +1869,28 @@ mod tests {
                 panic!("expected an I/O error, got {error:?}");
             };
             assert_eq!(error.kind(), kind);
+        }
+    }
+
+    #[test]
+    fn a_generation_error_keeps_its_variant_through_an_io_error() {
+        let json = || serde_json::from_str::<u32>("no").unwrap_err();
+        for (error, kind) in [
+            (
+                GenerationError::Invalid("bad input".to_string()),
+                std::io::ErrorKind::InvalidInput,
+            ),
+            (
+                GenerationError::Io(std::io::ErrorKind::NotFound.into()),
+                std::io::ErrorKind::NotFound,
+            ),
+            (GenerationError::Json(json()), std::io::ErrorKind::Other),
+        ] {
+            let (debug, message) = (format!("{error:?}"), error.to_string());
+            let error = error.into_io();
+            assert_eq!(error.kind(), kind);
+            assert_eq!(error.to_string(), message);
+            assert_eq!(format!("{:?}", GenerationError::from(error)), debug);
         }
     }
 

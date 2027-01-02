@@ -262,7 +262,7 @@ impl Emitter<TypeScript> for Container<'_> {
                 doc,
                 lang,
                 &ctx,
-            )?,
+            ),
         };
         // A blank line comes before each type.
         declaration.with_prefix("\n").write(w)
@@ -447,7 +447,7 @@ fn class(
     doc: &Doc,
     lang: &TypeScript,
     ctx: &EmitContext,
-) -> Result<Code> {
+) -> Code {
     let binding = |field: &Named<Format>| {
         naming::RULES.member_identifier(Owner::Container(name), &field.name)
     };
@@ -490,9 +490,9 @@ fn class(
     };
     let doc = code::doc(doc.comments());
     let name = code::type_name(name);
-    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx));
 
-    Ok(code! {
+    code! {
         $doc
         export class $name {
             $declarations
@@ -502,7 +502,7 @@ fn class(
             }
             $body
         }
-    })
+    }
 }
 
 /// Returns the name of the tag property of an enum with `tagging`. The name is
