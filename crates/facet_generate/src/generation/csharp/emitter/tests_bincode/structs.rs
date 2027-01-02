@@ -1603,7 +1603,7 @@ fn property_named_like_a_static_class_qualifies_calls_on_it() {
     }
 
     /// <summary>
-    /// Bincode serialization helpers for <see cref="Mood"/>.
+    /// Reads and writes <see cref="Mood"/> in the Bincode format.
     /// </summary>
     public static class MoodBincode {
         public static void Serialize(Mood value, ISerializer serializer)
