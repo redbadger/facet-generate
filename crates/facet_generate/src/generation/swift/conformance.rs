@@ -11,11 +11,13 @@
 //! type's conformance with the same ones, looking up the types it holds in
 //! the sets computed here, so the declaration and the sets cannot disagree.
 
-use std::{collections::BTreeSet, io};
+use std::collections::BTreeSet;
 
 use crate::{
     Registry,
-    generation::{CodeGeneratorConfig, ExternalPackages, collision::TypeName, invalid},
+    generation::{
+        CodeGeneratorConfig, ExternalPackages, GenerationError, collision::TypeName, invalid,
+    },
     reflection::format::{
         ContainerFormat, EnumFormat, Format, FormatHolder, Namespace, QualifiedTypeName,
         VariantFormat,
@@ -87,14 +89,14 @@ impl Conformance {
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the first type that holds
+/// Returns [`GenerationError::Invalid`] naming the first type that holds
 /// such a map or set. If no type holds one, the error names the first plugin
 /// that declares one, and the module.
 pub(crate) fn check_hashable(
     registry: &Registry,
     conformance: &Conformance,
     config: &CodeGeneratorConfig,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let hashable = |name: &QualifiedTypeName| {
         !conformance.decided.contains(name) || conformance.hashable.contains(name)
     };

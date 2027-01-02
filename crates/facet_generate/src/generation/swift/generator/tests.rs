@@ -805,7 +805,7 @@ fn test_non_hashable_local_named_map_key_is_rejected() {
     let mut output = Vec::new();
     let error = generator.output(&mut output, &registry).unwrap_err();
 
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(error, GenerationError::Invalid(_)), "{error:?}");
     assert_eq!(
         error.to_string(),
         "Swift: type `Child` in namespace \"other\" holds a map whose key type is not \
@@ -940,7 +940,7 @@ fn type_named_serializer_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Swift: type `Serializer` collides with the runtime protocol `Serde.Serializer` used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -1067,7 +1067,7 @@ fn field_named_serializer_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Swift: field `serializer` of `Foo` would become `serializer`, which shadows the `serializer` parameter in the generated serialize method; rename it with #[facet(rename = \"...\")]"
@@ -1255,7 +1255,7 @@ fn rename_starting_with_a_digit_is_rejected() {
         let err = SwiftCodeGenerator::new(&cfg)
             .output(&mut Vec::new(), &registry)
             .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
         assert_eq!(err.to_string(), message);
     }
 }

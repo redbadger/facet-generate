@@ -431,8 +431,7 @@ impl Installer {
                     subject,
                     TypeName(declared),
                     Origin::Namespace(namespace).rename_type(),
-                )
-                .into());
+                ));
             }
             if let Some((builtin, _)) = naming::QUALIFIED_FORMATS.iter().find(|(bare, uses)| {
                 bare == name
@@ -454,8 +453,7 @@ impl Installer {
                         naming::namespace_name(&self.package_name)
                     ),
                     Fix::ChooseNamespace,
-                )
-                .into());
+                ));
             }
         }
 
@@ -533,15 +531,14 @@ impl Installer {
                          Rename the generated type or choose a different external CLR namespace",
                         TypeName(external),
                     );
-                    return Err(invalid(message).into());
+                    return Err(invalid(message));
                 }
                 if namespaces.contains(&path) {
                     return Err(invalid(format!(
                         "C#: external {} maps to `{path}`, which is a generated namespace. \
                          Choose a different external CLR namespace",
                         TypeName(external),
-                    ))
-                    .into());
+                    )));
                 }
             }
         }
@@ -569,8 +566,7 @@ impl Installer {
                 if !naming::plain_clr_type_name(&name) {
                     return Err(invalid(format!(
                         "C#: runtime declaration {name:?} requires a plain CLR type name"
-                    ))
-                    .into());
+                    )));
                 }
                 declarations.insert(clr_identity(&name), format!("runtime declaration `{name}`"));
             }
@@ -588,8 +584,7 @@ impl Installer {
                     return Err(invalid(format!(
                         "C#: item {:?} requires a plain CLR type identifier",
                         item.name()
-                    ))
-                    .into());
+                    )));
                 }
                 let name = naming::clr_type_name(item);
                 declarations
@@ -641,8 +636,7 @@ impl Installer {
                     subject,
                     TypeName(hiding),
                     Fix::RenameTypeOrPackage,
-                )
-                .into());
+                ));
             }
             if let Some((namespace, csharp_namespace, _)) =
                 namespaces.iter().find(|(_, _, name)| name == first)
@@ -652,8 +646,7 @@ impl Installer {
                     subject,
                     format_args!("namespace \"{namespace}\", which becomes `{csharp_namespace}`"),
                     Fix::ChooseNamespaceOrPackage,
-                )
-                .into());
+                ));
             }
         }
 
@@ -671,8 +664,7 @@ impl Installer {
                 return Err(invalid(format!(
                     "C#: external namespace mapping for \"{namespace}\" requires an external \
                      package entry"
-                ))
-                .into());
+                )));
             }
         }
         self.csharp_config.check_spelling()?;

@@ -435,8 +435,8 @@ the JSON, as the [serialization guide](crate::guide::serialization) describes.
 
 ## Rejected when generating
 
-An installer's `generate` returns an [`std::io::Error`] of kind
-[`InvalidInput`](std::io::ErrorKind::InvalidInput):
+An installer's `generate` and the `output` of a generator return a
+[`GenerationError::Invalid`](crate::generation::GenerationError::Invalid):
 
 - Swift, a map key or set element that is not `Hashable` (`()`, a tuple of two or more elements,
   or a struct or enum that holds one):

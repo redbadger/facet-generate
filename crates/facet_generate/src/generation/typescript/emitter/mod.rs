@@ -53,7 +53,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Result,
+    io,
     sync::Arc,
 };
 
@@ -156,7 +156,7 @@ impl LanguageTag for TypeScript {
 }
 
 impl Emitter<TypeScript> for Module {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> io::Result<()> {
         // Plugin imports (e.g. `import type { Serializer, Deserializer }` from the
         // bincode or json plugin). Two plugins can return the same import, and
         // TypeScript rejects the second one (TS2300).
@@ -235,13 +235,13 @@ pub(crate) fn module_scope(
 }
 
 impl Emitter<TypeScript> for Doc {
-    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &TypeScript) -> Result<()> {
-        super::doc::write_doc(w, self.comments())
+    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &TypeScript) -> io::Result<()> {
+        code::doc(self.comments()).write(w)
     }
 }
 
 impl Emitter<TypeScript> for Container<'_> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> io::Result<()> {
         let Container {
             name: QualifiedTypeName { namespace: _, name },
             format,
@@ -267,7 +267,7 @@ impl Emitter<TypeScript> for Container<'_> {
 }
 
 impl Emitter<TypeScript> for Format {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> io::Result<()> {
         write!(w, "{}", type_expression(self, &lang.config).as_str())
     }
 }
@@ -323,7 +323,7 @@ pub(crate) fn type_expression(format: &Format, config: &CodeGeneratorConfig) -> 
 }
 
 impl Emitter<TypeScript> for Named<Format> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> io::Result<()> {
         let key = code::property_key(&self.name);
         let ty = type_expression(&self.value, &lang.config);
         write!(w, "{}", code! { public $key: $ty }.as_str())

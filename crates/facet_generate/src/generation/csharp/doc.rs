@@ -1,16 +1,14 @@
 //! C# XML doc comments.
 
-use std::io::{Result, Write};
+use crate::generation::{code::Code, doc_comment};
 
-use crate::generation::{doc_comment, indent::IndentWrite};
-
-/// Writes `lines` as a C# XML doc comment, at the current indentation of `w`.
+/// Returns `lines` as a C# XML doc comment.
 /// [`code::doc`](super::code::doc) has the rules.
-pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
-    write_doc_with_params::<_, S>(w, lines, &[])
+pub(crate) fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
+    doc_with_params(lines, &[])
 }
 
-/// Writes a C# XML doc comment like [`write_doc`], and after the `<summary>`
+/// Returns a C# XML doc comment like [`doc`], and after the `<summary>`
 /// a `<param>` element for each `(name, comments)` pair, for the positional
 /// parameters of a record.
 ///
@@ -18,19 +16,16 @@ pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> 
 /// parameter gets one, empty if it has no doc, because the compiler warns
 /// (CS1573) when only some parameters have a `<param>` element. A doc of one
 /// line stays on the line of its `<param>` element.
-pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
-    w: &mut W,
-    comments: &[S],
-    params: &[(&str, &[String])],
-) -> Result<()> {
+pub(crate) fn doc_with_params<S: AsRef<str>>(comments: &[S], params: &[(&str, &[String])]) -> Code {
+    let mut doc = vec![];
     let summary = doc_comment::lines(
         &doc_comment::split_lines(comments, &LINE_TERMINATORS),
         doc_comment::Links::Text,
     );
     if !summary.is_empty() {
-        writeln!(w, "/// <summary>")?;
-        write_xml_lines(w, &summary)?;
-        writeln!(w, "/// </summary>")?;
+        doc.push("/// <summary>".to_string());
+        doc.extend(summary.iter().map(|line| xml_line(line)));
+        doc.push("/// </summary>".to_string());
     }
 
     let params: Vec<(&str, Vec<String>)> = params
@@ -41,38 +36,35 @@ pub(crate) fn write_doc_with_params<W: Write + ?Sized, S: AsRef<str>>(
         .iter()
         .all(|(_, comments)| doc_comment::is_blank(comments))
     {
-        return Ok(());
+        return Code::raw(doc.join("\n"));
     }
     for (name, comments) in &params {
         match doc_comment::lines(comments, doc_comment::Links::Text).as_slice() {
-            [] => writeln!(w, r#"/// <param name="{name}"></param>"#)?,
-            [line] => writeln!(
-                w,
+            [] => doc.push(format!(r#"/// <param name="{name}"></param>"#)),
+            [line] => doc.push(format!(
                 r#"/// <param name="{name}">{}</param>"#,
                 xml_escape(line)
-            )?,
+            )),
             lines => {
-                writeln!(w, r#"/// <param name="{name}">"#)?;
-                write_xml_lines(w, lines)?;
-                writeln!(w, "/// </param>")?;
+                doc.push(format!(r#"/// <param name="{name}">"#));
+                doc.extend(lines.iter().map(|line| xml_line(line)));
+                doc.push("/// </param>".to_string());
             }
         }
     }
-    Ok(())
+    Code::raw(doc.join("\n"))
 }
 
 /// The characters at which C# ends a line, other than CR LF.
 const LINE_TERMINATORS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
-fn write_xml_lines<W: Write + ?Sized>(w: &mut W, lines: &[String]) -> Result<()> {
-    for line in lines {
-        if line.is_empty() {
-            writeln!(w, "///")?;
-        } else {
-            writeln!(w, "/// {}", xml_escape(line))?;
-        }
+/// Returns `line`, with its XML characters escaped, as a `///` line.
+fn xml_line(line: &str) -> String {
+    if line.is_empty() {
+        "///".to_string()
+    } else {
+        format!("/// {}", xml_escape(line))
     }
-    Ok(())
 }
 
 fn xml_escape(line: &str) -> String {
@@ -83,16 +75,16 @@ fn xml_escape(line: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::generation::indent::{IndentConfig, IndentedWriter};
+    use crate::generation::indent::{IndentConfig, IndentWrite, IndentedWriter};
 
-    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level
-    /// deep.
+    /// Writes the doc through a `&mut dyn IndentWrite`, one level deep.
     fn doc(lines: &[&str]) -> String {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));
         w.indent();
-        write_doc(&mut w as &mut dyn IndentWrite, lines).unwrap();
+        super::doc(lines)
+            .write(&mut w as &mut dyn IndentWrite)
+            .unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -106,7 +98,9 @@ mod tests {
             .map(|(name, lines)| (*name, lines.as_slice()))
             .collect();
         let mut out = Vec::new();
-        write_doc_with_params(&mut out, lines, &params).unwrap();
+        super::doc_with_params(lines, &params)
+            .write(&mut IndentedWriter::new(&mut out, IndentConfig::Space(4)))
+            .unwrap();
         String::from_utf8(out).unwrap()
     }
 

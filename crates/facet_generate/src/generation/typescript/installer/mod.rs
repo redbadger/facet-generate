@@ -350,8 +350,7 @@ impl Installer {
                 "TypeScript: the version of the `typescript` dev dependency is empty or has \
                  only whitespace. Give `typescript_version` an npm version range, for example \
                  \"^5.8.3\"",
-            )
-            .into());
+            ));
         }
         Ok(())
     }
@@ -449,7 +448,7 @@ impl Installer {
                 } else {
                     existing.choose_namespace()
                 };
-                return Err(collision::error(LANGUAGE, subject, existing, fix).into());
+                return Err(collision::error(LANGUAGE, subject, existing, fix));
             }
             if let Some(declared) = registry
                 .keys()
@@ -460,13 +459,15 @@ impl Installer {
                     subject,
                     TypeName(declared),
                     origin.rename_type(),
-                )
-                .into());
+                ));
             }
             if let Some((_, clause)) = scope.iter().find(|(name, _)| *name == binding) {
-                return Err(
-                    collision::error(LANGUAGE, subject, clause, origin.choose_namespace()).into(),
-                );
+                return Err(collision::error(
+                    LANGUAGE,
+                    subject,
+                    clause,
+                    origin.choose_namespace(),
+                ));
             }
             if let Some((global, _)) =
                 naming::CONSTRUCTED_GLOBALS
@@ -486,8 +487,7 @@ impl Installer {
                         config.module_name()
                     ),
                     origin.choose_namespace(),
-                )
-                .into());
+                ));
             }
         }
 
@@ -523,8 +523,7 @@ impl Installer {
                 "the runtime module `./serde`, which the generated code imports `Serializer` \
                  and `Deserializer` from",
                 origin.choose_namespace(),
-            )
-            .into());
+            ));
         }
         Ok(())
     }

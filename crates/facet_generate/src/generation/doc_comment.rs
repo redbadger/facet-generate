@@ -3,8 +3,8 @@
 //! Rust doc comments arrive as one string per `///` line. Each language module
 //! writes them in its own doc-comment syntax (for example `kotlin::code::doc`),
 //! and uses the functions here to prepare the lines first. Kotlin and
-//! TypeScript use the same block syntax, `/** ... */`, so [`write_block`]
-//! writes it for both.
+//! TypeScript use the same block syntax, `/** ... */`, so [`block`]
+//! makes it for both.
 //!
 //! # Links
 //!
@@ -39,10 +39,9 @@
 //! after another definition. A line that continues a paragraph is not a
 //! definition. A link can continue on the next line of a paragraph.
 
-use std::{
-    collections::HashMap,
-    io::{Result, Write},
-};
+use std::collections::HashMap;
+
+use crate::generation::code::Code;
 
 /// How [`lines`] writes a link to a URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,8 +151,8 @@ pub(crate) fn split_lines<S: AsRef<str>>(comments: &[S], terminators: &[char]) -
         .collect()
 }
 
-/// Returns true if `comments` holds no text, so that a doc writer writes
-/// nothing for it. A doc that holds only reference definitions has no text.
+/// Returns true if `comments` holds no text, so that its doc
+/// comment is empty. A doc that holds only reference definitions has no text.
 #[cfg_attr(
     not(any(feature = "swift", feature = "typescript", feature = "csharp")),
     allow(dead_code)
@@ -162,35 +161,32 @@ pub(crate) fn is_blank<S: AsRef<str>>(comments: &[S]) -> bool {
     lines(comments, Links::Text).is_empty()
 }
 
-/// Writes `comments` as a `/** ... */` block doc comment, the syntax of
+/// Returns `comments` as a `/** ... */` block doc comment, the syntax of
 /// Kotlin and TypeScript.
 ///
 /// The function prepares the lines with [`lines`], with Markdown links. If no
-/// text remains, it writes nothing. A doc of one line becomes `/** Text. */`.
+/// text remains, the value is empty. A doc of one line becomes `/** Text. */`.
 /// A longer doc puts `/**` and `*/` on their own lines and starts each line of
 /// text with ` * `. A blank line becomes ` *`.
 ///
 /// The function applies `escape` to each line of text, so that the text
 /// cannot close the comment. Each language gives its own escape.
 #[cfg_attr(not(any(feature = "kotlin", feature = "typescript")), allow(dead_code))]
-pub(crate) fn write_block<W: Write + ?Sized, S: AsRef<str>>(
-    w: &mut W,
-    comments: &[S],
-    escape: impl Fn(&str) -> String,
-) -> Result<()> {
+pub(crate) fn block<S: AsRef<str>>(comments: &[S], escape: impl Fn(&str) -> String) -> Code {
     match lines(comments, Links::Markdown).as_slice() {
-        [] => Ok(()),
-        [line] => writeln!(w, "/** {} */", escape(line)),
+        [] => Code::default(),
+        [line] => Code::raw(format!("/** {} */", escape(line))),
         lines => {
-            writeln!(w, "/**")?;
-            for line in lines {
+            let mut block = vec!["/**".to_string()];
+            block.extend(lines.iter().map(|line| {
                 if line.is_empty() {
-                    writeln!(w, " *")?;
+                    " *".to_string()
                 } else {
-                    writeln!(w, " * {}", escape(line))?;
+                    format!(" * {}", escape(line))
                 }
-            }
-            writeln!(w, " */")
+            }));
+            block.push(" */".to_string());
+            Code::raw(block.join("\n"))
         }
     }
 }

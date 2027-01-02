@@ -266,7 +266,7 @@ fn generator_rejects_an_invalid_external_namespace(#[case] mapped: &str, #[case]
 
     let mut output = Vec::new();
     let error = generator.output(&mut output, &registry).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(error, GenerationError::Invalid(_)), "{error:?}");
     assert!(
         error.to_string().contains(&format!(
             "external namespace mapping for \"geo\" {expected}"
@@ -291,7 +291,7 @@ fn generator_rejects_a_mapping_for_a_declared_namespace(#[case] namespace: Optio
 
     let mut output = Vec::new();
     let error = generator.output(&mut output, &registry).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(error, GenerationError::Invalid(_)), "{error:?}");
     assert!(
         error.to_string().contains(
             "external namespace mapping for \"geo\" maps a namespace that this module generates"
@@ -503,7 +503,7 @@ fn type_named_bincode_serializer_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "C#: type `BincodeSerializer` collides with the runtime type `Facet.Runtime.Bincode.BincodeSerializer` used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -517,7 +517,7 @@ fn plugin_rejection(plugins: &[Arc<dyn EmitterPlugin<CSharp>>], registry: &Regis
         .with_plugins(plugins.to_vec())
         .output(&mut Vec::new(), registry)
         .unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     err.to_string()
 }
 
@@ -667,7 +667,7 @@ fn field_named_get_hash_code_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "C#: field `get_hash_code` of `Foo` would become `GetHashCode`, which hides an inherited member of every C# object; rename it with #[facet(rename = \"...\")]"
@@ -765,7 +765,7 @@ fn rename_starting_with_a_digit_is_rejected() {
         let err = CSharpCodeGenerator::new(&cfg)
             .output(&mut Vec::new(), &registry)
             .unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
         assert_eq!(err.to_string(), message);
     }
 }

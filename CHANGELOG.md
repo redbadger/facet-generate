@@ -399,6 +399,26 @@ All notable changes to this project will be documented in this file.
   - If you generate the runtime as a package of its own, generate that package and the packages that use it again.
   - A type or a variant can't have the name `BincodeContainers`, because it collides with the runtime class. Change the name with `#[facet(rename = "...")]`. A type can now have the name `BincodeHelpers`
 
+- **The `output` function of each generator returns a `GenerationError`.** These are the `output` functions of `SwiftCodeGenerator`, `KotlinCodeGenerator`, `TypeScriptCodeGenerator` and `CSharpCodeGenerator`. Before, they returned an `io::Error`, so a caller had to read its kind to find an input that can't be generated. Now they return the same errors as an installer: `GenerationError::Invalid` for such an input, and `GenerationError::Io` for an error from the writer. The messages do not change. If your function returns an `io::Result`, change its error type. A `match` on `e.kind()` becomes a `match` on the variant [#507](https://github.com/redbadger/facet-generate/pull/507)
+
+  **Rust (before)**
+  ```rust
+  match generator.output(&mut out, &registry) {
+      Err(e) if e.kind() == io::ErrorKind::InvalidInput => eprintln!("bad input: {e}"),
+      Err(e) => eprintln!("write failed: {e}"),
+      Ok(()) => {}
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  match generator.output(&mut out, &registry) {
+      Err(GenerationError::Invalid(message)) => eprintln!("bad input: {message}"),
+      Err(e) => eprintln!("write failed: {e}"),
+      Ok(()) => {}
+  }
+  ```
+
 ### 🚀 Features
 
 - **A plugin can add declarations as items.** Return them from the new hooks `EmitterPlugin::type_items`, for a declaration that belongs to one type, and `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. `module_items` gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)

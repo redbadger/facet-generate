@@ -11,7 +11,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, btree_map::Entry},
-    fmt, io,
+    fmt,
     sync::{Arc, LazyLock},
 };
 
@@ -21,6 +21,7 @@ use regex::Regex;
 use crate::{
     Registry,
     generation::{
+        GenerationError,
         collision::{TypeName, VariantName},
         config::{CodeGeneratorConfig, DeclaredFormat},
         invalid,
@@ -233,15 +234,15 @@ pub(crate) fn scope_names<'a>(
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type, in registry order, whose name a plugin imports, and
-/// then the first item whose name a plugin imports.
+/// Returns [`GenerationError::Invalid`] naming the first type, in registry
+/// order, whose name a plugin imports, and then the first item whose name a
+/// plugin imports.
 pub(crate) fn check_plugin_imports(
     registry: &Registry,
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
     items: &[PluginItem],
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let imports: Vec<String> = plugins
         .iter()
         .flat_map(|plugin| plugin.imports(config))
@@ -417,9 +418,9 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two values with one name. The checks run in this order, and
-/// each reads the registry, then the items, in their order:
+/// Returns [`GenerationError::Invalid`] naming the first two values with one
+/// name. The checks run in this order, and each reads the registry, then the
+/// items, in their order:
 ///
 /// 1. For each enum, and each of its variants in order, the constructor
 ///    function is compared first with those of the earlier enums, and then
@@ -428,7 +429,10 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
 /// 3. Each item is compared with the constructor functions, the match functions
 ///    and the classes.
 /// 4. Each item is compared with the earlier items.
-pub(crate) fn check_module_values(registry: &Registry, items: &[PluginItem]) -> io::Result<()> {
+pub(crate) fn check_module_values(
+    registry: &Registry,
+    items: &[PluginItem],
+) -> Result<(), GenerationError> {
     // The match functions and the classes. The first of two with one name is
     // kept, and check 2 reports the second.
     let mut others = BTreeMap::new();
@@ -532,7 +536,7 @@ impl fmt::Display for TypeValue<'_> {
 }
 
 /// The error for two values with one name that `message` describes.
-fn rename_one(message: &str) -> io::Error {
+fn rename_one(message: &str) -> GenerationError {
     invalid(format!(
         "TypeScript: {message}; rename one of them with #[facet(rename = \"...\")]"
     ))

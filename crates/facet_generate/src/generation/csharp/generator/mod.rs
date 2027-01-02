@@ -5,14 +5,14 @@
 //! dotted-namespace convention, then delegates AST-to-source rendering to the
 //! [emitter](super::emitter) layer.
 
-use std::io::{Result, Write};
+use std::io::{self, Write};
 
 use std::sync::Arc;
 
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter, GenerationError,
         checked_plan::{CheckedPlan, Plan},
         csharp::{
             CSharpConfig,
@@ -87,7 +87,7 @@ impl Plan for ModulePlan<'_> {
     /// effect there, because no C# reserved name is bound to a format. The
     /// check of the tuples for the JSON plugin does not read them, because the
     /// JSON plugin writes no converter for a declared format.
-    fn check(&self) -> Result<()> {
+    fn check(&self) -> Result<(), GenerationError> {
         check_reserved_names(
             self.original,
             self.config.declared_formats(),
@@ -98,7 +98,7 @@ impl Plan for ModulePlan<'_> {
         check_json_tuple_sizes(self.original, &self.plugins)
     }
 
-    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+    fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
         plugin_items::collect_items(
             &CSharpCodeGenerator::lang(self),
             &self.requalified,
@@ -107,7 +107,7 @@ impl Plan for ModulePlan<'_> {
     }
 
     /// Fails if an item has the name of a type or of another item.
-    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+    fn check_items(&self, items: &[PluginItem]) -> Result<(), GenerationError> {
         plugin_items::check_items(self.original, &naming::RULES, items)
     }
 }
@@ -121,7 +121,11 @@ impl<'a> crate::generation::CodeGenerator<'a> for CSharpCodeGenerator<'a> {
         CSharpCodeGenerator::new(config)
     }
 
-    fn write_output<W: Write>(&mut self, writer: &mut W, registry: &Registry) -> Result<()> {
+    fn write_output<W: Write>(
+        &mut self,
+        writer: &mut W,
+        registry: &Registry,
+    ) -> Result<(), GenerationError> {
         self.output(writer, registry)
     }
 }
@@ -165,17 +169,16 @@ impl<'a> CSharpCodeGenerator<'a> {
     ///
     /// # Errors
     ///
-    /// Returns an error if writing to `out` fails, or an
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) one, before writing
-    /// anything, if the registry has a name the generated code cannot use, two
-    /// fields that would get the same property name, or an
-    /// `Option<Option<T>>`, or a plugin declares a reference to a type that
-    /// is not in the registry. It also returns such an error if an external
-    /// namespace mapping is not valid or maps a namespace that the registry
-    /// declares, or, with the JSON plugin, if the registry has a tuple of more
-    /// than twelve elements. A plugin that declares such an option or tuple
-    /// with [`references`](EmitterPlugin::references) also
-    /// gets this error.
+    /// Returns an error if writing to `out` fails, or
+    /// [`GenerationError::Invalid`], before writing anything, if the registry
+    /// has a name the generated code cannot use, two fields that would get the
+    /// same property name, or an `Option<Option<T>>`, or a plugin declares a
+    /// reference to a type that is not in the registry. It also returns such an
+    /// error if an external namespace mapping is not valid or maps a namespace
+    /// that the registry declares, or, with the JSON plugin, if the registry
+    /// has a tuple of more than twelve elements. A plugin that declares such an
+    /// option or tuple with [`references`](EmitterPlugin::references) also gets
+    /// this error.
     ///
     /// Each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
@@ -184,14 +187,15 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. Only the
     /// installer writes such a file.
-    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
+    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         plugin_items::reject_item_files(
             naming::RULES.language,
             plan.items(),
             "`output` writes one file. Use the installer",
         )?;
-        self.write_module(out, &plan)
+        self.write_module(out, &plan)?;
+        Ok(())
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -207,7 +211,10 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// Returns an error if an external namespace mapping is not valid, or maps
     /// a namespace that this module generates. It also returns an error if a
     /// plugin declares a reference to a type that is not in the registry.
-    pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
+    pub(crate) fn plan<'r>(
+        &self,
+        registry: &'r Registry,
+    ) -> Result<ModulePlan<'r>, GenerationError> {
         let plugins = plugin::plugins_of_module(&self.plugins, registry);
         let config = self.module_config(registry, &plugins)?;
         let requalified = plugin::requalify_registry(registry, |name| {
@@ -238,7 +245,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         &self,
         registry: &Registry,
         plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
-    ) -> Result<CodeGeneratorConfig> {
+    ) -> Result<CodeGeneratorConfig, GenerationError> {
         self.csharp_config.check(self.config, registry)?;
         let mut config = self.config.clone();
         config.update_from(registry);
@@ -257,7 +264,7 @@ impl<'a> CSharpCodeGenerator<'a> {
         &self,
         out: &mut impl Write,
         plan: &CheckedPlan<ModulePlan>,
-    ) -> Result<()> {
+    ) -> io::Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);
@@ -281,7 +288,9 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// # Errors
     ///
     /// Returns an error if an item cannot go in its own file.
-    pub(crate) fn render_item_files(plan: &CheckedPlan<ModulePlan>) -> Result<Vec<ItemFile>> {
+    pub(crate) fn render_item_files(
+        plan: &CheckedPlan<ModulePlan>,
+    ) -> Result<Vec<ItemFile>, GenerationError> {
         let config = &plan.config;
         let lang = Self::lang(plan);
 

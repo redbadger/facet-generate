@@ -75,7 +75,7 @@ use super::{
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
-    io::Result,
+    io,
     sync::Arc,
 };
 
@@ -87,7 +87,7 @@ use crate::generation::{CodeGeneratorConfig, Feature};
 use crate::{
     Registry,
     generation::{
-        Container, Emitter,
+        Container, Emitter, GenerationError,
         code::{Code, code},
         doc_comment,
         indent::IndentWrite,
@@ -199,7 +199,7 @@ impl Swift {
     /// # Errors
     ///
     /// Returns an error if Swift cannot express `format`.
-    fn type_expression(&self, format: &Format) -> Result<Code> {
+    fn type_expression(&self, format: &Format) -> Result<Code, GenerationError> {
         type_expression(format, &self.config, &|name| self.is_hashable_type(name))
     }
 
@@ -270,7 +270,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     config: &CodeGeneratorConfig,
     lang: &Swift,
     extra_imports: &[String],
-) -> Result<()> {
+) -> io::Result<()> {
     let mut imports = base_imports(config);
 
     // Plugin imports (e.g. `import Serde`).
@@ -304,7 +304,7 @@ pub(crate) fn base_imports(config: &CodeGeneratorConfig) -> Vec<String> {
 }
 
 impl Emitter<Swift> for Module {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> io::Result<()> {
         write_module_header(w, self.config(), lang, &[])
     }
 }
@@ -314,13 +314,14 @@ impl Emitter<Swift> for Module {
 // ---------------------------------------------------------------------------
 
 impl Emitter<Swift> for Container<'_> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> io::Result<()> {
         let Container { format, .. } = self;
         let doc = container_doc(format);
         let declaration = match Shape::of_container(format) {
-            Shape::Enum(variants) => enum_(self, variants, doc, lang)?,
-            shape => struct_(self, &shape.members(), doc, lang)?,
-        };
+            Shape::Enum(variants) => enum_(self, variants, doc, lang),
+            shape => struct_(self, &shape.members(), doc, lang),
+        }
+        .map_err(GenerationError::into_io)?;
         declaration.write(w)
     }
 }
@@ -436,8 +437,11 @@ fn render_type_name(qtn: &QualifiedTypeName, config: &CodeGeneratorConfig) -> Co
 }
 
 impl Emitter<Swift> for Format {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        write!(w, "{}", lang.type_expression(self)?.as_str())
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> io::Result<()> {
+        let ty = lang
+            .type_expression(self)
+            .map_err(GenerationError::into_io)?;
+        write!(w, "{}", ty.as_str())
     }
 }
 
@@ -454,7 +458,7 @@ pub(crate) fn type_expression(
     format: &Format,
     config: &CodeGeneratorConfig,
     is_hashable_type: conformance::Conforms,
-) -> Result<Code> {
+) -> Result<Code, GenerationError> {
     let builtin = |name| Code::raw(naming::builtin(name, config));
     let render = |format: &Format| type_expression(format, config, is_hashable_type);
     Ok(match format {
@@ -517,7 +521,7 @@ pub(crate) fn type_expression(
             if let [format] = formats.as_slice() {
                 return render(format);
             }
-            let types = formats.iter().map(render).collect::<Result<Vec<_>>>()?;
+            let types = formats.iter().map(render).collect::<Result<Vec<_>, _>>()?;
             code! { ($(types ", ")) }
         }
     })
@@ -528,7 +532,7 @@ pub(crate) fn type_expression(
 // ---------------------------------------------------------------------------
 
 /// A `public var` property declaration.
-fn property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
+fn property(field: &Named<Format>, lang: &Swift) -> Result<Code, GenerationError> {
     let doc = code::doc(field.doc.comments());
     let name = code::field_name(&field.name);
     let ty = lang.type_expression(&field.value)?;
@@ -544,7 +548,7 @@ fn property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
 /// writes a private property, whose type is a private `indirect enum`.
 ///
 /// The enum conforms to `Hashable` and `Equatable` only if its value does.
-fn boxed_property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
+fn boxed_property(field: &Named<Format>, lang: &Swift) -> Result<Code, GenerationError> {
     let doc = code::doc(field.doc.comments());
     let name = code::field_name(&field.name);
     let ty = lang.type_expression(&field.value)?;
@@ -592,7 +596,7 @@ pub(crate) fn initialize(member: &str, is_boxed: bool, value: &Code) -> Code {
 
 /// The `name: Type` of each field, for the parameters of an initializer or the
 /// associated values of a case.
-fn parameters(fields: &[Named<Format>], lang: &Swift) -> Result<Vec<Code>> {
+fn parameters(fields: &[Named<Format>], lang: &Swift) -> Result<Vec<Code>, GenerationError> {
     fields
         .iter()
         .map(|field| {
@@ -605,9 +609,9 @@ fn parameters(fields: &[Named<Format>], lang: &Swift) -> Result<Vec<Code>> {
 
 /// The `case` declaration of a variant. The docs of a struct variant's fields
 /// go in a `- Parameters:` list.
-fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code> {
+fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code, GenerationError> {
     let doc = code::doc(variant.doc.comments());
-    let parameter_docs = parameter_docs(variant)?;
+    let parameter_docs = parameter_docs(variant);
     let name = code::case_name(&variant.name);
     let values = match &variant.value {
         VariantFormat::Unit => vec![],
@@ -615,7 +619,7 @@ fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code> {
         VariantFormat::Tuple(formats) => formats
             .iter()
             .map(|format| lang.type_expression(format))
-            .collect::<Result<_>>()?,
+            .collect::<Result<_, _>>()?,
         VariantFormat::Struct(fields) => parameters(fields, lang)?,
     };
     // Swift rejects a case with an empty list of associated values.
@@ -630,9 +634,9 @@ fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code> {
 
 /// The `- Parameters:` list of a struct variant, or an empty value for another
 /// variant or if no field has a doc.
-fn parameter_docs(variant: &Named<VariantFormat>) -> Result<Code> {
+fn parameter_docs(variant: &Named<VariantFormat>) -> Code {
     let VariantFormat::Struct(fields) = &variant.value else {
-        return Ok(Code::default());
+        return Code::default();
     };
     let names: Vec<String> = fields
         .iter()
@@ -645,7 +649,7 @@ fn parameter_docs(variant: &Named<VariantFormat>) -> Result<Code> {
         .collect();
     let separate = !doc_comment::is_blank(variant.doc.comments());
 
-    Code::from_writer(|w| super::doc::write_parameters(w, &params, separate))
+    super::doc::parameters(&params, separate)
 }
 
 // ---------------------------------------------------------------------------
@@ -653,8 +657,8 @@ fn parameter_docs(variant: &Named<VariantFormat>) -> Result<Code> {
 // ---------------------------------------------------------------------------
 
 impl Emitter<Swift> for Doc {
-    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &Swift) -> Result<()> {
-        super::doc::write_doc(w, self.comments())
+    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &Swift) -> io::Result<()> {
+        code::doc(self.comments()).write(w)
     }
 }
 
@@ -670,7 +674,7 @@ fn struct_(
     fields: &[Named<Format>],
     doc: &Doc,
     lang: &Swift,
-) -> Result<Code> {
+) -> Result<Code, GenerationError> {
     let all_hashable = conformance::fields_are_hashable(fields.iter().map(|f| &f.value), &|name| {
         lang.is_hashable_type(name)
     });
@@ -703,7 +707,7 @@ fn struct_(
                 property(field, lang)
             }
         })
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let parameters = parameters(fields, lang)?;
     let assignments: Vec<Code> = fields
         .iter()
@@ -764,7 +768,7 @@ fn enum_(
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     doc: &Doc,
     lang: &Swift,
-) -> Result<Code> {
+) -> Result<Code, GenerationError> {
     let hashable = |name: &QualifiedTypeName| lang.is_hashable_type(name);
     let equatable = |name: &QualifiedTypeName| lang.is_equatable_type(name);
     let all_hashable =
@@ -793,7 +797,7 @@ fn enum_(
     let cases = variants
         .values()
         .map(|variant| enum_case(variant, lang))
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(&ctx));
     // A manual `==`, for when Swift can't synthesize one.
     let equality =

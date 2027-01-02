@@ -78,13 +78,6 @@
     feature = "kotlin",
     feature = "csharp"
 ))]
-use std::io;
-#[cfg(any(
-    feature = "swift",
-    feature = "typescript",
-    feature = "kotlin",
-    feature = "csharp"
-))]
 use std::sync::Arc;
 
 use std::collections::BTreeMap;
@@ -600,9 +593,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Returns an error if the plugin cannot make its items. To reject the input,
     /// return [`GenerationError::Invalid`] with a message that says why. An
     /// installer returns the same error, and does not write anything. The `output`
-    /// of a generator returns an `io::Error`, which has the kind
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) and the same message for an
-    /// `Invalid`.
+    /// of a generator does the same.
     fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![])
     }
@@ -957,13 +948,12 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// in each language.
     ///
     /// The checks of the generator also read each format as the format of a
-    /// field of the module. So the items that the format adds take part in
-    /// the checks for two names that are the same. If the target language
-    /// cannot declare a format, generation fails with an
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error that names the
-    /// plugin and the module. Examples are a Kotlin tuple with more elements
-    /// than the serde runtime has, a C# `Option<Option<T>>`, and a Swift set
-    /// whose element type is not `Hashable`.
+    /// field of the module. So the items that the format adds take part in the
+    /// checks for two names that are the same. If the target language cannot
+    /// declare a format, generation fails with a [`GenerationError::Invalid`]
+    /// that names the plugin and the module. Examples are a Kotlin tuple with
+    /// more elements than the serde runtime has, a C# `Option<Option<T>>`, and
+    /// a Swift set whose element type is not `Hashable`.
     ///
     /// Return each format in **registry spelling**, as
     /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of)
@@ -974,8 +964,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Each type name in a format is a reference that the module makes, as if
     /// one of its own types had a field of that type. To declare only a type,
     /// return a [`Format::TypeName`]. The name must be a type in the registry,
-    /// or generation fails with an
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error that gives the
+    /// or generation fails with a [`GenerationError::Invalid`] that gives the
     /// [`name`](Self::name) of the plugin and the type.
     ///
     /// The plugin does not add the import or the target dependency itself. Do
@@ -1377,7 +1366,7 @@ pub(crate) fn check_modules_of_plugins<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     modules: &BTreeMap<super::module::Module, Registry>,
     external_packages: &super::ExternalPackages,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     for plugin in plugins {
         let Some(name) = plugin.module_of() else {
             continue;
@@ -1429,8 +1418,7 @@ pub(crate) struct PluginReferences {
 ///
 /// # Errors
 ///
-/// Returns an [`InvalidInput`](io::ErrorKind::InvalidInput) error for the
-/// first name that is not a registered type.
+/// Returns [`GenerationError::Invalid`] for the first name that is not a registered type.
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
@@ -1440,7 +1428,7 @@ pub(crate) struct PluginReferences {
 pub(crate) fn collect_references<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     config: &CodeGeneratorConfig,
-) -> io::Result<PluginReferences> {
+) -> Result<PluginReferences, GenerationError> {
     let mut references = PluginReferences::default();
     for plugin in plugins {
         for format in plugin.references(config) {

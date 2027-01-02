@@ -139,7 +139,7 @@ pub(crate) mod literal;
 #[cfg(any(feature = "kotlin", feature = "csharp"))]
 pub(crate) mod tuple_size;
 
-use std::io::Result;
+use std::io;
 
 pub use config::*;
 use indent::IndentWrite;
@@ -178,7 +178,7 @@ pub(crate) trait CodeGenerator<'a> {
         &mut self,
         writer: &mut W,
         registry: &crate::Registry,
-    ) -> Result<()>;
+    ) -> Result<(), GenerationError>;
 }
 
 /// A borrowed view of a single type definition (struct or enum) from the
@@ -266,8 +266,11 @@ pub trait Emitter<L> {
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying writer fails.
-    fn write<W: IndentWrite>(&self, writer: &mut W, lang: &L) -> Result<()>;
+    /// Returns an error if the underlying writer fails. The Swift emitter also
+    /// returns an error if the element of a set or the key of a map is not
+    /// `Hashable`. The `?` operator converts that error to
+    /// [`GenerationError::Invalid`].
+    fn write<W: IndentWrite>(&self, writer: &mut W, lang: &L) -> io::Result<()>;
 }
 
 #[cfg(all(test, feature = "generate"))]

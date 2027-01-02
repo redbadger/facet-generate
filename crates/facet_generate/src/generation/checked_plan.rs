@@ -10,9 +10,9 @@
 //! So a plugin gets only a registry that the generator can use, and an error
 //! from a plugin does not hide an error of the registry.
 
-use std::{io, ops::Deref, sync::Arc};
+use std::{ops::Deref, sync::Arc};
 
-use super::plugin_items::PluginItem;
+use super::{GenerationError, plugin_items::PluginItem};
 
 /// What the generator of one language needs to check and write one module. It
 /// does not hold the items of the plugins, because they come after the checks
@@ -24,9 +24,8 @@ pub(crate) trait Plan {
     ///
     /// # Errors
     ///
-    /// Returns an [`InvalidInput`](io::ErrorKind::InvalidInput) error that names
-    /// the first fault.
-    fn check(&self) -> io::Result<()>;
+    /// Returns [`GenerationError::Invalid`] that names the first fault.
+    fn check(&self) -> Result<(), GenerationError>;
 
     /// Asks the plugins for their items. This function is the only source of the
     /// items of a module. It can read all of the plan, because
@@ -35,15 +34,14 @@ pub(crate) trait Plan {
     /// # Errors
     ///
     /// Returns an error if a plugin cannot make its items.
-    fn collect_items(&self) -> io::Result<Vec<PluginItem>>;
+    fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError>;
 
     /// Runs every check of the module that reads the items.
     ///
     /// # Errors
     ///
-    /// Returns an [`InvalidInput`](io::ErrorKind::InvalidInput) error that names
-    /// the first fault.
-    fn check_items(&self, items: &[PluginItem]) -> io::Result<()>;
+    /// Returns [`GenerationError::Invalid`] that names the first fault.
+    fn check_items(&self, items: &[PluginItem]) -> Result<(), GenerationError>;
 }
 
 /// A plan that passed the checks of its generator, with the items of its
@@ -62,7 +60,9 @@ impl<P: Plan> CheckedPlan<P> {
     ///
     /// Returns the first error of a check or of a plugin, in the order that the
     /// [module docs](self) give.
-    pub(crate) fn of_modules(plans: impl IntoIterator<Item = P>) -> io::Result<Vec<Self>> {
+    pub(crate) fn of_modules(
+        plans: impl IntoIterator<Item = P>,
+    ) -> Result<Vec<Self>, GenerationError> {
         let plans: Vec<P> = plans.into_iter().collect();
         for plan in &plans {
             plan.check()?;
@@ -73,7 +73,7 @@ impl<P: Plan> CheckedPlan<P> {
                 let items = plan.collect_items()?.into();
                 Ok(Self { plan, items })
             })
-            .collect::<io::Result<Vec<_>>>()?;
+            .collect::<Result<Vec<_>, GenerationError>>()?;
         for Self { plan, items } in &checked {
             plan.check_items(items)?;
         }
@@ -85,7 +85,7 @@ impl<P: Plan> CheckedPlan<P> {
     /// # Errors
     ///
     /// See [`of_modules`](Self::of_modules).
-    pub(crate) fn of_module(plan: P) -> io::Result<Self> {
+    pub(crate) fn of_module(plan: P) -> Result<Self, GenerationError> {
         Self::of_modules([plan]).map(|mut checked| checked.remove(0))
     }
 }

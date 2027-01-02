@@ -445,8 +445,8 @@ impl EmitterPlugin<Swift> for StructPlugin {
 ```
 
 These two hooks are the only ones that can fail. They are called before anything is written, so the
-output directory stays as it was. An installer's `check` and `generate` return the same error. The
-`output` of a generator returns an `io::Error` with the same message, and its kind is `InvalidInput`.
+output directory stays as it was. An installer's `check` and `generate` return the same error, and so
+does the `output` of a generator.
 
 The `?` operator changes an `io::Error` into a `GenerationError`. So if a hook reads a file that is
 missing, the error is a [`GenerationError::Io`](crate::generation::GenerationError::Io).
@@ -759,8 +759,8 @@ import or the target dependency from `imports` or `target_dependencies`. A refer
 a type of the module itself adds nothing.
 
 Every name must be a type in the registry, in all four languages. Otherwise generation fails
-with an `InvalidInput` error that gives the plugin, the module and the type. The error refers to
-the plugin by its [`name`](crate::generation::plugin::EmitterPlugin::name):
+with a [`GenerationError::Invalid`](crate::generation::GenerationError::Invalid) that gives the
+plugin, the module and the type. The error refers to the plugin by its [`name`](crate::generation::plugin::EmitterPlugin::name):
 
 **Error message**
 ```text

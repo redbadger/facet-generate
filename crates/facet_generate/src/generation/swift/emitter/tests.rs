@@ -34,7 +34,11 @@ use crate as fg;
 use facet::Facet;
 
 use super::*;
-use crate::generation::{GenerationError, plugin::Item};
+use crate::generation::{
+    indent::{IndentConfig, IndentedWriter},
+    plugin::Item,
+};
+use crate::reflection::format::ContainerFormat;
 use crate::{emit, emit_two_modules, generation::swift::SwiftCodeGenerator};
 
 #[test]
@@ -2170,4 +2174,40 @@ fn doc_comments_with_links() {
         case other(field: Bool, other: Int32)
     }
     ");
+}
+
+/// A direct call of `Emitter::write` does not run the checks of the generator.
+/// The `?` operator gives the error of the emitter as `Invalid`, as from the
+/// generator.
+#[test]
+fn a_direct_write_of_a_type_that_is_not_hashable_is_invalid() {
+    fn write(node: &impl Emitter<Swift>) -> Result<(), GenerationError> {
+        let config = CodeGeneratorConfig::new("test".to_string());
+        let lang = Swift::new(&config, &Registry::new());
+        let mut out = Vec::new();
+        node.write(
+            &mut IndentedWriter::new(&mut out, IndentConfig::Space(4)),
+            &lang,
+        )?;
+        Ok(())
+    }
+
+    let set = Format::Set(Box::new(Format::Unit));
+    let name = QualifiedTypeName::root("Holder".to_string());
+    let format = ContainerFormat::NewTypeStruct(Box::new(set.clone()), Doc::new());
+    let container = Container {
+        name: &name,
+        format: &format,
+    };
+    for result in [write(&set), write(&container)] {
+        let error = result.unwrap_err();
+        let GenerationError::Invalid(message) = &error else {
+            panic!("expected an invalid-input error, got {error:?}");
+        };
+        assert_eq!(
+            message,
+            "Set element type is not Hashable in Swift; native tuples, `()`, and types that \
+             contain them are not Hashable"
+        );
+    }
 }

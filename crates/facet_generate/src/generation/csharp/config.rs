@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Registry,
-    generation::{CodeGeneratorConfig, invalid, plugin},
+    generation::{CodeGeneratorConfig, GenerationError, invalid, plugin},
     reflection::format::{Format, FormatHolder, Namespace, QualifiedTypeName},
 };
 
@@ -41,10 +41,10 @@ impl CSharpConfig {
     ///
     /// # Errors
     ///
-    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error if
-    /// a CLR namespace has an empty segment, an alias qualifier such as
-    /// `global::`, or a segment that is not a plain CLR identifier.
-    pub(crate) fn check_spelling(&self) -> std::io::Result<()> {
+    /// Returns [`GenerationError::Invalid`] if a CLR namespace has an empty
+    /// segment, an alias qualifier such as `global::`, or a segment that is not
+    /// a plain CLR identifier.
+    pub(crate) fn check_spelling(&self) -> Result<(), GenerationError> {
         for (namespace, clr_namespace) in &self.external_namespaces {
             let problem = if clr_namespace.split('.').any(str::is_empty) {
                 "requires a nonempty dotted CLR namespace"
@@ -65,16 +65,15 @@ impl CSharpConfig {
     ///
     /// # Errors
     ///
-    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error if
-    /// a mapping is not valid (see [`Self::check_spelling`]). It also returns
-    /// one if the module is a mapped namespace, or declares a type in one.
-    /// References to such a type would go to the external CLR namespace, not
-    /// to the declaration.
+    /// Returns [`GenerationError::Invalid`] if a mapping is not valid (see
+    /// [`Self::check_spelling`]). It also returns this error if the module is a mapped
+    /// namespace, or declares a type in one. References to such a type would go
+    /// to the external CLR namespace, not to the declaration.
     pub(crate) fn check(
         &self,
         config: &CodeGeneratorConfig,
         registry: &Registry,
-    ) -> std::io::Result<()> {
+    ) -> Result<(), GenerationError> {
         self.check_spelling()?;
         let declared = |namespace: &String| {
             config.is_own_namespace(namespace)
@@ -145,7 +144,7 @@ impl CSharpConfig {
 }
 
 /// The error for the mapping of `namespace`, which has `problem`.
-fn mapping_error(namespace: &str, problem: &str) -> std::io::Error {
+fn mapping_error(namespace: &str, problem: &str) -> GenerationError {
     invalid(format!(
         "C#: external namespace mapping for \"{namespace}\" {problem}"
     ))
