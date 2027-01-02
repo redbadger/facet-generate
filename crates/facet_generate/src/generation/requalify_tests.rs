@@ -175,8 +175,8 @@ fn serialized(
 type Requalify = fn(&CodeGeneratorConfig, &QualifiedTypeName) -> QualifiedTypeName;
 type RenderType = fn(&Format, &CodeGeneratorConfig) -> Code;
 
-/// A language's public helpers, and how its emitter declares a field.
-struct Helpers {
+/// A language's public functions, and how its emitter declares a field.
+struct PublicFunctions {
     requalify: Requalify,
     render_type: RenderType,
     serialize_value: SerializeValue,
@@ -186,7 +186,7 @@ struct Helpers {
     value_expr: fn(name: &str) -> String,
 }
 
-impl Helpers {
+impl PublicFunctions {
     /// Requalifies `raw` with the config the plugin saw, checks that the
     /// generated module declares field `field` with the type `render_type`
     /// gives it and serializes it the way `serialize_value` does, and
@@ -255,13 +255,13 @@ fn with_root_package(package: &str) -> impl Fn(&CodeGeneratorConfig) -> CodeGene
 mod csharp {
     use std::{collections::BTreeMap, sync::Arc};
 
-    use super::{Generated, Helpers, generate_modules, kit, root};
+    use super::{Generated, PublicFunctions, generate_modules, kit, root};
     use crate::generation::{
         bincode::{self, BincodePlugin},
         csharp::{CSharpCodeGenerator, code::render_type, requalify},
     };
 
-    const HELPERS: Helpers = Helpers {
+    const FUNCTIONS: PublicFunctions = PublicFunctions {
         requalify,
         render_type,
         serialize_value: bincode::csharp::serialize_value,
@@ -296,35 +296,35 @@ mod csharp {
         let module = &modules["Example.Shared"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "Example.Shared.Event".to_string(),
                 "Example.Shared.EventBincode.Serialize(Event, serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "row", &kit("Row")),
+            FUNCTIONS.agree(module, "row", &kit("Row")),
             (
                 "Example.Shared.Kit.Row".to_string(),
                 "Row.Serialize(serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")),
+            FUNCTIONS.agree(module, "status", &kit("Status")),
             (
                 "Example.Shared.Kit.Status".to_string(),
                 "Example.Shared.Kit.StatusBincode.Serialize(Status, serializer);".to_string()
             )
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
 
         // The registry spelling misses the enum, and would call a method a
         // C# `enum` does not have.
         assert_eq!(
-            HELPERS.unrequalified(module, "event", &root("Event")),
+            FUNCTIONS.unrequalified(module, "event", &root("Event")),
             "Event.Serialize(serializer);"
         );
     }
@@ -335,22 +335,22 @@ mod csharp {
         let module = &modules["Example"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "Event".to_string(),
                 "EventBincode.Serialize(Event, serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")),
+            FUNCTIONS.agree(module, "status", &kit("Status")),
             (
                 "Example.Kit.Status".to_string(),
                 "Example.Kit.StatusBincode.Serialize(Status, serializer);".to_string()
             )
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
     }
 
     #[test]
@@ -360,25 +360,25 @@ mod csharp {
             let module = &modules["kit"];
 
             assert_eq!(
-                HELPERS.agree(module, "event", &root("Event")),
+                FUNCTIONS.agree(module, "event", &root("Event")),
                 (
                     format!("{package}.Event"),
                     format!("{package}.EventBincode.Serialize(Event, serializer);")
                 )
             );
             assert_eq!(
-                HELPERS.agree(module, "status", &kit("Status")),
+                FUNCTIONS.agree(module, "status", &kit("Status")),
                 (
                     "Status".to_string(),
                     "StatusBincode.Serialize(Status, serializer);".to_string()
                 )
             );
 
-            HELPERS.assert_enum_lookups(module, &root("Event"), true);
-            HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+            FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+            FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
 
             assert_eq!(
-                HELPERS.unrequalified(module, "event", &root("Event")),
+                FUNCTIONS.unrequalified(module, "event", &root("Event")),
                 "Event.Serialize(serializer);"
             );
         }
@@ -392,23 +392,26 @@ mod csharp {
         let module = &modules["Example.kit"];
 
         assert_eq!(
-            HELPERS.agree(module, "row", &kit("Row")).0,
+            FUNCTIONS.agree(module, "row", &kit("Row")).0,
             "Example.Kit.Kit.Row"
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")),
+            FUNCTIONS.agree(module, "status", &kit("Status")),
             (
                 "Example.Kit.Kit.Status".to_string(),
                 "Example.Kit.Kit.StatusBincode.Serialize(Status, serializer);".to_string()
             )
         );
 
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
 
         let module = &modules["kit"];
-        assert_eq!(HELPERS.agree(module, "status", &kit("Status")).0, "Status");
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        assert_eq!(
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
+            "Status"
+        );
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
     }
 
     #[test]
@@ -459,7 +462,7 @@ mod csharp {
 mod typescript {
     use std::{collections::BTreeMap, sync::Arc};
 
-    use super::{Generated, Helpers, generate_modules, kit, root, with_root_package};
+    use super::{Generated, PublicFunctions, generate_modules, kit, root, with_root_package};
     use crate::{
         generation::{
             bincode::{self, BincodePlugin},
@@ -468,7 +471,7 @@ mod typescript {
         reflection::format::Format,
     };
 
-    const HELPERS: Helpers = Helpers {
+    const FUNCTIONS: PublicFunctions = PublicFunctions {
         requalify,
         render_type,
         serialize_value: bincode::typescript::serialize_value,
@@ -497,30 +500,30 @@ mod typescript {
         let module = &modules["example"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "Event".to_string(),
                 "serializeEvent(this.event, serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "row", &kit("Row")),
+            FUNCTIONS.agree(module, "row", &kit("Row")),
             (
                 "Kit.Row".to_string(),
                 "this.row.serialize(serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")),
+            FUNCTIONS.agree(module, "status", &kit("Status")),
             (
                 "Kit.Status".to_string(),
                 "Kit.serializeStatus(this.status, serializer);".to_string()
             )
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
     }
 
     #[test]
@@ -529,31 +532,31 @@ mod typescript {
         let module = &modules["kit"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "Example.Event".to_string(),
                 "Example.serializeEvent(this.event, serializer);".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")),
+            FUNCTIONS.agree(module, "status", &kit("Status")),
             (
                 "Status".to_string(),
                 "serializeStatus(this.status, serializer);".to_string()
             )
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
 
         // The registry spelling misses both enums, and would call a method
         // a union does not have.
         assert_eq!(
-            HELPERS.unrequalified(module, "event", &root("Event")),
+            FUNCTIONS.unrequalified(module, "event", &root("Event")),
             "this.event.serialize(serializer);"
         );
         assert_eq!(
-            HELPERS.unrequalified(module, "status", &kit("Status")),
+            FUNCTIONS.unrequalified(module, "status", &kit("Status")),
             "this.status.serialize(serializer);"
         );
     }
@@ -575,7 +578,7 @@ mod typescript {
 mod kotlin {
     use std::{collections::BTreeMap, sync::Arc};
 
-    use super::{Generated, Helpers, generate_modules, kit, root};
+    use super::{Generated, PublicFunctions, generate_modules, kit, root};
     use crate::{
         generation::{
             bincode::{self, BincodePlugin},
@@ -584,7 +587,7 @@ mod kotlin {
         reflection::format::Format,
     };
 
-    const HELPERS: Helpers = Helpers {
+    const FUNCTIONS: PublicFunctions = PublicFunctions {
         requalify,
         render_type,
         serialize_value: bincode::kotlin::serialize_value,
@@ -618,27 +621,27 @@ mod kotlin {
         let module = &modules["com.example"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "com.example.Event".to_string(),
                 "event.serialize(serializer)".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "row", &kit("Row")),
+            FUNCTIONS.agree(module, "row", &kit("Row")),
             (
                 "com.example.kit.Row".to_string(),
                 "row.serialize(serializer)".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")).0,
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
             "com.example.kit.Status"
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
     }
 
     /// `com.kit` ends in the name of namespace `kit`, whose module is still
@@ -649,35 +652,35 @@ mod kotlin {
         let module = &modules["com.kit"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")).0,
+            FUNCTIONS.agree(module, "event", &root("Event")).0,
             "com.kit.Event"
         );
         assert_eq!(
-            HELPERS.agree(module, "row", &kit("Row")),
+            FUNCTIONS.agree(module, "row", &kit("Row")),
             (
                 "com.kit.kit.Row".to_string(),
                 "row.serialize(serializer)".to_string()
             )
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")).0,
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
             "com.kit.kit.Status"
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
 
         let module = &modules["kit"];
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")).0,
+            FUNCTIONS.agree(module, "event", &root("Event")).0,
             "com.kit.Event"
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")).0,
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
             "com.kit.kit.Status"
         );
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
     }
 
     #[test]
@@ -686,16 +689,16 @@ mod kotlin {
         let module = &modules["kit"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")).0,
+            FUNCTIONS.agree(module, "event", &root("Event")).0,
             "com.example.Event"
         );
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")).0,
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
             "com.example.kit.Status"
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
     }
 
     #[test]
@@ -715,13 +718,13 @@ mod kotlin {
 mod swift {
     use std::{collections::BTreeMap, sync::Arc};
 
-    use super::{Generated, Helpers, generate_modules, kit, root, with_root_package};
+    use super::{Generated, PublicFunctions, generate_modules, kit, root, with_root_package};
     use crate::generation::{
         bincode::{self, BincodePlugin},
         swift::{SwiftCodeGenerator, code::render_type, requalify},
     };
 
-    const HELPERS: Helpers = Helpers {
+    const FUNCTIONS: PublicFunctions = PublicFunctions {
         requalify,
         render_type,
         serialize_value: bincode::swift::serialize_value,
@@ -750,21 +753,21 @@ mod swift {
         let module = &modules["SharedTypes"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")),
+            FUNCTIONS.agree(module, "event", &root("Event")),
             (
                 "Event".to_string(),
                 "try self.event.serialize(serializer: serializer)".to_string()
             )
         );
-        assert_eq!(HELPERS.agree(module, "row", &kit("Row")).0, "Kit.Row");
+        assert_eq!(FUNCTIONS.agree(module, "row", &kit("Row")).0, "Kit.Row");
         assert_eq!(
-            HELPERS.agree(module, "status", &kit("Status")).0,
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
             "Kit.Status"
         );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Row"), false);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Row"), false);
     }
 
     #[test]
@@ -773,13 +776,16 @@ mod swift {
         let module = &modules["kit"];
 
         assert_eq!(
-            HELPERS.agree(module, "event", &root("Event")).0,
+            FUNCTIONS.agree(module, "event", &root("Event")).0,
             "SharedTypes.Event"
         );
-        assert_eq!(HELPERS.agree(module, "status", &kit("Status")).0, "Status");
+        assert_eq!(
+            FUNCTIONS.agree(module, "status", &kit("Status")).0,
+            "Status"
+        );
 
-        HELPERS.assert_enum_lookups(module, &root("Event"), true);
-        HELPERS.assert_enum_lookups(module, &kit("Status"), true);
+        FUNCTIONS.assert_enum_lookups(module, &root("Event"), true);
+        FUNCTIONS.assert_enum_lookups(module, &kit("Status"), true);
     }
 
     #[test]

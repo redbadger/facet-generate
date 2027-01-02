@@ -138,7 +138,7 @@ fn check_each<'r>(layout: &str, registry_for: impl Fn(&str) -> &'r Registry) {
 /// the same enums.
 ///
 /// TypeScript serializes an enum through the standalone functions beside it
-/// and C# a unit-only enum through its `…Bincode` helper class, so both have
+/// and C# a unit-only enum through its static class `…Bincode`, so both have
 /// to know that a referenced type is an enum. They used to know only about
 /// the enums of the module being generated, so a reference from ROOT treated
 /// `Kit.Presence` as a class (`this.presence.serialize(…)`,
@@ -201,7 +201,7 @@ fn root_to_kit() {
 
 /// A type in namespace `a` holding enums from namespace `b`.
 ///
-/// C# qualifies the helper class the same way as the type, from the root
+/// C# qualifies the static class the same way as the type, from the root
 /// package rather than from the referring namespace (`Example.B`, not
 /// `Example.A.B`).
 #[test]
@@ -242,7 +242,7 @@ fn a_to_b() {
 /// A type in namespace `kv` holding enums pinned to ROOT.
 ///
 /// TypeScript imports the root module as `Example` and reaches the enums and
-/// their functions through it, C# qualifies them and the unit enum's helper
+/// their functions through it, C# qualifies them and the unit enum's static
 /// class with the root package (`Example.Level`, `Example.LevelBincode`), and
 /// Kotlin with the root package (`com.example.Level`, not
 /// `com.example.kv.Level`).

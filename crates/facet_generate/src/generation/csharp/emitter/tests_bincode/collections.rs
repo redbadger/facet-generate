@@ -579,9 +579,9 @@ fn option_value_type_needs_dot_value_for_serialize() {
 
 /// C# enums are value types even though they arrive in the format tree as
 /// `Format::TypeName`. Optional C-style enums therefore need the nullable-value
-/// option helpers, including when the option is nested inside a collection.
+/// option methods, including when the option is nested inside a collection.
 #[test]
-fn optional_c_style_enum_uses_nullable_value_helpers() {
+fn optional_c_style_enum_uses_nullable_value_methods() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
@@ -635,13 +635,13 @@ fn optional_c_style_enum_uses_nullable_value_helpers() {
         actual.contains(
             "BincodeHelpers.SerializeOptionRef(Choice, serializer, (item, s) => item.Serialize(s))"
         ),
-        "record-based enum should retain reference option helpers\n{actual}"
+        "record-based enum should retain reference option methods\n{actual}"
     );
     assert!(
         actual.contains(
             "BincodeHelpers.DeserializeOptionRef(deserializer, d => RecordChoice.Deserialize(d))"
         ),
-        "record-based enum should retain reference option helpers\n{actual}"
+        "record-based enum should retain reference option methods\n{actual}"
     );
 }
 

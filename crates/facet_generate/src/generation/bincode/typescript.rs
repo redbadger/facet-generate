@@ -26,7 +26,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, GenerationError, SERDE_NAMESPACE,
     code::{Code, code},
     item::FixedItem,
-    naming::qualify_helper,
+    naming::qualify_builtins,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
     typescript::{TypeScript, code, naming, tag_field_name},
@@ -43,7 +43,7 @@ const VALUE: Code = code! { value };
 /// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// `globalThis` form where the generated module shadows them.
 fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
-    qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
+    qualify_builtins(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 // ---------------------------------------------------------------------------
@@ -711,7 +711,7 @@ fn deserialize_case(
 }
 
 // ---------------------------------------------------------------------------
-// Serialize helpers
+// Serialize expressions and statements
 // ---------------------------------------------------------------------------
 
 /// Returns the bincode serialization statements for `value`, a TypeScript
@@ -804,7 +804,7 @@ fn serialize_statements(expr: &Code, format: &Format, config: &CodeGeneratorConf
 }
 
 // ---------------------------------------------------------------------------
-// Deserialize helpers
+// Deserialize expressions and statements
 // ---------------------------------------------------------------------------
 
 /// The expression that reads a leaf or a named type.
@@ -836,7 +836,7 @@ fn deserialize_simple_expr(format: &Format, config: &CodeGeneratorConfig) -> Cod
 /// with another tuple's, or with a field's.
 ///
 /// A struct body, an enum variant's `case` block and each callback passed to
-/// a runtime helper is a scope of its own.
+/// a function such as `deserializeArray` is a scope of its own.
 #[derive(Default)]
 struct Locals {
     taken: BTreeSet<String>,

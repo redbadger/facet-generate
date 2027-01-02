@@ -314,7 +314,7 @@ All notable changes to this project will be documented in this file.
   let serialize = bincode::typescript::serialize_value(&code! { value }, &format, config);
   ```
 
-- **Each helper for names, types and doc comments is one function, in the `code` module of its language.** Before, most of them existed two times: one that returned a `String` or a `Cow<str>`, and one in the `code` module that returned a `Code`. The first one is removed. The `code` functions return the same text, and the generated code does not change. To get the text of a `Code`, call `as_str()` or `into_string()` [#481](https://github.com/redbadger/facet-generate/issues/481)
+- **Each function for names, types and doc comments exists one time, in the `code` module of its language.** Before, most of them existed two times: one that returned a `String` or a `Cow<str>`, and one in the `code` module that returned a `Code`. The first one is removed. The `code` functions return the same text, and the generated code does not change. To get the text of a `Code`, call `as_str()` or `into_string()` [#481](https://github.com/redbadger/facet-generate/issues/481)
 
   | Language | Before | After |
   |---|---|---|

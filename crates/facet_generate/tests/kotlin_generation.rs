@@ -159,11 +159,11 @@ fn assert_gradle_project_compiles(dir: &Path, what: &str) {
 /// primitives, containers, tuples, maps and recursive enums.
 ///
 /// Under each encoding and both together, where each plugin writes its own
-/// helpers for 128-bit integers. Bincode did not compile it (#127): 128-bit
+/// serializers for 128-bit integers. Bincode did not compile it (#127): 128-bit
 /// integers, declared as `BigInteger`, were serialized as the runtime's
 /// `Int128`/`UInt128`; a `char`, declared as `String`, as a Kotlin `Char`; and
 /// a fixed-size array such as `[u32; 2]`, alone or as the key of a
-/// `BTreeMap<_, ()>`, through the `List<T>` helper without its
+/// `BTreeMap<_, ()>`, through the `List<T>` function without its
 /// `serializeElement` argument.
 #[test]
 fn test_that_kotlin_code_compiles() {

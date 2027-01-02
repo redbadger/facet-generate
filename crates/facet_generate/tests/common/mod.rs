@@ -2646,7 +2646,7 @@ pub mod plugin_formats {
         reflect!(App, Presence).unwrap()
     }
 
-    /// One format for each serializer helper and each type alias that the
+    /// One format for each serializer function and each type alias that the
     /// generators declare only when a module uses a format, in registry
     /// spelling.
     pub fn formats() -> Vec<Format> {

@@ -133,7 +133,7 @@ fn readme_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md")
 }
 
-// --- generation helpers ----------------------------------------------------
+// --- generation ------------------------------------------------------------
 
 fn generate_swift(registry: &Registry) -> String {
     let dir = tempfile::tempdir().unwrap();

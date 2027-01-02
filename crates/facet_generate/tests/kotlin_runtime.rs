@@ -39,7 +39,7 @@ use tempfile::tempdir;
 pub mod common;
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Kotlin source files
 // ---------------------------------------------------------------------------
 
 /// Collect all `.kt` files under `dir`, recursively.

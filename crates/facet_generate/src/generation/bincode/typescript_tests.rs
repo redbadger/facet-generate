@@ -207,7 +207,7 @@ fn type_body_enum_emits_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// serialize_value — public helper for plugin authors
+// serialize_value — public function for plugin authors
 // ---------------------------------------------------------------------------
 
 #[test]

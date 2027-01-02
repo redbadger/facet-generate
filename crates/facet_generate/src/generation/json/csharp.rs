@@ -171,7 +171,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         } else {
             json_serde
         };
-        json_helpers(&code::type_name(ctx.name()), &json_serde)
+        json_methods(&code::type_name(ctx.name()), &json_serde)
     }
 
     /// Returns the type's `{Type}JsonConverter`.
@@ -239,12 +239,12 @@ const PAYLOAD_WRITER: Code = code! { w };
 /// The local that holds the record of a variant with a payload.
 const VARIANT: Code = code! { v };
 
-/// The runtime class the JSON helpers call, in `Facet.Runtime.Json`.
+/// The runtime class the JSON methods call, in `Facet.Runtime.Json`.
 const JSON_SERDE: &str = "JsonSerde";
 
 /// The `JsonSerialize` and `JsonDeserialize` methods, which call the runtime
 /// class through the name `json_serde`.
-fn json_helpers(type_name: &Code, json_serde: &Code) -> Code {
+fn json_methods(type_name: &Code, json_serde: &Code) -> Code {
     code! {
         public string JsonSerialize()
         {

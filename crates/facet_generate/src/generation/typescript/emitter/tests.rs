@@ -1101,7 +1101,7 @@ fn type_items_is_called_once_for_an_enum_not_per_variant() {
 }
 
 // ---------------------------------------------------------------------------
-// Public type-rendering helper
+// Public type-rendering function
 // ---------------------------------------------------------------------------
 
 #[test]

@@ -22,7 +22,7 @@ fn imports_serde() {
 }
 
 #[test]
-fn runtime_files_are_the_json_helpers() {
+fn runtime_files_are_the_json_runtime() {
     let plugin = &JsonPlugin as &dyn EmitterPlugin<Swift>;
     let paths: Vec<_> = plugin
         .runtime_files()

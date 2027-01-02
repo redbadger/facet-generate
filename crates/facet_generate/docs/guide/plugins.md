@@ -601,7 +601,7 @@ plugin gets from anywhere else is in registry spelling. Examples are:
 
 Respell such a name with the language's `requalify`, and a whole format with
 `requalify_format`. Do this before the plugin writes the name or format as a type reference.
-Also do it before the plugin gives the name or format to a helper that expects the emitter's
+Also do it before the plugin gives the name or format to a function that expects the emitter's
 spelling, such as `render_type`, `is_enum`, `is_unit_enum` or a `serialize_value`
 function. If the plugin does not respell it, the generated code can be wrong, and no error
 occurs.
@@ -635,7 +635,7 @@ enum as a class.
 If a C# installer or generator has external namespace mappings, give the plugin a
 [`CSharpConfig`](crate::generation::csharp::CSharpConfig) with the same mappings. For types
 that the plugin reflects itself, use the `requalify` and `requalify_format` methods of that
-`CSharpConfig`. The free C# helpers use the default root-package rules. The shared
+`CSharpConfig`. The free C# functions use the default root-package rules. The shared
 `CodeGeneratorConfig` has no C# settings.
 
 Code that is generic over the language can use the
@@ -685,7 +685,7 @@ are in the `code` module of each language, and return a `Code` for a
 [`Code::into_string`](crate::generation::code::Code::into_string). One function is not in a `code`
 module: `typescript::is_reserved_word` returns a `bool`.
 
-| Language | Helpers |
+| Language | Functions |
 |---|---|
 | Swift | [`case_name`](crate::generation::swift::code::case_name) (`NotFound` → `notFound`), [`field_name`](crate::generation::swift::code::field_name), [`escape_identifier`](crate::generation::swift::code::escape_identifier) |
 | Kotlin | [`variant_class_name`](crate::generation::kotlin::code::variant_class_name), [`enum_constant_name`](crate::generation::kotlin::code::enum_constant_name) (`Active` → `ACTIVE`), [`field_name`](crate::generation::kotlin::code::field_name), [`escape_identifier`](crate::generation::kotlin::code::escape_identifier) |
@@ -863,10 +863,10 @@ module use:
 
 | Language | Items for a format |
 |---|---|
-| TypeScript | the type aliases (`type uint64 = bigint;`, `type Optional<T> = T \| null;`) and the `BincodePlugin` helpers (`serializeOption`) |
-| Kotlin | the `BigInteger` and `UUID` imports, the `BincodePlugin` imports and helpers (`Tuple4`, `serializeOptionOf`), and the `JsonPlugin` imports and serializers (`ListSerializer`, the `UUID` serializer) |
-| Swift | the `Foundation` import for a `UUID`, the `BincodePlugin` helpers (`serializeOption`) and the `JsonPlugin` adapter for a `char` |
-| C# | the `BincodePlugin` helper classes for a `char` and a `Uuid` (`CharSerde`, `UuidSerde`) |
+| TypeScript | the type aliases (`type uint64 = bigint;`, `type Optional<T> = T \| null;`) and the `BincodePlugin` functions (`serializeOption`) |
+| Kotlin | the `BigInteger` and `UUID` imports, the `BincodePlugin` imports and items (`Tuple4`, `serializeOptionOf`), and the `JsonPlugin` imports and serializers (`ListSerializer`, the `UUID` serializer) |
+| Swift | the `Foundation` import for a `UUID`, the `BincodePlugin` functions (`serializeOption`) and the `JsonPlugin` adapter for a `char` |
+| C# | the `BincodePlugin` static classes for a `char` and a `Uuid` (`CharSerde`, `UuidSerde`) |
 
 If your code uses a format that no type of the module uses, these items are missing. Then the
 code does not compile. For example, a plugin can serialize an `Option<u64>` with

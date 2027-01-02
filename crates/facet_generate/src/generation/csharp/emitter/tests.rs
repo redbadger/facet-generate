@@ -930,7 +930,7 @@ fn type_items_is_called_once_for_a_record_hierarchy_not_per_variant() {
 }
 
 // ---------------------------------------------------------------------------
-// Public naming / type-rendering helpers
+// Public naming / type-rendering functions
 // ---------------------------------------------------------------------------
 
 #[test]

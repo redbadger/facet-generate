@@ -7,7 +7,7 @@
 //!
 //! These tests verify the byte-level serialization code that the emitter
 //! produces: field ordering, nested `serialize`/`deserialize` calls for
-//! user-defined types, collection helpers (`serializeArray`, `deserializeMap`,
+//! user-defined types, collection functions (`serializeArray`, `deserializeMap`,
 //! etc.), option encoding (`serializeOption`/`deserializeOption`), and the
 //! `Serializer`/`Deserializer` API surface.
 

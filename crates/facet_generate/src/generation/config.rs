@@ -136,7 +136,7 @@ pub struct CodeGeneratorConfig {
     /// so query it with [`is_unit_enum`](Self::is_unit_enum) and the name as
     /// it appears in the registry the emitter sees. Used by the C# Bincode
     /// plugin to dispatch enum-typed fields through
-    /// `{TypeName}Bincode.Serialize(...)` helpers.
+    /// `{TypeName}Bincode.Serialize(...)`.
     unit_variant_enums: BTreeSet<QualifiedTypeName>,
     /// Every enum type, in whichever module of the registry it lives.
     ///

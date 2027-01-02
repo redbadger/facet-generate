@@ -19,7 +19,7 @@
 //!    `abstract record` + `sealed record` variant hierarchies (mixed/data).
 //!    Serialization uses `System.Text.Json` annotations for JSON and
 //!    `IBincodeSerializable`/`IBincodeDeserializable<T>` interfaces for Bincode.
-//!    Like Kotlin/Swift/TypeScript, C# uses reusable helper functions for
+//!    Like Kotlin/Swift/TypeScript, C# uses reusable functions for
 //!    serializing container types. C# places these in a shared runtime file
 //!    (`Facet/Runtime/Bincode/BincodeHelpers.cs`) rather than in each module,
 //!    since C# `using` directives make a shared namespace globally accessible.

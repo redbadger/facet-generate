@@ -582,7 +582,7 @@ Console.WriteLine("Chars roundtrip: PASSED");
 /// `App` holds a `kv::Entry`, which holds ROOT types (a struct, unit and data
 /// enums, and an enum sharing its name with a `kv` struct). Each module names
 /// the other's types from the root package (`Company.Models.Shared`,
-/// `Company.Models.Kv.Entry`), and a unit enum through its helper class.
+/// `Company.Models.Kv.Entry`), and a unit enum through its static class.
 #[test]
 fn test_csharp_bincode_runtime_across_root_and_namespace() {
     use common::across_namespaces::to_root::{App, Level, Outcome, Presence, Shared, kv};

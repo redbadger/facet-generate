@@ -91,7 +91,7 @@ fn type_body_is_empty_for_a_unit_enum() {
 }
 
 // ---------------------------------------------------------------------------
-// serialize_value — public helper for plugin authors
+// serialize_value — public function for plugin authors
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -110,7 +110,7 @@ fn serialize_value_emits_a_method_call_for_a_named_type() {
 }
 
 #[test]
-fn serialize_value_routes_c_style_enums_through_their_helper() {
+fn serialize_value_routes_c_style_enums_through_their_static_class() {
     let cfg = CodeGeneratorConfig::new("test".to_string())
         .with_unit_enum(QualifiedTypeName::root("Flag".to_string()));
     let format = Format::TypeName(QualifiedTypeName::root("Flag".to_string()));
@@ -119,7 +119,7 @@ fn serialize_value_routes_c_style_enums_through_their_helper() {
 }
 
 #[test]
-fn serialize_value_qualifies_the_helper_of_an_enum_in_another_namespace() {
+fn serialize_value_qualifies_the_static_class_of_an_enum_in_another_namespace() {
     let name = QualifiedTypeName::namespaced("Example.kit".to_string(), "Flag".to_string());
     let cfg = CodeGeneratorConfig::new("test".to_string()).with_unit_enum(name.clone());
     let format = Format::TypeName(name);

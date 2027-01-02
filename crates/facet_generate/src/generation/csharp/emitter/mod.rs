@@ -47,23 +47,23 @@
 //! itself contains no encoding checks. For example:
 //!
 //! - `JsonPlugin` supplies `System.Text.Json` annotations (`[JsonConverter]`,
-//!   `[JsonPropertyName]`), a `JsonConverter` for each type, and `JsonSerde`
-//!   static helper methods.
+//!   `[JsonPropertyName]`), a `JsonConverter` for each type, and methods that
+//!   call the static class `JsonSerde`.
 //! - `BincodePlugin` supplies `IBincodeSerializable`/`IBincodeDeserializable<T>`
 //!   interface implementations with `Serialize`/`Deserialize` methods and
 //!   `BincodeSerialize`/`BincodeDeserialize` wrappers.
 //! - With no plugins, only plain MVVM type declarations are emitted.
 //!
-//! # Feature helpers via `BincodeHelpers.cs`
+//! # Container functions in `BincodeHelpers.cs`
 //!
-//! Like Kotlin, Swift, and TypeScript, C# uses reusable helper functions for
+//! Like Kotlin, Swift, and TypeScript, C# uses reusable functions for
 //! serializing/deserializing generic container types (collections, maps,
 //! options, arrays). Instead of items in each module (as in the other
-//! languages), C# places these helpers in a single shared runtime file
+//! languages), C# places these functions in a single shared runtime file
 //! (`Facet/Runtime/Bincode/BincodeHelpers.cs`). This works because C#
-//! file-scoped namespaces and `using` directives make a helper class in
+//! file-scoped namespaces and `using` directives make a class in
 //! `Facet.Runtime.Bincode` accessible from any generated namespace without
-//! duplication. The generated code calls helpers with lambdas rather than
+//! duplication. The generated code calls the functions with lambdas rather than
 //! emitting inline loops, e.g.:
 //!
 //! ```csharp
@@ -707,7 +707,7 @@ fn tuple_comparer(structural: &Code, comparers: &[Code]) -> Code {
 }
 
 // ---------------------------------------------------------------------------
-// Public helpers for plugin authors
+// Public functions for plugin authors
 // ---------------------------------------------------------------------------
 
 /// The spelling the emitter gives a reference to `name`, a type name in
@@ -749,7 +749,7 @@ fn tuple_comparer(structural: &Code, comparers: &[Code]) -> Code {
 /// If the generator has external namespace mappings, give the plugin a
 /// [`CSharpConfig`](super::CSharpConfig) with the same mappings. Then use
 /// [`CSharpConfig::requalify`](super::CSharpConfig::requalify) instead.
-/// This helper uses the default root-package rules without external mappings.
+/// This function uses the default root-package rules without external mappings.
 ///
 /// Apply it once, to a registry-spelled name: it is not idempotent. A second
 /// pass roots an already-rooted name at the root package again

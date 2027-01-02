@@ -32,7 +32,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     item::FixedItem,
-    naming::qualify_helper,
+    naming::qualify_builtins,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     swift::{Swift, case_format, code, naming},
 };
@@ -43,7 +43,7 @@ use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 /// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// fully qualified form where the generated module shadows them.
 fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
-    qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
+    qualify_builtins(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 // ---------------------------------------------------------------------------
@@ -503,7 +503,7 @@ fn unknown_index(name: &Code) -> Code {
 }
 
 // ---------------------------------------------------------------------------
-// Variant helpers
+// Variants
 // ---------------------------------------------------------------------------
 
 /// The name of the local that holds each associated value of a variant, not
@@ -609,7 +609,7 @@ fn bincode_deserialize(name: &Code, cfg: &CodeGeneratorConfig) -> Code {
 }
 
 // ---------------------------------------------------------------------------
-// Format serialisation helpers
+// Format serialisation
 // ---------------------------------------------------------------------------
 
 /// Returns the bincode serialization statements for `value`, a Swift

@@ -12,7 +12,7 @@
 //! | Serde imports | `BincodePlugin` triggers `import Serde`; no plugin does not |
 //! | External definitions | External namespaces appear as `import` statements |
 //! | Plugin config | Plugins propagate through to generated output |
-//! | Feature helpers | Complex types (e.g. `Seq`) trigger trait helper emission when a plugin is active |
+//! | Container functions | Complex types (e.g. `Seq`) trigger the container functions when a plugin is active |
 
 use std::collections::BTreeMap;
 
@@ -118,7 +118,7 @@ fn test_preamble_includes_external_definition_imports() {
 }
 
 #[test]
-fn test_trait_helpers_emitted_for_complex_types() {
+fn test_container_functions_emitted_for_complex_types() {
     let config = CodeGeneratorConfig::new("MyPackage".to_string());
 
     let mut registry = Registry::new();
@@ -136,16 +136,16 @@ fn test_trait_helpers_emitted_for_complex_types() {
 
     assert!(
         output.contains("func serializeArray<T, S: Serializer>"),
-        "Should emit generic array serialization helper: {output}"
+        "Should emit generic array serialization function: {output}"
     );
     assert!(
         output.contains("func deserializeArray<T, D: Deserializer>"),
-        "Should emit generic array deserialization helper: {output}"
+        "Should emit generic array deserialization function: {output}"
     );
 }
 
 #[test]
-fn test_no_trait_helpers_without_encoding() {
+fn test_no_container_functions_without_encoding() {
     let config = CodeGeneratorConfig::new("MyPackage".to_string());
 
     let mut registry = Registry::new();
@@ -163,11 +163,11 @@ fn test_no_trait_helpers_without_encoding() {
 
     assert!(
         !output.contains("func serializeArray"),
-        "No encoding means no trait helpers: {output}"
+        "No encoding means no container functions: {output}"
     );
     assert!(
         !output.contains("func deserializeArray"),
-        "No encoding means no trait helpers: {output}"
+        "No encoding means no container functions: {output}"
     );
 }
 

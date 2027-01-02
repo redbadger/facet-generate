@@ -17,7 +17,7 @@ use crate::generation::{
     code::{Code, code},
     item::FixedItem,
     kotlin::{Kotlin, code, naming, serde_runtime_files},
-    naming::qualify_helper,
+    naming::qualify_builtins,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
@@ -32,7 +32,7 @@ const VALUE: Code = code! { value };
 /// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// fully qualified form where the generated module shadows them.
 fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
-    qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
+    qualify_builtins(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 /// Look up the package path for `namespace` in the config's external packages.

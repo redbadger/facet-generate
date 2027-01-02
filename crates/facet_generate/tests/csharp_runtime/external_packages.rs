@@ -226,9 +226,9 @@ if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
 /// C# settings as the generator, in the file of the module and in a file of its
 /// own.
 #[derive(Debug)]
-struct ExternalEnumHelper(csharp::CSharpConfig);
+struct ExternalEnumPlugin(csharp::CSharpConfig);
 
-impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
+impl EmitterPlugin<csharp::CSharp> for ExternalEnumPlugin {
     fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let config = module.config();
         let color = QualifiedTypeName::namespaced("geometry".to_string(), "Color".to_string());
@@ -248,7 +248,7 @@ impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
             Item::class(name, code)
         };
         Ok(vec![
-            item("ExternalEnumHelper", &Format::TypeName(color)),
+            item("ExternalEnumClass", &Format::TypeName(color)),
             item("ExternalEnumItem", &format).in_own_file(None::<&str>),
         ])
     }
@@ -288,15 +288,15 @@ fn external_packages_with_distinct_namespaces() {
             "Vendor.API.Geometry",
             (bincode, json),
         )
-        .plugin(ExternalEnumHelper(csharp_config))
+        .plugin(ExternalEnumPlugin(csharp_config))
         .generate(&reflect!(Envelope).unwrap())
         .unwrap();
         let mut program = runner_program(&sample, bincode, json);
         program.push_str(
             r#"
 foreach (var enumType in new[] {
-    Example.App.ExternalEnumHelper.EnumType,
-    Example.App.Views.ExternalEnumHelper.EnumType,
+    Example.App.ExternalEnumClass.EnumType,
+    Example.App.Views.ExternalEnumClass.EnumType,
     Example.App.ExternalEnumItem.EnumType,
     Example.App.Views.ExternalEnumItem.EnumType
 }) {

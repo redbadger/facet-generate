@@ -4,8 +4,8 @@
 //! names its `{Type}JsonConverter`, written after it, which writes the JSON
 //! `serde_json` writes; a struct's fields get `[JsonPropertyName]` with their
 //! wire names; and types other than unit enums get `JsonSerialize` /
-//! `JsonDeserialize` convenience methods backed by the `JsonSerde` static
-//! helper.
+//! `JsonDeserialize` convenience methods that call the static class
+//! `JsonSerde`.
 
 #![allow(clippy::too_many_lines)]
 
@@ -3122,7 +3122,7 @@ fn keyword_enum() {
     "#);
 }
 
-/// A property named `JsonSerde` hides the runtime class the JSON helpers call,
+/// A property named `JsonSerde` hides the runtime class the JSON methods call,
 /// so they reach it through its qualified name (#159).
 #[test]
 fn property_named_like_the_json_runtime_class_qualifies_calls_on_it() {

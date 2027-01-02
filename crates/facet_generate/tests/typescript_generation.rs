@@ -232,7 +232,7 @@ fn test_that_typescript_code_shadowing_builtin_names_type_checks() {
 }
 
 /// A type named `String` shadows the global one, which the Bincode plugin's
-/// `char` helper constructs a string with (#213).
+/// `char` function constructs a string with (#213).
 #[test]
 fn test_that_typescript_code_with_chars_beside_a_type_named_string_type_checks() {
     #[derive(Facet)]

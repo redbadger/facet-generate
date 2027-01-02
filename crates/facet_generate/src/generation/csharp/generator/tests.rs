@@ -467,18 +467,18 @@ fn module_items_have_one_blank_line_between_them() {
         (Format::Char, both, vec!["CharSerde", "JsonCharConverter"]),
     ];
 
-    for (field_type, plugins, helpers) in cases {
+    for (field_type, plugins, classes) in cases {
         let registry = registry_with_struct_field(field_type);
         let output = render_output(&config, plugins, &registry);
 
         assert!(!output.contains("\n\n\n"), "two blank lines:\n{output}");
-        for helper in helpers {
-            let line = format!("class {helper}");
+        for class in classes {
+            let line = format!("class {class}");
             let start = output.find(&line).unwrap();
             let line_start = output[..start].rfind('\n').unwrap() + 1;
             assert!(
                 output[..line_start].ends_with("}\n\n"),
-                "no single blank line before {helper}:\n{output}"
+                "no single blank line before {class}:\n{output}"
             );
         }
         assert!(output.ends_with("\n}\n"), "{output}");
@@ -582,11 +582,11 @@ fn type_named_like_the_class_of_another_type_is_rejected() {
     assert!(plugin_accepts(&[], &registry));
 }
 
-/// The helper classes of a `char` and a `Uuid` are declared only by their
+/// The static classes of a `char` and a `Uuid` are declared only by their
 /// plugin, in a module with a field of that format, so a type of that name
 /// only collides there (#213, #358).
 #[test]
-fn type_named_like_a_helper_class_is_rejected_beside_its_format() {
+fn type_named_like_a_static_class_is_rejected_beside_its_format() {
     #[derive(facet::Facet)]
     struct CharSerde {
         letter: char,

@@ -1,4 +1,4 @@
-//! Bincode enum tests — unit-only enums (`{EnumName}Bincode` static helper)
+//! Bincode enum tests — unit-only enums (static class `{EnumName}Bincode`)
 //! and mixed-variant enums (`abstract record` hierarchy with `partial record`
 //! overrides).
 
@@ -652,7 +652,7 @@ fn enum_with_mixed_variants() {
 /// `val.Serialize(serializer)`, because C# enums have no instance methods.
 /// Deserialization must similarly use `{Enum}Bincode.Deserialize(deserializer)`.
 #[test]
-fn c_style_enum_field_uses_static_bincode_helpers() {
+fn c_style_enum_field_uses_static_bincode_class() {
     #[derive(Facet)]
     #[allow(dead_code)]
     #[repr(C)]
@@ -670,11 +670,11 @@ fn c_style_enum_field_uses_static_bincode_helpers() {
     let actual = emit!(Painted as CSharp with BincodePlugin).unwrap();
     assert!(
         actual.contains("ColorBincode.Serialize(Color, serializer)"),
-        "c-style enum serialize should dispatch to static helper\n{actual}"
+        "c-style enum serialize should dispatch to the static class\n{actual}"
     );
     assert!(
         actual.contains("ColorBincode.Deserialize(deserializer)"),
-        "c-style enum deserialize should dispatch to static helper\n{actual}"
+        "c-style enum deserialize should dispatch to the static class\n{actual}"
     );
 }
 
@@ -795,11 +795,11 @@ fn keyword_enum() {
 }
 
 /// A property of a variant's nested record is in scope in the variant's
-/// `Serialize` override, where one named like a helper class hides it, but
+/// `Serialize` override, where one named like a static class hides it, but
 /// not in the base record's static `Deserialize{Variant}`, where a static call
 /// on a type stays bare (#159).
 #[test]
-fn variant_property_named_like_a_helper_class_qualifies_calls_on_it() {
+fn variant_property_named_like_a_static_class_qualifies_calls_on_it() {
     #[derive(Facet)]
     struct Presence {
         x: u32,

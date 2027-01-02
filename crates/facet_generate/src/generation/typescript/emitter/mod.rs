@@ -67,7 +67,7 @@ use crate::{
         doc_comment,
         indent::IndentWrite,
         module::Module,
-        naming::{Owner, qualify_helper},
+        naming::{Owner, qualify_builtins},
         plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
         plugin_items::{self, LanguageTag, PluginItem},
         shape::{Shape, container_doc},
@@ -196,7 +196,7 @@ fn type_aliases(config: &CodeGeneratorConfig) -> Vec<String> {
         .iter()
         .filter_map(|k| {
             alias_map.get(k.as_str()).map(|s| {
-                qualify_helper(s, naming::QUALIFIED, |name| naming::shadows(name, config))
+                qualify_builtins(s, naming::QUALIFIED, |name| naming::shadows(name, config))
                     .into_owned()
             })
         })
