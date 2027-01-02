@@ -95,24 +95,6 @@ fn module_helpers_emit_list_of_t() {
 }
 
 #[test]
-fn has_type_body_true_for_a_unit_struct() {
-    use crate::generation::Container;
-    use crate::reflection::format::{ContainerFormat, Doc, QualifiedTypeName};
-
-    let cfg = make_config(&[]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<Kotlin>;
-
-    let name = QualifiedTypeName::root("Foo".to_string());
-    let format = ContainerFormat::UnitStruct(Doc::default());
-    let container = Container {
-        name: &name,
-        format: &format,
-    };
-    let ctx = EmitContext::top_level(&container, &cfg);
-    assert!(plugin.has_type_body(&ctx));
-}
-
-#[test]
 fn type_body_preamble_noop_for_enum_class() {
     use crate::generation::Container;
     use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, QualifiedTypeName};
@@ -143,15 +125,7 @@ fn type_body_preamble_noop_for_enum_class() {
     };
     let ctx = EmitContext::top_level(&container, &cfg);
 
-    let mut buf = Vec::new();
-    {
-        let mut w = IndentedWriter::new(&mut buf, cfg.indent());
-        plugin
-            .type_body_preamble(&mut w as &mut dyn IndentWrite, &ctx)
-            .unwrap();
-    }
-    let output = String::from_utf8(buf).unwrap();
-    assert_eq!(output, "");
+    assert_eq!(plugin.type_body_preamble(&ctx).unwrap(), Code::default());
 }
 
 // ---------------------------------------------------------------------------

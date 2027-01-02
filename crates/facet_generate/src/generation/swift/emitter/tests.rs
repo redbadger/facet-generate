@@ -1188,8 +1188,8 @@ fn after_type_fires_once_for_an_enum_not_per_case() {
 struct ConformancesProbe(&'static [&'static str]);
 
 impl EmitterPlugin<Swift> for ConformancesProbe {
-    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
-        self.0.iter().map(ToString::to_string).collect()
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {
+        self.0.iter().copied().map(Code::raw).collect()
     }
 }
 
@@ -1861,8 +1861,11 @@ impl IndirectProbe {
 }
 
 impl EmitterPlugin<Swift> for IndirectProbe {
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        writeln!(w, "// type_body: [{}]", Self::indirect_members(ctx))
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+        Ok(Code::raw(format!(
+            "// type_body: [{}]",
+            Self::indirect_members(ctx)
+        )))
     }
 
     fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {

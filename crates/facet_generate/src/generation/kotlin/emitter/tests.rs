@@ -860,18 +860,17 @@ fn type_in_root_and_named_namespace() {
 // ---------------------------------------------------------------------------
 
 /// A plugin that adds a documented member to each type body with
-/// `kotlin::write_doc`, as a plugin outside this crate can.
+/// `kotlin::code::doc`, as a plugin outside this crate can.
 #[derive(Debug)]
 struct DocPlugin;
 
 impl EmitterPlugin<Kotlin> for DocPlugin {
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
-    }
-
-    fn type_body(&self, w: &mut dyn IndentWrite, _ctx: &EmitContext) -> std::io::Result<()> {
-        crate::generation::kotlin::write_doc(w, &["Returns the name.", "", "Ends a */ comment."])?;
-        writeln!(w, "fun name(): String = \"point\"")
+    fn type_body(&self, _ctx: &EmitContext) -> std::io::Result<Code> {
+        let doc = code::doc(&["Returns the name.", "", "Ends a */ comment."]);
+        Ok(code! {
+            $doc
+            fun name(): String = "point"
+        })
     }
 }
 
@@ -989,9 +988,9 @@ fn after_type_fires_once_for_a_sealed_interface_not_per_variant() {
 struct EnumVariantProbe;
 
 impl EmitterPlugin<Kotlin> for EnumVariantProbe {
-    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         let variant = ctx.variant.as_ref().expect("a variant context");
-        vec![format!(
+        vec![Code::raw(format!(
             "@Probe({}, {}, {}, {}, {}, {})",
             variant.name,
             variant.identifier,
@@ -999,7 +998,7 @@ impl EmitterPlugin<Kotlin> for EnumVariantProbe {
             variant.parent_name,
             ctx.container.name.name,
             ctx.variants().map_or(0, BTreeMap::len),
-        )]
+        ))]
     }
 }
 
@@ -1038,16 +1037,11 @@ fn enum_variant_annotations_receives_the_variant_context() {
 struct SealedVariantProbe;
 
 impl EmitterPlugin<Kotlin> for SealedVariantProbe {
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        ctx.is_variant()
-    }
-
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> std::io::Result<Code> {
         let Some(variant) = &ctx.variant else {
-            return Ok(());
+            return Ok(Code::default());
         };
-        writeln!(
-            w,
+        Ok(Code::raw(format!(
             "// name: {}, identifier: {}, ctx.name(): {}, parent: {}, container: {}, variants: {:?}",
             variant.name,
             variant.identifier,
@@ -1055,7 +1049,7 @@ impl EmitterPlugin<Kotlin> for SealedVariantProbe {
             variant.parent_name,
             ctx.container.name.name,
             ctx.variants().map(BTreeMap::len),
-        )
+        )))
     }
 }
 
@@ -1111,14 +1105,18 @@ fn sealed_interface_variant_context_has_the_enum_and_both_names() {
 struct IndirectProbe;
 
 impl EmitterPlugin<Kotlin> for IndirectProbe {
-    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         let members: Vec<String> = ctx
             .fields()
             .into_iter()
             .filter(|field| ctx.is_indirect(&field.name))
             .map(|field| field.name)
             .collect();
-        vec![format!("// {}: [{}]", ctx.name(), members.join(", "))]
+        vec![Code::raw(format!(
+            "// {}: [{}]",
+            ctx.name(),
+            members.join(", ")
+        ))]
     }
 }
 
@@ -1447,7 +1445,7 @@ fn doc_comments_with_links() {
 struct VariantInfoProbe;
 
 impl EmitterPlugin<Kotlin> for VariantInfoProbe {
-    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         let Some(variant) = &ctx.variant else {
             return vec![];
         };
@@ -1458,10 +1456,10 @@ impl EmitterPlugin<Kotlin> for VariantInfoProbe {
             VariantFormat::Struct(fields) => format!("Struct({})", fields.len()),
         };
         let fields: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
-        vec![format!(
+        vec![Code::raw(format!(
             "// format: {format}, fields: [{}]",
             fields.join(", ")
-        )]
+        ))]
     }
 }
 

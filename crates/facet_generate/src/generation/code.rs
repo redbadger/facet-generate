@@ -300,7 +300,7 @@ impl Code {
     /// Returns the lines that `f` writes, without one final newline.
     ///
     /// Use it to insert the output of code that needs a writer, such as a
-    /// `write_doc` function or a plugin hook. The writer indents by four
+    /// `write_doc` function. The writer indents by four
     /// spaces, which is one level in a block.
     ///
     /// # Errors

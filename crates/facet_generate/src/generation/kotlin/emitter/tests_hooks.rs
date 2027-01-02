@@ -11,6 +11,9 @@ struct Point {
 }
 
 #[derive(Facet)]
+struct Unit;
+
+#[derive(Facet)]
 #[repr(C)]
 #[expect(dead_code, reason = "the payload only has to exist for reflection")]
 enum Shape {
@@ -52,17 +55,14 @@ fn a_body_that_has_only_whitespace_is_ignored() {
 
     data class Point(
         val x: Int,
-    ) {
-    }
+    )
 
     sealed interface Shape {
-        data object Empty: Shape {
-        }
+        data object Empty: Shape
 
         data class Round(
             val value: UInt,
-        ) : Shape {
-        }
+        ) : Shape
     }
     ");
     for probe in HookProbe::BLANK {
@@ -85,15 +85,13 @@ fn the_output_of_each_plugin_is_separate() {
     assert_eq!(emit("\n\n", "a\n"), point(HookProbe::body("a\n")));
 }
 
-/// If one plugin returns `true` from `has_type_body`, the emitter calls
-/// `type_body` on every plugin, whatever the others return.
 #[test]
 fn a_class_body_has_the_output_of_every_plugin() {
     let actual = emit!(Point as Kotlin with
-        HookProbe::denied_body("a"),
+        HookProbe::body("a"),
         HookProbe::body("b"),
-        HookProbe::denied_body(" \n\n"),
-        HookProbe::denied_body("c"),
+        HookProbe::body(" \n\n"),
+        HookProbe::body("c"),
     )
     .unwrap();
     insta::assert_snapshot!(actual, @"
@@ -108,12 +106,43 @@ fn a_class_body_has_the_output_of_every_plugin() {
     ");
 }
 
+/// A plugin does not have to say that it returns a body (#239).
 #[test]
-fn a_class_has_no_body_if_no_plugin_needs_one() {
-    assert_eq!(
-        point(HookProbe::denied_body("a")),
-        emit!(Point as Kotlin).unwrap()
+fn a_class_has_a_body_if_one_plugin_returns_one() {
+    insta::assert_snapshot!(
+        emit!(Unit, Shape as Kotlin with HookProbe::body("a")).unwrap(),
+        @"
+
+    sealed interface Shape {
+        data object Empty: Shape {
+            a
+        }
+
+        data class Round(
+            val value: UInt,
+        ) : Shape {
+            a
+        }
+        a
+    }
+
+    data object Unit {
+        a
+    }
+    "
     );
+}
+
+/// The emitter writes `{ }` only for a body that is not empty.
+#[test]
+fn a_class_has_no_body_if_no_plugin_returns_one() {
+    for probe in HookProbe::BLANK {
+        assert_eq!(
+            emit!(Point, Shape, Unit as Kotlin with probe, probe).unwrap(),
+            emit!(Point, Shape, Unit as Kotlin).unwrap(),
+            "{probe:?}"
+        );
+    }
 }
 
 /// A line that has only spaces can be in a multi-line string literal.
@@ -168,7 +197,6 @@ fn an_empty_annotation_is_ignored() {
     @A
     data class Point(
         @A val x: Int,
-    ) {
-    }
+    )
     ");
 }

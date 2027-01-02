@@ -14,7 +14,7 @@
 //! | `type_annotations` | `@Serializable`, naming the type's own serializer where it has one |
 //! | `field_annotations` | `@SerialName` with the field's wire name (and `@EncodeDefault` on an optional field) |
 //! | `enum_variant_annotations` | `@SerialName` with the variant's wire name |
-//! | `has_type_body` / `type_body` | the `serialName` accessor of an `enum class`, and a nested `JsonSerializer` object where the type needs one |
+//! | `type_body` | the `serialName` accessor of an `enum class`, and a nested `JsonSerializer` object where the type needs one |
 //! | `runtime_files` | the serde runtime, and `JsonCoding.kt` |
 //!
 //! # Wire format
@@ -52,7 +52,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
     indent::IndentWrite,
-    kotlin::{Kotlin, code, naming, render_type, serde_runtime_files, string_literal},
+    kotlin::{Kotlin, code, naming, render_type, serde_runtime_files},
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
     shape::Shape,
 };
@@ -291,22 +291,23 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// `@EncodeDefault`, when it has an optional field); any other names its
     /// nested `JsonSerializer`. The variants of a `sealed interface` get none:
     /// the interface's serializer writes them.
-    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         if ctx.is_variant() {
             return vec![];
         }
         let name = ctx.name();
         if has_serializer(ctx.container.format, ctx.config) {
-            return vec![format!("@Serializable(with = {name}.{SERIALIZER}::class)")];
+            let (name, serializer) = (code::type_name(name), Code::raw(SERIALIZER));
+            return vec![code! { @Serializable(with = $name.$serializer::class) }];
         }
         let mut annotations = vec![];
         if let ContainerFormat::Struct(fields, _) = ctx.container.format
             && fields.iter().any(|f| is_optional(&f.value))
         {
-            annotations.push("@OptIn(ExperimentalSerializationApi::class)".to_string());
+            annotations.push(code! { @OptIn(ExperimentalSerializationApi::class) });
         }
-        annotations.push("@Serializable".to_string());
-        annotations.push(format!("@SerialName({})", string_literal(name)));
+        annotations.push(code! { @Serializable });
+        annotations.push(serial_name_annotation(name));
         annotations
     }
 
@@ -314,15 +315,15 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// struct the compiler plugin serializes, and `@EncodeDefault` on an
     /// optional one, since Rust writes `null` where kotlinx would leave out a
     /// property that holds its default.
-    fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<String> {
+    fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<Code> {
         if ctx.is_variant() {
             return vec![];
         }
         match ctx.container.format {
             ContainerFormat::Struct(..) if !has_serializer(ctx.container.format, ctx.config) => {
-                let mut annotations = vec![format!("@SerialName({})", string_literal(&field.name))];
+                let mut annotations = vec![serial_name_annotation(&field.name)];
                 if is_optional(&field.value) {
-                    annotations.push("@EncodeDefault".to_string());
+                    annotations.push(code! { @EncodeDefault });
                 }
                 annotations
             }
@@ -341,32 +342,24 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
     ///
     /// This preserves the original Rust variant name as the serialized tag,
     /// while Kotlin's convention uppercases the entry identifier.
-    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         let Some(variant) = &ctx.variant else {
             return vec![];
         };
-        vec![format!("@SerialName({})", string_literal(variant.name))]
-    }
-
-    /// A `data class` or `data object` needs a body for its `JsonSerializer`.
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !ctx.is_variant() && has_serializer(ctx.container.format, ctx.config)
+        vec![serial_name_annotation(variant.name)]
     }
 
     /// The `serialName` accessor of an all-unit enum class, and the nested
     /// `JsonSerializer` of a type that has one.
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         if ctx.is_variant() {
-            return Ok(());
+            return Ok(Code::default());
         }
 
         let format = ctx.container.format;
-        if Shape::of_container(format).all_unit() {
-            serial_name().write(w)?;
-        }
-
+        let accessor = Shape::of_container(format).all_unit().then(serial_name);
         if !has_serializer(format, ctx.config) {
-            return Ok(());
+            return Ok(code! { $accessor });
         }
         let name = code::type_name(ctx.name());
         let names = Names::new(ctx.config);
@@ -387,8 +380,17 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
                 }
             }
         };
-        serializer.write(w)
+        Ok(code! {
+            $accessor
+            $serializer
+        })
     }
+}
+
+/// `@SerialName("…")` with the wire name `name`.
+fn serial_name_annotation(name: &str) -> Code {
+    let name = code::string_literal(name);
+    code! { @SerialName($name) }
 }
 
 /// The package of the serde runtime: an external package's path, or the one

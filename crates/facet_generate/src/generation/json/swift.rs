@@ -100,11 +100,11 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         Ok(())
     }
 
-    fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
-        vec![naming::builtin("Codable", ctx.config).into_owned()]
+    fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
+        vec![Code::raw(naming::builtin("Codable", ctx.config))]
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         let names = Names::new(ctx.config);
         let coding = match ctx.container.format {
             ContainerFormat::UnitStruct(_) => unit_struct(&names),
@@ -119,13 +119,12 @@ impl EmitterPlugin<Swift> for JsonPlugin {
 
         // The body starts with a blank line, which comes after the initializer
         // or the cases.
-        code! {
+        Ok(code! {
 
             $coding
 
             $wrappers
-        }
-        .write(w)
+        })
     }
 }
 

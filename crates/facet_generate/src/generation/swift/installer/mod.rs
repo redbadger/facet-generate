@@ -381,7 +381,7 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from a hook that writes code:
+    /// - an error that a plugin returns from one of these hooks:
     ///   `module_helpers`, `type_body` or `after_type`. This method does not call
     ///   those hooks. It does call `module_items`, so it finds an error from the
     ///   items

@@ -570,7 +570,7 @@ fn class(
     };
     let doc = code::doc(doc.comments());
     let name = code::type_name(name);
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
 
     Ok(code! {
         $doc

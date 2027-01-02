@@ -13,8 +13,7 @@
 //! | `module_helpers` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
 //! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
-//! | `has_type_body` | `true` for non-unit-enum types |
-//! | `type_body` | `JsonSerialize` / `JsonDeserialize` static helper methods |
+//! | `type_body` | `JsonSerialize` / `JsonDeserialize` methods (non-unit enums/structs) |
 //! | `after_type` | the type's `{Type}JsonConverter` |
 //! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` |
 //!
@@ -48,7 +47,7 @@ use crate::generation::{
     code::{Code, code},
     csharp::{
         CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
-        render_type_hiding, serde_runtime_files, string_literal,
+        render_type_hiding, serde_runtime_files,
     },
     indent::IndentWrite,
     plugin::{EmitContext, EmitterPlugin, RuntimeFile},
@@ -140,38 +139,33 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 
     /// `[JsonConverter(typeof({Type}JsonConverter))]`, naming the converter
     /// [`after_type`](Self::after_type) writes.
-    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         if ctx.is_variant() {
             return vec![];
         }
-        vec![format!(
-            "[JsonConverter(typeof({}))]",
-            converter_name(ctx.name())
-        )]
+        let converter = Code::raw(converter_name(ctx.name()));
+        vec![code! { [JsonConverter(typeof($converter))] }]
     }
 
     /// `[JsonPropertyName("…")]` with the wire name of a struct's field, for
     /// the partial property of the field. A newtype or tuple struct's JSON has
     /// no field names.
-    fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<String> {
+    fn field_annotations(&self, field: &Named<Format>, ctx: &EmitContext) -> Vec<Code> {
         if !matches!(ctx.container.format, ContainerFormat::Struct(..)) {
             return vec![];
         }
-        vec![format!(
-            "[JsonPropertyName({})]",
-            string_literal(&field.name)
-        )]
+        let name = code::string_literal(&field.name);
+        vec![code! { [JsonPropertyName($name)] }]
     }
 
-    /// Returns `true` for types that need `JsonSerialize` / `JsonDeserialize`
-    /// methods — i.e. everything except all-unit enums (plain C# `enum` types
-    /// don't need instance helpers).
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !Shape::of_container(ctx.container.format).all_unit()
-    }
-
-    /// Emits `JsonSerialize` and `JsonDeserialize` convenience methods.
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    /// Returns the `JsonSerialize` and `JsonDeserialize` convenience methods.
+    ///
+    /// An all-unit enum is a plain C# `enum`, which can't have methods, so its
+    /// body is empty.
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+        if Shape::of_container(ctx.container.format).all_unit() {
+            return Ok(Code::default());
+        }
         // A property (or, in a variant hierarchy, a nested variant record)
         // named `JsonSerde` would hide the runtime class, so reach it through
         // its qualified name then.
@@ -188,7 +182,10 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         } else {
             JSON_SERDE.to_string()
         };
-        json_helpers(&code::type_name(ctx.name()), &Code::raw(json_serde)).write(w)
+        Ok(json_helpers(
+            &code::type_name(ctx.name()),
+            &Code::raw(json_serde),
+        ))
     }
 
     /// Emits the type's `{Type}JsonConverter`, after the type.

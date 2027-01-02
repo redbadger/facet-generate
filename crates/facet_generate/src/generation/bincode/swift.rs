@@ -322,7 +322,7 @@ impl EmitterPlugin<Swift> for BincodePlugin {
         Ok(())
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         let name = &code::type_name(ctx.name());
         let body = if let ContainerFormat::Enum(EnumFormat { variants, .. }) = ctx.container.format
         {
@@ -330,7 +330,7 @@ impl EmitterPlugin<Swift> for BincodePlugin {
         } else {
             struct_body(name, &ctx.fields(), ctx.config)
         };
-        body.write(w)
+        Ok(body)
     }
 }
 

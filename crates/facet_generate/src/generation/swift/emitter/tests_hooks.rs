@@ -109,3 +109,16 @@ fn a_type_with_an_error_is_not_written() {
     assert_eq!(error.to_string(), "no body");
     assert_eq!(out, b"");
 }
+
+#[test]
+fn an_empty_conformance_is_ignored() {
+    let emit = |conformances| {
+        point(HookProbe {
+            conformances,
+            ..HookProbe::default()
+        })
+    };
+    assert_eq!(emit(&[""]), emit(&[]));
+    assert_eq!(emit(&["", "A", "", "B"]), emit(&["A", "B"]));
+    assert!(emit(&["A", "B"]).contains(", A, B {\n"));
+}

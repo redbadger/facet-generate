@@ -79,11 +79,11 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         }]
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         let codec = Codec { config: ctx.config };
         match ctx.container.format {
-            ContainerFormat::Enum(..) => Ok(()),
-            format => codec.class_methods(ctx.name(), format).write(w),
+            ContainerFormat::Enum(..) => Ok(Code::default()),
+            format => Ok(codec.class_methods(ctx.name(), format)),
         }
     }
 

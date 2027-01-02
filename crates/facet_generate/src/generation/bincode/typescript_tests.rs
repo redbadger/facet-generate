@@ -157,11 +157,7 @@ fn type_body_enum_emits_nothing() {
     let config = CodeGeneratorConfig::new("test".to_string());
     let ctx = EmitContext::top_level(&container, &config);
 
-    let out = render(|w| plugin.type_body(w, &ctx));
-    assert!(
-        out.is_empty(),
-        "type_body for enum should emit nothing, got:\n{out}"
-    );
+    assert_eq!(plugin.type_body(&ctx).unwrap(), Code::default());
 }
 
 // ---------------------------------------------------------------------------

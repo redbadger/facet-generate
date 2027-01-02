@@ -3,20 +3,20 @@
 use std::io;
 
 use super::{
-    indent::IndentWrite,
+    code::Code,
     plugin::{EmitContext, EmitterPlugin},
 };
 use crate::reflection::format::{Format, Named};
 
-/// Writes `body` in each type body. Each annotation hook returns `annotations`.
-/// If there is an `error`, `type_body` fails with it after it writes `body`.
-/// `has_type_body` returns `true`, unless `denies_body` is set.
+/// Returns `body` for each type body. Each annotation hook returns
+/// `annotations`, and `type_conformances` returns `conformances`. If there is an
+/// `error`, `type_body` fails with it.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct HookProbe {
     pub(crate) body: &'static str,
     pub(crate) annotations: &'static [&'static str],
+    pub(crate) conformances: &'static [&'static str],
     pub(crate) error: Option<&'static str>,
-    pub(crate) denies_body: bool,
 }
 
 impl HookProbe {
@@ -32,44 +32,35 @@ impl HookProbe {
         Self {
             body,
             annotations: &[],
+            conformances: &[],
             error: None,
-            denies_body: false,
         }
     }
 
-    /// Writes `body`, but returns `false` from `has_type_body`.
-    #[cfg(any(feature = "kotlin", feature = "csharp"))]
-    pub(crate) const fn denied_body(body: &'static str) -> Self {
-        Self {
-            denies_body: true,
-            ..Self::body(body)
-        }
-    }
-
-    fn annotations(self) -> Vec<String> {
-        self.annotations.iter().map(ToString::to_string).collect()
+    fn annotations(self) -> Vec<Code> {
+        self.annotations.iter().copied().map(Code::raw).collect()
     }
 }
 
 impl<L> EmitterPlugin<L> for HookProbe {
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        !self.denies_body
+    fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
+        self.error
+            .map_or_else(|| Ok(Code::raw(self.body)), |e| Err(io::Error::other(e)))
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
-        w.write_all(self.body.as_bytes())?;
-        self.error.map_or(Ok(()), |e| Err(io::Error::other(e)))
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {
+        self.conformances.iter().copied().map(Code::raw).collect()
     }
 
-    fn type_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, _ctx: &EmitContext) -> Vec<Code> {
         self.annotations()
     }
 
-    fn field_annotations(&self, _field: &Named<Format>, _ctx: &EmitContext) -> Vec<String> {
+    fn field_annotations(&self, _field: &Named<Format>, _ctx: &EmitContext) -> Vec<Code> {
         self.annotations()
     }
 
-    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<Code> {
         self.annotations()
     }
 }

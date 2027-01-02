@@ -72,7 +72,7 @@ If your program deletes the output of an earlier run, call the installer's `chec
 example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
 the checks that `generate` runs before it writes, and does not write anything. It asks each plugin
 for its [items](#items), so it finds an error from them. It cannot find an error that a plugin
-returns from a hook that writes code, such as `type_body` or `after_type`.
+returns from a hook for the code of a type or for the helpers, such as `type_body` or `after_type`.
 
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
@@ -98,7 +98,6 @@ answer every time and have no side effects.
 | `references` | once per module, before the header | module | ✓ | ✓ | ✓ | ✓ |
 | `type_annotations` | above a type | type | | ✓ | ✓ | |
 | `type_conformances` | after the type name | type | ✓ | | ✓ | |
-| `has_type_body` | before opening `{ }` | type | | ✓ | ✓ | |
 | `type_body_preamble` | start of a sealed interface | type | | ✓ | | |
 | `type_body` | end of a type body | type | ✓ | ✓ | ✓ | ✓ |
 | `after_type` | after every top-level type | type | ✓ | ✓ | ✓ | ✓ |
@@ -217,35 +216,42 @@ public init(from decoder: Decoder) throws {
 `swiftc -typecheck` does not report an initializer that sets the computed property. Use
 `swift build` to test the output of your plugin.
 
-#### The writer
+#### The code that a hook returns
 
-The writer the body hooks receive is a `&mut dyn`
-[`IndentWrite`](crate::generation::indent::IndentWrite). Start at the left margin, because the
-emitter indents the whole output to the right level. We recommend that you
-[write your code with `code!`](#writing-code-with-code). You can also use `writeln!` on the
-writer. Then, to write a `{ }` block or an indented body, use the functions in the
-[`indent`](crate::generation::indent) module, such as
-[`block`](crate::generation::indent::block) and
-[`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
-the indentation after it. Each level of indentation is four spaces in each language, and you
-can't change it.
+These hooks return a [`Code`](crate::generation::code::Code), and we recommend that you
+[make it with `code!`](#writing-code-with-code):
+
+| Hooks | Return |
+|---|---|
+| `type_body`, `type_body_preamble` | `io::Result<Code>`, a block of code |
+| `type_annotations`, `type_conformances`, `field_annotations`, `enum_variant_annotations` | `Vec<Code>`, one value for each annotation or conformance |
+
+An empty `Code` means nothing. So if your plugin does not write into a type, return
+`Code::default()`. The emitter ignores an empty value in a list too.
 
 The emitter treats the output of `type_body` and `type_body_preamble` in the same way in each
 language:
 
-- If the last line does not end with a newline, the emitter adds one.
+- The output of each plugin starts on a new line.
 - If the output has only whitespace, the emitter ignores it.
-- The emitter puts the indentation of the type body before every other line that is not empty,
-  and does not change the rest of the line. This includes a line that has only spaces, because
-  it can be in a multi-line string literal.
+- The emitter puts the indentation of the type body before every line that is not empty, so start
+  at the left margin. It does not change the rest of the line. This includes a line that has only
+  spaces, because it can be in a multi-line string literal.
 - If the hook returns an error, the emitter returns the same error and does not write any part
-  of the type. Output that is not UTF-8 is also an error.
+  of the type.
 
-The hook always gets a writer with four spaces for each level, as the generators have. If you
-call an [`Emitter`](crate::generation::Emitter) with a writer that has another indentation,
-each four spaces at the start of a line become one level of that writer.
+`module_helpers` and `after_type` get a writer, a `&mut dyn`
+[`IndentWrite`](crate::generation::indent::IndentWrite). Write a `Code` to it with
+[`Code::write`](crate::generation::code::Code::write). You can also use `writeln!` on the writer.
+Then, to write a `{ }` block or an indented body, use the functions in the
+[`indent`](crate::generation::indent) module, such as
+[`block`](crate::generation::indent::block) and
+[`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
+the indentation after it.
 
-In the annotation hooks, an empty string is ignored.
+Each level of indentation is four spaces in each language, and you can't change it. If you call
+an [`Emitter`](crate::generation::Emitter) with a writer that has another indentation, each four
+spaces at the start of a line become one level of that writer.
 
 ### Module hooks
 
@@ -421,32 +427,26 @@ protocols or interfaces appended to the declaration; the emitter supplies the se
 has no annotation hook, and Kotlin and TypeScript no conformance hook. In Swift, they come after
 `Hashable`, `Equatable` and `Sendable`, and the emitter does not write a name twice.
 
-[`type_body`](crate::generation::plugin::EmitterPlugin::type_body) writes members at the end of
-a type's body, after its fields or variants. Where it is called differs by language:
+[`type_body`](crate::generation::plugin::EmitterPlugin::type_body) returns members for the end of
+a type's body, after its fields or variants. The emitter calls it on every plugin for these
+declarations:
 
-| Language | `type_body` is called inside |
+| Language | `type_body` is called for |
 |---|---|
 | Swift | every `struct` and `enum` |
-| Kotlin | `enum class` and `sealed interface` always; `data class` and `data object` (including a sealed interface's variants) only when the `has_type_body` of any plugin is `true` |
-| C# | the `abstract record` of an enum with data always; a `partial class` or unit `sealed record` only when the `has_type_body` of any plugin is `true` |
+| Kotlin | every `data class` and `data object` (including a sealed interface's variants), `enum class` and `sealed interface` |
+| C# | every `partial class` and unit `sealed record`, and the `abstract record` of an enum with data |
 | TypeScript | every `class` (not the union type of an enum) |
 
-A Kotlin `data class` with no body, or a C# unit record, has no braces to write into, so the
-emitter asks [`has_type_body`](crate::generation::plugin::EmitterPlugin::has_type_body) first,
-and opens a body only if some plugin says yes. A C# class with fields has braces, but the same
-rule applies to it. A plugin for Kotlin or C# that writes into structs therefore overrides
-`has_type_body` as well; Swift and TypeScript never ask
-([#239](https://github.com/redbadger/facet-generate/issues/239)).
-
-If any plugin returns `true`, the emitter calls `type_body` on every plugin, in both languages.
-This includes a plugin that returned `false`. So if your plugin must not write into a type,
-check the type in `type_body` too, as the [worked example](#a-worked-example) does.
+A Kotlin `data class` or `data object` and a C# unit record have a `{ }` block only if a plugin
+returns a body for them. So if your plugin must not write into a type, check the type in
+`type_body` and return `Code::default()`, as the [worked example](#a-worked-example) does.
 
 The C# emitter writes a blank line before the output of each plugin in a class that has fields,
 and in the `abstract record` of an enum that has variants. If a plugin's output has only
 whitespace, the emitter doesn't write a blank line for it.
 
-[`type_body_preamble`](crate::generation::plugin::EmitterPlugin::type_body_preamble) writes at the
+[`type_body_preamble`](crate::generation::plugin::EmitterPlugin::type_body_preamble) returns code for the
 start of a Kotlin `sealed interface`, before the variant classes — the Bincode plugin declares
 the abstract `serialize` method there.
 
@@ -614,6 +614,7 @@ they return a `Code` for a `code!` block:
 
 [`code!`](crate::generation::code::code) makes a block of generated code from bare code, so the
 Rust source looks like its output. The result is a [`Code`](crate::generation::code::Code), and
+[many hooks return one](#the-code-that-a-hook-returns). In a hook that gets a writer,
 [`Code::write`](crate::generation::code::Code::write) writes it with the indentation of the
 writer. So your hook doesn't change the indentation itself.
 
@@ -909,9 +910,9 @@ assert!(root.contains("function serializeOption<T>("));
 
 This plugin gives every struct a constant holding its type name — `static readonly typeName`
 in TypeScript, `const val TYPE_NAME` in a companion object in Kotlin — using only the public API.
-It writes into the body with `type_body` and [`code!`](#writing-code-with-code). For Kotlin it also
-answers `has_type_body`, without which the emitter would not open a body for a `data class` to
-write into. It skips enums and, in Kotlin, the classes of an enum's variants.
+It makes the body in `type_body` with [`code!`](#writing-code-with-code). It returns an empty `Code`
+for an enum and, in Kotlin, for the class of an enum's variant. So the Kotlin emitter does not
+write a `{ }` block for that class.
 
 **Rust**
 ```rust
@@ -922,8 +923,7 @@ use facet::Facet;
 use facet_generate::{
     generation::{
         CodeGeneratorConfig,
-        code::code,
-        indent::IndentWrite,
+        code::{Code, code},
         kotlin::{self, Kotlin, KotlinCodeGenerator},
         plugin::{EmitContext, EmitterPlugin},
         typescript::{self, TypeScript, TypeScriptCodeGenerator},
@@ -945,34 +945,31 @@ impl TypeNamePlugin {
 
 # #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<TypeScript> for TypeNamePlugin {
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if Self::applies(ctx) {
-            let name = typescript::code::string_literal(ctx.name());
-            writeln!(w)?;
-            code! { static readonly typeName = $name; }.write(w)?;
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+        if !Self::applies(ctx) {
+            return Ok(Code::default());
         }
-        Ok(())
+        let name = typescript::code::string_literal(ctx.name());
+        // The blank line comes after the constructor.
+        Ok(code! {
+
+            static readonly typeName = $name;
+        })
     }
 }
 
 # #[cfg(all(feature = "kotlin", feature = "typescript"))]
 impl EmitterPlugin<Kotlin> for TypeNamePlugin {
-    // Kotlin opens a body for a `data class` only when a plugin asks for one.
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        Self::applies(ctx)
-    }
-
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if Self::applies(ctx) {
-            let name = kotlin::code::string_literal(ctx.name());
-            let companion = code! {
-                companion object {
-                    const val TYPE_NAME = $name
-                }
-            };
-            companion.write(w)?;
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+        if !Self::applies(ctx) {
+            return Ok(Code::default());
         }
-        Ok(())
+        let name = kotlin::code::string_literal(ctx.name());
+        Ok(code! {
+            companion object {
+                const val TYPE_NAME = $name
+            }
+        })
     }
 }
 
@@ -1035,10 +1032,9 @@ assert_eq!(kotlin.matches("TYPE_NAME").count(), 1);
 # }
 ```
 
-For Swift the implementation is the TypeScript one with `public static let typeName = "…"`:
-Swift calls `type_body` for every struct and enum without asking. For C# it is the Kotlin one
-with a `public const string TypeName = "…";` — C# asks `has_type_body` before writing into a
-`partial class`. To attach the plugin to a whole package, pass it to each language's installer
+For Swift the implementation is the TypeScript one with `public static let typeName = "…"`. For C#
+it is the Kotlin one with a `public const string TypeName = "…";`. To attach the plugin to a whole
+package, pass it to each language's installer
 with `.plugin(TypeNamePlugin)`.
 
 ## Testing a plugin
@@ -1051,8 +1047,8 @@ generated code with the real compiler.
   [`expect_test`](https://docs.rs/expect_test). Going through the generator means the formats in
   `EmitContext` are respelled exactly as in real use. To snapshot one hook on its own, build an
   `EmitContext` with [`EmitContext::top_level`](crate::generation::plugin::EmitContext::top_level)
-  and an [`IndentedWriter`](crate::generation::indent::IndentedWriter) over a `Vec<u8>` and call
-  the hook directly. First respell the config and the registry as the generator does: the
+  and call the hook directly. To read the text of a `Code`, call
+  [`Code::as_str`](crate::generation::code::Code::as_str). First respell the config and the registry as the generator does: the
   config's enum sets with
   [`Requalify::requalify_enums`](crate::generation::plugin::Requalify::requalify_enums)
   (for example `Swift::requalify_enums`), and each type

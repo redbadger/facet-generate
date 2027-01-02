@@ -878,37 +878,27 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         }
     }
 
-    /// Bincode always contributes a type body (serialize/deserialize methods).
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        true
-    }
-
     /// Preamble for sealed interfaces: abstract `serialize` declaration and
     /// `bincodeSerialize()` convenience wrapper.
     ///
-    /// Only emits code for non-all-unit `Enum` containers at top level (i.e.
+    /// Only returns code for non-all-unit `Enum` containers at top level (i.e.
     /// sealed interfaces). All other entity types get their serialize
     /// declarations from [`type_body`](Self::type_body).
-    fn type_body_preamble(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if ctx.is_variant() {
-            return Ok(());
-        }
-
+    fn type_body_preamble(&self, ctx: &EmitContext) -> io::Result<Code> {
         let shape = Shape::of_container(ctx.container.format);
-        if matches!(shape, Shape::Enum(_)) && !shape.all_unit() {
-            // Sealed interface preamble. It ends with a blank line, which comes
-            // before the first variant.
-            let bincode_serialize = bincode_serialize(ctx.config);
-            code! {
-                fun serialize(serializer: Serializer)
-
-                $bincode_serialize
-
-            }
-            .write(w)?;
+        if ctx.is_variant() || !matches!(shape, Shape::Enum(_)) || shape.all_unit() {
+            return Ok(Code::default());
         }
 
-        Ok(())
+        // Sealed interface preamble. It ends with a blank line, which comes
+        // before the first variant.
+        let bincode_serialize = bincode_serialize(ctx.config);
+        Ok(code! {
+            fun serialize(serializer: Serializer)
+
+            $bincode_serialize
+
+        })
     }
 
     /// Main type-body generation for bincode.
@@ -916,7 +906,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
     /// Produces serialize / deserialize methods (and companion objects) for
     /// every kind of Kotlin entity: `data object`, `data class`,
     /// `enum class`, and `sealed interface`.
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         let name = &code::type_name(ctx.name());
         let fields = ctx.fields();
 
@@ -939,7 +929,7 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
             // ---- Non-enum containers (data object / data class) ----
             top_level_body(name, &fields, ctx.config)
         };
-        body.write(w)
+        Ok(body)
     }
 }
 
