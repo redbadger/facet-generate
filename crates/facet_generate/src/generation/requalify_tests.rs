@@ -4,7 +4,7 @@
 //! Every test generates the modules of one small registry the way the
 //! language's installer does, with a plugin that records the config it is
 //! handed. It then requalifies a registry-spelled name with that config and
-//! checks that the language's `render_type` and Bincode
+//! checks that the language's `code::render_type` and Bincode
 //! `serialize_value` produce exactly what the generated file writes for
 //! a field of that type, and that
 //! [`is_enum`](super::CodeGeneratorConfig::is_enum) and
@@ -174,7 +174,7 @@ fn serialized(
 }
 
 type Requalify = fn(&CodeGeneratorConfig, &QualifiedTypeName) -> QualifiedTypeName;
-type RenderType = fn(&Format, &CodeGeneratorConfig) -> String;
+type RenderType = fn(&Format, &CodeGeneratorConfig) -> Code;
 
 /// A language's public helpers, and how its emitter declares a field.
 struct Helpers {
@@ -196,7 +196,7 @@ impl Helpers {
         let config = &module.config;
         let format = Format::TypeName((self.requalify)(config, raw));
 
-        let ty = (self.render_type)(&format, config);
+        let ty = (self.render_type)(&format, config).into_string();
         let declaration = (self.declaration)(field, &ty);
         assert!(
             module.output.contains(&declaration),
@@ -259,7 +259,7 @@ mod csharp {
     use super::{Generated, Helpers, generate_modules, kit, root};
     use crate::generation::{
         bincode::{self, BincodePlugin},
-        csharp::{CSharpCodeGenerator, render_type, requalify},
+        csharp::{CSharpCodeGenerator, code::render_type, requalify},
     };
 
     const HELPERS: Helpers = Helpers {
@@ -422,7 +422,8 @@ mod csharp {
             render_type(
                 &crate::reflection::format::Format::TypeName(requalify(config, &once)),
                 config
-            ),
+            )
+            .as_str(),
             "Example.Shared.Example.Shared.Event"
         );
     }
@@ -463,7 +464,7 @@ mod typescript {
     use crate::{
         generation::{
             bincode::{self, BincodePlugin},
-            typescript::{TypeScriptCodeGenerator, render_type, requalify},
+            typescript::{TypeScriptCodeGenerator, code::render_type, requalify},
         },
         reflection::format::Format,
     };
@@ -565,7 +566,7 @@ mod typescript {
 
         let once = requalify(config, &kit("Status"));
         assert_eq!(
-            render_type(&Format::TypeName(requalify(config, &once)), config),
+            render_type(&Format::TypeName(requalify(config, &once)), config).as_str(),
             "Example.Status"
         );
     }
@@ -579,7 +580,7 @@ mod kotlin {
     use crate::{
         generation::{
             bincode::{self, BincodePlugin},
-            kotlin::{KotlinCodeGenerator, render_type, requalify},
+            kotlin::{KotlinCodeGenerator, code::render_type, requalify},
         },
         reflection::format::Format,
     };
@@ -705,7 +706,7 @@ mod kotlin {
 
         let once = requalify(config, &root("Event"));
         assert_eq!(
-            render_type(&Format::TypeName(requalify(config, &once)), config),
+            render_type(&Format::TypeName(requalify(config, &once)), config).as_str(),
             "com.example.com.example.Event"
         );
     }
@@ -718,7 +719,7 @@ mod swift {
     use super::{Generated, Helpers, generate_modules, kit, root, with_root_package};
     use crate::generation::{
         bincode::{self, BincodePlugin},
-        swift::{SwiftCodeGenerator, render_type, requalify},
+        swift::{SwiftCodeGenerator, code::render_type, requalify},
     };
 
     const HELPERS: Helpers = Helpers {

@@ -1,7 +1,7 @@
 //! Doc-comment text rules that every language shares.
 //!
 //! Rust doc comments arrive as one string per `///` line. Each language module
-//! writes them in its own doc-comment syntax (for example `kotlin::write_doc`),
+//! writes them in its own doc-comment syntax (for example `kotlin::code::doc`),
 //! and uses the functions here to prepare the lines first. Kotlin and
 //! TypeScript use the same block syntax, `/** ... */`, so [`write_block`]
 //! writes it for both.

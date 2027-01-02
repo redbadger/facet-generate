@@ -46,7 +46,7 @@ use crate::generation::{
     code::{Code, code},
     plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
-    typescript::{TypeScript, code, naming, render_type, tag_field_name},
+    typescript::{TypeScript, code, naming, tag_field_name},
 };
 use crate::reflection::format::{
     ContainerFormat, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName, VariantFormat,
@@ -132,7 +132,7 @@ impl Codec<'_> {
     }
 
     fn render(&self, format: &Format) -> String {
-        render_type(format, self.config)
+        code::render_type(format, self.config).into_string()
     }
 
     /// Whether a value of `format` is its own JSON value.

@@ -728,11 +728,12 @@ keep the compact parameter-property form. Kotlin soft keywords such as `value`, 
 `import` and `data` are ordinary identifiers and are left alone.
 
 Plugins that derive identifiers from field or variant names should use the same helpers the
-emitters use — `swift::field_name`, `swift::case_name`, `kotlin::field_name`,
-`kotlin::variant_class_name`, `kotlin::enum_constant_name`, `typescript::param_name` and
-`csharp::escape_identifier`, with `swift::escape_identifier`, `kotlin::escape_identifier` and
-`typescript::is_reserved_word` as the lower-level escapes — so their output agrees with the
-generated type.
+emitters use, so that their output agrees with the generated type. Most of these helpers are
+in the `code` module of each language: `field_name` and `case_name` in `swift::code`,
+`field_name`, `variant_class_name` and `enum_constant_name` in `kotlin::code`, and
+`param_name` in `typescript::code`. For a name that is already in the correct case, use
+`escape_identifier` in `swift::code`, `kotlin::code` or `csharp::code`. For TypeScript,
+`typescript::is_reserved_word` tells whether a name is a reserved word.
 
 A type can also take the name of a builtin the generated code relies on. `crux_kv`, for
 example, has an operation struct called `Set`, which in Kotlin becomes a package-level

@@ -343,7 +343,7 @@ each type:
 # #[cfg(feature = "csharp")]
 # {
 use facet_generate::generation::{
-    code::{Code, code},
+    code::code,
     csharp::{self, CSharp},
     plugin::{EmitContext, EmitterPlugin, Item},
 };
@@ -354,15 +354,14 @@ struct CodecPlugin;
 
 impl EmitterPlugin<CSharp> for CodecPlugin {
     fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
-        let type_name = csharp::type_name(ctx.name());
-        let codec_name = format!("{type_name}Codec");
-        let (ty, codec) = (Code::raw(type_name), Code::raw(&codec_name));
+        let ty = csharp::code::type_name(ctx.name());
+        let codec = code! { $(ty)Codec };
         let class = code! {
             public static class $codec {
                 public static string Name($ty value) => nameof($ty);
             }
         };
-        Ok(vec![Item::class(codec_name, class)])
+        Ok(vec![Item::class(codec.as_str(), class)])
     }
 }
 # }
@@ -581,12 +580,12 @@ These are the functions of each language:
 
 | Language | Respell | Render |
 |---|---|---|
-| Swift | [`swift::requalify`](crate::generation::swift::requalify), [`requalify_format`](crate::generation::swift::requalify_format) | [`swift::render_type`](crate::generation::swift::render_type) |
-| Kotlin | [`kotlin::requalify`](crate::generation::kotlin::requalify), [`requalify_format`](crate::generation::kotlin::requalify_format) | [`kotlin::render_type`](crate::generation::kotlin::render_type) |
-| C# | [`csharp::requalify`](crate::generation::csharp::requalify), [`requalify_format`](crate::generation::csharp::requalify_format) | [`csharp::render_type`](crate::generation::csharp::render_type) |
-| TypeScript | [`typescript::requalify`](crate::generation::typescript::requalify), [`requalify_format`](crate::generation::typescript::requalify_format) | [`typescript::render_type`](crate::generation::typescript::render_type) |
+| Swift | [`swift::requalify`](crate::generation::swift::requalify), [`requalify_format`](crate::generation::swift::requalify_format) | [`swift::code::render_type`](crate::generation::swift::code::render_type) |
+| Kotlin | [`kotlin::requalify`](crate::generation::kotlin::requalify), [`requalify_format`](crate::generation::kotlin::requalify_format) | [`kotlin::code::render_type`](crate::generation::kotlin::code::render_type) |
+| C# | [`csharp::requalify`](crate::generation::csharp::requalify), [`requalify_format`](crate::generation::csharp::requalify_format) | [`csharp::code::render_type`](crate::generation::csharp::code::render_type) |
+| TypeScript | [`typescript::requalify`](crate::generation::typescript::requalify), [`requalify_format`](crate::generation::typescript::requalify_format) | [`typescript::code::render_type`](crate::generation::typescript::code::render_type) |
 
-`render_type` writes a format as the type expression the emitter would use for a property of
+`render_type` returns a format as the type expression the emitter would use for a property of
 that type (`Optional<Example.Event>`, `com.example.Event?`). The same applies to
 [`CodeGeneratorConfig::is_enum`](crate::generation::CodeGeneratorConfig::is_enum) and
 [`is_unit_enum`](crate::generation::CodeGeneratorConfig::is_unit_enum), whose sets are keyed in
@@ -633,21 +632,25 @@ let event = QualifiedTypeName::root("Event".to_string());
 let mut format = Format::Seq(Box::new(Format::TypeName(event)));
 kotlin::requalify_format(&config, &mut format);
 
-assert_eq!(kotlin::render_type(&format, &config), "List<com.example.Event>");
+let ty = kotlin::code::render_type(&format, &config);
+assert_eq!(ty.as_str(), "List<com.example.Event>");
 # }
 ```
 
 The languages also export the rules the emitter uses to turn Rust names into identifiers, so a
 plugin that refers to a field, a variant or a parameter spells it the same way. These functions
-return text. The [`code` module of each language](#writing-code-with-code) has more of them, and
-they return a `Code` for a `code!` block:
+are in the `code` module of each language, and return a `Code` for a
+[`code!` block](#writing-code-with-code). If you need the text, call
+[`Code::as_str`](crate::generation::code::Code::as_str) or
+[`Code::into_string`](crate::generation::code::Code::into_string). One function is not in a `code`
+module: `typescript::is_reserved_word` returns a `bool`.
 
 | Language | Helpers |
 |---|---|
-| Swift | [`case_name`](crate::generation::swift::case_name) (`NotFound` → `notFound`), [`field_name`](crate::generation::swift::field_name), [`escape_identifier`](crate::generation::swift::escape_identifier) |
-| Kotlin | [`variant_class_name`](crate::generation::kotlin::variant_class_name), [`enum_constant_name`](crate::generation::kotlin::enum_constant_name) (`Active` → `ACTIVE`), [`field_name`](crate::generation::kotlin::field_name), [`escape_identifier`](crate::generation::kotlin::escape_identifier) |
-| C# | [`escape_identifier`](crate::generation::csharp::escape_identifier) (`class` → `@class`) |
-| TypeScript | [`param_name`](crate::generation::typescript::param_name) (`default` → `default_`), [`is_reserved_word`](crate::generation::typescript::is_reserved_word) |
+| Swift | [`case_name`](crate::generation::swift::code::case_name) (`NotFound` → `notFound`), [`field_name`](crate::generation::swift::code::field_name), [`escape_identifier`](crate::generation::swift::code::escape_identifier) |
+| Kotlin | [`variant_class_name`](crate::generation::kotlin::code::variant_class_name), [`enum_constant_name`](crate::generation::kotlin::code::enum_constant_name) (`Active` → `ACTIVE`), [`field_name`](crate::generation::kotlin::code::field_name), [`escape_identifier`](crate::generation::kotlin::code::escape_identifier) |
+| C# | [`type_name`](crate::generation::csharp::code::type_name) (`my_effect` → `MyEffect`), [`namespace_name`](crate::generation::csharp::code::namespace_name), [`variant_record_name`](crate::generation::csharp::code::variant_record_name), [`variant_property_name`](crate::generation::csharp::code::variant_property_name), [`escape_identifier`](crate::generation::csharp::code::escape_identifier) (`class` → `@class`) |
+| TypeScript | [`param_name`](crate::generation::typescript::code::param_name) (`default` → `default_`), [`is_reserved_word`](crate::generation::typescript::is_reserved_word) |
 
 ## Writing code with `code!`
 

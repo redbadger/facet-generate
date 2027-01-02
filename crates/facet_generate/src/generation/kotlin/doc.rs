@@ -4,35 +4,9 @@ use std::io::Result;
 
 use crate::generation::{doc_comment, indent::IndentWrite};
 
-/// Writes `lines` as a Kotlin doc comment (`KDoc`), at the current
-/// indentation of `w`.
-///
-/// The Kotlin emitter writes each doc comment with this function. A plugin
-/// can call it from a hook, so that its doc comments agree with the generated
-/// ones. Give it one string for each line of the doc, for example the lines
-/// of a Rust `///` comment.
-///
-/// The function trims trailing whitespace from each line and drops blank
-/// lines at the start and at the end. If no text remains, it writes nothing.
-/// A doc of one line becomes `/** Text. */`. A longer doc puts `/**` and `*/`
-/// on their own lines and starts each line of text with ` * `.
-///
-/// Because Kotlin block comments nest, each `*/` in the text becomes `*\/`,
-/// and each `/*` becomes `/\*`. Thus the text cannot close the comment or
-/// open a new one.
-///
-/// The function also rewrites rustdoc links, because the Rust items to which
-/// they point do not exist in the generated code. A link to a Rust item, for
-/// example ``[`Value`](crate::Value)`` or ``[`Value`]``, becomes its text,
-/// `` `Value` ``. The function removes each reference definition line, for
-/// example ``[`Value`]: crate::Value``.
-/// A link to a URL becomes an inline Markdown link, `[text](url)`.
-/// The function does not change code spans or fenced code blocks.
-///
-/// # Errors
-///
-/// Returns an error if a write to `w` fails.
-pub fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
+/// Writes `lines` as a Kotlin doc comment (`KDoc`), at the current indentation of `w`.
+/// [`code::doc`](super::code::doc) has the rules.
+pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
     doc_comment::write_block(w, lines, |line| {
         line.replace("*/", "*\\/").replace("/*", "/\\*")
     })
@@ -43,8 +17,8 @@ mod tests {
     use super::*;
     use crate::generation::indent::{IndentConfig, IndentedWriter};
 
-    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level deep, as
-    /// a plugin hook does.
+    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level
+    /// deep.
     fn doc(lines: &[&str]) -> String {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));

@@ -5,37 +5,8 @@ use std::io::{Result, Write};
 use crate::generation::{doc_comment, indent::IndentWrite};
 
 /// Writes `lines` as a C# XML doc comment, at the current indentation of `w`.
-///
-/// The C# emitter writes each doc comment with this function. A plugin can
-/// call it from a hook, so that its doc comments agree with the generated
-/// ones. Give it one string for each line of the doc, for example the lines
-/// of a Rust `///` comment.
-///
-/// The function trims trailing whitespace from each line and drops blank
-/// lines at the start and at the end. If no text remains, it writes nothing.
-/// Otherwise it writes `///` lines with the text in a `<summary>` element. A
-/// blank line becomes `///`. The function escapes `&`, `<` and `>` in the
-/// text, so that the text cannot break the XML.
-///
-/// The function also rewrites rustdoc links, because the Rust items to which
-/// they point do not exist in the generated code. A link to a Rust item, for
-/// example ``[`Value`](crate::Value)`` or ``[`Value`]``, becomes its text,
-/// `` `Value` ``. The function removes each reference definition line, for
-/// example ``[`Value`]: crate::Value``.
-/// A link to a URL becomes `text (url)`, because a C# doc comment does not
-/// use Markdown.
-/// The function does not change code spans or fenced code blocks.
-///
-/// C# ends a `///` comment at each of its line terminators. Thus the function
-/// starts a new `///` line at each line terminator in a line, also in a fenced
-/// code block. The line terminators are a carriage return (CR), a line feed
-/// (LF), CR LF, NEXT LINE (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH
-/// SEPARATOR (U+2029).
-///
-/// # Errors
-///
-/// Returns an error if a write to `w` fails.
-pub fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
+/// [`code::doc`](super::code::doc) has the rules.
+pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
     write_doc_with_params::<_, S>(w, lines, &[])
 }
 
@@ -115,8 +86,8 @@ mod tests {
     use super::*;
     use crate::generation::indent::{IndentConfig, IndentedWriter};
 
-    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level deep, as
-    /// a plugin hook does.
+    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level
+    /// deep.
     fn doc(lines: &[&str]) -> String {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));

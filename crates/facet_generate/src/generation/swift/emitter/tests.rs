@@ -1985,43 +1985,45 @@ fn render_type_matches_the_emitter() {
 
     let config = CodeGeneratorConfig::new("test".to_string());
 
-    assert_eq!(render_type(&Format::I32, &config), "Int32");
+    assert_eq!(code::render_type(&Format::I32, &config).as_str(), "Int32");
     assert_eq!(
-        render_type(&Format::Seq(Box::new(Format::Str)), &config),
+        code::render_type(&Format::Seq(Box::new(Format::Str)), &config).as_str(),
         "[String]"
     );
     assert_eq!(
-        render_type(&Format::Option(Box::new(Format::Bool)), &config),
+        code::render_type(&Format::Option(Box::new(Format::Bool)), &config).as_str(),
         "Bool?"
     );
     // A type in the module being generated is unqualified …
     assert_eq!(
-        render_type(
+        code::render_type(
             &Format::TypeName(QualifiedTypeName {
                 namespace: Namespace::Named("test".to_string()),
                 name: "Child".to_string(),
             }),
             &config
-        ),
+        )
+        .as_str(),
         "Child"
     );
     // … a type in another namespace is not.
     assert_eq!(
-        render_type(
+        code::render_type(
             &Format::TypeName(QualifiedTypeName {
                 namespace: Namespace::Named("other".to_string()),
                 name: "Child".to_string(),
             }),
             &config
-        ),
+        )
+        .as_str(),
         "Other.Child"
     );
 }
 
 #[test]
 fn case_name_lower_camel_cases() {
-    assert_eq!(case_name("NotFound"), "notFound");
-    assert_eq!(case_name("HTTP"), "http");
+    assert_eq!(code::case_name("NotFound").as_str(), "notFound");
+    assert_eq!(code::case_name("HTTP").as_str(), "http");
 }
 
 /// A declaration named `String` shadows `Swift.String` for the whole module,

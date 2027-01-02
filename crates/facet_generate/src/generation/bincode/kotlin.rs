@@ -809,7 +809,7 @@ fn sealed_interface_body(
     let throws = builtin("Throws", cfg);
     let branches: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
-            let class = code::nested_variant_class_name(name.as_str(), &variant.name);
+            let class = code::variant_class_name(name.as_str(), &variant.name);
             code! { $read -> $class.deserialize(deserializer) }
         })
         .collect();

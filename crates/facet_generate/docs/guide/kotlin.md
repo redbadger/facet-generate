@@ -359,11 +359,10 @@ generated code writes the builtin fully qualified: `kotlin.collections.Set<T>`,
 `kotlin.String`.
 
 [Plugins](crate::guide::plugins) that write Kotlin should name things the same way, through
-[`kotlin::field_name`](crate::generation::kotlin::field_name),
-[`kotlin::variant_class_name`](crate::generation::kotlin::variant_class_name),
-[`kotlin::nested_variant_class_name`](crate::generation::kotlin::nested_variant_class_name),
-[`kotlin::enum_constant_name`](crate::generation::kotlin::enum_constant_name)
-and [`kotlin::escape_identifier`](crate::generation::kotlin::escape_identifier).
+[`kotlin::code::field_name`](crate::generation::kotlin::code::field_name),
+[`kotlin::code::variant_class_name`](crate::generation::kotlin::code::variant_class_name),
+[`kotlin::code::enum_constant_name`](crate::generation::kotlin::code::enum_constant_name)
+and [`kotlin::code::escape_identifier`](crate::generation::kotlin::code::escape_identifier).
 
 ## Language-specific behaviour
 

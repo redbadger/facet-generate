@@ -18,7 +18,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
-        code::{Code, code},
+        code::code,
         json::JsonPlugin,
         plugin::{EmitterPlugin, Item, ModuleView},
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
@@ -1471,11 +1471,10 @@ fn test_that_an_app_can_import_a_namespace_module_of_the_product() {
     assert!(status.success());
 }
 
-/// A plugin that writes a doc with a separator through [`swift::write_doc`],
-/// as a plugin hook can do. If `fenced` is true, the doc is a fenced code
-/// block.
+/// A plugin that makes a doc with a separator through [`swift::code::doc`].
+/// If `fenced` is true, the doc is a fenced code block.
 ///
-/// [`swift::write_doc`]: facet_generate::generation::swift::write_doc
+/// [`swift::code::doc`]: facet_generate::generation::swift::code::doc
 #[derive(Debug)]
 struct SeparatorDocPlugin {
     separator: &'static str,
@@ -1489,10 +1488,11 @@ impl EmitterPlugin<SwiftLang> for SeparatorDocPlugin {
             format!("{separator}A doc that a plugin writes,"),
             format!("with a separator{separator}in it."),
         ];
-        let code = Code::from_writer(|w| {
-            facet_generate::generation::swift::write_doc(w, &fence(lines, self.fenced))?;
-            writeln!(w, "public enum PluginDoc {{}}")
-        })?;
+        let doc = facet_generate::generation::swift::code::doc(&fence(lines, self.fenced));
+        let code = code! {
+            $doc
+            public enum PluginDoc {}
+        };
         Ok(vec![Item::class("PluginDoc", code)])
     }
 }

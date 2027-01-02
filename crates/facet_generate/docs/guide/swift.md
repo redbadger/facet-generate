@@ -382,9 +382,9 @@ for the whole module, so the generated code writes the builtin fully
 qualified: `Swift.Set<T>`, `Swift.String`, `Foundation.UUID`.
 
 [Plugins](crate::guide::plugins) that write Swift should name things the same way, through
-[`swift::field_name`](crate::generation::swift::field_name),
-[`swift::case_name`](crate::generation::swift::case_name) and
-[`swift::escape_identifier`](crate::generation::swift::escape_identifier).
+[`swift::code::field_name`](crate::generation::swift::code::field_name),
+[`swift::code::case_name`](crate::generation::swift::code::case_name) and
+[`swift::code::escape_identifier`](crate::generation::swift::code::escape_identifier).
 
 ## Language-specific behaviour
 

@@ -319,11 +319,11 @@ pub struct VariantInfo<'a> {
     ///
     /// For a constant of an `enum class`, it is the upper-case constant, for
     /// example `VARIANT1` (see
-    /// [`enum_constant_name`](super::kotlin::enum_constant_name)). For a
+    /// [`enum_constant_name`](super::kotlin::code::enum_constant_name)). For a
     /// class of a `sealed interface`, it is the class name, with each
     /// character that an identifier cannot hold replaced and a hard keyword
     /// in backticks, for example `` `in` `` (see
-    /// [`nested_variant_class_name`](super::kotlin::nested_variant_class_name)).
+    /// [`variant_class_name`](super::kotlin::code::variant_class_name)).
     pub identifier: &'a str,
 
     /// The variant index that the generated code writes: the position of the
@@ -760,7 +760,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// # #[cfg(feature = "csharp")]
     /// # {
     /// use facet_generate::generation::{
-    ///     code::{Code, code},
+    ///     code::code,
     ///     csharp::{self, CSharp},
     ///     plugin::{EmitContext, EmitterPlugin, Item},
     /// };
@@ -771,15 +771,14 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// impl EmitterPlugin<CSharp> for CodecPlugin {
     ///     fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
-    ///         let type_name = csharp::type_name(ctx.name());
-    ///         let codec_name = format!("{type_name}Codec");
-    ///         let (ty, codec) = (Code::raw(type_name), Code::raw(&codec_name));
+    ///         let ty = csharp::code::type_name(ctx.name());
+    ///         let codec = code! { $(ty)Codec };
     ///         let class = code! {
     ///             public static class $codec {
     ///                 public static string Name($ty value) => nameof($ty);
     ///             }
     ///         };
-    ///         Ok(vec![Item::class(codec_name, class)])
+    ///         Ok(vec![Item::class(codec.as_str(), class)])
     ///     }
     /// }
     /// # }

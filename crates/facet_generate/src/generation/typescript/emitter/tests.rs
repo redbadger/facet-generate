@@ -1110,23 +1110,24 @@ fn render_type_matches_the_emitter() {
 
     let config = CodeGeneratorConfig::new("test".to_string());
 
-    assert_eq!(render_type(&Format::I32, &config), "int32");
+    assert_eq!(code::render_type(&Format::I32, &config).as_str(), "int32");
     assert_eq!(
-        render_type(&Format::Seq(Box::new(Format::Str)), &config),
+        code::render_type(&Format::Seq(Box::new(Format::Str)), &config).as_str(),
         "Seq<str>"
     );
     assert_eq!(
-        render_type(&Format::Option(Box::new(Format::Bool)), &config),
+        code::render_type(&Format::Option(Box::new(Format::Bool)), &config).as_str(),
         "Optional<bool>"
     );
     assert_eq!(
-        render_type(
+        code::render_type(
             &Format::TypeName(QualifiedTypeName {
                 namespace: Namespace::Named("other".to_string()),
                 name: "Child".to_string(),
             }),
             &config
-        ),
+        )
+        .as_str(),
         "Other.Child"
     );
 }

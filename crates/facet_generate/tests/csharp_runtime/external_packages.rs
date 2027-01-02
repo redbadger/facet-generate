@@ -241,7 +241,7 @@ impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
         );
 
         let item = |name: &str, format: &Format| {
-            let rendered = csharp::render_type(format, config);
+            let rendered = csharp::code::render_type(format, config).into_string();
             let code = Code::raw(format!(
                 "public static class {name} {{ public static System.Type EnumType => typeof({rendered}); }}"
             ));
