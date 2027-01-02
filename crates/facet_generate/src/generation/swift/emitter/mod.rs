@@ -402,7 +402,7 @@ fn type_text(
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
 /// [`requalify_format`]) before it is passed to [`render_type`],
-/// [`write_serialize_value`](crate::generation::bincode::swift::write_serialize_value),
+/// [`serialize_value`](crate::generation::bincode::swift::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
 /// that expects the emitter's spelling. Without it, a ROOT type named from a

@@ -13,8 +13,8 @@ use facet_generate::{
     generation::{
         ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
-        code::Code,
-        csharp, indent,
+        code::{Code, code},
+        csharp,
         json::JsonPlugin,
         plugin::{Item, ModuleView},
     },
@@ -783,26 +783,31 @@ impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for UsesFormatsPlugin
         if !config.generates(&common::plugin_formats::app()) {
             return Ok(vec![]);
         }
-        let code = Code::from_writer(|w| {
-            write!(w, "public static class DeclaredFormats ")?;
-            indent::block(w, |w| {
-                for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate()
-                {
-                    csharp::requalify_format(config, &mut format);
-                    let ty = csharp::render_type(&format, config);
-                    write!(
-                        w,
-                        "public static void Serialize{index}({ty} value, ISerializer serializer) "
-                    )?;
-                    indent::block(w, |w| {
-                        fg::generation::bincode::csharp::write_serialize_value(
-                            w, "value", &format, config,
-                        )
-                    })?;
+        let methods: Vec<Code> = common::plugin_formats::formats()
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut format)| {
+                csharp::requalify_format(config, &mut format);
+                let ty = csharp::code::render_type(&format, config);
+                let serialize = fg::generation::bincode::csharp::serialize_value(
+                    &code! { value },
+                    &format,
+                    config,
+                );
+                code! {
+                    public static void Serialize$index($ty value, ISerializer serializer)
+                    {
+                        $serialize
+                    }
                 }
-                Ok(())
             })
-        })?;
+            .collect();
+        let code = code! {
+            public static class DeclaredFormats
+            {
+                $methods
+            }
+        };
         Ok(vec![Item::class("DeclaredFormats", code)])
     }
 }

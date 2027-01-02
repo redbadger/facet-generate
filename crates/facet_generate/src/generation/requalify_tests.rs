@@ -5,7 +5,7 @@
 //! language's installer does, with a plugin that records the config it is
 //! handed. It then requalifies a registry-spelled name with that config and
 //! checks that the language's `render_type` and Bincode
-//! `write_serialize_value` produce exactly what the generated file writes for
+//! `serialize_value` produce exactly what the generated file writes for
 //! a field of that type, and that
 //! [`is_enum`](super::CodeGeneratorConfig::is_enum) and
 //! [`is_unit_enum`](super::CodeGeneratorConfig::is_unit_enum) recognise the
@@ -29,7 +29,8 @@ use std::{
 
 use super::{
     CodeGeneratorConfig,
-    indent::{IndentConfig, IndentWrite, IndentedWriter},
+    code::Code,
+    indent::IndentWrite,
     module,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
@@ -161,25 +162,16 @@ fn generate_modules(
         .collect()
 }
 
-type WriteSerializeValue =
-    fn(&mut dyn IndentWrite, &str, &Format, &CodeGeneratorConfig) -> io::Result<()>;
+type SerializeValue = fn(&Code, &Format, &CodeGeneratorConfig) -> Code;
 
-/// What `write_serialize_value` writes for `value_expr`, trimmed.
+/// What `serialize_value` returns for `value_expr`.
 fn serialized(
-    write_serialize_value: WriteSerializeValue,
+    serialize_value: SerializeValue,
     value_expr: &str,
     format: &Format,
     config: &CodeGeneratorConfig,
 ) -> String {
-    let mut buf = Vec::new();
-    write_serialize_value(
-        &mut IndentedWriter::new(&mut buf, IndentConfig::Space(4)),
-        value_expr,
-        format,
-        config,
-    )
-    .unwrap();
-    String::from_utf8(buf).unwrap().trim().to_string()
+    serialize_value(&Code::raw(value_expr), format, config).into_string()
 }
 
 type Requalify = fn(&CodeGeneratorConfig, &QualifiedTypeName) -> QualifiedTypeName;
@@ -189,7 +181,7 @@ type RenderType = fn(&Format, &CodeGeneratorConfig) -> String;
 struct Helpers {
     requalify: Requalify,
     render_type: RenderType,
-    write_serialize_value: WriteSerializeValue,
+    serialize_value: SerializeValue,
     /// The declaration the emitter writes for field `name` of type `ty`.
     declaration: fn(name: &str, ty: &str) -> String,
     /// The expression the emitter serializes field `name` from.
@@ -199,7 +191,7 @@ struct Helpers {
 impl Helpers {
     /// Requalifies `raw` with the config the plugin saw, checks that the
     /// generated module declares field `field` with the type `render_type`
-    /// gives it and serializes it the way `write_serialize_value` does, and
+    /// gives it and serializes it the way `serialize_value` does, and
     /// returns both.
     fn agree(&self, module: &Generated, field: &str, raw: &QualifiedTypeName) -> (String, String) {
         let config = &module.config;
@@ -214,7 +206,7 @@ impl Helpers {
         );
 
         let serialize = serialized(
-            self.write_serialize_value,
+            self.serialize_value,
             &(self.value_expr)(field),
             &format,
             config,
@@ -228,11 +220,11 @@ impl Helpers {
         (ty, serialize)
     }
 
-    /// What `write_serialize_value` writes for field `field` when handed the
+    /// What `serialize_value` returns for field `field` when handed the
     /// registry spelling of its type, `raw`, without requalifying it.
     fn unrequalified(&self, module: &Generated, field: &str, raw: &QualifiedTypeName) -> String {
         serialized(
-            self.write_serialize_value,
+            self.serialize_value,
             &(self.value_expr)(field),
             &Format::TypeName(raw.clone()),
             &module.config,
@@ -274,7 +266,7 @@ mod csharp {
     const HELPERS: Helpers = Helpers {
         requalify,
         render_type,
-        write_serialize_value: bincode::csharp::write_serialize_value,
+        serialize_value: bincode::csharp::serialize_value,
         declaration: |name, ty| {
             let required = if ty.ends_with('?') { "" } else { "required " };
             format!(
@@ -480,7 +472,7 @@ mod typescript {
     const HELPERS: Helpers = Helpers {
         requalify,
         render_type,
-        write_serialize_value: bincode::typescript::write_serialize_value,
+        serialize_value: bincode::typescript::serialize_value,
         declaration: |name, ty| format!("public {name}: {ty}"),
         value_expr: |name| format!("this.{name}"),
     };
@@ -596,7 +588,7 @@ mod kotlin {
     const HELPERS: Helpers = Helpers {
         requalify,
         render_type,
-        write_serialize_value: bincode::kotlin::write_serialize_value,
+        serialize_value: bincode::kotlin::serialize_value,
         declaration: |name, ty| format!("val {name}: {ty},"),
         value_expr: ToString::to_string,
     };
@@ -733,7 +725,7 @@ mod swift {
     const HELPERS: Helpers = Helpers {
         requalify,
         render_type,
-        write_serialize_value: bincode::swift::write_serialize_value,
+        serialize_value: bincode::swift::serialize_value,
         declaration: |name, ty| format!("public var {name}: {ty}\n"),
         value_expr: |name| format!("self.{name}"),
     };

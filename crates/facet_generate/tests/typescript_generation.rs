@@ -10,8 +10,7 @@ use facet::Facet;
 use facet_generate::generation::{
     CodeGeneratorConfig,
     bincode::BincodePlugin,
-    code::Code,
-    indent,
+    code::{Code, code},
     json::JsonPlugin,
     plugin::{EmitterPlugin, Item, ModuleView},
     typescript,
@@ -382,18 +381,13 @@ impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
             .enumerate()
             .map(|(index, mut format)| {
                 typescript::requalify_format(config, &mut format);
-                let ty = typescript::render_type(&format, config);
-                let code = Code::from_writer(|w| {
-                    write!(
-                        w,
-                        "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void "
-                    )?;
-                    indent::block(w, |w| {
-                        facet_generate::generation::bincode::typescript::write_serialize_value(
-                            w, "value", &format, config,
-                        )
-                    })
-                })?;
+                let ty = typescript::code::render_type(&format, config);
+                let serialize = facet_generate::generation::bincode::typescript::serialize_value(&code! { value }, &format, config);
+                let code = code! {
+                    export function serializeDeclared$index(value: $ty, serializer: Serializer): void {
+                        $serialize
+                    }
+                };
                 Ok(Item::function(format!("serializeDeclared{index}"), code))
             })
             .collect()

@@ -18,8 +18,7 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
-        code::Code,
-        indent,
+        code::{Code, code},
         json::JsonPlugin,
         plugin::{EmitterPlugin, Item, ModuleView},
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
@@ -811,18 +810,17 @@ impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
             .enumerate()
             .map(|(index, mut format)| {
                 facet_generate::generation::swift::requalify_format(config, &mut format);
-                let ty = facet_generate::generation::swift::render_type(&format, config);
-                let code = Code::from_writer(|w| {
-                    write!(
-                        w,
-                        "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws "
-                    )?;
-                    indent::block(w, |w| {
-                        facet_generate::generation::bincode::swift::write_serialize_value(
-                            w, "value", &format, config,
-                        )
-                    })
-                })?;
+                let ty = facet_generate::generation::swift::code::render_type(&format, config);
+                let serialize = facet_generate::generation::bincode::swift::serialize_value(
+                    &code! { value },
+                    &format,
+                    config,
+                );
+                let code = code! {
+                    func serializeDeclared$index<S: Serializer>(value: $ty, serializer: S) throws {
+                        $serialize
+                    }
+                };
                 Ok(Item::function(format!("serializeDeclared{index}"), code))
             })
             .collect()

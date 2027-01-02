@@ -110,6 +110,20 @@ All notable changes to this project will be documented in this file.
   }
   ```
 
+- **`serialize_value` replaces `write_serialize_value`.** It is a function of `generation::bincode::{swift, kotlin, typescript, csharp}`. It returns the same statements as a `Code`, and a hole of `code!` can insert them. So a plugin does not need `Code::from_writer` for them, and there is no error to handle. The generated code does not change [#481](https://github.com/redbadger/facet-generate/issues/481)
+
+  **Rust (before)**
+  ```rust
+  let serialize = Code::from_writer(|w| {
+      bincode::typescript::write_serialize_value(w, "value", &format, config)
+  })?;
+  ```
+
+  **Rust (after)**
+  ```rust
+  let serialize = bincode::typescript::serialize_value(&code! { value }, &format, config);
+  ```
+
 ### 🚀 Features
 
 - **A plugin can add declarations as items.** Return them from the new hook `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. The hook gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)
