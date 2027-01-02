@@ -243,7 +243,7 @@ fn is_equatable_auto(format: &Format, lang: &Swift) -> bool {
 /// for every plugin, merged with `extra_imports` (bare Swift module names).
 ///
 /// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// plugin's companion file, which needs the same header but none of the module
+/// item in its own file, which needs the same header but none of the module
 /// helpers (they are declared once, in the module file).
 ///
 /// # Errors

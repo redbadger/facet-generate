@@ -13,10 +13,11 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        code::Code,
         csharp,
         indent::IndentWrite,
         json::JsonPlugin,
-        plugin::{CompanionFile, EmitterPlugin},
+        plugin::{EmitterPlugin, Item, ModuleView},
     },
     reflect,
     reflection::format::{Format, QualifiedTypeName},
@@ -223,16 +224,13 @@ if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
 }
 
 /// A custom plugin qualifies independently reflected types using the same
-/// C# settings as the generator, in both module helpers and companion files.
+/// C# settings as the generator, in both module helpers and items.
 #[derive(Debug)]
 struct ExternalEnumHelper(csharp::CSharpConfig);
 
 impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
     fn module_declarations(&self, _: &CodeGeneratorConfig) -> Vec<String> {
-        vec![
-            "ExternalEnumHelper".to_string(),
-            "ExternalEnumCompanion".to_string(),
-        ]
+        vec!["ExternalEnumHelper".to_string()]
     }
 
     fn module_helpers(
@@ -253,20 +251,20 @@ impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
         )
     }
 
-    fn companion_files(&self, config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         let mut color = Format::TypeName(QualifiedTypeName::namespaced(
             "geometry".to_string(),
             "Color".to_string(),
         ));
         self.0.requalify_format(config, &mut color);
         let rendered = csharp::render_type(&color, config);
-        vec![CompanionFile::new(
-            "ExternalEnumCompanion.cs",
-            vec![],
-            format!(
-                "public static class ExternalEnumCompanion {{ public static System.Type EnumType => typeof({rendered}); }}\n"
-            ),
-        )]
+        let code = Code::raw(format!(
+            "public static class ExternalEnumItem {{ public static System.Type EnumType => typeof({rendered}); }}"
+        ));
+        Ok(vec![
+            Item::class("ExternalEnumItem", code).in_own_file(None::<&str>),
+        ])
     }
 }
 
@@ -313,8 +311,8 @@ fn external_packages_with_distinct_namespaces() {
 foreach (var enumType in new[] {
     Example.App.ExternalEnumHelper.EnumType,
     Example.App.Views.ExternalEnumHelper.EnumType,
-    Example.App.ExternalEnumCompanion.EnumType,
-    Example.App.Views.ExternalEnumCompanion.EnumType
+    Example.App.ExternalEnumItem.EnumType,
+    Example.App.Views.ExternalEnumItem.EnumType
 }) {
     if (enumType != typeof(global::Vendor.API.Geometry.Color) ||
         enumType.Assembly.GetName().Name != "Example.Contracts")

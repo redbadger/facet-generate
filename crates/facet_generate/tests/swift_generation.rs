@@ -18,9 +18,10 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        code::Code,
         indent,
         json::JsonPlugin,
-        plugin::EmitterPlugin,
+        plugin::{EmitterPlugin, Item, ModuleView},
         swift::{Installer as SwiftInstaller, Swift as SwiftLang, SwiftCodeGenerator},
     },
     reflect,
@@ -800,29 +801,31 @@ impl EmitterPlugin<SwiftLang> for UsesFormatsPlugin {
         }
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
-            return Ok(());
+            return Ok(vec![]);
         }
-        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-            facet_generate::generation::swift::requalify_format(config, &mut format);
-            let ty = facet_generate::generation::swift::render_type(&format, config);
-            writeln!(w)?;
-            write!(
-                w,
-                "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws "
-            )?;
-            indent::block(w, |w| {
-                facet_generate::generation::bincode::swift::write_serialize_value(
-                    w, "value", &format, config,
-                )
-            })?;
-        }
-        Ok(())
+        common::plugin_formats::formats()
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut format)| {
+                facet_generate::generation::swift::requalify_format(config, &mut format);
+                let ty = facet_generate::generation::swift::render_type(&format, config);
+                let code = Code::from_writer(|w| {
+                    write!(
+                        w,
+                        "func serializeDeclared{index}<S: Serializer>(value: {ty}, serializer: S) throws "
+                    )?;
+                    indent::block(w, |w| {
+                        facet_generate::generation::bincode::swift::write_serialize_value(
+                            w, "value", &format, config,
+                        )
+                    })
+                })?;
+                Ok(Item::function(format!("serializeDeclared{index}"), code))
+            })
+            .collect()
     }
 }
 
@@ -1485,19 +1488,17 @@ struct SeparatorDocPlugin {
 }
 
 impl EmitterPlugin<SwiftLang> for SeparatorDocPlugin {
-    fn module_footer(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
         let separator = self.separator;
         let lines = vec![
             format!("{separator}A doc that a plugin writes,"),
             format!("with a separator{separator}in it."),
         ];
-        writeln!(w)?;
-        facet_generate::generation::swift::write_doc(w, &fence(lines, self.fenced))?;
-        writeln!(w, "public enum PluginDoc {{}}")
+        let code = Code::from_writer(|w| {
+            facet_generate::generation::swift::write_doc(w, &fence(lines, self.fenced))?;
+            writeln!(w, "public enum PluginDoc {{}}")
+        })?;
+        Ok(vec![Item::class("PluginDoc", code)])
     }
 }
 

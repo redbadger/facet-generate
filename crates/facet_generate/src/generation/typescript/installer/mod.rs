@@ -20,10 +20,10 @@
 //!    (external packages as `file:` paths or versioned registry references,
 //!    plus any pairs the plugins declare) and devDependencies (`typescript`).
 //!
-//! A module is a single file here, so there is nothing to put beside it:
-//! [`companion_files`](crate::generation::plugin::EmitterPlugin::companion_files)
-//! is ignored, and a TypeScript plugin emits extra declarations through
-//! [`after_type`](crate::generation::plugin::EmitterPlugin::after_type) instead.
+//! A module is a single file here. So a plugin adds its declarations to the
+//! module with [`module_items`](crate::generation::plugin::EmitterPlugin::module_items),
+//! and an [item in its own file](crate::generation::plugin::Item::in_own_file) is
+//! an error.
 
 use std::{
     collections::BTreeMap,
@@ -42,11 +42,13 @@ use crate::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE,
         bincode::BincodePlugin,
+        checked_plan::CheckedPlan,
         collision::{self, Origin, TypeName},
         install, invalid,
         json::JsonPlugin,
         module::{self, Module},
         plugin::{self, EmitterPlugin},
+        plugin_items::PluginItem,
         typescript::{TypeScript, TypeScriptCodeGenerator, emitter, generator::ModulePlan, naming},
     },
 };
@@ -77,19 +79,6 @@ pub struct Installer {
 
 /// The default version range of the `typescript` dev dependency.
 const DEFAULT_TYPESCRIPT_VERSION: &str = "^5.8.3";
-
-/// A module that [`Installer::generate`] generates, with its plan.
-struct Planned<'m> {
-    /// The module's config as [`module::split`] gives it.
-    split: &'m CodeGeneratorConfig,
-    /// The module's registry.
-    registry: &'m Registry,
-    /// The config that the module's generator borrows, as
-    /// [`Installer::module_config`] returns it.
-    config: CodeGeneratorConfig,
-    /// The module's plan.
-    plan: ModulePlan<'m>,
-}
 
 impl Installer {
     /// Create a new installer for the given package name and output directory.
@@ -224,12 +213,18 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry, for every module. This method also fails before
+    /// writing anything when a plugin cannot make its items, when an item has the
+    /// same name as a type or another declaration, or when an item
+    /// goes in its own file.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
-        let planned = self.prepare(&modules)?;
-        self.write(&planned)
+        let modules = self.prepare(&modules)?;
+        self.write(&modules)
     }
 
     /// Runs every check that [`generate`](Self::generate) runs before it writes,
@@ -271,8 +266,8 @@ impl Installer {
     ///
     /// - a file operation that fails
     /// - an error that a plugin returns from a hook that writes into a type, after
-    ///   a type or into the footer. This method does not call those hooks. It
-    ///   calls `module_helpers`, to read the names that the helpers declare
+    ///   a type. This method does not call those hooks. It calls `module_helpers`,
+    ///   to read the names that the helpers declare, and `module_items`
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;
@@ -286,7 +281,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, GenerationError> {
+    ) -> Result<Vec<CheckedPlan<ModulePlan<'m>>>, GenerationError> {
         self.check_typescript_version()?;
         plugin::check_modules_of_plugins(
             LANGUAGE,
@@ -304,32 +299,30 @@ impl Installer {
                 continue;
             }
             let config = self.module_config(m.config());
-            let plan = self.generator(&config).plan(module_registry)?;
-            planned.push(Planned {
-                split: m.config(),
-                registry: module_registry,
-                config,
-                plan,
-            });
+            planned.push(self.generator(&config).plan(module_registry)?);
         }
 
-        // The checks that read the plans, before anything is written.
-        for p in &planned {
-            self.check_namespaces(p)?;
+        // This check also reads the items, so it runs again below.
+        for plan in &planned {
+            self.check_namespaces(plan, &[])?;
         }
 
-        // The checks of each module, before anything is written.
-        for p in &planned {
-            TypeScriptCodeGenerator::validate(&p.plan)?;
+        // The checks of each module, and then the items of the plugins. Every
+        // check above, which does not need the items, comes before this line.
+        let checked = CheckedPlan::of_modules(planned)?;
+
+        // The checks of the installer that read the items.
+        for plan in &checked {
+            self.check_namespaces(plan, plan.items())?;
         }
 
-        Ok(planned)
+        Ok(checked)
     }
 
-    /// Writes the runtime files, each module of `planned` and the package
+    /// Writes the runtime files, each module of `modules` and the package
     /// manifest. This function runs no check. The caller must call
-    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
+    /// [`prepare`](Self::prepare) first, and give its result as `modules`.
+    fn write(&self, modules: &[CheckedPlan<ModulePlan>]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -338,8 +331,8 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in planned {
-            self.write_module(p.split.module_name(), &p.config, &p.plan)?;
+        for plan in modules {
+            self.write_module(plan)?;
         }
 
         // Write the package manifest
@@ -407,8 +400,8 @@ impl Installer {
         self.check_serde_file(modules)
     }
 
-    /// Fails when the module of `planned` imports a namespace under a name
-    /// that it cannot use.
+    /// Fails when the module of `plan` imports a namespace under a name that it
+    /// cannot use. `items` are the items of the module.
     ///
     /// Another module imports a module as
     /// `import * as <Namespace> from "./<namespace>"`, with the namespace in
@@ -420,7 +413,9 @@ impl Installer {
     /// - a module imports a namespace under a name that its header already
     ///   binds: one its plugins import (`serializer` as `Serializer`, TS2300),
     ///   an alias it exports (`uuid` as `Uuid`, beside a `Uuid` field,
-    ///   TS2395), or a value its plugins' helpers declare (TS2440).
+    ///   TS2395), a value its plugins' helpers declare (TS2440), or a name
+    ///   its plugins declare in an item or a module declaration (`kit` as
+    ///   `Kit`, TS2395).
     /// - a module imports a namespace under the name of a global that the
     ///   plugins' code for it constructs (`map` as `Map`, beside a map
     ///   field or a map that a plugin declares), which the namespace would
@@ -429,21 +424,21 @@ impl Installer {
     /// Namespaces provided by external packages are not generated, so only
     /// the names they are imported under are checked.
     ///
-    /// [`prepare`](Self::prepare) runs this check after it plans every
-    /// module. [`check_files`](Self::check_files) runs before this check.
-    fn check_namespaces(&self, planned: &Planned) -> Result<(), GenerationError> {
-        let Planned {
-            split: config,
-            registry,
-            plan,
-            ..
-        } = planned;
-        let module_config = plan.config();
+    /// [`prepare`](Self::prepare) runs this check two times after it plans every
+    /// module: without items before the plugins make them, and then with them.
+    /// [`check_files`](Self::check_files) runs before this check.
+    fn check_namespaces(
+        &self,
+        plan: &ModulePlan,
+        items: &[PluginItem],
+    ) -> Result<(), GenerationError> {
+        let config = plan.config();
+        let registry = plan.registry();
 
         let file = format!("{}.ts", config.module_name());
-        let scope = emitter::module_scope(module_config, plan.plugins(), &file)?;
+        let scope = emitter::module_scope(config, plan.plugins(), items, &file)?;
         let mut bindings = BTreeMap::<String, &str>::new();
-        for name in module_config.referenced_namespaces() {
+        for name in config.referenced_namespaces() {
             let binding = name.to_upper_camel_case();
             let origin = Origin::of_module(name, &self.package_name);
             let subject = format!(
@@ -482,7 +477,7 @@ impl Installer {
                     .find(|(global, constructs)| {
                         *global == binding
                             && !plan.plugins().is_empty()
-                            && constructs.in_module(registry, module_config.declared_formats())
+                            && constructs.in_module(registry, config.declared_formats())
                     })
             {
                 return Err(collision::error(
@@ -553,18 +548,13 @@ impl Installer {
         TypeScriptCodeGenerator::new(config).with_plugins(self.plugins.clone())
     }
 
-    /// Writes the source file `<module_name>.ts` from `plan`. `config` is the
-    /// config that the module's generator borrows, as
-    /// [`module_config`](Self::module_config) returns it. The caller must
-    /// validate `plan` first.
-    fn write_module(
-        &self,
-        module_name: &str,
-        config: &CodeGeneratorConfig,
-        plan: &ModulePlan,
-    ) -> Result<(), GenerationError> {
+    /// Writes the source file `<module>.ts` of the module of `plan`.
+    fn write_module(&self, plan: &CheckedPlan<ModulePlan>) -> Result<(), GenerationError> {
+        let config = plan.config();
         create_dir_all(&self.install_dir)?;
-        let file_name = self.install_dir.join(format!("{module_name}.ts"));
+        let file_name = self
+            .install_dir
+            .join(format!("{}.ts", config.module_name()));
         let generator = self.generator(config);
         install::write_file(&file_name, |w| generator.write_module(w, plan))?;
 
@@ -708,9 +698,8 @@ impl Installer {
         }
         let updated_config = self.module_config(config);
         let generator = self.generator(&updated_config);
-        let plan = generator.plan(registry)?;
-        TypeScriptCodeGenerator::validate(&plan)?;
-        self.write_module(config.module_name(), &updated_config, &plan)
+        let plan = CheckedPlan::of_module(generator.plan(registry)?)?;
+        self.write_module(&plan)
     }
 
     /// Write `package.json` to the output directory.

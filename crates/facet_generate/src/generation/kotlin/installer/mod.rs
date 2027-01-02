@@ -28,7 +28,6 @@ use std::{
     sync::Arc,
 };
 
-use heck::ToPascalCase;
 use indoc::{formatdoc, indoc};
 
 use crate::{
@@ -37,12 +36,18 @@ use crate::{
         CodeGeneratorConfig, ExternalPackage, ExternalPackages, GenerationError, PackageLocation,
         SERDE_NAMESPACE,
         bincode::BincodePlugin,
+        checked_plan::CheckedPlan,
         collision::{self, Fix, Origin, TypeName},
         config::package_url_path,
         install, invalid,
-        kotlin::{Kotlin, KotlinCodeGenerator, generator::ModulePlan, string_literal},
+        kotlin::{
+            Kotlin, KotlinCodeGenerator,
+            generator::{ModulePlan, module_file},
+            string_literal,
+        },
         module::{self, Module},
         plugin::{self, EmitterPlugin},
+        plugin_items::ItemFile,
         registry_references,
     },
     reflection::format::Namespace,
@@ -51,7 +56,8 @@ use crate::{
 /// The language name the collision errors begin with.
 const LANGUAGE: &str = "Kotlin";
 
-/// A module that [`Installer::generate`] writes, with its plan.
+/// A module that the installer generates, with its plan. The checks that do not
+/// need the items of the plugins read it.
 struct Planned<'m> {
     /// The module's registry.
     registry: &'m Registry,
@@ -60,6 +66,14 @@ struct Planned<'m> {
     config: CodeGeneratorConfig,
     /// The module's plan.
     plan: ModulePlan<'m>,
+}
+
+/// A module that passed every check, which the installer can write.
+struct Ready<'m> {
+    /// The module's plan, with the items of the plugins.
+    plan: CheckedPlan<ModulePlan<'m>>,
+    /// The files of the items that go in their own file.
+    item_files: Vec<ItemFile>,
 }
 
 /// Writes a complete Kotlin project (source files, runtime, build script)
@@ -224,12 +238,18 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry, for every module. This method also fails before
+    /// writing anything when a plugin cannot make its items, when an item has the
+    /// same name as a type or another declaration, or when an item
+    /// goes in a file that the module cannot have.
+    ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].
     pub fn generate(self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
-        let planned = self.prepare(&modules)?;
-        self.write(&planned)
+        let modules = self.prepare(&modules)?;
+        self.write(&modules)
     }
 
     /// Runs every check that [`generate`](Self::generate) runs before it writes,
@@ -271,8 +291,9 @@ impl Installer {
     ///
     /// - a file operation that fails
     /// - an error that a plugin returns from a hook that writes code:
-    ///   `module_helpers`, `type_body_preamble`, `type_body`, `after_type` or
-    ///   `module_footer`. This method does not call those hooks
+    ///   `module_helpers`, `type_body_preamble`, `type_body` or `after_type`. This
+    ///   method does not call those hooks. It does call `module_items`, so it
+    ///   finds an error from the items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;
@@ -286,7 +307,7 @@ impl Installer {
     fn prepare<'m>(
         &self,
         modules: &'m BTreeMap<Module, Registry>,
-    ) -> Result<Vec<Planned<'m>>, GenerationError> {
+    ) -> Result<Vec<Ready<'m>>, GenerationError> {
         self.check_version()?;
         plugin::check_modules_of_plugins(
             LANGUAGE,
@@ -310,18 +331,25 @@ impl Installer {
         }
         self.check_namespaces(&planned)?;
 
-        // The checks of each module, before anything is written.
-        for p in &planned {
-            KotlinCodeGenerator::validate(&p.plan)?;
-        }
+        // The checks of each module, and then the items of the plugins. Every
+        // check above, which does not need the items, comes before this line.
+        let checked = CheckedPlan::of_modules(planned.into_iter().map(|p| p.plan))?;
 
-        Ok(planned)
+        // An item can have a file that the module cannot have, so render the
+        // files before anything is written.
+        checked
+            .into_iter()
+            .map(|plan| {
+                let item_files = KotlinCodeGenerator::render_item_files(&plan)?;
+                Ok(Ready { plan, item_files })
+            })
+            .collect()
     }
 
-    /// Writes the runtime files, each module of `planned` and the package
+    /// Writes the runtime files, each module of `modules` and the package
     /// manifest. This function runs no check. The caller must call
-    /// [`prepare`](Self::prepare) first, and give its plans as `planned`.
-    fn write(&self, planned: &[Planned]) -> Result<(), GenerationError> {
+    /// [`prepare`](Self::prepare) first, and give its result as `modules`.
+    fn write(&self, modules: &[Ready]) -> Result<(), GenerationError> {
         if !self.external_packages.contains_key(SERDE_NAMESPACE) {
             install::write_runtime_files(
                 &self.install_dir,
@@ -330,8 +358,8 @@ impl Installer {
         }
 
         // Write each module from its plan.
-        for p in planned {
-            self.write_module(&p.config, &p.plan)?;
+        for Ready { plan, item_files } in modules {
+            self.write_module(plan, item_files)?;
         }
 
         // Write the package manifest
@@ -470,13 +498,8 @@ impl Installer {
     /// the separator: the package's directory, and a file named after the
     /// package's last segment.
     fn source_path(config: &CodeGeneratorConfig) -> String {
-        let file_name = config
-            .module_name()
-            .split('.')
-            .next_back()
-            .unwrap_or_else(|| config.module_name())
-            .to_pascal_case();
-        format!("{}/{file_name}.kt", config.module_name().replace('.', "/"))
+        let directory = config.module_name().replace('.', "/");
+        format!("{directory}/{}", module_file(config))
     }
 
     /// The config a module is generated with: `config`, with the installer's
@@ -491,39 +514,28 @@ impl Installer {
         KotlinCodeGenerator::new(config).with_plugins(self.plugins.clone())
     }
 
-    /// Writes the source file of the module of `plan`, and its companion
-    /// files, into the module's package directory. `config` is the config
-    /// that the module's generator borrows, as
-    /// [`module_config`](Self::module_config) returns it. The caller must
-    /// validate `plan` first.
+    /// Writes the source file of the module of `plan`, and the files of its
+    /// items, into the module's package directory.
     fn write_module(
         &self,
-        config: &CodeGeneratorConfig,
-        plan: &ModulePlan,
+        plan: &CheckedPlan<ModulePlan>,
+        item_files: &[ItemFile],
     ) -> Result<(), GenerationError> {
+        let config = plan.config();
         // Convert module name to package path (e.g., "com.example.types" -> "com/example/types")
         let package_path = config.module_name().replace('.', "/");
         let module_dir = self.install_dir.join(&package_path);
         std::fs::create_dir_all(&module_dir)?;
 
-        // All types in the module go into a single file
-        // Use the last part of the module name as the file name
-        let file_name = config
-            .module_name()
-            .split('.')
-            .next_back()
-            .unwrap_or_else(|| config.module_name())
-            .to_pascal_case();
-
-        let source_path = module_dir.join(format!("{file_name}.kt"));
+        let source_path = module_dir.join(module_file(config));
 
         let generator = self.generator(config);
         install::write_file(&source_path, |w| generator.write_module(w, plan))?;
 
-        // Companion files live in the module's package directory, beside its
-        // own source file.
-        for companion in KotlinCodeGenerator::render_companion_files(plan)? {
-            std::fs::write(module_dir.join(&companion.file_name), companion.contents)?;
+        // The files of the items are written into the package directory of the
+        // module, beside the file of the module.
+        for file in item_files {
+            std::fs::write(module_dir.join(&file.file_name), &file.contents)?;
         }
 
         Ok(())
@@ -704,9 +716,9 @@ impl Installer {
             return Ok(());
         }
         let updated_config = self.module_config(config.clone());
-        let plan = self.generator(&updated_config).plan(registry)?;
-        KotlinCodeGenerator::validate(&plan)?;
-        self.write_module(&updated_config, &plan)
+        let plan = CheckedPlan::of_module(self.generator(&updated_config).plan(registry)?)?;
+        let item_files = KotlinCodeGenerator::render_item_files(&plan)?;
+        self.write_module(&plan, &item_files)
     }
 
     /// Writes `build.gradle.kts` to the output directory.

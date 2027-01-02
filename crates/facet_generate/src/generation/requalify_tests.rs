@@ -10,7 +10,7 @@
 //! [`is_enum`](super::CodeGeneratorConfig::is_enum) and
 //! [`is_unit_enum`](super::CodeGeneratorConfig::is_unit_enum) recognise the
 //! requalified name, in the config for the module and in the one for its
-//! companion files.
+//! items.
 //!
 //! # Coverage
 //!
@@ -31,7 +31,7 @@ use super::{
     CodeGeneratorConfig,
     indent::{IndentConfig, IndentWrite, IndentedWriter},
     module,
-    plugin::{CompanionFile, EmitContext, EmitterPlugin},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
 use crate::{
     Registry,
@@ -42,11 +42,11 @@ use crate::{
 };
 
 /// Records the config a plugin is handed while the module is emitted, and
-/// the one it is handed for its companion files.
+/// the one it is handed for its items.
 #[derive(Debug, Default)]
 struct Capture {
     emitted: Mutex<Option<CodeGeneratorConfig>>,
-    companion: Mutex<Option<CodeGeneratorConfig>>,
+    items: Mutex<Option<CodeGeneratorConfig>>,
 }
 
 impl<L> EmitterPlugin<L> for Capture {
@@ -55,9 +55,9 @@ impl<L> EmitterPlugin<L> for Capture {
         Ok(())
     }
 
-    fn companion_files(&self, config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        *self.companion.lock().unwrap() = Some(config.clone());
-        vec![]
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        *self.items.lock().unwrap() = Some(module.config().clone());
+        Ok(vec![])
     }
 }
 
@@ -65,7 +65,7 @@ impl<L> EmitterPlugin<L> for Capture {
 struct Generated {
     output: String,
     config: CodeGeneratorConfig,
-    companion_config: Option<CodeGeneratorConfig>,
+    items_config: Option<CodeGeneratorConfig>,
 }
 
 fn root(name: &str) -> QualifiedTypeName {
@@ -154,7 +154,7 @@ fn generate_modules(
             let generated = Generated {
                 output,
                 config: capture.emitted.lock().unwrap().clone().unwrap(),
-                companion_config: capture.companion.lock().unwrap().clone(),
+                items_config: capture.items.lock().unwrap().clone(),
             };
             (module.config().module_name().to_string(), generated)
         })
@@ -240,9 +240,9 @@ impl Helpers {
     }
 
     /// Checks that the enum lookups answer a requalified name, both while
-    /// the module is emitted and for its companion files.
+    /// the module is emitted and for its items.
     fn assert_enum_lookups(&self, module: &Generated, raw: &QualifiedTypeName, is_unit_enum: bool) {
-        let configs = std::iter::once(&module.config).chain(&module.companion_config);
+        let configs = std::iter::once(&module.config).chain(&module.items_config);
         for config in configs {
             let name = (self.requalify)(config, raw);
             assert_eq!(config.is_enum(&name), is_unit_enum, "is_enum({name:?})");
@@ -295,7 +295,6 @@ mod csharp {
                     .with_plugins(vec![Arc::new(BincodePlugin), capture]);
                 let mut output = Vec::new();
                 generator.output(&mut output, registry).unwrap();
-                generator.companion_files(registry).unwrap();
                 String::from_utf8(output).unwrap()
             },
         )
@@ -617,7 +616,6 @@ mod kotlin {
                     .with_plugins(vec![Arc::new(BincodePlugin), capture]);
                 let mut output = Vec::new();
                 generator.output(&mut output, registry).unwrap();
-                generator.companion_files(registry).unwrap();
                 String::from_utf8(output).unwrap()
             },
         )
@@ -750,7 +748,6 @@ mod swift {
                     .with_plugins(vec![Arc::new(BincodePlugin), capture]);
                 let mut output = Vec::new();
                 generator.output(&mut output, registry).unwrap();
-                generator.companion_files(registry).unwrap();
                 String::from_utf8(output).unwrap()
             },
         )

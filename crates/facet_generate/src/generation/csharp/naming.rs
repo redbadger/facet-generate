@@ -25,6 +25,7 @@ use crate::{
             qualify,
         },
         plugin::EmitterPlugin,
+        plugin_items::{PluginItem, declared_names},
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -380,10 +381,11 @@ const TYPE_CLASS_SUFFIXES: &[&str] = &[BINCODE_SUFFIX, JSON_CONVERTER_SUFFIX];
 /// `FooJsonConverter` beside a type `Foo`, with the JSON plugin.
 ///
 /// The classes of the module are the types of `registry` that the module of
-/// `config` generates. The names of a plugin are those that its
-/// [`module_declarations`](EmitterPlugin::module_declarations) give for the
-/// module. A variant record is nested in the record of its enum, so it is not
-/// at namespace scope, and the check does not compare it.
+/// `config` generates. The names of a plugin are those that [`declared_names`]
+/// gives: its module declarations, then its items. If the plugins did not make
+/// their items yet, `items` is empty. A variant record is nested in the record
+/// of its enum, so it is not at namespace scope, and the check does not compare
+/// it.
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
@@ -400,6 +402,7 @@ pub(crate) fn check_plugin_declarations(
     registry: &Registry,
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
+    items: &[PluginItem],
 ) -> io::Result<()> {
     let classes: BTreeMap<String, &QualifiedTypeName> = registry
         .keys()
@@ -407,13 +410,19 @@ pub(crate) fn check_plugin_declarations(
         .map(|name| (type_case(&name.name), name))
         .collect();
 
-    let mut plugin_names = Vec::new();
-    for plugin in plugins {
-        for name in plugin.module_declarations(config) {
-            let what = describe_plugin_name(&classes, &**plugin, &name);
-            plugin_names.push((name, what));
-        }
-    }
+    let plugin_names: Vec<(String, String)> = declared_names(plugins, config, items)
+        .into_iter()
+        .map(|declared| {
+            let what = declared.item.map_or_else(
+                || {
+                    let plugin = &*plugins[declared.plugin_index];
+                    describe_plugin_name(&classes, plugin, &declared.name)
+                },
+                PluginItem::describe,
+            );
+            (declared.name, what)
+        })
+        .collect();
 
     // 1. The names of the plugins with the classes of the module.
     for (name, what) in &plugin_names {

@@ -332,7 +332,8 @@ would collide.
 Custom plugins report their helper and runtime type names through
 [`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations)
 and [`runtime_declarations`](crate::generation::plugin::EmitterPlugin::runtime_declarations)
-so these checks include their declarations too.
+so these checks include their declarations too. The checks also read the names of
+the [items](crate::guide::plugins#items) of a plugin.
 
 When projects use serialization plugins, configure them to take `serde` from
 one external runtime project as described in [Runtimes](#runtimes). This keeps

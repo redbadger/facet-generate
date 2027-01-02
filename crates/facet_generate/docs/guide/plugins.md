@@ -1,7 +1,7 @@
 # Writing a plugin
 
 A plugin adds code to what `facet_generate` writes: extra methods on a type, declarations
-beside it, imports, helper code at the top of a module, whole companion files, runtime files
+beside it, imports, helper code at the top of a module, source files of its own, runtime files
 and manifest entries. The serialization support is built this way —
 [`BincodePlugin`](crate::generation::bincode::BincodePlugin) and
 [`JsonPlugin`](crate::generation::json::JsonPlugin) are plugins like any other — and so is
@@ -70,15 +70,15 @@ To add a plugin that depends on a condition, pass an `Option` to `maybe_plugin`,
 
 If your program deletes the output of an earlier run, call the installer's `check` first, for
 example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
-the checks that `generate` runs before it writes, and does not write anything. It cannot find an
-error that a plugin returns from a hook that writes code.
+the checks that `generate` runs before it writes, and does not write anything. It asks each plugin
+for its [items](#items), so it finds an error from them. It cannot find an error that a plugin
+returns from a hook that writes code, such as `type_body` or `after_type`.
 
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
 the module and type hooks. `runtime_files`, `manifest_dependencies` and `target_dependencies`
-are called only by the installer, and `companion_files` by the generator's own
-`companion_files` method (Swift, Kotlin and C#), which the installer calls to get the files it
-writes. The generator calls a plugin with a [`module_of`](#choosing-the-module) type only if its
+are called only by the installer. `output` writes one file, so it returns an error for an item
+[in its own file](#an-item-in-its-own-file). The generator calls a plugin with a [`module_of`](#choosing-the-module) type only if its
 registry has that type. It does not return an error for a missing type, because the type can be in
 another module.
 
@@ -102,11 +102,10 @@ answer every time and have no side effects.
 | `type_body_preamble` | start of a sealed interface | type | | ✓ | | |
 | `type_body` | end of a type body | type | ✓ | ✓ | ✓ | ✓ |
 | `after_type` | after every top-level type | type | ✓ | ✓ | ✓ | ✓ |
-| `module_footer` | after every type, once per module | module | ✓ | ✓ | ✓ | ✓ |
+| `module_items` | after the checks of the registry, before anything is written; the items come after every type | module | ✓ | ✓ | ✓ | ✓ |
 | `field_annotations` | above a field | type | | ✓ | ✓ | |
 | `enum_variant_annotations` | before an `enum class` constant | type | | ✓ | | |
 | `runtime_files` | installer | package | ✓ | ✓ | ✓ | ✓ |
-| `companion_files` | installer | module | ✓ | ✓ | ✓ | |
 | `manifest_dependencies` | installer | package | ✓ | ✓ | ✓ | ✓ |
 | `target_dependencies` | installer | module | ✓ | | | |
 
@@ -255,7 +254,8 @@ the module header; duplicates are removed. Each string takes the shape of the la
 a bare module name in Swift (`"Serde"`), a whole line in Kotlin
 (`"import kotlinx.serialization.Serializable"`), a whole `using` directive in C#
 (`"using System.Text.Json;"`), and a whole statement in TypeScript
-(`r#"import * as $json from "./serde/json";"#`).
+(`r#"import * as $json from "./serde/json";"#`). Two imports are duplicates only if the whole strings
+are the same. So in TypeScript, import each name with a statement of its own.
 
 [`module_helpers`](crate::generation::plugin::EmitterPlugin::module_helpers) writes code after
 the imports and before the first type: type aliases, helper functions, shared declarations.
@@ -266,12 +266,13 @@ the declarations. C# uses them to reject external CLR mappings that would bind
 to a local plugin type. C# also rejects a type of the module with one of these
 names, before it writes anything. An example is a struct `ColorBincode` beside
 an enum `Color` that the Bincode plugin writes the class `ColorBincode` for.
-C# plugins should report types introduced by helpers, `after_type`, companion
-files and footers here.
+A plugin must report the types that its helpers and its `after_type` declare. It
+must not report its [items](#items), because the generator already has their
+names.
 
 TypeScript uses them to reject a module in which two values at module scope get
 one name, before it writes anything. A TypeScript plugin reports the functions,
-constants and classes that its `after_type` and footer declare, such as
+constants and classes that its `after_type` declares, such as
 `serializeColor` beside an enum `Color`. It does not report the names of its
 `module_helpers`. TypeScript reads those names from the code that the helpers
 write, so it would see each of them two times.
@@ -291,18 +292,125 @@ for example ``Vendor.Runtime.Reader`1``. The installer checks these names only
 when the runtime files are installed; an external `serde` package suppresses
 both the runtime files and their local declarations.
 
-[`module_footer`](crate::generation::plugin::EmitterPlugin::module_footer) is the counterpart at
-the other end: it is written once per module, after every `after_type` output, in the order the
-plugins were registered. It is called for a namespaced module too, so a plugin for one module
-implements [`module_of`](#choosing-the-module). The footer starts straight after the last
-type's closing line with no blank line, so write a leading newline if you want one. As with
-`after_type`, a footer's names are not discovered automatically. Report them
-through `module_declarations`, so that the C# name check and external mapping
-checks, the Kotlin import filter and the TypeScript name check see them.
-
 [`references`](crate::generation::plugin::EmitterPlugin::references) lists the
 [types](#declaring-the-types-you-reference) and the [formats](#declaring-the-formats-you-use) that
 your code uses and that no type of the module uses. Each of these has its own section.
+
+### Items
+
+An item is one declaration that your plugin adds to a module, such as a class, an interface or a
+function. Return the items from
+[`module_items`](crate::generation::plugin::EmitterPlugin::module_items). We recommend items for
+each declaration that does not belong to one type of the registry.
+
+Each [`Item`](crate::generation::plugin::Item) holds the name of the declaration and its code:
+
+**Rust**
+```rust
+# #[cfg(feature = "kotlin")]
+# {
+use facet_generate::generation::{
+    code::code,
+    kotlin::Kotlin,
+    plugin::{EmitterPlugin, Item, ModuleView},
+};
+
+/// Adds an interface to log with, and an implementation that prints.
+#[derive(Debug)]
+struct LoggerPlugin;
+
+impl EmitterPlugin<Kotlin> for LoggerPlugin {
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let logger = code! {
+            interface Logger {
+                fun log(message: String)
+            }
+        };
+        let printer = code! {
+            class PrintLogger : Logger {
+                override fun log(message: String) = println(message)
+            }
+        };
+        Ok(vec![
+            Item::interface("Logger", logger),
+            Item::class("PrintLogger", printer),
+        ])
+    }
+}
+# }
+```
+
+The items are made before anything is written, in this order:
+
+1. The generator runs every check that does not need the items, for example the check for reserved
+   names. An installer does this for every module.
+2. Each plugin makes its items, for every module.
+3. The generator checks the items.
+
+So your hook gets only a registry that the generator accepts. The generator writes the items after
+every type and every `after_type` output, with a blank line before each one. The hook gets a
+[`ModuleView`](crate::generation::plugin::ModuleView), which has the config of the module and the
+types that the module generates.
+
+The generator compares the name of an item with the other names of the module. If two names are
+the same, the installer returns an error and does not write anything. So the name must be the one
+that the code declares. If the code does not contain the name, that is an error too. Kotlin leaves
+out an import that would hide an item.
+
+The constructor says what the name declares:
+
+| Constructor | Use it for |
+|---|---|
+| [`Item::class`](crate::generation::plugin::Item::class) | a class, a struct, an enum or a Kotlin `object` |
+| [`Item::interface`](crate::generation::plugin::Item::interface) | an interface, a protocol or a type alias |
+| [`Item::function`](crate::generation::plugin::Item::function) | a function or a constant |
+| [`Item::extension`](crate::generation::plugin::Item::extension) | a Swift extension, or a Kotlin extension function or property |
+
+If a user of your plugin chooses the name of an item, for example through the name of a group, call
+[`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from.
+
+#### An item in its own file
+
+Call [`in_own_file`](crate::generation::plugin::Item::in_own_file) to put an item in a file beside
+the file of the module. Do this if the code needs an import that the rest of the module must not
+have. The name of the file is the name of the item:
+
+**Rust**
+```rust
+use facet_generate::generation::{code::code, plugin::Item};
+
+let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
+let item = Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]);
+```
+
+The file has the header of the module, without the module helpers, and the imports of the item.
+Items with the same name share one file, for example a class and an extension of it. Unlike runtime
+files, this file is also written when the serde runtime is external. A TypeScript module is one file,
+so this is an error in TypeScript.
+
+In Kotlin, an import of a class from the item replaces a module import of a class with the same
+name, because Kotlin rejects two imports of one class name ([#135](https://github.com/redbadger/facet-generate/issues/135)).
+The generator takes a name that starts with an upper-case letter as the name of a class.
+So an upper-case function, such as Compose's `androidx.compose.material.Text`, also replaces
+a module import of a class `Text`. To keep the module import, import the function with an alias:
+`import androidx.compose.material.Text as MaterialText`.
+
+#### Which hook to use for a declaration
+
+| The code | Hook |
+|---|---|
+| a declaration that does not belong to one type | `module_items` |
+| a member of a type | `type_body` |
+| a declaration for each type, such as an extension or a function beside it | `after_type` |
+| an alias or a function that the code of the types needs | `module_helpers` |
+
+`module_items` is the only one of these hooks that gives the names to the generator with the code.
+If you declare a name at module scope in `after_type` or `module_helpers`, report it through
+[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations).
+
+An item can hold a statement too, for example a call that registers a class in TypeScript. Put the
+statement in the code of the item for that class. If one item declares a second name, report the
+second name through `module_declarations`.
 
 ### Type hooks
 
@@ -343,10 +451,9 @@ start of a Kotlin `sealed interface`, before the variant classes — the Bincode
 the abstract `serialize` method there.
 
 [`after_type`](crate::generation::plugin::EmitterPlugin::after_type) writes after a type's
-closing brace: extensions, free functions, companion declarations. It is called once for every
+closing brace: extensions, free functions and other declarations for that type. It is called once for every
 top-level type in all four languages — in TypeScript after an enum's union type and its helper
-functions — and never for a variant. It is the hook to reach for when the body is not yours to
-add to: Crux writes most of its output there. A plugin that only means to act on one shape of
+functions — and never for a variant. A plugin that only means to act on one shape of
 type checks `ctx.container.format` and returns `Ok(())` for the rest.
 
 ### Field and variant hooks
@@ -373,25 +480,6 @@ a path wins. If the serde runtime comes from an external package (an
 installers of all four languages write the runtime files of no plugin. The external package
 must then supply each runtime that the plugins need. Make one with [`RuntimeFile::new`](crate::generation::plugin::RuntimeFile::new).
 
-[`companion_files`](crate::generation::plugin::EmitterPlugin::companion_files) returns
-[`CompanionFile`](crate::generation::plugin::CompanionFile)s: whole source files that belong to
-the module but sit beside its file. The generator puts the module's header in front of each one
-(its imports merged with the file's own, no module helpers), and the installer writes it into
-the module's directory. Swift, Kotlin and C# write them; a TypeScript module is a single file,
-so the TypeScript installer ignores the hook, and a TypeScript plugin writes extra declarations
-from `after_type` instead. Unlike runtime files, companion files are written even when the serde
-runtime is external. Make one with
-[`CompanionFile::new`](crate::generation::plugin::CompanionFile::new).
-
-In Kotlin, the `import` lines at the top of a companion file's contents also go into the header.
-The header writes each import without its trailing `;` and its `//` comment.
-An import of a class from the file replaces a module import of a class with the same name,
-because Kotlin rejects two imports of one class name ([#135](https://github.com/redbadger/facet-generate/issues/135)).
-The generator takes a name that starts with an upper-case letter as the name of a class.
-So an upper-case function, such as Compose's `androidx.compose.material.Text`, also replaces
-a module import of a class `Text`. To keep the module import, import the function with an alias:
-`import androidx.compose.material.Text as MaterialText`.
-
 [`manifest_dependencies`](crate::generation::plugin::EmitterPlugin::manifest_dependencies)
 returns entries for the package manifest, each in the manifest's own syntax: a Gradle
 dependency line for Kotlin, an SPM `.package(...)` entry for Swift, a `<PackageReference ... />`
@@ -403,8 +491,8 @@ only: entries for the generated module's SPM target `dependencies:` array, such 
 The Swift installer makes a generated target depend on the `Serde` target only when a plugin
 imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. The installer reads only
 [`imports`](crate::generation::plugin::EmitterPlugin::imports). If the code of your plugin uses a
-`Serde` type, in `after_type`, in a companion file or anywhere else, return `"Serde"` from
-`imports`. A `"Serde"` in a companion file's `imports` alone does not add the dependency. If your
+`Serde` type, in `after_type`, in an item or anywhere else, return `"Serde"` from
+`imports`. A `"Serde"` in the imports of an item's own file alone does not add the dependency. If your
 plugin is the only plugin, it does not need runtime files.
 
 The Swift emitter declares `Hashable` and `Equatable` where it can, and `Sendable` on every type.
@@ -743,8 +831,7 @@ use facet_generate::{
         CodeGeneratorConfig,
         bincode::{self, BincodePlugin},
         code::{Code, code},
-        indent::IndentWrite,
-        plugin::EmitterPlugin,
+        plugin::{EmitterPlugin, Item, ModuleView},
         typescript::{self, TypeScript},
     },
     reflection::{
@@ -779,11 +866,8 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         vec![output()]
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
         let mut format = output();
         typescript::requalify_format(config, &mut format);
         let ty = typescript::code::render_type(&format, config);
@@ -795,8 +879,7 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
                 $serialize
             }
         };
-        writeln!(w)?;
-        function.write(w)
+        Ok(vec![Item::function("serializeOutput", function)])
     }
 }
 
@@ -998,7 +1081,6 @@ layered.
   `enum_variant_annotations`.
 - Crux's
   [plugins](https://github.com/redbadger/crux/tree/master/crux_core/src/type_generation/facet/plugins),
-  which generate the shell side of a Crux app in all four languages. They write mostly through
-  `after_type` (C# uses `type_body` for a property that has to be inside a record), add
-  companion files, use `references` and `target_dependencies`, and respell names
-  generically over the language.
+  which generate the shell side of a Crux app in all four languages. They write mostly
+  through `after_type` (C# uses `type_body` for a property that has to be inside a record), use
+  `references` and `target_dependencies`, and respell names generically over the language.

@@ -14,8 +14,8 @@
 //! - Core `Unit.cs` and `StructuralEquality.cs` always present regardless of
 //!   plugins
 //! - External serde skips the whole runtime, `Unit.cs` and
-//!   `StructuralEquality.cs` included, but keeps companion files
-//! - Plugin companion files written into the module's namespace directory
+//!   `StructuralEquality.cs` included, but keeps the files of items
+//! - Files of plugin items written into the module's namespace directory
 //! - The full list of files for two modules, with and without an external serde
 
 use facet::Facet;
@@ -25,9 +25,10 @@ use crate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        code::code,
         csharp::{CSharp, Installer},
         json::JsonPlugin,
-        plugin::{CompanionFile, EmitterPlugin},
+        plugin::{EmitterPlugin, Item, ModuleView},
     },
     reflect,
     reflection::format::{Format, QualifiedTypeName},
@@ -453,22 +454,21 @@ fn test_generate_json_encoding_installs_serde_but_not_bincode() {
 }
 
 /// A plugin standing in for one that bridges to an FFI package: it contributes
-/// a companion source file that needs a `using` of its own.
+/// an item in its own file that needs a `using` of its own.
 #[derive(Debug)]
 struct FfiPlugin;
 
 impl EmitterPlugin<CSharp> for FfiPlugin {
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile {
-            file_name: "FfiBridge.cs".to_string(),
-            imports: vec!["using Example.Shared;".to_string()],
-            contents: "public sealed class FfiBridge;".to_string(),
-        }]
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let bridge = code! { public sealed class FfiBridge; };
+        Ok(vec![
+            Item::class("FfiBridge", bridge).in_own_file(["using Example.Shared;"]),
+        ])
     }
 }
 
 #[test]
-fn companion_file_is_written_in_the_namespace_directory() {
+fn item_file_is_written_in_the_namespace_directory() {
     #[derive(Facet)]
     struct MyStruct {
         id: u32,
@@ -484,12 +484,12 @@ fn companion_file_is_written_in_the_namespace_directory() {
         .generate(&registry)
         .unwrap();
 
-    let companion =
+    let file =
         std::fs::read_to_string(install_dir.path().join("Example/Types/FfiBridge.cs")).unwrap();
 
-    // The module's usings and namespace, merged with the companion's, and none
+    // The module's usings and namespace, merged with those of the item, and none
     // of the module helpers.
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     using CommunityToolkit.Mvvm.ComponentModel;
     using Facet.Runtime.Serde;
     using System.Collections.Generic;
@@ -504,7 +504,7 @@ fn companion_file_is_written_in_the_namespace_directory() {
 }
 
 #[test]
-fn external_serde_skips_the_runtime_but_keeps_companions() {
+fn external_serde_skips_the_runtime_but_keeps_item_files() {
     #[derive(Facet)]
     struct MyStruct {
         id: u32,
@@ -542,10 +542,10 @@ fn external_serde_skips_the_runtime_but_keeps_companions() {
     assert!(!install_dir.path().join("Facet").exists());
 
     assert!(install_dir.path().join("Example/Types/Types.cs").exists());
-    let companion =
+    let file =
         std::fs::read_to_string(install_dir.path().join("Example/Types/FfiBridge.cs")).unwrap();
-    assert!(companion.contains("namespace Example.Types;"));
-    assert!(companion.contains("public sealed class FfiBridge;"));
+    assert!(file.contains("namespace Example.Types;"));
+    assert!(file.contains("public sealed class FfiBridge;"));
 
     let manifest =
         std::fs::read_to_string(install_dir.path().join("Example.Types.csproj")).unwrap();
@@ -1622,7 +1622,7 @@ fn generate_two_modules(external_packages: &[ExternalPackage]) -> tempfile::Temp
 }
 
 /// The installer writes each runtime file, the source of both modules, the
-/// companion file of both modules and the `.csproj`. A file that the
+/// item file of both modules and the `.csproj`. A file that the
 /// installer stops writing fails this test.
 #[test]
 fn installer_writes_every_file() {
@@ -1652,7 +1652,7 @@ fn installer_writes_every_file() {
 }
 
 /// With an external `serde` package, the installer writes no runtime file.
-/// It still writes the source of both modules, the companion file of both
+/// It still writes the source of both modules, the item file of both
 /// modules and the `.csproj`. A file that the installer stops writing fails
 /// this test.
 #[test]

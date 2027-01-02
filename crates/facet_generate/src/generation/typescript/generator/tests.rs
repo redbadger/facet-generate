@@ -795,6 +795,32 @@ fn type_named_serializer_is_rejected_with_the_bincode_plugin() {
     );
 }
 
+/// TypeScript writes the name of a type verbatim, so a type `tuple` does not
+/// collide with the alias `Tuple`.
+#[test]
+fn a_type_named_like_a_reserved_name_in_another_case_is_accepted() {
+    #[derive(facet::Facet)]
+    #[facet(rename = "tuple")]
+    struct Lower {
+        name: String,
+    }
+
+    #[derive(facet::Facet)]
+    #[facet(rename = "Tuple")]
+    struct Upper {
+        name: String,
+    }
+
+    let cfg = CodeGeneratorConfig::new("testing".to_string());
+    let output = render_output(&cfg, vec![], &crate::reflect!(Lower).unwrap());
+    assert!(output.contains("export class tuple {"), "{output}");
+
+    let err = TypeScriptCodeGenerator::new(&cfg)
+        .output(&mut Vec::new(), &crate::reflect!(Upper).unwrap())
+        .unwrap_err();
+    assert!(err.to_string().contains("type `Tuple` collides"), "{err}");
+}
+
 /// The name of a plugin that is not attached is not reserved, so a type named
 /// `Serializer` is accepted with no plugin (#431).
 #[test]
@@ -894,15 +920,15 @@ fn field_named_serializer_is_rejected() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `module_footer` hook
+// Plugin `module_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that marks `after_type` and `module_footer`, to pin down that the
-/// footer comes once, after every type and every `after_type` output.
+/// A plugin that marks `after_type` and adds an item, to make sure that the
+/// item comes one time, after every type and every `after_type` output.
 #[derive(Debug)]
-struct FooterProbe;
+struct ItemProbe;
 
-impl crate::generation::plugin::EmitterPlugin<TypeScript> for FooterProbe {
+impl crate::generation::plugin::EmitterPlugin<TypeScript> for ItemProbe {
     fn after_type(
         &self,
         w: &mut dyn crate::generation::IndentWrite,
@@ -911,20 +937,23 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for FooterProbe {
         writeln!(w, "// after_type: {}", ctx.name())
     }
 
-    fn module_footer(
+    fn module_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// module_footer: {}", config.module_name())
+        module: &crate::generation::plugin::ModuleView,
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        let code = format!("// item: {}", module.config().module_name());
+        Ok(vec![crate::generation::plugin::Item::class(
+            "item",
+            crate::generation::code::Code::raw(code),
+        )])
     }
 }
 
 /// A plugin that overrides nothing.
 #[derive(Debug)]
-struct NoFooter;
+struct NoItems;
 
-impl crate::generation::plugin::EmitterPlugin<TypeScript> for NoFooter {}
+impl crate::generation::plugin::EmitterPlugin<TypeScript> for NoItems {}
 
 fn two_struct_registry() -> Registry {
     let mut registry = Registry::new();
@@ -945,31 +974,24 @@ fn two_struct_registry() -> Registry {
 }
 
 #[test]
-fn module_footer_comes_once_after_every_type_and_after_type() {
+fn an_item_comes_once_after_every_type_and_after_type() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = two_struct_registry();
-    let output = render_output(&config, vec![Arc::new(FooterProbe)], &registry);
+    let output = render_output(&config, vec![Arc::new(ItemProbe)], &registry);
 
-    assert_eq!(
-        output.matches("// module_footer: root").count(),
-        1,
-        "{output}"
-    );
-    let footer = output.find("// module_footer: ").unwrap();
+    assert_eq!(output.matches("// item: root").count(), 1, "{output}");
+    let item = output.find("// item: ").unwrap();
     let last_after_type = output.find("// after_type: Second").unwrap();
     assert!(
         output.find("// after_type: First").unwrap() < last_after_type,
         "{output}"
     );
-    assert!(last_after_type < footer, "{output}");
-    assert!(output[..footer].ends_with('\n'), "{output}");
-    assert!(
-        output.trim_end().ends_with("// module_footer: root"),
-        "{output}"
-    );
+    assert!(last_after_type < item, "{output}");
+    assert!(output[..item].ends_with("\n\n"), "{output}");
+    assert!(output.trim_end().ends_with("// item: root"), "{output}");
 }
 
-/// Like [`FooterProbe`], with a tag so two of them can be told apart.
+/// Like [`ItemProbe`], with a tag so two of them can be told apart.
 #[derive(Debug)]
 struct TaggedProbe(&'static str);
 
@@ -982,17 +1004,19 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for TaggedProbe {
         writeln!(w, "// after_type {}: {}", self.0, ctx.name())
     }
 
-    fn module_footer(
+    fn module_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// module_footer {}", self.0)
+        _module: &crate::generation::plugin::ModuleView,
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        Ok(vec![crate::generation::plugin::Item::interface(
+            self.0,
+            crate::generation::code::Code::raw(format!("// item {}", self.0)),
+        )])
     }
 }
 
 #[test]
-fn module_footers_follow_every_after_type_in_registration_order() {
+fn items_follow_every_after_type_in_registration_order() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = two_struct_registry();
     let output = render_output(
@@ -1002,24 +1026,24 @@ fn module_footers_follow_every_after_type_in_registration_order() {
     );
 
     let last_after_type = output.find("// after_type b: Second").unwrap();
-    let footer_a = output.find("// module_footer a").unwrap();
-    let footer_b = output.find("// module_footer b").unwrap();
-    assert!(last_after_type < footer_a, "{output}");
-    assert!(footer_a < footer_b, "{output}");
+    let item_a = output.find("// item a").unwrap();
+    let item_b = output.find("// item b").unwrap();
+    assert!(last_after_type < item_a, "{output}");
+    assert!(item_a < item_b, "{output}");
 
-    // Each footer starts on a fresh line, at column 0.
-    for footer in [footer_a, footer_b] {
-        assert!(output[..footer].ends_with('\n'), "{output}");
+    // Each item starts after a blank line, at column 0.
+    for item in [item_a, item_b] {
+        assert!(output[..item].ends_with("\n\n"), "{output}");
     }
-    assert_eq!(output.matches("// module_footer").count(), 2, "{output}");
+    assert_eq!(output.matches("// item").count(), 2, "{output}");
 }
 
 #[test]
-fn module_footer_default_changes_nothing() {
+fn a_plugin_without_items_changes_nothing() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = two_struct_registry();
     assert_eq!(
-        render_output(&config, vec![Arc::new(NoFooter)], &registry),
+        render_output(&config, vec![Arc::new(NoItems)], &registry),
         render_output(&config, vec![], &registry),
     );
 }

@@ -14,11 +14,12 @@ use facet::Facet;
 use super::{
     CodeGeneratorConfig, ExternalPackage, PackageLocation,
     bincode::BincodePlugin,
+    code::Code,
     csharp,
     indent::IndentWrite,
     json::JsonPlugin,
     kotlin,
-    plugin::{CompanionFile, EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     swift, typescript,
 };
 use crate::{
@@ -159,13 +160,9 @@ impl<L> EmitterPlugin<L> for Recorder {
         Ok(())
     }
 
-    fn module_footer(
-        &self,
-        _w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        self.record("module_footer", Some(config));
-        Ok(())
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        self.record("module_items", Some(module.config()));
+        Ok(vec![])
     }
 
     fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
@@ -220,11 +217,6 @@ impl<L> EmitterPlugin<L> for Recorder {
 
     fn runtime_declarations(&self) -> Vec<String> {
         self.record("runtime_declarations", None);
-        vec![]
-    }
-
-    fn companion_files(&self, config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        self.record("companion_files", Some(config));
         vec![]
     }
 
@@ -284,7 +276,7 @@ fn the_hooks_for_a_module_are_called_only_in_the_module_of_the_type() {
 
         let (every, every_package) = every.calls();
         let (one, one_package) = one.calls();
-        assert!(every["module_footer"].len() == 2, "{every:?}");
+        assert!(every["module_items"].len() == 2, "{every:?}");
         assert_eq!(every.keys().collect::<Vec<_>>(), one.keys().collect::<Vec<_>>());
         for (hook, modules) in one {
             assert_eq!(modules, BTreeSet::from(["kit".to_string()]), "{hook}");
@@ -296,40 +288,33 @@ fn the_hooks_for_a_module_are_called_only_in_the_module_of_the_type() {
         seen.extend(one_package);
     });
     // Together the languages call every hook of `Recorder` that records a call.
-    assert_eq!(seen.len(), 18, "{seen:?}");
+    assert_eq!(seen.len(), 17, "{seen:?}");
 }
 
-/// Writes `text` in the footer, and declares `name`.
+/// Adds the item `name`.
 #[derive(Debug, Clone)]
-struct Footer {
+struct ItemPlugin {
     module_of: Option<QualifiedTypeName>,
     name: &'static str,
 }
 
-impl Footer {
+impl ItemPlugin {
     const fn of(type_name: QualifiedTypeName) -> Self {
         Self {
             module_of: Some(type_name),
-            name: "footer",
+            name: "item",
         }
     }
 }
 
-impl<L> EmitterPlugin<L> for Footer {
+impl<L> EmitterPlugin<L> for ItemPlugin {
     fn module_of(&self) -> Option<&QualifiedTypeName> {
         self.module_of.as_ref()
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        writeln!(w, "// {}", self.name)
-    }
-
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-        vec![self.name.to_string()]
+    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+        let code = Code::raw(format!("// {}", self.name));
+        Ok(vec![Item::class(self.name, code)])
     }
 }
 
@@ -346,7 +331,7 @@ const MODULES: [(&str, &str); 4] = [
 
 /// Generates `registry` with `plugins` in each language, in a folder of `dir`
 /// with the name of the language.
-fn generate_all(dir: &Path, registry: &Registry, plugins: &[Footer]) {
+fn generate_all(dir: &Path, registry: &Registry, plugins: &[ItemPlugin]) {
     for_each_language!(language => {
         let name = std::any::type_name::<language::Installer>()
             .split("::")
@@ -369,11 +354,11 @@ fn one_plugin_type_can_belong_to_each_of_two_modules() {
     generate_all(
         dir.path(),
         &reflect!(Request).unwrap(),
-        &[Footer::of(request()), Footer::of(row())],
+        &[ItemPlugin::of(request()), ItemPlugin::of(row())],
     );
     for file in MODULES.iter().flat_map(|(root, kit)| [root, kit]) {
         let source = read(dir.path(), file);
-        assert_eq!(source.matches("// footer").count(), 1, "{source}");
+        assert_eq!(source.matches("// item").count(), 1, "{source}");
     }
 }
 
@@ -421,11 +406,11 @@ fn a_namespace_with_the_name_of_the_package_is_the_root_module() {
     generate_all(
         dir.path(),
         &reflect!(Request, Inner).unwrap(),
-        &[Footer::of(inner)],
+        &[ItemPlugin::of(inner)],
     );
     for (root, kit) in MODULES {
-        assert!(read(dir.path(), root).contains("// footer"), "{root}");
-        assert!(!read(dir.path(), kit).contains("// footer"), "{kit}");
+        assert!(read(dir.path(), root).contains("// item"), "{root}");
+        assert!(!read(dir.path(), kit).contains("// item"), "{kit}");
     }
 }
 
@@ -433,19 +418,28 @@ fn a_namespace_with_the_name_of_the_package_is_the_root_module() {
 /// belongs.
 #[test]
 fn a_declared_name_is_checked_only_in_the_module_of_the_type() {
+    #[derive(Debug)]
+    struct Declares(QualifiedTypeName);
+
+    impl<L> EmitterPlugin<L> for Declares {
+        fn module_of(&self) -> Option<&QualifiedTypeName> {
+            Some(&self.0)
+        }
+
+        fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
+            vec!["Row".to_string()]
+        }
+    }
+
     let registry = &reflect!(Request).unwrap();
-    let plugin = |type_name| Footer {
-        name: "Row",
-        ..Footer::of(type_name)
-    };
     let csharp = |type_name| {
         csharp::Installer::new("Example", "")
-            .plugin(plugin(type_name))
+            .plugin(Declares(type_name))
             .check(registry)
     };
     let typescript = |type_name| {
         typescript::Installer::new("Example", "")
-            .plugin(plugin(type_name))
+            .plugin(Declares(type_name))
             .check(registry)
     };
     csharp(request()).unwrap();
@@ -545,7 +539,7 @@ fn the_csharp_json_limit_applies_only_in_the_module_of_the_plugin() {
 fn a_generator_without_an_installer_reads_the_registry() {
     macro_rules! assert_output {
         ($($generator:path),*) => {$(
-            let output = |plugin: Footer, registry: &Registry| {
+            let output = |plugin: ItemPlugin, registry: &Registry| {
                 let config = CodeGeneratorConfig::new("other".to_string());
                 let mut out = Vec::new();
                 <$generator>::new(&config)
@@ -555,8 +549,8 @@ fn a_generator_without_an_installer_reads_the_registry() {
                 String::from_utf8(out).unwrap()
             };
             let registry = &reflect!(Row).unwrap();
-            assert!(output(Footer::of(row()), registry).contains("// footer"));
-            assert!(!output(Footer::of(request()), registry).contains("// footer"));
+            assert!(output(ItemPlugin::of(row()), registry).contains("// item"));
+            assert!(!output(ItemPlugin::of(request()), registry).contains("// item"));
         )*};
     }
     assert_output!(
@@ -574,13 +568,13 @@ fn the_type_must_be_in_the_registry() {
         let dir = tempfile::tempdir().unwrap();
         let error = language::Installer::new("Example", dir.path())
             .plugin(BincodePlugin)
-            .plugin(Footer::of(missing()))
+            .plugin(ItemPlugin::of(missing()))
             .generate(registry)
             .unwrap_err()
             .to_string();
         assert!(
             error.ends_with(
-                ": plugin `Footer` belongs to the module of type `Missing` in the root \
+                ": plugin `ItemPlugin` belongs to the module of type `Missing` in the root \
                  namespace, which is not in the registry"
             ),
             "{error}"
@@ -596,13 +590,13 @@ fn an_external_package_must_not_supply_the_type() {
         let dir = tempfile::tempdir().unwrap();
         let error = language::Installer::new("Example", dir.path())
             .external_packages(&[kit_package()])
-            .plugin(Footer::of(row()))
+            .plugin(ItemPlugin::of(row()))
             .generate(registry)
             .unwrap_err()
             .to_string();
         assert!(
             error.ends_with(
-                ": plugin `Footer` belongs to the module of type `Row` in namespace \"kit\", \
+                ": plugin `ItemPlugin` belongs to the module of type `Row` in namespace \"kit\", \
                  which an external package supplies, so the plugin would not write anything"
             ),
             "{error}"
@@ -621,7 +615,7 @@ fn check_runs_the_checks_and_does_not_write() {
         let installer = |type_name| {
             language::Installer::new("Example", &out)
                 .plugin(BincodePlugin)
-                .plugin(Footer::of(type_name))
+                .plugin(ItemPlugin::of(type_name))
         };
         let checked = installer(missing()).check(registry).unwrap_err();
         let generated = installer(missing()).generate(registry).unwrap_err();
@@ -638,7 +632,7 @@ fn check_runs_the_checks_and_does_not_write() {
         let unchecked = dir.path().join("unchecked");
         language::Installer::new("Example", &unchecked)
             .plugin(BincodePlugin)
-            .plugin(Footer::of(request()))
+            .plugin(ItemPlugin::of(request()))
             .generate(registry)
             .unwrap();
         assert_eq!(contents(&out), contents(&unchecked));

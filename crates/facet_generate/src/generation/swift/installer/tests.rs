@@ -1,7 +1,7 @@
 //! Snapshot tests for the Swift [`Installer`] — **project scaffolding**.
 //!
 //! These tests verify the `Package.swift` manifest that the installer
-//! generates, and the companion files it writes. They cover:
+//! generates, and the item files it writes. They cover:
 //!
 //! - Basic manifest structure: SPM targets, library products.
 //! - External URL dependencies: remote package references with version
@@ -13,7 +13,7 @@
 //!   separate SPM target.
 //! - Plugin-provided package and target dependencies, and deployment
 //!   platforms.
-//! - Plugin companion files written beside the generated module.
+//! - Files of plugin items written beside the generated module.
 //! - Plugin-declared type references, which import and depend on their
 //!   module's target like the registry's own, cycle check included.
 //! - The full list of files that the installer writes for two modules.
@@ -26,8 +26,9 @@ use crate::{
     generation::{
         CodeGeneratorConfig, ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
+        code::code,
         module::split,
-        plugin::{CompanionFile, EmitterPlugin},
+        plugin::{EmitterPlugin, Item, ModuleView},
         swift::{Swift, installer::Installer},
     },
     reflect,
@@ -35,7 +36,7 @@ use crate::{
 };
 
 /// A plugin standing in for one that bridges to an FFI package: it adds a
-/// package dependency, a target dependency, and a companion source file.
+/// package dependency, a target dependency, and an item in its own file.
 #[derive(Debug)]
 struct FfiPlugin;
 
@@ -54,16 +55,15 @@ impl EmitterPlugin<Swift> for FfiPlugin {
         vec![r#".product(name: "Shared", package: "Shared")"#.to_string()]
     }
 
-    fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
-        vec![CompanionFile {
-            file_name: "FfiBridge.swift".to_string(),
-            imports: vec!["Shared".to_string()],
-            contents: indoc! {r"
-                public struct FfiBridge {
-                    public init() {}
-                }"}
-            .to_string(),
-        }]
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let bridge = code! {
+            public struct FfiBridge {
+                public init() {}
+            }
+        };
+        Ok(vec![
+            Item::class("FfiBridge", bridge).in_own_file(["Shared"]),
+        ])
     }
 }
 
@@ -995,7 +995,7 @@ fn path_package_backslashes_become_slashes() {
 }
 
 #[test]
-fn companion_file_is_written_beside_the_module() {
+fn item_file_is_written_beside_the_module() {
     #[derive(Facet)]
     struct MyStruct {
         id: u32,
@@ -1011,12 +1011,12 @@ fn companion_file_is_written_beside_the_module() {
         .generate(&registry)
         .unwrap();
 
-    let companion =
+    let file =
         std::fs::read_to_string(install_dir.path().join("Sources/App/FfiBridge.swift")).unwrap();
 
-    // The module's own imports, merged with the companion's, and none of the
+    // The module's own imports, merged with those of the item, and none of the
     // module helpers.
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     import Serde
     import Shared
 
@@ -1027,7 +1027,7 @@ fn companion_file_is_written_beside_the_module() {
 }
 
 #[test]
-fn companion_file_imports_foundation_when_the_module_uses_uuid() {
+fn item_file_imports_foundation_when_the_module_uses_uuid() {
     #[derive(Facet)]
     struct MyStruct {
         id: uuid::Uuid,
@@ -1043,10 +1043,10 @@ fn companion_file_imports_foundation_when_the_module_uses_uuid() {
         .generate(&registry)
         .unwrap();
 
-    let companion =
+    let file =
         std::fs::read_to_string(install_dir.path().join("Sources/App/FfiBridge.swift")).unwrap();
 
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     import Foundation
     import Serde
     import Shared
@@ -1058,7 +1058,7 @@ fn companion_file_imports_foundation_when_the_module_uses_uuid() {
 }
 
 #[test]
-fn companion_file_is_written_when_serde_is_external() {
+fn item_file_is_written_when_serde_is_external() {
     #[derive(Facet)]
     struct MyStruct {
         id: u32,
@@ -1082,11 +1082,11 @@ fn companion_file_is_written_when_serde_is_external() {
 
     // Runtime files are skipped when serde comes from a package…
     assert!(!install_dir.path().join("Sources/Serde").exists());
-    // …but the companion file belongs to the module, so it is still written.
-    let companion =
+    // …but the file of the item belongs to the module, so it is still written.
+    let file =
         std::fs::read_to_string(install_dir.path().join("Sources/App/FfiBridge.swift")).unwrap();
 
-    insta::assert_snapshot!(companion, @r"
+    insta::assert_snapshot!(file, @r"
     import Serde
     import Shared
 
@@ -2190,7 +2190,7 @@ fn root_config_named_like_an_external_namespace_is_generated() {
 }
 
 /// The installer writes each runtime file, the source of both modules, the
-/// companion file of both modules and `Package.swift`. A file that the
+/// item file of both modules and `Package.swift`. A file that the
 /// installer stops writing fails this test.
 #[test]
 fn installer_writes_every_file() {

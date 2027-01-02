@@ -62,6 +62,7 @@ use crate::{
         indent::IndentWrite,
         module::Module,
         plugin::{self, EmitContext, EmitterPlugin, VariantInfo, any_plugin, collect_from_plugins},
+        plugin_items::{self, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
@@ -75,6 +76,8 @@ use crate::{
 pub struct Kotlin {
     pub(crate) config: CodeGeneratorConfig,
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<Self>>>,
+    /// The items that the plugins add to the module.
+    items: Arc<[PluginItem]>,
 }
 
 impl Kotlin {
@@ -86,6 +89,7 @@ impl Kotlin {
         Self {
             config: config.clone(),
             plugins: vec![],
+            items: Arc::default(),
         }
     }
 
@@ -114,6 +118,14 @@ impl Kotlin {
         self
     }
 
+    /// Sets the items that the plugins add to the module. The module header
+    /// leaves out an import that would hide one of them.
+    #[must_use]
+    pub(crate) fn with_items(mut self, items: &Arc<[PluginItem]>) -> Self {
+        self.items = Arc::clone(items);
+        self
+    }
+
     /// Access the plugin list.
     #[must_use]
     pub fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
@@ -124,10 +136,11 @@ impl Kotlin {
 /// Write the module header — the `package` declaration and the sorted,
 /// deduplicated `import` lines (feature-driven, plugin-provided, and the
 /// caller's `extra_imports`, each a whole `import …` line), less any that
-/// would hide a plugin's [module declaration](EmitterPlugin::module_declarations).
+/// would hide a name that a plugin declares (see
+/// [`declared_names`](plugin_items::declared_names)).
 ///
 /// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// plugin's companion file, which needs the same header but none of the module
+/// item in its own file, which needs the same header but none of the module
 /// helpers (they are declared once, in the module file).
 ///
 /// # Errors
@@ -197,12 +210,12 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     // An import outranks a declaration in the same package, so drop any
     // import of a name a plugin declares, such as JSON's `UUID` and `Bytes`
     // aliases. Bincode then uses those aliases, which are the same types (#204).
-    let declared: Vec<String> = lang
-        .plugins()
-        .iter()
-        .flat_map(|plugin| plugin.module_declarations(config))
-        .collect();
-    imports.retain(|import| !declared.iter().any(|name| imported_name(import) == name));
+    let declared = plugin_items::declared_names(lang.plugins(), config, &lang.items);
+    imports.retain(|import| {
+        !declared
+            .iter()
+            .any(|declared| imported_name(import) == declared.name)
+    });
 
     imports.sort_unstable();
     imports.dedup();
@@ -214,32 +227,6 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     }
 
     Ok(())
-}
-
-/// Split the `import` lines at the top of a companion file's `contents` from
-/// the rest. Blank lines and `//` comments can come before or between the
-/// imports, and stay in the rest. The first other line ends the imports.
-/// Each import loses its trailing `;` and its `//` comment.
-pub(crate) fn split_leading_imports(contents: &str) -> (Vec<String>, String) {
-    let mut imports = Vec::new();
-    let mut rest = String::new();
-    let mut end = 0;
-    for line in contents.split_inclusive('\n') {
-        let trimmed = line.trim();
-        if trimmed.starts_with("import ") {
-            imports.push(normalize_import(trimmed));
-        } else if trimmed.is_empty() || trimmed.starts_with("//") {
-            rest.push_str(line);
-        } else {
-            break;
-        }
-        end += line.len();
-    }
-    if imports.is_empty() {
-        return (imports, contents.to_string());
-    }
-    rest.push_str(&contents[end..]);
-    (imports, rest)
 }
 
 /// An `import …` line without a `//` comment, a trailing `;` or the

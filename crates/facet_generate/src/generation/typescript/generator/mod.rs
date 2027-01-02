@@ -13,10 +13,13 @@ use crate::{
     Registry,
     generation::{
         CodeGeneratorConfig, Container, Emitter,
+        checked_plan::{CheckedPlan, Plan},
         indent::IndentedWriter,
         module::Module,
+        module_view::ModuleView,
         naming::{check_identifiers, check_reserved_names},
         plugin::{self, EmitterPlugin, Requalify},
+        plugin_items::{self, PluginItem},
         registry_references,
         typescript::{emitter::TypeScript, naming},
     },
@@ -33,8 +36,9 @@ pub struct TypeScriptCodeGenerator<'a> {
     pub(crate) plugins: Vec<Arc<dyn EmitterPlugin<TypeScript>>>,
 }
 
-/// What the generator needs to check and write one module.
-/// [`TypeScriptCodeGenerator::plan`] builds it.
+/// What the generator needs to check and write one module, without the items of
+/// the plugins. [`TypeScriptCodeGenerator::plan`] builds it, and [`CheckedPlan`] checks it
+/// and adds the items.
 pub(crate) struct ModulePlan<'r> {
     /// The config the module is written with, as
     /// [`module_config`](TypeScriptCodeGenerator::module_config) returns it.
@@ -56,9 +60,56 @@ impl ModulePlan<'_> {
         &self.config
     }
 
+    /// The module's registry as the caller gave it, in registry spelling.
+    pub(crate) const fn registry(&self) -> &Registry {
+        self.original
+    }
+
     /// The plugins that write into the module.
     pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<TypeScript>>] {
         &self.plugins
+    }
+}
+
+impl Plan for ModulePlan<'_> {
+    /// Fails if the module has a name that the generated code cannot use, or
+    /// two values at module scope with one name. The values include the names
+    /// that the plugins declare with
+    /// [`module_declarations`](EmitterPlugin::module_declarations) and
+    /// [`module_helpers`](EmitterPlugin::module_helpers) (see
+    /// [`check_module_values`](naming::check_module_values)). A type cannot
+    /// have the name of an import of a plugin (see
+    /// [`check_plugin_imports`](naming::check_plugin_imports)).
+    ///
+    /// The checks read the registry in registry spelling. The check for
+    /// reserved names also gets the formats that the plugins declare. They
+    /// have no effect there, because no TypeScript reserved name is bound to
+    /// a format.
+    ///
+    /// It also returns an error if a plugin fails to write its module helpers.
+    fn check(&self) -> Result<()> {
+        check_reserved_names(
+            self.original,
+            self.config.declared_formats(),
+            &naming::RULES,
+        )?;
+        naming::check_plugin_imports(self.original, &self.config, &self.plugins, &[])?;
+        check_identifiers(self.original, &naming::RULES, &naming::IDENTIFIERS)?;
+        naming::check_module_values(self.original, &self.config, &self.plugins, &[])
+    }
+
+    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+    }
+
+    /// Fails if an item has the name of a type, of another item, of an import of
+    /// a plugin or of another value at module scope. It also fails if an item
+    /// goes in its own file.
+    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+        plugin_items::check_items(self.original, &naming::RULES, items)?;
+        plugin_items::reject_item_files(naming::RULES.language, items, "a module has one file")?;
+        naming::check_plugin_imports(self.original, &self.config, &self.plugins, items)?;
+        naming::check_module_values(self.original, &self.config, &self.plugins, items)
     }
 }
 
@@ -106,9 +157,13 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     ///
     /// Returns an error if writing to `out` fails, or if a plugin declares a
     /// reference to a type that is not in the registry.
+    ///
+    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
+    /// check of the registry. This function also returns an error, before it
+    /// writes anything, if a plugin cannot make its items, if an item has the
+    /// name of a type, or if an item goes in its own file. A module has one file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
-        let plan = self.plan(registry)?;
-        Self::validate(&plan)?;
+        let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         self.write_module(out, &plan)
     }
 
@@ -116,9 +171,9 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// (see [`module_config`](Self::module_config)) and the registry in its two
     /// spellings.
     ///
-    /// This function writes nothing. It does not run the checks of
-    /// [`validate`](Self::validate), because the installer runs its own
-    /// checks on the plan first.
+    /// This function does not run the checks, and does not ask the plugins for
+    /// their items. [`CheckedPlan`] does both, after the installer runs its own
+    /// checks on the plans of all the modules.
     ///
     /// # Errors
     ///
@@ -135,34 +190,6 @@ impl<'a> TypeScriptCodeGenerator<'a> {
             requalified,
             plugins,
         })
-    }
-
-    /// Fails if the module of `plan` has a name that the generated code
-    /// cannot use, or two values at module scope with one name. The values
-    /// include the names that this generator's plugins declare (see
-    /// [`check_module_values`](naming::check_module_values)). A type cannot
-    /// have the name of an import of a plugin (see
-    /// [`check_plugin_imports`](naming::check_plugin_imports)).
-    ///
-    /// The checks read the registry in registry spelling. The check for
-    /// reserved names also gets the formats that the plugins declare. They
-    /// have no effect there, because no TypeScript reserved name is bound to
-    /// a format.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`InvalidInput`](std::io::ErrorKind::InvalidInput) error
-    /// that names the first fault, or an error if a plugin fails to write its
-    /// module helpers.
-    pub(crate) fn validate(plan: &ModulePlan) -> Result<()> {
-        check_reserved_names(
-            plan.original,
-            plan.config.declared_formats(),
-            &naming::RULES,
-        )?;
-        naming::check_plugin_imports(plan.original, &plan.config, &plan.plugins)?;
-        check_identifiers(plan.original, &naming::RULES, &naming::IDENTIFIERS)?;
-        naming::check_module_values(plan.original, &plan.config, &plan.plugins)
     }
 
     /// The config the module for `registry` is written with: this generator's
@@ -191,13 +218,16 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         Ok(config)
     }
 
-    /// Write the module of `plan`. This function does not run the checks of
-    /// [`validate`](Self::validate). The caller must run them first.
+    /// Write the module of `plan`.
     ///
     /// # Errors
     ///
     /// Returns an error if writing to `out` fails.
-    pub(crate) fn write_module(&self, out: &mut impl Write, plan: &ModulePlan) -> Result<()> {
+    pub(crate) fn write_module(
+        &self,
+        out: &mut impl Write,
+        plan: &CheckedPlan<ModulePlan>,
+    ) -> Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);
@@ -208,12 +238,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
             container.write(w, &lang)?;
         }
 
-        // Plugin module footers, once after every type.
-        for plugin in lang.plugins() {
-            plugin.module_footer(w as &mut dyn crate::generation::IndentWrite, config)?;
-        }
-
-        Ok(())
+        plugin_items::write_items(w, plan.items())
     }
 
     /// The language tag the module of `plan` is written with. It carries

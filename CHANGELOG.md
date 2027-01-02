@@ -58,8 +58,61 @@ All notable changes to this project will be documented in this file.
   }
   ```
 
+- **`EmitterPlugin::module_items` replaces `module_footer`.** A plugin now returns each declaration with its name, as an `Item`. The plugins make the items after the registry of every module passes its checks, and before anything is written. So an error from a plugin leaves the output directory as it was, and does not hide an error of the registry. The generator also finds two declarations with the same name. To change your plugin, note these things [#441](https://github.com/redbadger/facet-generate/issues/441):
+  - Return one item for each declaration. Delete the names of the items from `module_declarations`, because the generator already has them.
+  - Delete the blank line at the start of the code. The generator writes one before each item.
+  - If the code has a statement that declares nothing, put the statement in the item that it uses.
+
+  **Rust (before)**
+  ```rust
+  fn module_footer(&self, w: &mut dyn IndentWrite, _config: &CodeGeneratorConfig) -> io::Result<()> {
+      writeln!(w)?;
+      writeln!(w, "public protocol CoreBridge {{}}")
+  }
+
+  fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
+      vec!["CoreBridge".to_string()]
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+      let bridge = code! { public protocol CoreBridge {} };
+      Ok(vec![Item::interface("CoreBridge", bridge)])
+  }
+  ```
+
+- **`Item::in_own_file` replaces `companion_files` and `CompanionFile`.** The `companion_files` methods of `SwiftCodeGenerator`, `KotlinCodeGenerator` and `CSharpCodeGenerator` are gone too. Only an installer writes the files, and `output` returns an error for an item in its own file. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441):
+  - The name of the file is the name of the item. You cannot choose another name. Items with the same name, such as a class and an extension of it, share one file.
+  - Two plugins cannot both write a file for the same class. Before, the second file was ignored. Now this is an error, and so is a file with the name of the module's file.
+  - Kotlin: give the imports to `in_own_file`. The generator does not read `import` lines from the code any more.
+  - TypeScript: an item in its own file is an error. Before, `companion_files` was ignored.
+
+  **Rust (before)**
+  ```rust
+  fn companion_files(&self, _config: &CodeGeneratorConfig) -> Vec<CompanionFile> {
+      vec![CompanionFile::new(
+          "FfiBridge.kt",
+          vec!["import com.example.shared.CoreFfi".to_string()],
+          "class FfiBridge(private val ffi: CoreFfi = CoreFfi())",
+      )]
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+      let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
+      Ok(vec![
+          Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]),
+      ])
+  }
+  ```
+
 ### 🚀 Features
 
+- **A plugin can add declarations as items.** Return them from the new hook `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. The hook gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can belong to the module of one type.** Return that type from the new hook `EmitterPlugin::module_of`. The hooks for a module and for a type are then called only in the module that generates the type, so the plugin does not have to call `config.generates`. The hooks for the package (`runtime_files`, `runtime_declarations` and `manifest_dependencies`) are still called. If the type is not in the registry, or if an external package supplies it, the installer returns an error before it writes anything. The default is `None`, so a plugin without this hook works as before. If your code calls a method `module_of` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::module_of(&plugin)` instead [#441](https://github.com/redbadger/facet-generate/issues/441)
 
   **Rust**
@@ -70,7 +123,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It does not find an error that a plugin returns from a hook that writes code, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook that writes code, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
   - `Code::into_string` is new. It returns the text without a copy.
@@ -87,6 +140,12 @@ All notable changes to this project will be documented in this file.
   };
   companion.write(w)?;
   ```
+
+### 🐛 Bug Fixes
+
+- **TypeScript: a type with the name `tuple`, `seq`, `optional`, `uuid` or `listTuple` generates.** Before, the generator compared the `UpperCamelCase` name, such as `Tuple`, with the names that the generated code uses, and returned an error. TypeScript types keep the name from the registry, so `tuple` and `Tuple` are different names [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **TypeScript: a plugin declaration with the name of an imported namespace is an error.** An example is a class `Kit` from a plugin in a module that has `import * as Kit from "./kit"`. Before, the generator wrote a module that did not type-check, if the plugin gave the name in `module_declarations`. A declaration with the name of an import of a plugin is an error too [#494](https://github.com/redbadger/facet-generate/issues/494)
+- **C# and TypeScript: an import that two plugins return is written one time.** Before, the module had it two times. TypeScript rejects the second one, and C# gives a warning [#495](https://github.com/redbadger/facet-generate/issues/495)
 
 ## [0.23.5] - 2026-12-30
 

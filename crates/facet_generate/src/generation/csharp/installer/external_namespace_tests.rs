@@ -235,20 +235,17 @@ impl EmitterPlugin<CSharp> for DeclaredHelper {
         vec!["@CustomHelper".to_string()]
     }
 
-    fn companion_files(
+    fn module_helpers(
         &self,
+        w: &mut dyn crate::generation::IndentWrite,
         _config: &CodeGeneratorConfig,
-    ) -> Vec<crate::generation::plugin::CompanionFile> {
-        vec![crate::generation::plugin::CompanionFile {
-            file_name: "Custom.cs".to_string(),
-            imports: vec![],
-            contents: "public class @CustomHelper {}".to_string(),
-        }]
+    ) -> std::io::Result<()> {
+        writeln!(w, "public class @CustomHelper {{}}")
     }
 }
 
 #[test]
-fn mapped_types_cannot_bind_to_declared_companion_types() {
+fn mapped_types_cannot_bind_to_declared_helper_types() {
     let dir = tempfile::tempdir().unwrap();
     let error = external_geometry(dir.path(), "Example.App")
         .plugin(DeclaredHelper)
@@ -258,6 +255,40 @@ fn mapped_types_cannot_bind_to_declared_companion_types() {
         error
             .to_string()
             .contains("plugin declaration `@CustomHelper`"),
+        "{error}"
+    );
+    assert!(dir.path().read_dir().unwrap().next().is_none());
+}
+
+#[derive(Debug)]
+struct ItemHelper;
+
+impl EmitterPlugin<CSharp> for ItemHelper {
+    fn module_items(
+        &self,
+        _module: &crate::generation::plugin::ModuleView,
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        let helper = crate::generation::code::code! { public class CustomHelper {} };
+        Ok(vec![
+            crate::generation::plugin::Item::class("CustomHelper", helper)
+                .in_own_file(None::<&str>),
+        ])
+    }
+}
+
+/// The name of an item is a declaration too, also if the item goes in its own
+/// file.
+#[test]
+fn mapped_types_cannot_bind_to_items() {
+    let dir = tempfile::tempdir().unwrap();
+    let error = external_geometry(dir.path(), "Example.App")
+        .plugin(ItemHelper)
+        .generate(&collision_registry(None, "Local", "CustomHelper"))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("plugin declaration `CustomHelper`"),
         "{error}"
     );
     assert!(dir.path().read_dir().unwrap().next().is_none());

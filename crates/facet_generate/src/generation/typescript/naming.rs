@@ -27,6 +27,7 @@ use crate::{
             EscapeStyle, ForbiddenNames, IdentifierCheck, NamingRules, Owner, mentions, qualify,
         },
         plugin::EmitterPlugin,
+        plugin_items::{PluginItem, declared_names},
         shape::Shape,
     },
     reflection::format::{ContainerFormat, EnumFormat, Format, QualifiedTypeName},
@@ -211,8 +212,8 @@ pub(crate) fn scope_names<'a>(
     })
 }
 
-/// Reject a type of `registry` whose name an attached plugin imports into the
-/// module of `config`.
+/// Reject a type of `registry`, or a name that a plugin declares, if an attached
+/// plugin imports that name into the module of `config`.
 ///
 /// A class or an exported type cannot have the name of an import (TS2440,
 /// TS2395). The names are those that the [`imports`](EmitterPlugin::imports)
@@ -221,22 +222,23 @@ pub(crate) fn scope_names<'a>(
 /// [`FORBIDDEN_TYPES`], the verbatim registry name is compared first, and then
 /// its `UpperCamelCase` form.
 ///
-/// The names that a plugin declares with
-/// [`module_declarations`](EmitterPlugin::module_declarations) and
-/// [`module_helpers`](EmitterPlugin::module_helpers) are values. An exported
-/// type can have the name of a value, so this check does not read them.
-/// [`check_module_values`] compares them with the classes.
+/// The names that a plugin declares are those that [`declared_names`] gives. If
+/// the plugins did not make their items yet, `items` is empty. An exported type
+/// can have the name of a value, so this check does not compare them with the
+/// types. [`check_module_values`] compares them with the classes.
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
 /// # Errors
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type, in registry order, whose name a plugin imports.
+/// naming the first type, in registry order, whose name a plugin imports, and
+/// then the first declared name that a plugin imports.
 pub(crate) fn check_plugin_imports(
     registry: &Registry,
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+    items: &[PluginItem],
 ) -> io::Result<()> {
     let imports: Vec<String> = plugins
         .iter()
@@ -247,7 +249,7 @@ pub(crate) fn check_plugin_imports(
         .collect();
     for type_name in registry.keys() {
         let name = &type_name.name;
-        let cased = type_case(name);
+        let cased = name.to_upper_camel_case();
         let Some(import) = imported
             .iter()
             .find(|import| *import == name)
@@ -259,6 +261,15 @@ pub(crate) fn check_plugin_imports(
             "TypeScript: type `{name}` collides with the `{import}` import used by the \
              generated code; rename it with #[facet(rename = \"...\")]"
         )));
+    }
+    for declared in declared_names(plugins, config, items) {
+        if imported.contains(&declared.name) {
+            return Err(invalid(format!(
+                "TypeScript: {}, collides with the `{}` import used by the generated code",
+                declared.describe(plugins),
+                declared.name
+            )));
+        }
     }
     Ok(())
 }
@@ -314,8 +325,9 @@ pub(crate) const FORBIDDEN_MEMBERS: ForbiddenNames = &[
     ),
 ];
 
+/// TypeScript writes container and variant names verbatim.
 fn type_case(name: &str) -> String {
-    name.to_upper_camel_case()
+    name.to_string()
 }
 
 /// TypeScript property names are written verbatim.
@@ -394,10 +406,10 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
 /// two variants of one enum with one constructor function, so this check
 /// runs after it.
 ///
-/// The names of a plugin are those that its
-/// [`module_declarations`](EmitterPlugin::module_declarations) give for the
-/// module of `config`, then those that its
-/// [`module_helpers`](EmitterPlugin::module_helpers) declare. A plugin can
+/// The names of a plugin are those that [`declared_names`] gives for the module
+/// of `config` (its module declarations, then its items that are values), then
+/// those that its [`module_helpers`](EmitterPlugin::module_helpers) declare. If
+/// the plugins did not make their items yet, `items` is empty. A plugin can
 /// give one name two times, for example the function `serializeArray` for an
 /// enum `Array` and the helper `serializeArray` (#363).
 ///
@@ -422,6 +434,7 @@ pub(crate) fn check_module_values(
     registry: &Registry,
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
+    items: &[PluginItem],
 ) -> io::Result<()> {
     // The match functions and the classes, each with the phrase that names
     // it. The first of two with one name is kept, and check 2 reports the
@@ -485,9 +498,16 @@ pub(crate) fn check_module_values(
         .map(|(name, _)| name.name.as_str())
         .collect();
     let mut plugin_names = Vec::new();
-    for plugin in plugins {
-        for name in plugin.module_declarations(config) {
-            let what = describe_plugin_name(&enums, &**plugin, &name);
+    let declared = declared_names(plugins, config, items);
+    for (index, plugin) in plugins.iter().enumerate() {
+        for declared in declared.iter().filter(|d| d.plugin_index == index) {
+            let name = declared.name.clone();
+            let what = match declared.item {
+                // An interface and a value can have the same name.
+                Some(item) if !item.is_value() => continue,
+                Some(item) => item.describe(),
+                None => describe_plugin_name(&enums, &**plugin, &name),
+            };
             plugin_names.push((name, what));
         }
         for name in super::emitter::helper_names(config, &**plugin)? {

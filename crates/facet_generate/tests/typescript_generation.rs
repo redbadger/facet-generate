@@ -8,7 +8,12 @@ use std::sync::Arc;
 
 use facet::Facet;
 use facet_generate::generation::{
-    CodeGeneratorConfig, bincode::BincodePlugin, indent, json::JsonPlugin, plugin::EmitterPlugin,
+    CodeGeneratorConfig,
+    bincode::BincodePlugin,
+    code::Code,
+    indent,
+    json::JsonPlugin,
+    plugin::{EmitterPlugin, Item, ModuleView},
     typescript,
 };
 use facet_generate::reflection::{
@@ -367,29 +372,31 @@ impl EmitterPlugin<typescript::TypeScript> for UsesFormatsPlugin {
         }
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
-            return Ok(());
+            return Ok(vec![]);
         }
-        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-            typescript::requalify_format(config, &mut format);
-            let ty = typescript::render_type(&format, config);
-            writeln!(w)?;
-            write!(
-                w,
-                "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void "
-            )?;
-            indent::block(w, |w| {
-                facet_generate::generation::bincode::typescript::write_serialize_value(
-                    w, "value", &format, config,
-                )
-            })?;
-        }
-        Ok(())
+        common::plugin_formats::formats()
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut format)| {
+                typescript::requalify_format(config, &mut format);
+                let ty = typescript::render_type(&format, config);
+                let code = Code::from_writer(|w| {
+                    write!(
+                        w,
+                        "export function serializeDeclared{index}(value: {ty}, serializer: Serializer): void "
+                    )?;
+                    indent::block(w, |w| {
+                        facet_generate::generation::bincode::typescript::write_serialize_value(
+                            w, "value", &format, config,
+                        )
+                    })
+                })?;
+                Ok(Item::function(format!("serializeDeclared{index}"), code))
+            })
+            .collect()
     }
 }
 
@@ -407,20 +414,22 @@ impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
         UsesFormatsPlugin.references(config)
     }
 
-    fn module_footer(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         if !config.generates(&common::plugin_formats::app()) {
-            return Ok(());
+            return Ok(vec![]);
         }
-        for (index, mut format) in common::plugin_formats::formats().into_iter().enumerate() {
-            typescript::requalify_format(config, &mut format);
-            let ty = typescript::render_type(&format, config);
-            writeln!(w, "export type Declared{index} = {ty};")?;
-        }
-        Ok(())
+        common::plugin_formats::formats()
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut format)| {
+                typescript::requalify_format(config, &mut format);
+                let ty = typescript::render_type(&format, config);
+                let code =
+                    Code::from_writer(|w| writeln!(w, "export type Declared{index} = {ty};"))?;
+                Ok(Item::interface(format!("Declared{index}"), code))
+            })
+            .collect()
     }
 }
 
