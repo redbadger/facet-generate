@@ -241,10 +241,7 @@ These hooks can't fail. To reject a type, [return an error from `type_items`](#a
 
 A hook does not get a writer. If you have code that writes to one, collect its output with
 [`Code::from_writer`](crate::generation::code::Code::from_writer). To write a `{ }` block or an
-indented body, use the functions in the [`indent`](crate::generation::indent) module, such as
-[`block`](crate::generation::indent::block) and
-[`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
-the indentation after it.
+indented body, use [`code!`](#writing-code-with-code).
 
 Each level of indentation is four spaces in each language, and you can't change it. If you call
 an [`Emitter`](crate::generation::Emitter) with a writer that has another indentation, each four
