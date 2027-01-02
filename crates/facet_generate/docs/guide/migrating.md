@@ -44,8 +44,8 @@ Java callers of Kotlin methods that take `Bytes` see a new signature. See
 
 **If you write a plugin or read the registry.** `enum_variant_annotations` takes an
 `EmitContext`, not a name. Make a `RuntimeFile` or a `CompanionFile` with `new`. (0.24
-removes `CompanionFile`.) Use the
-functions of the `indent` module in place of `block` and `Newlines`. Remove the `?` after `visit`
+removes `CompanionFile`.) Use
+`code!` in place of `block` and `Newlines`. Remove the `?` after `visit`
 and `visit_mut`, and the arms for `Format::Variable`. Use the position of a variant, not its key,
 as its index. See [Plugin and tool authors](#plugin-and-tool-authors).
 
@@ -919,19 +919,13 @@ your code reads the keys as the positions `0` to `n - 1`, use the position of th
 map. [`VariantInfo::index`](crate::generation::plugin::VariantInfo::index) is still the position.
 The keys of an enum without a skipped variant do not change.
 
-### Indentation helpers
+### How to write an indented block
 
 `IndentWrite::block`, `Block`, `with_block` and `Newlines` are gone
-([#313](https://github.com/redbadger/facet-generate/issues/313)). Use the functions of the
-[`indent`](crate::generation::indent) module. Each function takes the body as a closure. It
-restores the indentation after the body, also when the body fails. The functions take a
-`&mut dyn IndentWrite` too, so a plugin can use them.
-
-| 0.22 | 0.23 |
-| --- | --- |
-| `w.block(Newlines::BOTH)` or `with_block(w, Newlines::BOTH, f)` | [`indent::block(w, f)`](crate::generation::indent::block) |
-| `Newlines::OPEN` | [`indent::expr_block(w, f)`](crate::generation::indent::expr_block) |
-| `Newlines::CLOSE` | No function writes `{<content>}` and a newline. Write `{`, then the body inside [`indent::indent(w, f)`](crate::generation::indent::indent), then `}` and a newline |
+([#313](https://github.com/redbadger/facet-generate/issues/313)). In 0.23, the functions of the
+`indent` module replaced them. 0.24 removes those functions too. Write the block with
+[`code!`](crate::generation::code::code), and write the result to a writer with
+[`Code::write`](crate::generation::code::Code::write).
 
 **Rust** (before)
 ```rust,ignore
@@ -943,13 +937,23 @@ with_block(w, Newlines::BOTH, |w| {
 
 **Rust** (after)
 ```rust
-use std::io::Write as _;
-use facet_generate::generation::indent::{self, IndentConfig, IndentedWriter};
+use facet_generate::generation::{
+    code::code,
+    indent::{IndentConfig, IndentedWriter},
+};
 
 let mut out = Vec::new();
 let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));
-write!(w, "fun serialize() ")?;
-indent::block(&mut w, |w| writeln!(w, "serializer.serialize_u8(value)"))?;
+let function = code! {
+    fun serialize() {
+        serializer.serialize_u8(value)
+    }
+};
+function.write(&mut w)?;
+# assert_eq!(
+#     String::from_utf8(out).unwrap(),
+#     "fun serialize() {\n    serializer.serialize_u8(value)\n}\n",
+# );
 # Ok::<(), std::io::Error>(())
 ```
 

@@ -1,7 +1,6 @@
 use std::io::Write as _;
 
 use super::*;
-use crate::generation::indent;
 
 /// Writes `code` at level 0.
 fn write(code: &Code, config: IndentConfig) -> String {
@@ -175,12 +174,15 @@ fn a_line_of_a_value_that_has_only_spaces_keeps_them() {
     };
     let mut out = Vec::new();
     let w = &mut IndentedWriter::new(&mut out, IndentConfig::Space(4));
-    write!(w, "f ").unwrap();
-    indent::block(w, |w| {
-        write!(w, "g ")?;
-        indent::block(w, |w| writeln!(w, "{LINES}"))
-    })
-    .unwrap();
+    writeln!(w, "f {{").unwrap();
+    w.indent();
+    writeln!(w, "g {{").unwrap();
+    w.indent();
+    writeln!(w, "{LINES}").unwrap();
+    w.unindent();
+    writeln!(w, "}}").unwrap();
+    w.unindent();
+    writeln!(w, "}}").unwrap();
     assert_eq!(
         write(&block, IndentConfig::Space(4)),
         String::from_utf8(out).unwrap()
@@ -261,7 +263,9 @@ after
     ] {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, config);
-        indent::indent(&mut w, |w| block.write(w)).unwrap();
+        w.indent();
+        block.write(&mut w).unwrap();
+        w.unindent();
         writeln!(w, "after").unwrap();
         assert_eq!(
             String::from_utf8(out).unwrap(),
@@ -273,8 +277,11 @@ after
 #[test]
 fn from_writer_makes_a_value_to_insert() {
     let body = Code::from_writer(|w| {
-        write!(w, "if (x) ")?;
-        indent::block(w, |w| code!("y();").write(w))
+        writeln!(w, "if (x) {{")?;
+        w.indent();
+        code!("y();").write(w)?;
+        w.unindent();
+        writeln!(w, "}}")
     })
     .unwrap();
     let block = code! {"

@@ -366,6 +366,24 @@ All notable changes to this project will be documented in this file.
   };
   ```
 
+- **Seven functions of `generation::indent` are removed.** These are `block`, `expr_block`, `lambda`, `indent`, `switch`, `case` and `default_case`. Write the code with `code!` instead. To write the result to an `IndentWrite`, call `Code::write`. `IndentWrite`, `IndentedWriter` and `IndentConfig` do not change [#506](https://github.com/redbadger/facet-generate/pull/506)
+
+  **Rust (before)**
+  ```rust
+  write!(w, "fun serialize() ")?;
+  indent::block(w, |w| writeln!(w, "serializer.serialize_u8(value)"))?;
+  ```
+
+  **Rust (after)**
+  ```rust
+  let function = code! {
+      fun serialize() {
+          serializer.serialize_u8(value)
+      }
+  };
+  function.write(w)?;
+  ```
+
 ### 🚀 Features
 
 - **A plugin can add declarations as items.** Return them from the new hooks `EmitterPlugin::type_items`, for a declaration that belongs to one type, and `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. `module_items` gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)

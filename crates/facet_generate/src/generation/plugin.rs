@@ -398,8 +398,8 @@ pub struct VariantInfo<'a> {
 /// an error from a plugin does not leave a part of the output. A plugin rejects
 /// its input with [`GenerationError::Invalid`].
 ///
-/// No hook gets a writer. If you have code that needs one, such as the functions
-/// in the [`indent`](super::indent) module, call [`Code::from_writer`].
+/// No hook gets a writer. If you have code that needs one, call
+/// [`Code::from_writer`].
 ///
 /// # Names and formats from outside `EmitContext`
 ///
