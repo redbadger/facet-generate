@@ -193,6 +193,16 @@ impl Swift {
         !self.decided_types.contains(name) || self.equatable_types.contains(name)
     }
 
+    /// As [`code::render_type`], but an error if `format` needs a type to be
+    /// `Hashable` and this tag knows that it is not.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if Swift cannot express `format`.
+    fn type_expression(&self, format: &Format) -> Result<Code> {
+        type_expression(format, &self.config, &|name| self.is_hashable_type(name))
+    }
+
     /// Access the code-generator configuration.
     #[must_use]
     pub const fn config(&self) -> &CodeGeneratorConfig {
@@ -319,33 +329,6 @@ impl Emitter<Swift> for Container<'_> {
 // Public helpers for plugin authors
 // ---------------------------------------------------------------------------
 
-/// As [`code::render_type`], but an error if `format` needs a type to be `Hashable`
-/// and `lang` knows that it is not.
-///
-/// # Errors
-///
-/// Returns an error if Swift cannot express `format`.
-fn type_expression(format: &Format, lang: &Swift) -> Result<String> {
-    type_text(format, &lang.config, &|name| lang.is_hashable_type(name))
-}
-
-/// The text that [`write_type`] writes.
-pub(crate) fn type_text(
-    format: &Format,
-    config: &CodeGeneratorConfig,
-    is_hashable_type: conformance::Conforms,
-) -> Result<String> {
-    let mut buf = Vec::new();
-    {
-        let mut w = crate::generation::indent::IndentedWriter::new(
-            &mut buf,
-            crate::generation::indent::IndentConfig::Space(0),
-        );
-        write_type(&mut w, format, config, is_hashable_type)?;
-    }
-    Ok(String::from_utf8(buf).expect("type expression should be valid UTF-8"))
-}
-
 /// The spelling the emitter gives a reference to `name`, a type name in
 /// registry spelling, from the module `config` describes.
 ///
@@ -440,76 +423,83 @@ pub(crate) fn case_format(format: &VariantFormat) -> &VariantFormat {
 /// Renders a type reference for display: same-module and root-namespace types
 /// emit a bare name, while external namespaces are prefixed with the namespace
 /// in `UpperCamelCase` (e.g. `Other.Child`).
-fn render_type_name(qtn: &QualifiedTypeName, config: &CodeGeneratorConfig) -> String {
+fn render_type_name(qtn: &QualifiedTypeName, config: &CodeGeneratorConfig) -> Code {
+    let name = code::type_name(&qtn.name);
     match &qtn.namespace {
-        Namespace::Root => qtn.name.clone(),
-        Namespace::Named(ns) if ns == config.module_name() => qtn.name.clone(),
-        Namespace::Named(ns) => format!("{}.{}", heck::AsUpperCamelCase(ns), qtn.name),
+        Namespace::Root => name,
+        Namespace::Named(ns) if ns == config.module_name() => name,
+        Namespace::Named(ns) => {
+            let namespace = Code::raw(ns.to_upper_camel_case());
+            code! { $namespace.$name }
+        }
     }
 }
 
 impl Emitter<Swift> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        write_type(w, self, &lang.config, &|name| lang.is_hashable_type(name))
+        write!(w, "{}", lang.type_expression(self)?.as_str())
     }
 }
 
-/// Writes `format` as a Swift type expression. The [`Emitter`] of a [`Format`]
+/// Returns `format` as a Swift type expression. The [`Emitter`] of a [`Format`]
 /// and [`code::render_type`] both use it.
 ///
 /// `is_hashable_type` says whether a type, in the emitter's spelling, conforms
-/// to `Hashable`. A `Set` element or a `Map` key that does not is an error.
-fn write_type<W: IndentWrite>(
-    w: &mut W,
+/// to `Hashable`.
+///
+/// # Errors
+///
+/// Returns an error if a `Set` element or a `Map` key is not `Hashable`.
+pub(crate) fn type_expression(
     format: &Format,
     config: &CodeGeneratorConfig,
     is_hashable_type: conformance::Conforms,
-) -> Result<()> {
-    match format {
-        Format::TypeName(qualified_type_name) => {
-            write!(w, "{}", render_type_name(qualified_type_name, config))
+) -> Result<Code> {
+    let builtin = |name| Code::raw(naming::builtin(name, config));
+    let render = |format: &Format| type_expression(format, config, is_hashable_type);
+    Ok(match format {
+        Format::TypeName(name) => render_type_name(name, config),
+        Format::Unit => builtin("Void"),
+        Format::Bool => builtin("Bool"),
+        Format::I8 => builtin("Int8"),
+        Format::I16 => builtin("Int16"),
+        Format::I32 => builtin("Int32"),
+        Format::I64 => builtin("Int64"),
+        Format::I128 => builtin("Int128"),
+        Format::U8 => builtin("UInt8"),
+        Format::U16 => builtin("UInt16"),
+        Format::U32 => builtin("UInt32"),
+        Format::U64 => builtin("UInt64"),
+        Format::U128 => builtin("UInt128"),
+        Format::F32 => builtin("Float"),
+        Format::F64 => builtin("Double"),
+        Format::Char => builtin("Character"),
+        Format::Str => builtin("String"),
+        Format::Bytes => {
+            let byte = builtin("UInt8");
+            code! { [$byte] }
         }
-        Format::Unit => write!(w, "{}", builtin("Void", config)),
-        Format::Bool => write!(w, "{}", builtin("Bool", config)),
-        Format::I8 => write!(w, "{}", builtin("Int8", config)),
-        Format::I16 => write!(w, "{}", builtin("Int16", config)),
-        Format::I32 => write!(w, "{}", builtin("Int32", config)),
-        Format::I64 => write!(w, "{}", builtin("Int64", config)),
-        Format::I128 => write!(w, "{}", builtin("Int128", config)),
-        Format::U8 => write!(w, "{}", builtin("UInt8", config)),
-        Format::U16 => write!(w, "{}", builtin("UInt16", config)),
-        Format::U32 => write!(w, "{}", builtin("UInt32", config)),
-        Format::U64 => write!(w, "{}", builtin("UInt64", config)),
-        Format::U128 => write!(w, "{}", builtin("UInt128", config)),
-        Format::F32 => write!(w, "{}", builtin("Float", config)),
-        Format::F64 => write!(w, "{}", builtin("Double", config)),
-        Format::Char => write!(w, "{}", builtin("Character", config)),
-        Format::Str => write!(w, "{}", builtin("String", config)),
-        Format::Bytes => write!(w, "[{}]", builtin("UInt8", config)),
-        Format::Uuid => write!(w, "{}", builtin("UUID", config)),
-
-        Format::Option(format) => {
-            write_type(w, format, config, is_hashable_type)?;
-            write!(w, "?")
+        Format::Uuid => builtin("UUID"),
+        Format::Option(inner) => {
+            let inner = render(inner)?;
+            code! { $inner? }
         }
-        Format::Seq(format)
+        Format::Seq(inner)
         | Format::TupleArray {
-            content: format,
+            content: inner,
             size: _,
         } => {
-            write!(w, "[")?;
-            write_type(w, format, config, is_hashable_type)?;
-            write!(w, "]")
+            let inner = render(inner)?;
+            code! { [$inner] }
         }
-        Format::Set(format) => {
-            if !conformance::is_hashable(format, is_hashable_type) {
+        Format::Set(inner) => {
+            if !conformance::is_hashable(inner, is_hashable_type) {
                 return Err(invalid(format!(
                     "Set element type is not Hashable in Swift; {NOT_HASHABLE}"
                 )));
             }
-            write!(w, "{}<", builtin("Set", config))?;
-            write_type(w, format, config, is_hashable_type)?;
-            write!(w, ">")
+            let (set, inner) = (builtin("Set"), render(inner)?);
+            code! { $set<$inner> }
         }
         Format::Map { key, value } => {
             if !conformance::is_hashable(key, is_hashable_type) {
@@ -519,28 +509,18 @@ fn write_type<W: IndentWrite>(
             }
             // Swift requires K: Hashable for [K: V] to compile, but V need not be Hashable.
             // If the containing type requires Hashable, that is gated by the all_hashable check.
-            write!(w, "[")?;
-            write_type(w, key, config, is_hashable_type)?;
-            write!(w, ": ")?;
-            write_type(w, value, config, is_hashable_type)?;
-            write!(w, "]")
+            let (key, value) = (render(key)?, render(value)?);
+            code! { [$key: $value] }
         }
         Format::Tuple(formats) => {
-            let len = formats.len();
-            if len == 1 {
-                write_type(w, &formats[0], config, is_hashable_type)
-            } else {
-                write!(w, "(")?;
-                for (i, format) in formats.iter().enumerate() {
-                    if i > 0 {
-                        write!(w, ", ")?;
-                    }
-                    write_type(w, format, config, is_hashable_type)?;
-                }
-                write!(w, ")")
+            // A single-element tuple is just the element itself.
+            if let [format] = formats.as_slice() {
+                return render(format);
             }
+            let types = formats.iter().map(render).collect::<Result<Vec<_>>>()?;
+            code! { ($(types ", ")) }
         }
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -551,7 +531,7 @@ fn write_type<W: IndentWrite>(
 fn property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
     let doc = code::doc(field.doc.comments());
     let name = code::field_name(&field.name);
-    let ty = Code::raw(type_expression(&field.value, lang)?);
+    let ty = lang.type_expression(&field.value)?;
 
     Ok(code! {
         $doc
@@ -567,7 +547,7 @@ fn property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
 fn boxed_property(field: &Named<Format>, lang: &Swift) -> Result<Code> {
     let doc = code::doc(field.doc.comments());
     let name = code::field_name(&field.name);
-    let ty = Code::raw(type_expression(&field.value, lang)?);
+    let ty = lang.type_expression(&field.value)?;
     let storage = Code::raw(naming::storage_identifier(&field.name));
     let box_type = Code::raw(naming::box_identifier(&field.name, &lang.config));
 
@@ -617,7 +597,7 @@ fn parameters(fields: &[Named<Format>], lang: &Swift) -> Result<Vec<Code>> {
         .iter()
         .map(|field| {
             let name = code::field_name(&field.name);
-            let ty = Code::raw(type_expression(&field.value, lang)?);
+            let ty = lang.type_expression(&field.value)?;
             Ok(code! { $name: $ty })
         })
         .collect()
@@ -631,10 +611,10 @@ fn enum_case(variant: &Named<VariantFormat>, lang: &Swift) -> Result<Code> {
     let name = code::case_name(&variant.name);
     let values = match &variant.value {
         VariantFormat::Unit => vec![],
-        VariantFormat::NewType(format) => vec![Code::raw(type_expression(format, lang)?)],
+        VariantFormat::NewType(format) => vec![lang.type_expression(format)?],
         VariantFormat::Tuple(formats) => formats
             .iter()
-            .map(|format| type_expression(format, lang).map(Code::raw))
+            .map(|format| lang.type_expression(format))
             .collect::<Result<_>>()?,
         VariantFormat::Struct(fields) => parameters(fields, lang)?,
     };
