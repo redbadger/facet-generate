@@ -18,13 +18,11 @@
 //! ## Shared infrastructure
 //!
 //! - [`CodeGeneratorConfig`] — configuration (package name, encoding, custom types, etc.)
+//! - [`code`] — blocks of generated code that look like the code they generate
 //! - [`indent`] — indentation-aware writer
 //! - [`module`] — splits a registry by namespace into separate output modules
 //! - [`plugin`] — extension point trait for injecting additional code into the pipeline
 
-// Hidden, with the `code` module of each language, because the API is not
-// stable yet. The modules become public when the Crux plugins use them.
-#[doc(hidden)]
 pub mod code;
 
 pub mod indent;

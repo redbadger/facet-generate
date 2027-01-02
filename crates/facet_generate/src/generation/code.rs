@@ -3,12 +3,6 @@
 //! [`code!`] makes a [`Code`] value from bare code. All logic stays in Rust: use
 //! `match`, `for` and `if` to make the parts, then insert them.
 //!
-//! # Stability
-//!
-//! This module and the `code` module of each language are hidden, because their
-//! API is not stable. They do not follow semver, so any release can change
-//! them. They will become public when the Crux plugins use them.
-//!
 //! # Example
 //!
 //! A hole inserts only [`Code`] and numbers, so that text which is not escaped
@@ -53,6 +47,16 @@
 //! - For an index or a size, use the `u32` or the `usize`. Its digits never need
 //!   an escape.
 //! - For other text that is already valid code, use [`Code::raw`].
+//!
+//! # Stability
+//!
+//! This module and the `code` module of each language follow semver. The rule for
+//! blank lines in [`code!`] is a part of the API too.
+//!
+//! Some items are public only because [`code!`] expands to them: `Part`,
+//! `Code::from_lines` and the methods of [`Insert`] and [`InsertList`]. They are
+//! hidden in the docs, and they are not for direct use, because any release can
+//! change them.
 
 use std::{borrow::Cow, io, mem};
 
@@ -204,6 +208,7 @@ const LEVEL: &str = "    ";
 /// The text does not have a final newline, and [`write`](Self::write) adds it.
 /// The default value is empty, and a hole can use it to insert nothing. A
 /// block that has only one blank line is also empty.
+#[must_use = "a `Code` value does nothing until you write it or insert it in a block"]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Code {
     text: String,
@@ -257,14 +262,12 @@ impl Code {
     ///     assert_eq!(code! { class $name$base }.as_str(), expected);
     /// }
     /// ```
-    #[must_use]
     pub fn with_prefix(&self, prefix: &'static str) -> Self {
         self.with_affixes(prefix, "")
     }
 
     /// Returns the code with `suffix` after its last line, or an empty value if
     /// the code is empty.
-    #[must_use]
     pub fn with_suffix(&self, suffix: &'static str) -> Self {
         self.with_affixes("", suffix)
     }
@@ -282,6 +285,16 @@ impl Code {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.text
+    }
+
+    /// Returns the text as a `String`, without a final newline and without a copy.
+    ///
+    /// Use it for an API that takes a `String`. To write the code, use
+    /// [`write`](Self::write), which also changes the indentation to that of the
+    /// writer.
+    #[must_use]
+    pub fn into_string(self) -> String {
+        self.text
     }
 
     /// Returns the lines that `f` writes, without one final newline.
@@ -329,7 +342,6 @@ impl Code {
 
     /// Joins the lines of a block. Only the expansion of [`code!`] calls it.
     #[doc(hidden)]
-    #[must_use]
     pub fn from_lines(lines: &[(&str, &[Part<'_>])]) -> Self {
         // The size without the indentation of the other lines of each hole.
         let size = lines
@@ -601,26 +613,47 @@ fn is_blank(parts: &[Part<'_>]) -> bool {
 ///
 /// Strings do not implement it, because a string can hold text that is not
 /// escaped.
+///
+/// Only this crate can implement the trait. To insert a type of your own, make a
+/// [`Code`] from it.
 #[diagnostic::on_unimplemented(
     message = "`code!` can't insert a value of type `{Self}`",
     note = "a hole inserts a `Code`, a `u32` or a `usize`, or an `Option`, `Vec` or slice of one of these",
     note = "for a name, a string literal, a type or a doc comment, use the `code` module of the language, such as `kotlin::code::string_literal`",
     note = "for text that is already valid code, use `Code::raw`"
 )]
-pub trait Insert {
-    /// Returns the code to insert.
+pub trait Insert: sealed::Sealed {
+    /// Returns the code to insert. Only the expansion of [`code!`] calls it.
+    #[doc(hidden)]
     fn to_code(&self) -> Cow<'_, Code>;
 }
 
 /// A list that a `«name ", "»` hole of [`code!`] can insert.
+///
+/// Only this crate can implement the trait.
 #[diagnostic::on_unimplemented(
     message = "`code!` can't insert a value of type `{Self}` with a separator",
     note = "only a `Vec` or a slice can have a separator"
 )]
-pub trait InsertList {
+pub trait InsertList: sealed::Sealed {
     /// Returns the items with `separator` between them. An item that is empty
-    /// is still an item.
+    /// is still an item. Only the expansion of [`code!`] calls it.
+    #[doc(hidden)]
     fn joined(&self, separator: &str) -> Cow<'_, Code>;
+}
+
+/// Stops an implementation of [`Insert`] or [`InsertList`] in another crate. So
+/// a release can add a method to the traits.
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for super::Code {}
+    impl Sealed for u32 {}
+    impl Sealed for usize {}
+    impl<T: Sealed + ?Sized> Sealed for &T {}
+    impl<T: Sealed> Sealed for Option<T> {}
+    impl<T: Sealed> Sealed for [T] {}
+    impl<T: Sealed> Sealed for Vec<T> {}
 }
 
 impl Insert for Code {
@@ -757,6 +790,25 @@ mod tests;
 /// ```compile_fail,E0277
 /// let name = facet_generate::generation::code::Code::raw("a");
 /// facet_generate::generation::code::code!(r#"«name ", "»"#);
+/// ```
+///
+/// Rust, an implementation of `Insert` in another crate:
+/// ```compile_fail,E0277
+/// # use std::borrow::Cow;
+/// # use facet_generate::generation::code::{Code, Insert};
+/// struct Name(Code);
+///
+/// impl Insert for Name {
+///     fn to_code(&self) -> Cow<'_, Code> {
+///         Cow::Borrowed(&self.0)
+///     }
+/// }
+/// ```
+///
+/// Rust, a block that is not used:
+/// ```compile_fail
+/// #![deny(unused_must_use)]
+/// facet_generate::generation::code::code! { a };
 /// ```
 ///
 /// Rust, a hole in a comment in bare code:

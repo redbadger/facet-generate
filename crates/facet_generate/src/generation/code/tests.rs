@@ -673,3 +673,14 @@ fn a_second_blank_line_stays() {
     };
     assert_eq!(block.text, "{\n\n    a\n\n    b\n}\n{\n\n    c\n}");
 }
+
+#[test]
+fn the_text_of_code_becomes_a_string() {
+    let code = code! {
+        class A {
+            b
+        }
+    };
+    assert_eq!(code.into_string(), "class A {\n    b\n}");
+    assert_eq!(Code::default().into_string(), "");
+}

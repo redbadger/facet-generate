@@ -380,9 +380,11 @@ pub struct VariantInfo<'a> {
 /// object) rather than a generic `W: IndentWrite`, which preserves object
 /// safety. Plugins can call
 /// [`indent()`](IndentWrite::indent) / [`unindent()`](IndentWrite::unindent)
-/// and all [`Write`](io::Write) methods on this object. To write a `{ }`
-/// block, use the functions in the [`indent`](super::indent) module, such as
-/// [`block`](super::indent::block). They take a `dyn IndentWrite`.
+/// and all [`Write`](io::Write) methods on this object. To write a block of
+/// code, we recommend [`code!`](super::code::code) and
+/// [`Code::write`](super::code::Code::write). The functions in the
+/// [`indent`](super::indent) module, such as [`block`](super::indent::block),
+/// take a `dyn IndentWrite` too.
 ///
 /// # Names and formats from outside `EmitContext`
 ///

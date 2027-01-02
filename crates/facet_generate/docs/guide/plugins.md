@@ -161,8 +161,9 @@ public init(from decoder: Decoder) throws {
 
 The writer the body hooks receive is a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite). Start at the left margin, because the
-emitter indents the whole output to the right level. Use `writeln!` on the writer. To write a
-`{ }` block or an indented body, use the functions in the
+emitter indents the whole output to the right level. We recommend that you
+[write your code with `code!`](#writing-code-with-code). You can also use `writeln!` on the
+writer. Then, to write a `{ }` block or an indented body, use the functions in the
 [`indent`](crate::generation::indent) module, such as
 [`block`](crate::generation::indent::block) and
 [`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
@@ -456,7 +457,9 @@ assert_eq!(kotlin::render_type(&format, &config), "List<com.example.Event>");
 ```
 
 The languages also export the rules the emitter uses to turn Rust names into identifiers, so a
-plugin that refers to a field, a variant or a parameter spells it the same way:
+plugin that refers to a field, a variant or a parameter spells it the same way. These functions
+return text. The [`code` module of each language](#writing-code-with-code) has more of them, and
+they return a `Code` for a `code!` block:
 
 | Language | Helpers |
 |---|---|
@@ -464,6 +467,53 @@ plugin that refers to a field, a variant or a parameter spells it the same way:
 | Kotlin | [`variant_class_name`](crate::generation::kotlin::variant_class_name), [`enum_constant_name`](crate::generation::kotlin::enum_constant_name) (`Active` → `ACTIVE`), [`field_name`](crate::generation::kotlin::field_name), [`escape_identifier`](crate::generation::kotlin::escape_identifier) |
 | C# | [`escape_identifier`](crate::generation::csharp::escape_identifier) (`class` → `@class`) |
 | TypeScript | [`param_name`](crate::generation::typescript::param_name) (`default` → `default_`), [`is_reserved_word`](crate::generation::typescript::is_reserved_word) |
+
+## Writing code with `code!`
+
+[`code!`](crate::generation::code::code) makes a block of generated code from bare code, so the
+Rust source looks like its output. The result is a [`Code`](crate::generation::code::Code), and
+[`Code::write`](crate::generation::code::Code::write) writes it with the indentation of the
+writer. So your hook doesn't change the indentation itself.
+
+**Rust**
+```rust
+# #[cfg(feature = "kotlin")]
+# {
+use facet_generate::generation::{code::code, kotlin};
+
+let key = kotlin::code::string_literal("in");
+let field = kotlin::code::field_name("in");
+let function = code! {
+    /** Puts the field in `fields`. */
+    fun write(fields: Fields) {
+        fields.put($key, $field)
+    }
+};
+
+assert_eq!(
+    function.as_str(),
+    r#"/** Puts the field in `fields`. */
+fun write(fields: Fields) {
+    fields.put("in", `in`)
+}"#
+);
+# }
+```
+
+A hole such as `$field` inserts a variable. In a comment, write the hole as `«field»`. A `Vec` of
+`Code` values puts each item on its own line, and `$(items ", ")` puts a separator between them. If the value
+of a hole that is alone on its line is empty, the line is removed. So a part can be optional.
+The docs of [`code!`](crate::generation::code::code) have all the rules, and say what happens to
+the blank lines beside an empty part.
+
+A hole accepts a `Code` or a number. It doesn't accept a string, because a string can hold text
+that is not escaped. Make the `Code` with one of these:
+
+| For | Use |
+|---|---|
+| a name, a string literal, a type or a doc comment | the `code` module of the language: [`swift::code`](crate::generation::swift::code), [`kotlin::code`](crate::generation::kotlin::code), [`csharp::code`](crate::generation::csharp::code) or [`typescript::code`](crate::generation::typescript::code) |
+| the output of a function that needs a writer, such as `write_serialize_value` | [`Code::from_writer`](crate::generation::code::Code::from_writer) |
+| text that you wrote, which is already valid code | [`Code::raw`](crate::generation::code::Code::raw) |
 
 ## Declaring the types you reference
 
@@ -641,7 +691,8 @@ use facet_generate::{
     generation::{
         CodeGeneratorConfig,
         bincode::{self, BincodePlugin},
-        indent::{self, IndentWrite},
+        code::{Code, code},
+        indent::IndentWrite,
         plugin::EmitterPlugin,
         typescript::{self, TypeScript},
     },
@@ -687,12 +738,17 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         if config.generates(&app()) {
             let mut format = output();
             typescript::requalify_format(config, &mut format);
-            let ty = typescript::render_type(&format, config);
-            writeln!(w)?;
-            write!(w, "export function serializeOutput(value: {ty}, serializer: Serializer): void ")?;
-            indent::block(w, |w| {
+            let ty = typescript::code::render_type(&format, config);
+            let serialize = Code::from_writer(|w| {
                 bincode::typescript::write_serialize_value(w, "value", &format, config)
             })?;
+            let function = code! {
+                export function serializeOutput(value: $ty, serializer: Serializer): void {
+                    $serialize
+                }
+            };
+            writeln!(w)?;
+            function.write(w)?;
         }
         Ok(())
     }
@@ -724,9 +780,9 @@ assert!(root.contains("function serializeOption<T>("));
 
 This plugin gives every struct a constant holding its type name — `static readonly typeName`
 in TypeScript, `const val TYPE_NAME` in a companion object in Kotlin — using only the public API.
-It writes into the body with `type_body`, and for Kotlin also answers `has_type_body`, without
-which the emitter would not open a body for a `data class` to write into. It skips enums and,
-in Kotlin, the classes of an enum's variants.
+It writes into the body with `type_body` and [`code!`](#writing-code-with-code). For Kotlin it also
+answers `has_type_body`, without which the emitter would not open a body for a `data class` to
+write into. It skips enums and, in Kotlin, the classes of an enum's variants.
 
 **Rust**
 ```rust
@@ -737,10 +793,11 @@ use facet::Facet;
 use facet_generate::{
     generation::{
         CodeGeneratorConfig,
-        indent::{self, IndentWrite},
-        kotlin::{Kotlin, KotlinCodeGenerator},
+        code::code,
+        indent::IndentWrite,
+        kotlin::{self, Kotlin, KotlinCodeGenerator},
         plugin::{EmitContext, EmitterPlugin},
-        typescript::{TypeScript, TypeScriptCodeGenerator},
+        typescript::{self, TypeScript, TypeScriptCodeGenerator},
     },
     reflection::{RegistryBuilder, format::ContainerFormat},
 };
@@ -761,8 +818,9 @@ impl TypeNamePlugin {
 impl EmitterPlugin<TypeScript> for TypeNamePlugin {
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if Self::applies(ctx) {
+            let name = typescript::code::string_literal(ctx.name());
             writeln!(w)?;
-            writeln!(w, r#"static readonly typeName = "{}";"#, ctx.name())?;
+            code! { static readonly typeName = $name; }.write(w)?;
         }
         Ok(())
     }
@@ -777,10 +835,13 @@ impl EmitterPlugin<Kotlin> for TypeNamePlugin {
 
     fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
         if Self::applies(ctx) {
-            write!(w, "companion object ")?;
-            indent::block(w, |w| {
-                writeln!(w, r#"const val TYPE_NAME = "{}""#, ctx.name())
-            })?;
+            let name = kotlin::code::string_literal(ctx.name());
+            let companion = code! {
+                companion object {
+                    const val TYPE_NAME = $name
+                }
+            };
+            companion.write(w)?;
         }
         Ok(())
     }

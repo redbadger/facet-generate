@@ -30,8 +30,6 @@
 //!    generates a `.csproj` manifest with a `NuGet` `PackageReference` and
 //!    `ProjectReference` entries.
 
-// Hidden for the same reason as `generation::code`: the API is not stable yet.
-#[doc(hidden)]
 pub mod code;
 mod config;
 mod doc;
