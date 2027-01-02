@@ -910,25 +910,22 @@ fn an_installer_returns_the_error_of_an_item_hook_unchanged() {
     assert_unchanged!(swift, kotlin, csharp, typescript);
 }
 
-/// An input that a plugin rejects gives the same kind of error as an input that
-/// the generator rejects.
+/// A generator used on its own returns the same error as an installer.
 #[test]
-fn the_output_of_a_generator_has_the_error_of_an_item_hook() {
+fn the_output_of_a_generator_returns_the_error_of_an_item_hook_unchanged() {
     macro_rules! assert_error {
         ($($language:ident :: $generator:ident),*) => {$(
-            for (error, kind) in [
-                (rejected as fn() -> GenerationError, io::ErrorKind::InvalidInput),
-                (not_found, io::ErrorKind::NotFound),
-            ] {
+            for error in [rejected, not_found, bad_json] {
                 for plugin in RejectsPlugin::both(error) {
                     let config = CodeGeneratorConfig::new("Example".to_string());
                     let mut out = Vec::new();
+                    let error = error();
                     let actual = $language::$generator::new(&config)
                         .with_plugins(vec![Arc::new(plugin)])
                         .output(&mut out, &reflect!(Core).unwrap())
                         .unwrap_err();
-                    assert_eq!(actual.kind(), kind);
-                    assert_eq!(actual.to_string(), error().to_string());
+                    assert_eq!(format!("{actual:?}"), format!("{error:?}"));
+                    assert_eq!(actual.to_string(), error.to_string());
                     assert!(out.is_empty());
                 }
             }

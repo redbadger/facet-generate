@@ -77,7 +77,7 @@ use super::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Result,
+    io,
     sync::Arc,
 };
 
@@ -87,7 +87,7 @@ use heck::ToUpperCamelCase;
 
 use crate::{
     generation::{
-        CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter, GenerationError,
         code::{Code, code},
         collision::TypeName,
         indent::IndentWrite,
@@ -183,7 +183,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     config: &CodeGeneratorConfig,
     lang: &CSharp,
     extra_imports: &[String],
-) -> Result<()> {
+) -> io::Result<()> {
     let module_name = config.module_name();
     writeln!(w, "using CommunityToolkit.Mvvm.ComponentModel;")?;
     writeln!(w, "using Facet.Runtime.Serde;")?;
@@ -207,14 +207,14 @@ pub(crate) fn write_module_header<W: IndentWrite>(
 }
 
 impl Emitter<CSharp> for Module {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> io::Result<()> {
         write_module_header(w, self.config(), lang, &[])?;
         writeln!(w)
     }
 }
 
 impl Emitter<CSharp> for Container<'_> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> io::Result<()> {
         let Container {
             name: QualifiedTypeName { namespace: _, name },
             format,
@@ -227,7 +227,7 @@ impl Emitter<CSharp> for Container<'_> {
             Shape::Enum(variants) if shape.all_unit() => enum_(name, variants, doc, lang, &ctx),
             Shape::Enum(variants) => {
                 let variants: Vec<_> = variants.values().collect();
-                variant_record_hierarchy(name, &variants, doc, lang, &ctx)?
+                variant_record_hierarchy(name, &variants, doc, lang, &ctx)
             }
             Shape::Unit | Shape::Struct([]) => sealed_record(name, doc, lang, &ctx),
             Shape::NewType(_) | Shape::Tuple(_) | Shape::Struct(_) => {
@@ -248,7 +248,7 @@ impl Emitter<CSharp> for Named<Format> {
     ///
     /// This impl does not know the class of the field, so the property name
     /// is the field name in `UpperCamelCase`, with no trailing underscore.
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> io::Result<()> {
         property(self, &self.name.to_upper_camel_case(), &[], lang).write(w)
     }
 }
@@ -276,8 +276,8 @@ fn property(field: &Named<Format>, name: &str, annotations: &[Code], lang: &CSha
 }
 
 impl Emitter<CSharp> for Doc {
-    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &CSharp) -> Result<()> {
-        super::doc::write_doc(w, self.comments())
+    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &CSharp) -> io::Result<()> {
+        code::doc(self.comments()).write(w)
     }
 }
 
@@ -394,7 +394,7 @@ fn variant_record_hierarchy(
     doc: &Doc,
     lang: &CSharp,
     ctx: &EmitContext,
-) -> Result<Code> {
+) -> Code {
     let doc = code::doc(doc.comments());
     let annotations = plugin::type_annotations(lang.plugins(), ctx);
     let base = code::type_name(name);
@@ -407,21 +407,21 @@ fn variant_record_hierarchy(
         .iter()
         .map(|variant| naming::RULES.variant_identifier(name, &variant.name, false))
         .collect();
-    let records = variants
+    let records: Vec<Code> = variants
         .iter()
         .zip(&nested)
         .map(|(variant, record)| variant_record(variant, record, name, &nested, partial, lang))
-        .collect::<Result<Vec<_>>>()?;
+        .collect();
     let bodies = type_bodies(lang, ctx, !variants.is_empty());
 
-    Ok(code! {
+    code! {
         $doc
         $annotations
         public abstract record $base$conformances {
             $(records "\n\n")
             $bodies
         }
-    })
+    }
 }
 
 /// A positional property of a variant record.
@@ -440,7 +440,7 @@ fn variant_record(
     nested: &[String],
     partial: bool,
     lang: &CSharp,
-) -> Result<Code> {
+) -> Code {
     let properties: Vec<Property> = variant_properties(enum_name, variant)
         .into_iter()
         .map(|(name, format)| Property {
@@ -460,9 +460,7 @@ fn variant_record(
         _ => vec![],
     };
 
-    let doc = Code::from_writer(|w| {
-        super::doc::write_doc_with_params(w, variant.doc.comments(), &param_docs)
-    })?;
+    let doc = super::doc::doc_with_params(variant.doc.comments(), &param_docs);
     let partial = partial.then(|| Code::raw("partial "));
     let name = Code::raw(record);
     let parameters: Vec<Code> = properties
@@ -492,7 +490,7 @@ fn variant_record(
         .collect();
     let deep = properties.iter().any(|p| needs_deep_equality(p.format));
     if hiding.is_empty() && !deep {
-        return Ok(code! { $declaration; });
+        return code! { $declaration; };
     }
     let equality = deep.then(|| {
         // A property hides a name in an expression, and a nested
@@ -505,13 +503,13 @@ fn variant_record(
         deep_equality(&name, &properties, &hidden, &lang.config)
     });
 
-    Ok(code! {
+    code! {
         $declaration {
             $hiding
 
             $equality
         }
-    })
+    }
 }
 
 /// `Equals` and `GetHashCode` for the variant record `record`, whose
@@ -835,12 +833,12 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput) that names the
-/// first type that holds such a tuple.
+/// Returns [`GenerationError::Invalid`] that names the first type that holds
+/// such a tuple.
 pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
-) -> Result<()> {
+) -> Result<(), GenerationError> {
     use crate::generation::json::csharp::{JSON_CONVERTERS, MAX_TUPLE_LEN};
 
     let json = plugins.iter().any(|plugin| {
@@ -876,13 +874,13 @@ pub(crate) fn check_json_tuple_sizes(
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type that holds one. If no type holds one, the error
-/// names the first plugin that declares one, and the module.
+/// Returns [`GenerationError::Invalid`] naming the first type that holds one.
+/// If no type holds one, the error names the first plugin that declares one,
+/// and the module.
 pub(crate) fn check_nested_options(
     registry: &Registry,
     config: &CodeGeneratorConfig,
-) -> Result<()> {
+) -> Result<(), GenerationError> {
     for (name, container) in registry {
         if holds_nested_option(container) {
             return Err(invalid(format!(
@@ -953,11 +951,10 @@ fn holds_nested_option(holder: &impl FormatHolder) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two fields or variants that collide. The error also names
-/// the type or the struct variant that holds them, and the namespace of that
-/// type or of the enum.
-pub(crate) fn check_member_names(registry: &Registry) -> Result<()> {
+/// Returns [`GenerationError::Invalid`] naming the first two fields or variants
+/// that collide. The error also names the type or the struct variant that holds
+/// them, and the namespace of that type or of the enum.
+pub(crate) fn check_member_names(registry: &Registry) -> Result<(), GenerationError> {
     crate::generation::naming::check_identifiers(registry, &naming::RULES, &naming::IDENTIFIERS)
 }
 

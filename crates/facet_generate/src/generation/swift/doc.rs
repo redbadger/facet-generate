@@ -1,78 +1,77 @@
 //! Swift doc comments.
 
-use std::io::{Result, Write};
+use crate::generation::{code::Code, doc_comment};
 
-use crate::generation::{doc_comment, indent::IndentWrite};
-
-/// Writes `lines` as a Swift doc comment, at the current indentation of `w`.
+/// Returns `lines` as a Swift doc comment.
 /// [`code::doc`](super::code::doc) has the rules.
-pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
+pub(crate) fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
     let lines = doc_comment::split_lines(lines, &LINE_TERMINATORS);
-    for line in doc_comment::lines(&lines, doc_comment::Links::Markdown) {
-        if line.is_empty() {
-            writeln!(w, "///")?;
-        } else {
-            writeln!(w, "/// {line}")?;
-        }
-    }
-    Ok(())
+    let lines: Vec<String> = doc_comment::lines(&lines, doc_comment::Links::Markdown)
+        .iter()
+        .map(|line| {
+            if line.is_empty() {
+                "///".to_string()
+            } else {
+                format!("/// {line}")
+            }
+        })
+        .collect();
+    Code::raw(lines.join("\n"))
 }
 
 /// The characters at which Swift ends a line, other than CR LF.
 const LINE_TERMINATORS: [char; 2] = ['\r', '\n'];
 
-/// Writes a Swift `- Parameters:` list in `///` lines, with an item for each
+/// Returns a Swift `- Parameters:` list in `///` lines, with an item for each
 /// `(name, comments)` pair that has a doc. It documents the associated values
-/// of an enum case. If no parameter has a doc, nothing is written.
+/// of an enum case. If no parameter has a doc, the value is
+/// empty.
 ///
 /// If `separate` is true, a blank `///` line comes first, to keep the list
 /// apart from the text before it. The second and later lines of an item are
 /// indented, so that they stay in the item.
-pub(crate) fn write_parameters<W: Write + ?Sized>(
-    w: &mut W,
-    params: &[(&str, &[String])],
-    separate: bool,
-) -> Result<()> {
+pub(crate) fn parameters(params: &[(&str, &[String])], separate: bool) -> Code {
     if params
         .iter()
         .all(|(_, comments)| doc_comment::is_blank(comments))
     {
-        return Ok(());
+        return Code::default();
     }
+    let mut list = vec![];
     if separate {
-        writeln!(w, "///")?;
+        list.push("///".to_string());
     }
-    writeln!(w, "/// - Parameters:")?;
+    list.push("/// - Parameters:".to_string());
     for (name, comments) in params {
         let comments = doc_comment::split_lines(comments, &LINE_TERMINATORS);
         let lines = doc_comment::lines(&comments, doc_comment::Links::Markdown);
         let Some((first, rest)) = lines.split_first() else {
             continue;
         };
-        writeln!(w, "///   - {name}: {first}")?;
+        list.push(format!("///   - {name}: {first}"));
         for line in rest {
-            if line.is_empty() {
-                writeln!(w, "///")?;
+            list.push(if line.is_empty() {
+                "///".to_string()
             } else {
-                writeln!(w, "///     {line}")?;
-            }
+                format!("///     {line}")
+            });
         }
     }
-    Ok(())
+    Code::raw(list.join("\n"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::generation::indent::{IndentConfig, IndentedWriter};
+    use crate::generation::indent::{IndentConfig, IndentWrite, IndentedWriter};
 
-    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level
-    /// deep.
+    /// Writes the doc through a `&mut dyn IndentWrite`, one level deep.
     fn doc(lines: &[&str]) -> String {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));
         w.indent();
-        write_doc(&mut w as &mut dyn IndentWrite, lines).unwrap();
+        super::doc(lines)
+            .write(&mut w as &mut dyn IndentWrite)
+            .unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -101,9 +100,7 @@ mod tests {
                 .iter()
                 .map(|(name, lines)| (*name, lines.as_slice()))
                 .collect();
-            let mut out = Vec::new();
-            write_parameters(&mut out, &params, separate).unwrap();
-            String::from_utf8(out).unwrap()
+            super::parameters(&params, separate).into_string()
         };
 
         assert_eq!(params(&[("one", &[]), ("two", &[" "])], true), "");
@@ -139,11 +136,9 @@ mod tests {
                 "    /// ```\n    /// One\n    /// two.\n    /// ```\n",
                 "terminator {terminator:?}"
             );
-            let mut out = Vec::new();
-            write_parameters(&mut out, &[("a", std::slice::from_ref(&param))], false).unwrap();
             assert_eq!(
-                String::from_utf8(out).unwrap(),
-                "/// - Parameters:\n///   - a: One\n///     two.\n",
+                super::parameters(&[("a", std::slice::from_ref(&param))], false).as_str(),
+                "/// - Parameters:\n///   - a: One\n///     two.",
                 "terminator {terminator:?}"
             );
         }

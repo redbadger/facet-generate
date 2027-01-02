@@ -10,12 +10,12 @@
 //! `Default` becomes the Swift case `default` and only then is escaped to
 //! `` `default` ``.
 
-use std::{borrow::Cow, collections::BTreeMap, fmt, io};
+use std::{borrow::Cow, collections::BTreeMap, fmt};
 
 use super::shape::Shape;
 use crate::{
     Registry,
-    generation::{config::DeclaredFormat, invalid},
+    generation::{GenerationError, config::DeclaredFormat, invalid},
     reflection::format::{
         ContainerFormat, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat,
     },
@@ -287,12 +287,12 @@ pub(crate) fn qualify_builtins<'a>(
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the offending type or field.
+/// Returns [`GenerationError::Invalid`] naming the offending type or field.
 pub(crate) fn check_reserved_names(
     registry: &Registry,
     declared: &[DeclaredFormat],
     rules: &NamingRules,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     for (type_name, container) in registry {
         // A top-level declaration competes with the module's imports, which
         // are written for the module as a whole.
@@ -336,7 +336,7 @@ fn check_type_name(
     name: &str,
     rules: &NamingRules,
     scope_uses: impl Fn(fn(&Format) -> bool) -> bool,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let cased = (rules.type_case)(name);
     let spelling = if rules.forbidden_type(name).is_some() {
         Cow::Borrowed(name)
@@ -363,7 +363,7 @@ fn check_variant(
     enum_format: &ContainerFormat,
     variant: &Named<VariantFormat>,
     rules: &NamingRules,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     check_leading_digit("variant", &variant.name, enum_name, rules)?;
 
     if rules.variants_are_types {
@@ -384,7 +384,7 @@ fn check_variant(
 }
 
 /// Checks the name of each member of `shape`, whose type is `owner`.
-fn check_members(owner: &str, shape: &Shape, rules: &NamingRules) -> io::Result<()> {
+fn check_members(owner: &str, shape: &Shape, rules: &NamingRules) -> Result<(), GenerationError> {
     let members = shape.member_refs();
     for (name, _) in &members {
         check_member(owner, name, rules, members.len())?;
@@ -397,7 +397,7 @@ fn check_member(
     rust_name: &str,
     rules: &NamingRules,
     field_count: usize,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     check_leading_digit("field", rust_name, owner, rules)?;
 
     let ident = (rules.member_case)(rust_name);
@@ -431,7 +431,12 @@ fn check_member(
 /// Reject a variant or field `name` of `owner` whose identifier would start
 /// with a digit, where the language cannot write one (a `#[facet(rename)]`
 /// such as `"2fa"`: casing keeps the digit in front).
-fn check_leading_digit(what: &str, name: &str, owner: &str, rules: &NamingRules) -> io::Result<()> {
+fn check_leading_digit(
+    what: &str,
+    name: &str,
+    owner: &str,
+    rules: &NamingRules,
+) -> Result<(), GenerationError> {
     if !rules.leading_digit_forbidden {
         return Ok(());
     }
@@ -478,13 +483,13 @@ pub(crate) struct IdentifierCheck {
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the first two names that
+/// Returns [`GenerationError::Invalid`] naming the first two names that
 /// collide.
 pub(crate) fn check_identifiers(
     registry: &Registry,
     rules: &NamingRules,
     check: &IdentifierCheck,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let check_fields = |owner: Owner<'_>, display: String, fields: &[Named<Format>]| {
         check_distinct(
             rules,
@@ -529,7 +534,7 @@ pub(crate) fn check_identifiers(
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the first two variants that
+/// Returns [`GenerationError::Invalid`] naming the first two variants that
 /// collide.
 fn distinct_variants(
     rules: &NamingRules,
@@ -537,7 +542,7 @@ fn distinct_variants(
     name: &QualifiedTypeName,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     all_unit: bool,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     check_distinct(
         rules,
         "variant",
@@ -566,14 +571,14 @@ fn distinct_variants(
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the two names.
+/// Returns [`GenerationError::Invalid`] naming the two names.
 pub(crate) fn check_distinct<'a>(
     rules: &NamingRules,
     noun: &str,
     owner: impl fmt::Display,
     what: &str,
     names: impl IntoIterator<Item = (&'a str, String)>,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
     for (name, identifier) in names {
         if let Some(first) = seen.get(&identifier) {
@@ -600,7 +605,7 @@ fn collision(
     what: &str,
     [first, second]: [&str; 2],
     identifier: &str,
-) -> io::Error {
+) -> GenerationError {
     invalid(format!(
         "{lang}: {noun}s `{first}` and `{second}` of {owner} would both become \
          {what}`{identifier}`; rename one of them with #[facet(rename = \"...\")]",

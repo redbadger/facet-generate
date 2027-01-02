@@ -48,13 +48,13 @@
 //! [`EmitterPlugin::module_items`], and the generator writes them at the end of
 //! the module.
 
-use std::{collections::BTreeMap, io::Result, string::ToString, sync::Arc};
+use std::{collections::BTreeMap, io, string::ToString, sync::Arc};
 
 use super::{code, naming};
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Container, Emitter, Feature,
+        CodeGeneratorConfig, Container, Emitter, Feature, GenerationError,
         code::{Code, code},
         indent::IndentWrite,
         module::Module,
@@ -157,7 +157,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     config: &CodeGeneratorConfig,
     lang: &Kotlin,
     extra_imports: &[String],
-) -> Result<()> {
+) -> io::Result<()> {
     let module_name = config.module_name();
 
     writeln!(w, "package {module_name}")?;
@@ -253,13 +253,13 @@ fn imported_name(import: &str) -> &str {
 }
 
 impl Emitter<Kotlin> for Module {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> io::Result<()> {
         write_module_header(w, self.config(), lang, &[])
     }
 }
 
 impl Emitter<Kotlin> for Container<'_> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> io::Result<()> {
         let Container {
             name: QualifiedTypeName { namespace: _, name },
             format,
@@ -281,7 +281,7 @@ impl Emitter<Kotlin> for Container<'_> {
 }
 
 impl Emitter<Kotlin> for Named<Format> {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> io::Result<()> {
         property(self, &[], lang).write(w)
     }
 }
@@ -302,8 +302,8 @@ fn property(field: &Named<Format>, annotations: &[Code], lang: &Kotlin) -> Code 
 }
 
 impl Emitter<Kotlin> for Doc {
-    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &Kotlin) -> Result<()> {
-        super::doc::write_doc(w, self.comments())
+    fn write<W: IndentWrite>(&self, w: &mut W, _lang: &Kotlin) -> io::Result<()> {
+        code::doc(self.comments()).write(w)
     }
 }
 
@@ -328,7 +328,7 @@ pub enum VariantContext<'a> {
 }
 
 impl Emitter<Kotlin> for (&Named<VariantFormat>, &VariantContext<'_>) {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> io::Result<()> {
         let (variant, context) = *self;
         match *context {
             // The caller ends the line, with a `,` or a `;`.
@@ -523,10 +523,13 @@ pub(crate) const MAX_TUPLE_LEN: usize = 12;
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first type that holds such a tuple. If no type holds one, the
-/// error names the first plugin that declares one, and the module.
-pub(crate) fn check_tuple_sizes(registry: &Registry, config: &CodeGeneratorConfig) -> Result<()> {
+/// Returns [`GenerationError::Invalid`] naming the first type that holds such a
+/// tuple. If no type holds one, the error names the first plugin that declares
+/// one, and the module.
+pub(crate) fn check_tuple_sizes(
+    registry: &Registry,
+    config: &CodeGeneratorConfig,
+) -> Result<(), GenerationError> {
     use crate::generation::tuple_size;
 
     let limit = format!("the serde runtime's tuple types stop at `Tuple{MAX_TUPLE_LEN}`");
@@ -545,14 +548,14 @@ pub(crate) fn check_tuple_sizes(registry: &Registry, config: &CodeGeneratorConfi
 ///
 /// # Errors
 ///
-/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
-/// naming the first two names that collide.
-pub(crate) fn check_identifiers(registry: &Registry) -> Result<()> {
+/// Returns [`GenerationError::Invalid`] naming the first two names that
+/// collide.
+pub(crate) fn check_identifiers(registry: &Registry) -> Result<(), GenerationError> {
     crate::generation::naming::check_identifiers(registry, &naming::RULES, &naming::IDENTIFIERS)
 }
 
 impl Emitter<Kotlin> for Format {
-    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
+    fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> io::Result<()> {
         write!(w, "{}", type_expression(self, &lang.config).as_str())
     }
 }

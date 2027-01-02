@@ -7,10 +7,10 @@
 //! each installer checks its own before it writes anything; this module only
 //! words the error, so that every language reports a collision the same way.
 
-use std::{collections::BTreeMap, fmt, io};
+use std::{collections::BTreeMap, fmt};
 
 use crate::{
-    generation::{ExternalPackages, invalid},
+    generation::{ExternalPackages, GenerationError, invalid},
     reflection::format::{Namespace, QualifiedTypeName},
 };
 
@@ -138,7 +138,7 @@ pub(crate) fn error(
     subject: impl fmt::Display,
     collider: impl fmt::Display,
     fix: Fix,
-) -> io::Error {
+) -> GenerationError {
     invalid(format!(
         "{language}: {subject}, the same as {collider}. {fix}"
     ))
@@ -154,7 +154,7 @@ pub(crate) fn check_root_package(
     language: &str,
     root_package: &str,
     external_packages: &ExternalPackages,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     if external_packages.contains_key(root_package) {
         return Err(error(
             language,
@@ -180,7 +180,7 @@ pub(crate) fn check_root_package(
 pub(crate) fn check_files<'a>(
     language: &str,
     files: impl IntoIterator<Item = (Origin<'a>, String)>,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let mut written = BTreeMap::<String, (Origin, String)>::new();
     for (origin, file) in files {
         let Some(existing) = written.insert(file.to_lowercase(), (origin, file.clone())) else {
@@ -226,7 +226,7 @@ mod tests {
             Fix::RenameType,
         );
 
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(matches!(error, GenerationError::Invalid(_)), "{error:?}");
         assert_eq!(
             error.to_string(),
             "Swift: namespace \"kv\" is the module `Kv`, the same as type `Kv` in the root \

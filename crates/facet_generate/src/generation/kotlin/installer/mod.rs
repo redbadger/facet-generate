@@ -374,8 +374,7 @@ impl Installer {
             return Err(invalid(
                 "Kotlin: the version of the package is empty or has only whitespace. Give \
                  `version` a version, for example \"1.0.0\"",
-            )
-            .into());
+            ));
         }
         Ok(())
     }
@@ -434,8 +433,7 @@ impl Installer {
                         class.name
                     ),
                     Origin::Namespace(namespace).rename_type(),
-                )
-                .into());
+                ));
             }
         }
 
@@ -481,8 +479,7 @@ impl Installer {
                     ),
                     TypeName(hiding),
                     Fix::RenameTypeOrPackage,
-                )
-                .into());
+                ));
             }
         }
 

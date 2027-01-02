@@ -1,12 +1,10 @@
 //! The check for a tuple that is too long for a language's runtime.
 
-use std::io::Result;
-
 #[cfg(feature = "kotlin")]
 use crate::generation::CodeGeneratorConfig;
 use crate::{
     Registry,
-    generation::{collision::TypeName, invalid},
+    generation::{GenerationError, collision::TypeName, invalid},
     reflection::format::{Format, FormatHolder},
 };
 
@@ -18,14 +16,14 @@ use crate::{
 ///
 /// # Errors
 ///
-/// Returns [`ErrorKind::InvalidInput`] that names the first type that holds such a tuple. The
+/// Returns [`GenerationError::Invalid`] that names the first type that holds such a tuple. The
 /// message starts with `language`, and `limit` tells the reader what stops at `max` elements.
 pub(crate) fn check_tuple_sizes(
     registry: &Registry,
     language: &str,
     max: usize,
     limit: &str,
-) -> Result<()> {
+) -> Result<(), GenerationError> {
     for (name, container) in registry {
         let longest = longest_tuple(container);
         if longest > max {
@@ -46,7 +44,7 @@ pub(crate) fn check_tuple_sizes(
 ///
 /// # Errors
 ///
-/// Returns [`ErrorKind::InvalidInput`] that names the first plugin that declares such a tuple,
+/// Returns [`GenerationError::Invalid`] that names the first plugin that declares such a tuple,
 /// and the module. The message starts with `language`, and `limit` tells the reader what stops
 /// at `max` elements.
 #[cfg(feature = "kotlin")]
@@ -55,7 +53,7 @@ pub(crate) fn check_declared_tuple_sizes(
     language: &str,
     max: usize,
     limit: &str,
-) -> Result<()> {
+) -> Result<(), GenerationError> {
     for declared in config.declared_formats() {
         let longest = longest_tuple(&declared.format);
         if longest > max {

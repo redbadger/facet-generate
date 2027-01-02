@@ -639,8 +639,7 @@ impl Installer {
                         subject,
                         TypeName(hiding),
                         origin.rename_type(),
-                    )
-                    .into());
+                    ));
                 }
                 if let Some(collider) = builtin_type(&qualifier, &imports, &runtime_types) {
                     return Err(collision::error(
@@ -648,8 +647,7 @@ impl Installer {
                         subject,
                         collider,
                         origin.choose_namespace(),
-                    )
-                    .into());
+                    ));
                 }
             }
         }
@@ -703,8 +701,7 @@ impl Installer {
                     format_args!("{origin} becomes the module `{target}`"),
                     collider,
                     origin.choose_namespace(),
-                )
-                .into());
+                ));
             }
         }
 
@@ -856,8 +853,7 @@ impl Installer {
                      the manifest writes as `from: \"<version>\"`, or give its location \
                      as a `PackageLocation::Path`",
                     package.for_namespace
-                ))
-                .into());
+                )));
             }
         }
         Ok(())
@@ -1032,8 +1028,7 @@ impl Installer {
              {edges}. Move the types that one of these targets references into a \
              namespace of their own (`#[facet(fg::namespace = \"…\")]`), which the \
              targets can both depend on"
-        ))
-        .into())
+        )))
     }
 
     /// The first cycle in the targets' dependencies, as the targets along it,

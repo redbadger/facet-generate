@@ -5,14 +5,14 @@
 //! the plugins, and delegates writing to the emitter layer.
 
 use std::{
-    io::{Result, Write},
+    io::{self, Write},
     sync::Arc,
 };
 
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter, GenerationError,
         checked_plan::{CheckedPlan, Plan},
         indent::IndentedWriter,
         module::Module,
@@ -82,7 +82,7 @@ impl Plan for ModulePlan<'_> {
     /// reserved names also gets the formats that the plugins declare. They
     /// have no effect there, because no TypeScript reserved name is bound to
     /// a format.
-    fn check(&self) -> Result<()> {
+    fn check(&self) -> Result<(), GenerationError> {
         check_reserved_names(
             self.original,
             self.config.declared_formats(),
@@ -93,7 +93,7 @@ impl Plan for ModulePlan<'_> {
         naming::check_module_values(self.original, &[])
     }
 
-    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+    fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
         plugin_items::collect_items(
             &TypeScriptCodeGenerator::lang(self),
             &self.requalified,
@@ -104,7 +104,7 @@ impl Plan for ModulePlan<'_> {
     /// Fails if an item has the name of a type, of another item, of an import of
     /// a plugin or of another value at module scope. It also fails if an item
     /// goes in its own file.
-    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+    fn check_items(&self, items: &[PluginItem]) -> Result<(), GenerationError> {
         plugin_items::check_items(self.original, &naming::RULES, items)?;
         plugin_items::reject_item_files(naming::RULES.language, items, "a module has one file")?;
         naming::check_plugin_imports(self.original, &self.config, &self.plugins, items)?;
@@ -121,7 +121,11 @@ impl<'a> crate::generation::CodeGenerator<'a> for TypeScriptCodeGenerator<'a> {
         TypeScriptCodeGenerator::new(config)
     }
 
-    fn write_output<W: Write>(&mut self, writer: &mut W, registry: &Registry) -> Result<()> {
+    fn write_output<W: Write>(
+        &mut self,
+        writer: &mut W,
+        registry: &Registry,
+    ) -> Result<(), GenerationError> {
         self.output(writer, registry)
     }
 }
@@ -163,9 +167,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     /// registry. This function also returns an error, before it
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. A module has one file.
-    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
+    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
-        self.write_module(out, &plan)
+        self.write_module(out, &plan)?;
+        Ok(())
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -180,7 +185,10 @@ impl<'a> TypeScriptCodeGenerator<'a> {
     ///
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
-    pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
+    pub(crate) fn plan<'r>(
+        &self,
+        registry: &'r Registry,
+    ) -> Result<ModulePlan<'r>, GenerationError> {
         let plugins = plugin::plugins_of_module(&self.plugins, registry);
         let config = self.module_config(registry, &plugins)?;
         let requalified =
@@ -207,7 +215,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         &self,
         registry: &Registry,
         plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
-    ) -> Result<CodeGeneratorConfig> {
+    ) -> Result<CodeGeneratorConfig, GenerationError> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <TypeScript as Requalify>::requalify_enums(&mut config, registry);
@@ -228,7 +236,7 @@ impl<'a> TypeScriptCodeGenerator<'a> {
         &self,
         out: &mut impl Write,
         plan: &CheckedPlan<ModulePlan>,
-    ) -> Result<()> {
+    ) -> io::Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);

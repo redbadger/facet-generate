@@ -811,7 +811,11 @@ impl Plugins {
         }
     }
 
-    fn generator_output(self, registry: &Registry, out: &mut Vec<u8>) -> std::io::Result<()> {
+    fn generator_output(
+        self,
+        registry: &Registry,
+        out: &mut Vec<u8>,
+    ) -> Result<(), GenerationError> {
         use std::sync::Arc;
 
         use crate::generation::{
@@ -852,8 +856,10 @@ fn identifier_rejection(registry: &Registry, plugins: Plugins) -> String {
     let mut out = Vec::new();
     let generator_error = plugins.generator_output(registry, &mut out).unwrap_err();
     assert!(out.is_empty(), "nothing is written");
-    assert_eq!(generator_error.kind(), std::io::ErrorKind::InvalidInput);
-    assert_eq!(generator_error.to_string(), error);
+    let GenerationError::Invalid(generator_error) = generator_error else {
+        panic!("expected an invalid-input error, got {generator_error:?}");
+    };
+    assert_eq!(generator_error, error);
 
     error
 }

@@ -5,14 +5,14 @@
 
 use std::{
     collections::BTreeSet,
-    io::{Result, Write},
+    io::{self, Write},
     sync::Arc,
 };
 
 use crate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, Container, Emitter,
+        CodeGeneratorConfig, Container, Emitter, GenerationError,
         checked_plan::{CheckedPlan, Plan},
         indent::IndentedWriter,
         module::Module,
@@ -89,7 +89,7 @@ impl Plan for ModulePlan<'_> {
     /// `Hashable` also reads the formats that the plugins declare. The check
     /// for reserved names also gets these formats. They have no effect there,
     /// because no Swift reserved name is bound to a format.
-    fn check(&self) -> Result<()> {
+    fn check(&self) -> Result<(), GenerationError> {
         check_reserved_names(
             self.original,
             self.config.declared_formats(),
@@ -99,7 +99,7 @@ impl Plan for ModulePlan<'_> {
         check_identifiers(self.original, &naming::RULES, &naming::IDENTIFIERS)
     }
 
-    fn collect_items(&self) -> Result<Vec<PluginItem>> {
+    fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
         plugin_items::collect_items(
             &SwiftCodeGenerator::lang(self),
             &self.requalified,
@@ -108,7 +108,7 @@ impl Plan for ModulePlan<'_> {
     }
 
     /// Fails if an item has the name of a type or of another item.
-    fn check_items(&self, items: &[PluginItem]) -> Result<()> {
+    fn check_items(&self, items: &[PluginItem]) -> Result<(), GenerationError> {
         plugin_items::check_items(self.original, &naming::RULES, items)?;
         plugin_items::check_constants(self.original, &naming::RULES, items)
     }
@@ -127,7 +127,7 @@ impl<'a> crate::generation::CodeGenerator<'a> for SwiftCodeGenerator<'a> {
         &mut self,
         writer: &mut W,
         registry: &Registry,
-    ) -> Result<()> {
+    ) -> Result<(), GenerationError> {
         self.output(writer, registry)
     }
 }
@@ -190,10 +190,10 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// # Errors
     ///
     /// Returns an error if writing to `out` fails, or if a plugin declares a
-    /// reference to a type that is not in the registry. Returns an
-    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) error, before it
-    /// writes anything, if the registry has a name that the generated code
-    /// cannot use, or a map key or set element that is not `Hashable`.
+    /// reference to a type that is not in the registry. Returns
+    /// [`GenerationError::Invalid`], before it writes anything, if the registry
+    /// has a name that the generated code cannot use, or a map key or set
+    /// element that is not `Hashable`.
     ///
     /// Each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
@@ -202,14 +202,15 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. Only the
     /// installer writes such a file.
-    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<()> {
+    pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         plugin_items::reject_item_files(
             naming::RULES.language,
             plan.items(),
             "`output` writes one file. Use the installer",
         )?;
-        self.write_module(out, &plan)
+        self.write_module(out, &plan)?;
+        Ok(())
     }
 
     /// The plan of the module for `registry`. It holds the module's config
@@ -225,7 +226,10 @@ impl<'a> SwiftCodeGenerator<'a> {
     ///
     /// Returns an error if a plugin declares a reference to a type that is not
     /// in the registry.
-    pub(crate) fn plan<'r>(&self, registry: &'r Registry) -> Result<ModulePlan<'r>> {
+    pub(crate) fn plan<'r>(
+        &self,
+        registry: &'r Registry,
+    ) -> Result<ModulePlan<'r>, GenerationError> {
         let plugins = plugin::plugins_of_module(&self.plugins, registry);
         let config = self.module_config(registry, &plugins)?;
         // The checks and the declarations use the same conformance, decided
@@ -265,7 +269,7 @@ impl<'a> SwiftCodeGenerator<'a> {
         &self,
         registry: &Registry,
         plugins: &[Arc<dyn EmitterPlugin<Swift>>],
-    ) -> Result<CodeGeneratorConfig> {
+    ) -> Result<CodeGeneratorConfig, GenerationError> {
         let mut config = self.config.clone();
         config.update_from(registry);
         <Swift as Requalify>::requalify_enums(&mut config, registry);
@@ -284,7 +288,7 @@ impl<'a> SwiftCodeGenerator<'a> {
         &self,
         out: &mut impl Write,
         plan: &CheckedPlan<ModulePlan>,
-    ) -> Result<()> {
+    ) -> io::Result<()> {
         let w = &mut IndentedWriter::new(out, self.config.indent());
         let config = &plan.config;
         let lang = Self::lang(plan);
@@ -306,7 +310,9 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// # Errors
     ///
     /// Returns an error if an item cannot go in its own file.
-    pub(crate) fn render_item_files(plan: &CheckedPlan<ModulePlan>) -> Result<Vec<ItemFile>> {
+    pub(crate) fn render_item_files(
+        plan: &CheckedPlan<ModulePlan>,
+    ) -> Result<Vec<ItemFile>, GenerationError> {
         let config = &plan.config;
         let lang = Self::lang(plan);
 

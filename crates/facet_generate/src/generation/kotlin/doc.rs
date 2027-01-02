@@ -1,29 +1,27 @@
 //! Kotlin doc comments (`KDoc`).
 
-use std::io::Result;
+use crate::generation::{code::Code, doc_comment};
 
-use crate::generation::{doc_comment, indent::IndentWrite};
-
-/// Writes `lines` as a Kotlin doc comment (`KDoc`), at the current indentation of `w`.
+/// Returns `lines` as a Kotlin doc comment (`KDoc`).
 /// [`code::doc`](super::code::doc) has the rules.
-pub(crate) fn write_doc<S: AsRef<str>>(w: &mut dyn IndentWrite, lines: &[S]) -> Result<()> {
-    doc_comment::write_block(w, lines, |line| {
+pub(crate) fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
+    doc_comment::block(lines, |line| {
         line.replace("*/", "*\\/").replace("/*", "/\\*")
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::generation::indent::{IndentConfig, IndentedWriter};
+    use crate::generation::indent::{IndentConfig, IndentWrite, IndentedWriter};
 
-    /// Calls `write_doc` through a `&mut dyn IndentWrite`, one level
-    /// deep.
+    /// Writes the doc through a `&mut dyn IndentWrite`, one level deep.
     fn doc(lines: &[&str]) -> String {
         let mut out = Vec::new();
         let mut w = IndentedWriter::new(&mut out, IndentConfig::Space(4));
         w.indent();
-        write_doc(&mut w as &mut dyn IndentWrite, lines).unwrap();
+        super::doc(lines)
+            .write(&mut w as &mut dyn IndentWrite)
+            .unwrap();
         String::from_utf8(out).unwrap()
     }
 
@@ -56,11 +54,9 @@ mod tests {
     fn takes_owned_lines() {
         let lines = vec!["Text.".to_string()];
         let mut out = Vec::new();
-        write_doc(
-            &mut IndentedWriter::new(&mut out, IndentConfig::Space(4)),
-            &lines,
-        )
-        .unwrap();
+        super::doc(&lines)
+            .write(&mut IndentedWriter::new(&mut out, IndentConfig::Space(4)))
+            .unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "/** Text. */\n");
     }
 

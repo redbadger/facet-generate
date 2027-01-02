@@ -1100,7 +1100,7 @@ fn type_named_serializer_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Kotlin: type `Serializer` collides with the `Serializer` import used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -1163,7 +1163,7 @@ fn variant_named_bytes_is_rejected_when_its_enum_has_a_bytes_field() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Kotlin: type `Bytes` collides with the `Bytes` import used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -1214,7 +1214,7 @@ fn type_named_bytes_is_rejected_when_the_module_has_a_bytes_field() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert!(
         err.to_string()
             .starts_with("Kotlin: type `Bytes` collides with")
@@ -1276,7 +1276,7 @@ fn type_named_like_a_runtime_tuple_is_rejected_only_beside_a_tuple_that_long() {
 
     let registry = crate::reflect!(Four, Holder).unwrap();
     let err = generate(&registry, Arc::new(BincodePlugin)).unwrap_err();
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Kotlin: type `Tuple4` collides with the `Tuple4` import used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -1296,7 +1296,7 @@ fn field_named_to_string_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "Kotlin: field `to_string` of `Foo` would become `toString`, which Kotlin generates for every data class; rename it with #[facet(rename = \"...\")]"

@@ -7,7 +7,7 @@
 
 use heck::ToLowerCamelCase as _;
 
-use super::{doc::write_doc, emitter::type_expression, naming};
+use super::{emitter::type_expression, naming};
 use crate::{
     generation::{CodeGeneratorConfig, code::Code},
     reflection::format::Format,
@@ -133,9 +133,8 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
 /// Swift ends a `///` comment at each of its line terminators. So a new `///`
 /// line starts at each line terminator in a line, also in a fenced code block.
 /// The line terminators are a carriage return (CR), a line feed (LF) and CR LF.
-#[expect(clippy::missing_panics_doc, reason = "a write to a `Vec` cannot fail")]
 pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
-    Code::from_writer(|w| write_doc(w, lines)).expect("writing to a Vec cannot fail")
+    super::doc::doc(lines)
 }
 
 #[cfg(test)]

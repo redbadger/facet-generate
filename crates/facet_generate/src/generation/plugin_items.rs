@@ -131,20 +131,15 @@ impl fmt::Display for PluginItem {
 ///
 /// # Errors
 ///
-/// Returns the error of a plugin that cannot make its items, with the
-/// [`GenerationError`] inside.
+/// Returns the error of a plugin that cannot make its items.
 pub(crate) fn collect_items<L: LanguageTag>(
     lang: &L,
     requalified: &Registry,
     view: &ModuleView,
-) -> io::Result<Vec<PluginItem>> {
+) -> Result<Vec<PluginItem>, GenerationError> {
     let mut items = type_items(lang, requalified)?;
     for plugin in lang.plugins().iter().enumerate() {
-        for item in plugin
-            .1
-            .module_items(view)
-            .map_err(GenerationError::into_io)?
-        {
+        for item in plugin.1.module_items(view)? {
             items.push(PluginItem::new(plugin, None, item));
         }
     }
@@ -156,21 +151,16 @@ pub(crate) fn collect_items<L: LanguageTag>(
 ///
 /// # Errors
 ///
-/// Returns the error of a plugin that cannot make its items, with the
-/// [`GenerationError`] inside.
+/// Returns the error of a plugin that cannot make its items.
 pub(crate) fn type_items<L: LanguageTag>(
     lang: &L,
     registry: &Registry,
-) -> io::Result<Vec<PluginItem>> {
+) -> Result<Vec<PluginItem>, GenerationError> {
     let mut items = Vec::new();
     for container in registry.iter().map(Container::from) {
         let ctx = lang.context(&container);
         for plugin in lang.plugins().iter().enumerate() {
-            for item in plugin
-                .1
-                .type_items(&ctx)
-                .map_err(GenerationError::into_io)?
-            {
+            for item in plugin.1.type_items(&ctx)? {
                 items.push(PluginItem::new(plugin, Some(container.name), item));
             }
         }
@@ -190,7 +180,11 @@ pub(crate) fn declarations(items: &[PluginItem]) -> impl Iterator<Item = &Plugin
 const RENAME: &str = "with `#[facet(rename = \"...\")]`";
 
 /// The error for the type `name`, which has the name of `item`.
-pub(crate) fn type_clash(language: &str, name: &QualifiedTypeName, item: &PluginItem) -> io::Error {
+pub(crate) fn type_clash(
+    language: &str,
+    name: &QualifiedTypeName,
+    item: &PluginItem,
+) -> GenerationError {
     registry_clash(language, TypeName(name), name, item)
 }
 
@@ -201,7 +195,7 @@ pub(crate) fn registry_clash(
     what: impl fmt::Display,
     name: &QualifiedTypeName,
     item: &PluginItem,
-) -> io::Error {
+) -> GenerationError {
     let fix = match &item.owner {
         None => format!("Rename the type {RENAME}"),
         Some(owner) if owner != name => format!("Rename one of the types {RENAME}"),
@@ -219,20 +213,24 @@ pub(crate) fn variant_clash(
     language: &str,
     what: impl fmt::Display,
     item: &PluginItem,
-) -> io::Error {
+) -> GenerationError {
     let or_type = item.owner.as_ref().map_or("", |_| " or the type");
     let fix = format!("Rename the variant{or_type} {RENAME}");
     clash(language, what, item, &fix)
 }
 
-fn clash(language: &str, what: impl fmt::Display, item: &PluginItem, fix: &str) -> io::Error {
+fn clash(language: &str, what: impl fmt::Display, item: &PluginItem, fix: &str) -> GenerationError {
     invalid(format!(
         "{language}: {what} has the same name as {item}. {fix}"
     ))
 }
 
 /// The error for two items that have the same name.
-pub(crate) fn item_clash(language: &str, first: &PluginItem, second: &PluginItem) -> io::Error {
+pub(crate) fn item_clash(
+    language: &str,
+    first: &PluginItem,
+    second: &PluginItem,
+) -> GenerationError {
     let fix = match (&first.owner, &second.owner) {
         (Some(a), Some(b)) if a != b => format!("Rename one of the types {RENAME}"),
         (Some(_), None) | (None, Some(_)) => format!("Rename the type {RENAME}"),
@@ -256,7 +254,7 @@ pub(crate) fn check_items(
     registry: &Registry,
     rules: &NamingRules,
     items: &[PluginItem],
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     if let Some(item) = items.iter().find(|item| !item.code_has_name()) {
         return Err(invalid(format!(
             "{}: the code of {item}, does not contain that name. Give the item the name that its \
@@ -304,7 +302,7 @@ pub(crate) fn check_constants(
     registry: &Registry,
     rules: &NamingRules,
     items: &[PluginItem],
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     let types = registry_types(registry, rules);
     let mut seen: BTreeMap<&str, &PluginItem> = items
         .iter()
@@ -389,7 +387,7 @@ pub(crate) fn item_files(
     module_file: &str,
     config: &CodeGeneratorConfig,
     write_header: impl Fn(&mut super::indent::IndentedWriter<&mut Vec<u8>>, &[String]) -> io::Result<()>,
-) -> io::Result<Vec<ItemFile>> {
+) -> Result<Vec<ItemFile>, GenerationError> {
     use super::indent::IndentedWriter;
     use std::io::Write as _;
 
@@ -484,7 +482,7 @@ pub(crate) fn reject_item_files(
     language: &str,
     items: &[PluginItem],
     reason: &str,
-) -> io::Result<()> {
+) -> Result<(), GenerationError> {
     items
         .iter()
         .find(|item| item.item.own_file().is_some())

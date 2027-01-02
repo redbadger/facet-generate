@@ -310,8 +310,8 @@ pub enum GenerationError {
     Json(#[from] serde_json::Error),
 }
 
-/// An `io::Error` from a check of the input is [`GenerationError::Invalid`]. An error from a
-/// plugin keeps its variant. Each other `io::Error` is [`GenerationError::Io`].
+/// An error of [`Emitter::write`](super::Emitter::write) for an input that cannot be generated
+/// is [`GenerationError::Invalid`]. Each other `io::Error` is [`GenerationError::Io`].
 impl From<std::io::Error> for GenerationError {
     fn from(error: std::io::Error) -> Self {
         error
@@ -322,27 +322,28 @@ impl From<std::io::Error> for GenerationError {
 
 /// A [`GenerationError`] inside an `io::Error`.
 ///
-/// The code that writes the generated source returns `io::Result`, so a check deep in it
-/// returns its error as an `io::Error`. So does the code that calls the item hooks of a
-/// plugin. This type marks the error, so that the conversion to [`GenerationError`] gives
-/// the error that is inside.
+/// [`Emitter::write`](super::Emitter::write) returns `io::Result`, so it can return the error
+/// of a type expression only as an `io::Error`. This type marks the error, so that the
+/// conversion to [`GenerationError`] gives the error that is inside.
 #[derive(Debug, Error)]
 #[error(transparent)]
 struct Carried(GenerationError);
 
-/// The error for an input that cannot be generated: an `io::Error` of kind
-/// [`InvalidInput`](std::io::ErrorKind::InvalidInput) with `message`. It converts to
-/// [`GenerationError::Invalid`].
-pub(crate) fn invalid(message: impl Into<String>) -> std::io::Error {
-    GenerationError::Invalid(message.into()).into_io()
+/// The error for an input that cannot be generated: a [`GenerationError::Invalid`] with
+/// `message`.
+pub(crate) fn invalid(message: impl Into<String>) -> GenerationError {
+    GenerationError::Invalid(message.into())
 }
 
 impl GenerationError {
-    /// The error as an `io::Error`, for code that returns `io::Result`. The kind is
+    /// The error as an `io::Error`, for an implementation of
+    /// [`Emitter::write`](super::Emitter::write). Only the Swift emitter has such an error. The
+    /// other functions that do not read or write return a `GenerationError`. The kind is
     /// [`InvalidInput`](std::io::ErrorKind::InvalidInput) for [`Invalid`](Self::Invalid). The
     /// conversion back to `GenerationError` gives the same error.
     ///
     /// This is not a `From` implementation, because that would be part of the public API.
+    #[cfg_attr(not(feature = "swift"), allow(dead_code))]
     pub(crate) fn into_io(self) -> std::io::Error {
         let kind = match self {
             Self::Io(error) => return error,
@@ -1844,7 +1845,7 @@ mod tests {
 
     #[test]
     fn an_invalid_input_error_converts_to_invalid() {
-        let error = invalid("two types are `Thing`");
+        let error = invalid("two types are `Thing`").into_io();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         assert_eq!(error.to_string(), "two types are `Thing`");
 
@@ -1897,7 +1898,7 @@ mod tests {
     #[test]
     fn the_question_mark_operator_converts_an_invalid_input_error() {
         fn check() -> std::io::Result<()> {
-            Err(invalid("bad input"))
+            Err(invalid("bad input").into_io())
         }
         fn generate() -> Result<(), GenerationError> {
             check()?;

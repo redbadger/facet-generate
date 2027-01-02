@@ -788,7 +788,7 @@ fn type_named_serializer_is_rejected_with_the_bincode_plugin() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "TypeScript: type `Serializer` collides with the `Serializer` import used by the generated code; rename it with #[facet(rename = \"...\")]"
@@ -881,7 +881,7 @@ fn type_named_like_an_import_of_a_plugin_is_rejected() {
         TypeScriptCodeGenerator::new(&cfg).with_plugins(vec![Arc::new(ImportsNamesPlugin)]);
     let reject = |registry: &Registry| {
         let err = generator.output(&mut Vec::new(), registry).unwrap_err();
-        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
         err.to_string()
     };
 
@@ -912,7 +912,7 @@ fn field_named_serializer_is_rejected() {
         .output(&mut Vec::new(), &registry)
         .unwrap_err();
 
-    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(matches!(err, GenerationError::Invalid(_)), "{err:?}");
     assert_eq!(
         err.to_string(),
         "TypeScript: field `serializer` of `Foo` would become `serializer`, which shadows the `serializer` parameter in the generated serialize method; rename it with #[facet(rename = \"...\")]"

@@ -5,7 +5,7 @@
 //! it, so the output of a plugin agrees with the generated code. To get the text
 //! of a value, use [`Code::as_str`] or [`Code::into_string`].
 
-use super::{doc::write_doc, emitter::type_expression, naming};
+use super::{emitter::type_expression, naming};
 use crate::{
     generation::{CodeGeneratorConfig, code::Code},
     reflection::format::Format,
@@ -197,9 +197,8 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
 /// starts at each line terminator in a line, also in a fenced code block. The
 /// line terminators are a carriage return (CR), a line feed (LF), CR LF, NEXT
 /// LINE (U+0085), LINE SEPARATOR (U+2028) and PARAGRAPH SEPARATOR (U+2029).
-#[expect(clippy::missing_panics_doc, reason = "a write to a `Vec` cannot fail")]
 pub fn doc<S: AsRef<str>>(lines: &[S]) -> Code {
-    Code::from_writer(|w| write_doc(w, lines)).expect("writing to a Vec cannot fail")
+    super::doc::doc(lines)
 }
 
 #[cfg(test)]
