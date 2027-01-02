@@ -1197,7 +1197,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
         private static Event DeserializeSeen(IDeserializer deserializer)
         {
             var other = global::Test.Presence.Deserialize(deserializer);
-            var others = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => global::Test.Presence.Deserialize(d)));
+            var others = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeOptionRef(d, d => global::Test.Presence.Deserialize(d)));
             return new Seen(other, others);
         }
 
@@ -1208,7 +1208,7 @@ fn struct_variant_field_of_a_type_named_like_a_sibling_variant_qualifies_the_typ
                 serializer.IncreaseContainerDepth();
                 serializer.SerializeVariantIndex(1);
                 Other.Serialize(serializer);
-                BincodeHelpers.SerializeCollection(Others, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
+                BincodeContainers.SerializeCollection(Others, serializer, (item, s) => BincodeContainers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
                 serializer.DecreaseContainerDepth();
             }
         }

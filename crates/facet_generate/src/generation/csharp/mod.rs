@@ -21,7 +21,7 @@
 //!    `IBincodeSerializable`/`IBincodeDeserializable<T>` interfaces for Bincode.
 //!    Like Kotlin/Swift/TypeScript, C# uses reusable functions for
 //!    serializing container types. C# places these in a shared runtime file
-//!    (`Facet/Runtime/Bincode/BincodeHelpers.cs`) rather than in each module,
+//!    (`Facet/Runtime/Bincode/BincodeContainers.cs`) rather than in each module,
 //!    since C# `using` directives make a shared namespace globally accessible.
 //!
 //! 3. **installer** — Project scaffolding. [`Installer`] writes a ready-to-build

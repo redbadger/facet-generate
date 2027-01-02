@@ -1,5 +1,7 @@
-Facet/Runtime/Json/JsonHelpers.cs
+Facet/Runtime/Json/JsonConverters.cs
+Facet/Runtime/Json/JsonEnum.cs
 Facet/Runtime/Json/JsonSerde.cs
+Facet/Runtime/Json/JsonSyntax.cs
 Facet/Runtime/Serde/DeserializationError.cs
 Facet/Runtime/Serde/IDeserializer.cs
 Facet/Runtime/Serde/ISerializer.cs

@@ -218,12 +218,12 @@ pub(crate) const QUALIFIED_FORMATS: FormatBoundNames = &[
 /// clause that names what each collides with. Sorted by name.
 pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
     (
-        "BincodeDeserializer",
-        "the runtime type `Facet.Runtime.Bincode.BincodeDeserializer`",
+        "BincodeContainers",
+        "the runtime type `Facet.Runtime.Bincode.BincodeContainers`",
     ),
     (
-        "BincodeHelpers",
-        "the runtime type `Facet.Runtime.Bincode.BincodeHelpers`",
+        "BincodeDeserializer",
+        "the runtime type `Facet.Runtime.Bincode.BincodeDeserializer`",
     ),
     (
         "BincodeSerializer",
@@ -753,7 +753,11 @@ mod tests {
             ),
         ]);
         let mut registry = module.clone();
-        registry.insert(QualifiedTypeName::root("json_helpers".to_string()), unit());
+        registry.insert(
+            QualifiedTypeName::root("json_converters".to_string()),
+            unit(),
+        );
+        registry.insert(QualifiedTypeName::root("json_syntax".to_string()), unit());
         registry.insert(
             QualifiedTypeName::namespaced("other".to_string(), "Dictionary".to_string()),
             unit(),
@@ -772,7 +776,8 @@ mod tests {
         assert!(shadows("JsonEnum", &config));
         assert!(!shadows("Type", &config));
         // A ROOT type is in scope, and a type of a sibling namespace is not.
-        assert!(shadows("JsonHelpers", &config));
+        assert!(shadows("JsonConverters", &config));
+        assert!(shadows("JsonSyntax", &config));
         assert!(!shadows("Dictionary", &config));
     }
 }

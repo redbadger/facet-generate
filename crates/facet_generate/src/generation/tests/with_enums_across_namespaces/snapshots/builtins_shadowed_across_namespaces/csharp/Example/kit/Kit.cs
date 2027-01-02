@@ -60,7 +60,7 @@ public partial class Tray : ObservableObject, IBincodeSerializable, IBincodeDese
     {
         serializer.IncreaseContainerDepth();
         serializer.SerializeUnit(Nothing);
-        BincodeHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
+        BincodeContainers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
         serializer.DecreaseContainerDepth();
     }
 
@@ -68,7 +68,7 @@ public partial class Tray : ObservableObject, IBincodeSerializable, IBincodeDese
     {
         deserializer.IncreaseContainerDepth();
         var nothing = deserializer.DeserializeUnit();
-        var ids = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
+        var ids = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeU32());
         deserializer.DecreaseContainerDepth();
         return new Tray {
             Nothing = nothing,

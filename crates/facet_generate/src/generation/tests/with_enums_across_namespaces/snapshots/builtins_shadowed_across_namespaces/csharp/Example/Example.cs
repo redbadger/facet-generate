@@ -18,7 +18,7 @@ public partial class Shelf : ObservableObject, IBincodeSerializable, IBincodeDes
     {
         serializer.IncreaseContainerDepth();
         Set.Serialize(serializer);
-        BincodeHelpers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
+        BincodeContainers.SerializeCollection(Ids, serializer, (item, s) => s.SerializeU32(item));
         Unit.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -27,7 +27,7 @@ public partial class Shelf : ObservableObject, IBincodeSerializable, IBincodeDes
     {
         deserializer.IncreaseContainerDepth();
         var set = Example.Kit.Set.Deserialize(deserializer);
-        var ids = BincodeHelpers.DeserializeSet(deserializer, d => d.DeserializeU32());
+        var ids = BincodeContainers.DeserializeSet(deserializer, d => d.DeserializeU32());
         var unit = Unit.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new Shelf {

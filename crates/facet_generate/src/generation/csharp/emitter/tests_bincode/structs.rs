@@ -1209,7 +1209,7 @@ fn struct_with_bytes_field_and_slice() {
             serializer.SerializeBytes(Data);
             serializer.SerializeStr(Name);
             serializer.SerializeBytes(Header);
-            BincodeHelpers.SerializeOptionRef(OptionalBytes, serializer, (item, s) => BincodeHelpers.SerializeCollection(item, s, (item, s) => s.SerializeU8(item)));
+            BincodeContainers.SerializeOptionRef(OptionalBytes, serializer, (item, s) => BincodeContainers.SerializeCollection(item, s, (item, s) => s.SerializeU8(item)));
             serializer.DecreaseContainerDepth();
         }
 
@@ -1219,7 +1219,7 @@ fn struct_with_bytes_field_and_slice() {
             var data = deserializer.DeserializeBytes();
             var name = deserializer.DeserializeStr();
             var header = deserializer.DeserializeBytes();
-            var optionalBytes = BincodeHelpers.DeserializeOptionRef(deserializer, d => BincodeHelpers.DeserializeList(d, d => d.DeserializeU8()));
+            var optionalBytes = BincodeContainers.DeserializeOptionRef(deserializer, d => BincodeContainers.DeserializeList(d, d => d.DeserializeU8()));
             deserializer.DecreaseContainerDepth();
             return new MyStruct {
                 Data = data,
@@ -1334,14 +1334,14 @@ fn property_named_like_a_type_qualifies_static_calls_on_it() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(Presence, serializer, (item, s) => item.Serialize(s));
+            BincodeContainers.SerializeCollection(Presence, serializer, (item, s) => item.Serialize(s));
             serializer.DecreaseContainerDepth();
         }
 
         public static Card Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var presence = BincodeHelpers.DeserializeList(deserializer, d => global::Test.Presence.Deserialize(d));
+            var presence = BincodeContainers.DeserializeList(deserializer, d => global::Test.Presence.Deserialize(d));
             deserializer.DecreaseContainerDepth();
             return new Card {
                 Presence = presence,
@@ -1490,14 +1490,14 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeOptionRef(Presence, serializer, (item, s) => item.Serialize(s));
+            BincodeContainers.SerializeOptionRef(Presence, serializer, (item, s) => item.Serialize(s));
             serializer.DecreaseContainerDepth();
         }
 
         public static Pass Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var presence = BincodeHelpers.DeserializeOptionRef(deserializer, d => Presence.Deserialize(d));
+            var presence = BincodeContainers.DeserializeOptionRef(deserializer, d => Presence.Deserialize(d));
             deserializer.DecreaseContainerDepth();
             return new Pass {
                 Presence = presence,
@@ -1573,7 +1573,7 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
     "#);
 }
 
-/// A property named like a static class (`{Enum}Bincode`, `BincodeHelpers`,
+/// A property named like a static class (`{Enum}Bincode`, `BincodeContainers`,
 /// `UuidSerde`) hides it, in `Serialize` as well as `Deserialize`.
 #[test]
 fn property_named_like_a_static_class_qualifies_calls_on_it() {
@@ -1589,7 +1589,7 @@ fn property_named_like_a_static_class_qualifies_calls_on_it() {
     struct Tally {
         mood_bincode: u32,
         mood: Mood,
-        bincode_helpers: Vec<u32>,
+        bincode_containers: Vec<u32>,
         uuid_serde: u32,
         id: uuid::Uuid,
     }
@@ -1655,7 +1655,7 @@ fn property_named_like_a_static_class_qualifies_calls_on_it() {
         [ObservableProperty]
         public required partial Mood Mood { get; set; }
         [ObservableProperty]
-        public required partial ObservableCollection<uint> BincodeHelpers { get; set; }
+        public required partial ObservableCollection<uint> BincodeContainers { get; set; }
         [ObservableProperty]
         public required partial uint UuidSerde { get; set; }
         [ObservableProperty]
@@ -1666,7 +1666,7 @@ fn property_named_like_a_static_class_qualifies_calls_on_it() {
             serializer.IncreaseContainerDepth();
             serializer.SerializeU32(MoodBincode);
             global::Test.MoodBincode.Serialize(Mood, serializer);
-            global::Facet.Runtime.Bincode.BincodeHelpers.SerializeCollection(BincodeHelpers, serializer, (item, s) => s.SerializeU32(item));
+            global::Facet.Runtime.Bincode.BincodeContainers.SerializeCollection(BincodeContainers, serializer, (item, s) => s.SerializeU32(item));
             serializer.SerializeU32(UuidSerde);
             global::Test.UuidSerde.Serialize(Id, serializer);
             serializer.DecreaseContainerDepth();
@@ -1677,14 +1677,14 @@ fn property_named_like_a_static_class_qualifies_calls_on_it() {
             deserializer.IncreaseContainerDepth();
             var moodBincode = deserializer.DeserializeU32();
             var mood = global::Test.MoodBincode.Deserialize(deserializer);
-            var bincodeHelpers = global::Facet.Runtime.Bincode.BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeU32());
+            var bincodeContainers = global::Facet.Runtime.Bincode.BincodeContainers.DeserializeList(deserializer, d => d.DeserializeU32());
             var uuidSerde = deserializer.DeserializeU32();
             var id = global::Test.UuidSerde.Deserialize(deserializer);
             deserializer.DecreaseContainerDepth();
             return new Tally {
                 MoodBincode = moodBincode,
                 Mood = mood,
-                BincodeHelpers = bincodeHelpers,
+                BincodeContainers = bincodeContainers,
                 UuidSerde = uuidSerde,
                 Id = id,
             };
@@ -1749,8 +1749,8 @@ fn one_element_tuples_are_their_element() {
             serializer.IncreaseContainerDepth();
             serializer.SerializeU8(Number);
             serializer.SerializeStr(Text);
-            BincodeHelpers.SerializeCollection(List, serializer, (item, s) => s.SerializeU8(item));
-            BincodeHelpers.SerializeOptionRef(MaybeText, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeCollection(List, serializer, (item, s) => s.SerializeU8(item));
+            BincodeContainers.SerializeOptionRef(MaybeText, serializer, (item, s) => s.SerializeStr(item));
             serializer.SerializeU8(Nested.Item1);
             serializer.SerializeU16(Nested.Item2);
             serializer.DecreaseContainerDepth();
@@ -1761,8 +1761,8 @@ fn one_element_tuples_are_their_element() {
             deserializer.IncreaseContainerDepth();
             var number = deserializer.DeserializeU8();
             var text = deserializer.DeserializeStr();
-            var list = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeU8());
-            var maybeText = BincodeHelpers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
+            var list = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeU8());
+            var maybeText = BincodeContainers.DeserializeOptionRef(deserializer, d => d.DeserializeStr());
             var nested_item1 = deserializer.DeserializeU8();
             var nested_item2 = deserializer.DeserializeU16();
             var nested = (nested_item1, nested_item2);
@@ -1881,7 +1881,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
-            BincodeHelpers.SerializeCollection(Keys_, serializer, (item, s) => s.SerializeStr(item));
+            BincodeContainers.SerializeCollection(Keys_, serializer, (item, s) => s.SerializeStr(item));
             serializer.SerializeU64(NextCursor);
             serializer.DecreaseContainerDepth();
         }
@@ -1889,7 +1889,7 @@ fn structs_with_a_property_named_like_the_struct_rename_it() {
         public static Keys Deserialize(IDeserializer deserializer)
         {
             deserializer.IncreaseContainerDepth();
-            var keys = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+            var keys = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeStr());
             var nextCursor = deserializer.DeserializeU64();
             deserializer.DecreaseContainerDepth();
             return new Keys {

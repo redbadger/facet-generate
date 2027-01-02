@@ -1,13 +1,9 @@
-// Reusable serialization helpers for generic container types (collections,
-// maps, options, arrays).
+// The functions that read and write the containers of the generated code: lists,
+// sets, maps, arrays and options.
 //
-// C# uses a single shared runtime helper file rather than per-module feature
-// snippets (as Kotlin/Swift/TypeScript do). This works because C# file-scoped
-// namespaces and `using` directives make a helper class in
-// `Facet.Runtime.Bincode` accessible from any generated namespace without
-// duplication. The semantic role is the same — reusable serialization helpers
-// for generic container types — but the delivery mechanism differs to match
-// C#'s scoping model.
+// In the other languages, each generated module holds the functions that it
+// uses. In C#, one class of the runtime holds them all, because a `using`
+// directive makes it accessible from each generated namespace.
 
 using System;
 using System.Collections.Generic;
@@ -16,7 +12,8 @@ using Facet.Runtime.Serde;
 
 namespace Facet.Runtime.Bincode;
 
-public static class BincodeHelpers
+/// <summary>Reads and writes lists, sets, maps, arrays and options.</summary>
+public static class BincodeContainers
 {
     public static void SerializeCollection<T>(IReadOnlyCollection<T> collection, ISerializer serializer, Action<T, ISerializer> serializeElement)
     {

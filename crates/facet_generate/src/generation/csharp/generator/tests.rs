@@ -238,7 +238,7 @@ fn external_namespace_mapping_preserves_casing_and_escapes_keywords() {
             "{output}"
         );
         assert!(
-            output.contains("JsonHelpers.Of<global::Vendor.API.@event.Point>()"),
+            output.contains("JsonConverters.Of<global::Vendor.API.@event.Point>()"),
             "{output}"
         );
     }
@@ -321,7 +321,7 @@ fn generator_rejects_a_mapping_for_its_own_namespace() {
 #[test]
 fn forbidden_bincode_names_report_the_runtime_namespace() {
     for (name, kind) in [
-        ("BincodeHelpers", "type"),
+        ("BincodeContainers", "type"),
         ("IBincodeDeserializable", "interface"),
         ("IBincodeSerializable", "interface"),
     ] {

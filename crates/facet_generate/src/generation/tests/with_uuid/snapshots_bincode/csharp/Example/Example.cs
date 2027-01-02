@@ -19,7 +19,7 @@ public partial class StructWithUuid : ObservableObject, IBincodeSerializable, IB
     {
         serializer.IncreaseContainerDepth();
         UuidSerde.Serialize(Id, serializer);
-        BincodeHelpers.SerializeOption(ParentId, serializer, (item, s) => UuidSerde.Serialize(item, s));
+        BincodeContainers.SerializeOption(ParentId, serializer, (item, s) => UuidSerde.Serialize(item, s));
         serializer.SerializeStr(Name);
         serializer.DecreaseContainerDepth();
     }
@@ -28,7 +28,7 @@ public partial class StructWithUuid : ObservableObject, IBincodeSerializable, IB
     {
         deserializer.IncreaseContainerDepth();
         var id = UuidSerde.Deserialize(deserializer);
-        var parentId = BincodeHelpers.DeserializeOption(deserializer, d => UuidSerde.Deserialize(d));
+        var parentId = BincodeContainers.DeserializeOption(deserializer, d => UuidSerde.Deserialize(d));
         var name = deserializer.DeserializeStr();
         deserializer.DecreaseContainerDepth();
         return new StructWithUuid {

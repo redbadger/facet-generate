@@ -54,21 +54,21 @@
 //!   `BincodeSerialize`/`BincodeDeserialize` wrappers.
 //! - With no plugins, only plain MVVM type declarations are emitted.
 //!
-//! # Container functions in `BincodeHelpers.cs`
+//! # Container functions in `BincodeContainers.cs`
 //!
 //! Like Kotlin, Swift, and TypeScript, C# uses reusable functions for
 //! serializing/deserializing generic container types (collections, maps,
 //! options, arrays). Instead of items in each module (as in the other
 //! languages), C# places these functions in a single shared runtime file
-//! (`Facet/Runtime/Bincode/BincodeHelpers.cs`). This works because C#
+//! (`Facet/Runtime/Bincode/BincodeContainers.cs`). This works because C#
 //! file-scoped namespaces and `using` directives make a class in
 //! `Facet.Runtime.Bincode` accessible from any generated namespace without
 //! duplication. The generated code calls the functions with lambdas rather than
 //! emitting inline loops, e.g.:
 //!
 //! ```csharp
-//! BincodeHelpers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
-//! var items = BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeStr());
+//! BincodeContainers.SerializeCollection(Items, serializer, (item, s) => s.SerializeStr(item));
+//! var items = BincodeContainers.DeserializeList(deserializer, d => d.DeserializeStr());
 //! ```
 
 use super::{
@@ -821,15 +821,15 @@ pub(crate) fn unwrap_single(format: &Format) -> &Format {
 /// Reject a registry that holds a tuple too long for the JSON converters, if one of `plugins` is
 /// the JSON plugin.
 ///
-/// The JSON converter of a tuple uses `JsonHelpers.Tuple`, which stops at
+/// The JSON converter of a tuple uses `JsonConverters.Tuple`, which stops at
 /// [`MAX_TUPLE_LEN`](crate::generation::json::csharp::MAX_TUPLE_LEN) elements. The type
 /// declarations and the Bincode methods have no limit, so without the JSON plugin a tuple can
 /// have any number of elements. A plugin is the JSON plugin if its
-/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonHelpers` class.
+/// [`runtime_declarations`](EmitterPlugin::runtime_declarations) include the `JsonConverters` class.
 ///
 /// The check does not read the formats that the plugins declare. The JSON plugin writes a
 /// converter only for each field of a type of the module, so it does not use
-/// `JsonHelpers.Tuple` for a declared tuple.
+/// `JsonConverters.Tuple` for a declared tuple.
 ///
 /// Run this check before anything is written, so that a registry that fails produces no output.
 ///
@@ -841,13 +841,13 @@ pub(crate) fn check_json_tuple_sizes(
     registry: &Registry,
     plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
 ) -> Result<()> {
-    use crate::generation::json::csharp::{JSON_HELPERS, MAX_TUPLE_LEN};
+    use crate::generation::json::csharp::{JSON_CONVERTERS, MAX_TUPLE_LEN};
 
     let json = plugins.iter().any(|plugin| {
         plugin
             .runtime_declarations()
             .iter()
-            .any(|declaration| declaration == JSON_HELPERS)
+            .any(|declaration| declaration == JSON_CONVERTERS)
     });
     if !json {
         return Ok(());
@@ -857,7 +857,7 @@ pub(crate) fn check_json_tuple_sizes(
         "C#",
         MAX_TUPLE_LEN,
         &format!(
-            "the JSON runtime's `JsonHelpers.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
+            "the JSON runtime's `JsonConverters.Tuple` converters stop at {MAX_TUPLE_LEN} elements"
         ),
     )
 }

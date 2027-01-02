@@ -384,6 +384,21 @@ All notable changes to this project will be documented in this file.
   function.write(w)?;
   ```
 
+- **C#: the runtime classes `BincodeHelpers` and `JsonHelpers` have new names.** `JsonHelpers` is now two classes: `JsonConverters` holds the converter for each Rust format, and `JsonSyntax` holds the functions that read and write the structure of JSON. The functions, the Bincode format and the JSON format do not change [#506](https://github.com/redbadger/facet-generate/pull/506)
+
+  | Before | After |
+  |---|---|
+  | `BincodeHelpers` | `BincodeContainers` |
+  | `JsonHelpers.Unit`, `Bool`, `I8` to `I128`, `U8` to `U128`, `F32`, `F64`, `Char`, `Str`, `Bytes`, `Uuid` | the same name in `JsonConverters` |
+  | `JsonHelpers.Of`, `Option`, `OptionRef`, `List`, `Set`, `Array`, `Map`, `Tuple` | the same name in `JsonConverters` |
+  | `JsonHelpers.Read`, `ReadKey`, `ReadUnit`, `WriteKey`, `WriteField` | the same name in `JsonSyntax` |
+  | `JsonHelpers.StartObject`, `NextField`, `Required`, `StartArray`, `Element`, `EndArray` | the same name in `JsonSyntax` |
+
+  - Delete `Facet/Runtime/Json/JsonHelpers.cs` and `Facet/Runtime/Bincode/BincodeHelpers.cs` if they are in your output. The installer does not delete them. `JsonEnum` is now in a file of its own, `JsonEnum.cs`, so the project does not compile while the old `JsonHelpers.cs` is there.
+  - If your own code uses one of the old classes, change the name.
+  - If you generate the runtime as a package of its own, generate that package and the packages that use it again.
+  - A type or a variant can't have the name `BincodeContainers`, because it collides with the runtime class. Change the name with `#[facet(rename = "...")]`. A type can now have the name `BincodeHelpers`
+
 ### 🚀 Features
 
 - **A plugin can add declarations as items.** Return them from the new hooks `EmitterPlugin::type_items`, for a declaration that belongs to one type, and `EmitterPlugin::module_items`. An `Item` holds the name of a class, an interface, a function or an extension, and its code. The generator compares the name with the names of the types, of the other items and of the imports. If two names are the same, it returns an error before it writes anything. `Item::origin` adds to that error why the plugin declares the item. `module_items` gets a `ModuleView`, which has the config and the types of the module [#441](https://github.com/redbadger/facet-generate/issues/441)

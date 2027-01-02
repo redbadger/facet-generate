@@ -21,7 +21,7 @@ public partial class Card : ObservableObject, IBincodeSerializable, IBincodeDese
         serializer.IncreaseContainerDepth();
         Example.Kit.PresenceBincode.Serialize(Presence, serializer);
         Shape.Serialize(serializer);
-        BincodeHelpers.SerializeCollection(Shapes, serializer, (item, s) => BincodeHelpers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
+        BincodeContainers.SerializeCollection(Shapes, serializer, (item, s) => BincodeContainers.SerializeOptionRef(item, s, (item, s) => item.Serialize(s)));
         Badge.Serialize(serializer);
         serializer.DecreaseContainerDepth();
     }
@@ -31,7 +31,7 @@ public partial class Card : ObservableObject, IBincodeSerializable, IBincodeDese
         deserializer.IncreaseContainerDepth();
         var presence = Example.Kit.PresenceBincode.Deserialize(deserializer);
         var shape = Example.Kit.Shape.Deserialize(deserializer);
-        var shapes = BincodeHelpers.DeserializeList(deserializer, d => BincodeHelpers.DeserializeOptionRef(d, d => Example.Kit.Shape.Deserialize(d)));
+        var shapes = BincodeContainers.DeserializeList(deserializer, d => BincodeContainers.DeserializeOptionRef(d, d => Example.Kit.Shape.Deserialize(d)));
         var badge = Example.Kit.Badge.Deserialize(deserializer);
         deserializer.DecreaseContainerDepth();
         return new Card {

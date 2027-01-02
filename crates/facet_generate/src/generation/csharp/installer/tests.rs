@@ -447,7 +447,19 @@ fn test_generate_json_encoding_installs_serde_but_not_bincode() {
     assert!(
         install_dir
             .path()
-            .join("Facet/Runtime/Json/JsonHelpers.cs")
+            .join("Facet/Runtime/Json/JsonConverters.cs")
+            .exists()
+    );
+    assert!(
+        install_dir
+            .path()
+            .join("Facet/Runtime/Json/JsonSyntax.cs")
+            .exists()
+    );
+    assert!(
+        install_dir
+            .path()
+            .join("Facet/Runtime/Json/JsonEnum.cs")
             .exists()
     );
     assert!(!install_dir.path().join("Facet/Runtime/Bincode").exists());
@@ -1401,7 +1413,7 @@ fn rejects_two_unit_variants_with_the_same_member() {
     }
 }
 
-/// The JSON runtime's `JsonHelpers.Tuple` converters stop at twelve elements, so with the JSON
+/// The JSON runtime's `JsonConverters.Tuple` converters stop at twelve elements, so with the JSON
 /// plugin a longer tuple is rejected before anything is written (#223). Bincode and the type
 /// declarations have no limit, so without the JSON plugin such a tuple generates.
 #[test]
@@ -1445,7 +1457,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
     }
 
     let message = "C#: type `Wide` in the root namespace holds a tuple of 13 elements, but the \
-                   JSON runtime's `JsonHelpers.Tuple` converters stop at 12 elements; group some \
+                   JSON runtime's `JsonConverters.Tuple` converters stop at 12 elements; group some \
                    of its elements into a struct or a nested tuple";
 
     for plugins in [
@@ -1474,7 +1486,7 @@ fn rejects_a_tuple_of_more_than_twelve_elements_with_json() {
         assert_eq!(error.to_string(), message);
         assert!(out.is_empty(), "nothing is written");
 
-        // Twelve is the most there is a `JsonHelpers.Tuple` for.
+        // Twelve is the most there is a `JsonConverters.Tuple` for.
         let dir = tempfile::tempdir().unwrap();
         let mut installer = Installer::new("Example", dir.path());
         installer.plugins = plugins;
@@ -1636,8 +1648,8 @@ fn installer_writes_every_file() {
             "Example/Types/Types.cs",
             "Example/Types/child/Child.cs",
             "Example/Types/child/FfiBridge.cs",
+            "Facet/Runtime/Bincode/BincodeContainers.cs",
             "Facet/Runtime/Bincode/BincodeDeserializer.cs",
-            "Facet/Runtime/Bincode/BincodeHelpers.cs",
             "Facet/Runtime/Bincode/BincodeSerializer.cs",
             "Facet/Runtime/Bincode/IBincodeDeserializable.cs",
             "Facet/Runtime/Bincode/IBincodeSerializable.cs",
@@ -1768,7 +1780,7 @@ fn an_item_for_a_plugin_s_referenced_format_collides_with_a_type() {
 
 /// With the JSON plugin, a tuple of more than twelve elements that a plugin
 /// declares is accepted. The JSON plugin writes a converter only for each
-/// field of a type of the module, so it does not use `JsonHelpers.Tuple` for
+/// field of a type of the module, so it does not use `JsonConverters.Tuple` for
 /// a declared tuple. C# can declare a tuple of any length.
 #[test]
 fn a_plugin_s_referenced_tuple_of_more_than_twelve_elements_is_accepted_with_json() {
