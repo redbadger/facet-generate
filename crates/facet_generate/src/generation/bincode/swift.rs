@@ -1,16 +1,16 @@
 //! `EmitterPlugin<Swift>` implementation for the [`BincodePlugin`].
 //!
-//! Provides bincode-specific imports, feature helper snippets, and full
-//! type-body generation (serialize / deserialize methods + wrappers) for
-//! Swift code generation.
+//! Provides bincode-specific imports, full type-body generation (serialize /
+//! deserialize methods + wrappers), and the functions that these methods call,
+//! for Swift code generation.
 //!
 //! # What this plugin handles
 //!
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `imports` | `import Serde` |
-//! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
 //! | `type_body` | `serialize` / `deserialize` methods + `bincodeSerialize` / `bincodeDeserialize` wrappers |
+//! | `module_items` | the functions that the methods call (`serializeArray`, `deserializeArray`, …), and the extensions of `Serializer` and `Deserializer` for a `char` |
 //!
 //! # Bincode struct-field tuple serialisation
 //!
@@ -23,6 +23,7 @@
 //! (no extra container-depth push/pop for the tuple itself; the struct-level
 //! push/pop wraps the whole body).
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -31,151 +32,201 @@ use heck::ToLowerCamelCase as _;
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     code::{Code, code},
-    indent::IndentWrite,
+    item::FixedItem,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     swift::{Swift, case_format, code, naming},
 };
 use crate::reflection::format::{ContainerFormat, EnumFormat, Format, Named, VariantFormat};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
-/// Rewrite the builtin type names in a module-level helper snippet to their
+/// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// fully qualified form where the generated module shadows them.
-fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> std::borrow::Cow<'a, str> {
+fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
     qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 // ---------------------------------------------------------------------------
-// Inlined feature helper snippets
+// The fixed items of each feature
 // ---------------------------------------------------------------------------
 
-const FEATURE_LIST_OF_T: &str = r"func serializeArray<T, S: Serializer>(
-    value: [T],
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
+const LIST_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeArray",
+        code! {
+            func serializeArray<T, S: Serializer>(
+                value: [T],
+                serializer: S,
+                serializeElement: (T, S) throws -> Void
+            ) throws {
+                try serializer.serialize_len(value: value.count)
+                for item in value {
+                    try serializeElement(item, serializer)
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeArray",
+        code! {
+            func deserializeArray<T, D: Deserializer>(
+                deserializer: D,
+                deserializeElement: (D) throws -> T
+            ) throws -> [T] {
+                let length = try deserializer.deserialize_len()
+                var obj: [T] = []
+                for _ in 0..<length {
+                    obj.append(try deserializeElement(deserializer))
+                }
+                return obj
+            }
+        },
+    ),
+];
 
-func deserializeArray<T, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> [T] {
-    let length = try deserializer.deserialize_len()
-    var obj: [T] = []
-    for _ in 0..<length {
-        obj.append(try deserializeElement(deserializer))
-    }
-    return obj
-}
-";
+const MAP_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeMap",
+        code! {
+            func serializeMap<K, V, S: Serializer>(
+                value: [K: V],
+                serializer: S,
+                serializeEntry: (K, V, S) throws -> Void
+            ) throws {
+                try serializer.serialize_len(value: value.count)
+                for (key, value) in value {
+                    try serializeEntry(key, value, serializer)
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeMap",
+        code! {
+            func deserializeMap<K: Hashable, V, D: Deserializer>(
+                deserializer: D,
+                deserializeEntry: (D) throws -> (K, V)
+            ) throws -> [K: V] {
+                let length = try deserializer.deserialize_len()
+                var obj: [K: V] = [:]
+                for _ in 0..<length {
+                    let (key, value) = try deserializeEntry(deserializer)
+                    obj[key] = value
+                }
+                return obj
+            }
+        },
+    ),
+];
 
-const FEATURE_MAP_OF_T: &str = r"func serializeMap<K, V, S: Serializer>(
-    value: [K: V],
-    serializer: S,
-    serializeEntry: (K, V, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for (key, value) in value {
-        try serializeEntry(key, value, serializer)
-    }
-}
+const OPTION_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeOption",
+        code! {
+            func serializeOption<T, S: Serializer>(
+                value: T?,
+                serializer: S,
+                serializeElement: (T, S) throws -> Void
+            ) throws {
+                if let value = value {
+                    try serializer.serialize_option_tag(value: true)
+                    try serializeElement(value, serializer)
+                } else {
+                    try serializer.serialize_option_tag(value: false)
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeOption",
+        code! {
+            func deserializeOption<T, D: Deserializer>(
+                deserializer: D,
+                deserializeElement: (D) throws -> T
+            ) throws -> T? {
+                let tag = try deserializer.deserialize_option_tag()
+                if tag {
+                    return try deserializeElement(deserializer)
+                } else {
+                    return nil
+                }
+            }
+        },
+    ),
+];
 
-func deserializeMap<K: Hashable, V, D: Deserializer>(
-    deserializer: D,
-    deserializeEntry: (D) throws -> (K, V)
-) throws -> [K: V] {
-    let length = try deserializer.deserialize_len()
-    var obj: [K: V] = [:]
-    for _ in 0..<length {
-        let (key, value) = try deserializeEntry(deserializer)
-        obj[key] = value
-    }
-    return obj
-}
-";
+const SET_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeSet",
+        code! {
+            func serializeSet<T: Hashable, S: Serializer>(
+                value: Set<T>,
+                serializer: S,
+                serializeElement: (T, S) throws -> Void
+            ) throws {
+                try serializer.serialize_len(value: value.count)
+                for item in value {
+                    try serializeElement(item, serializer)
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeSet",
+        code! {
+            func deserializeSet<T: Hashable, D: Deserializer>(
+                deserializer: D,
+                deserializeElement: (D) throws -> T
+            ) throws -> Set<T> {
+                let length = try deserializer.deserialize_len()
+                var obj: Set<T> = []
+                for _ in 0..<length {
+                    obj.insert(try deserializeElement(deserializer))
+                }
+                return obj
+            }
+        },
+    ),
+];
 
-const FEATURE_OPTION_OF_T: &str = r"func serializeOption<T, S: Serializer>(
-    value: T?,
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    if let value = value {
-        try serializer.serialize_option_tag(value: true)
-        try serializeElement(value, serializer)
-    } else {
-        try serializer.serialize_option_tag(value: false)
-    }
-}
-
-func deserializeOption<T, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> T? {
-    let tag = try deserializer.deserialize_option_tag()
-    if tag {
-        return try deserializeElement(deserializer)
-    } else {
-        return nil
-    }
-}
-";
-
-const FEATURE_SET_OF_T: &str = r"func serializeSet<T: Hashable, S: Serializer>(
-    value: Set<T>,
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
-
-func deserializeSet<T: Hashable, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> Set<T> {
-    let length = try deserializer.deserialize_len()
-    var obj: Set<T> = []
-    for _ in 0..<length {
-        obj.insert(try deserializeElement(deserializer))
-    }
-    return obj
-}
-";
-
-const FEATURE_UUID: &str = r#"func serializeUuid<S: Serializer>(
-    value: UUID,
-    serializer: S
-) throws {
-    let u = value.uuid
-    let bytes: [UInt8] = [
-        u.0,  u.1,  u.2,  u.3,  u.4,  u.5,  u.6,  u.7,
-        u.8,  u.9,  u.10, u.11, u.12, u.13, u.14, u.15,
-    ]
-    try serializer.serialize_bytes(value: bytes)
-}
-
-func deserializeUuid<D: Deserializer>(
-    deserializer: D
-) throws -> UUID {
-    let bytes = try deserializer.deserialize_bytes()
-    guard bytes.count == 16 else {
-        throw DeserializationError.invalidInput(issue: "UUID must be 16 bytes, got \(bytes.count)")
-    }
-    return UUID(uuid: (
-        bytes[0],  bytes[1],  bytes[2],  bytes[3],
-        bytes[4],  bytes[5],  bytes[6],  bytes[7],
-        bytes[8],  bytes[9],  bytes[10], bytes[11],
-        bytes[12], bytes[13], bytes[14], bytes[15]
-    ))
-}
-"#;
+const UUID: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeUuid",
+        code! {
+            func serializeUuid<S: Serializer>(
+                value: UUID,
+                serializer: S
+            ) throws {
+                let u = value.uuid
+                let bytes: [UInt8] = [
+                    u.0,  u.1,  u.2,  u.3,  u.4,  u.5,  u.6,  u.7,
+                    u.8,  u.9,  u.10, u.11, u.12, u.13, u.14, u.15,
+                ]
+                try serializer.serialize_bytes(value: bytes)
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeUuid",
+        code! {r#"
+            func deserializeUuid<D: Deserializer>(
+                deserializer: D
+            ) throws -> UUID {
+                let bytes = try deserializer.deserialize_bytes()
+                guard bytes.count == 16 else {
+                    throw DeserializationError.invalidInput(issue: "UUID must be 16 bytes, got \(bytes.count)")
+                }
+                return UUID(uuid: (
+                    bytes[0],  bytes[1],  bytes[2],  bytes[3],
+                    bytes[4],  bytes[5],  bytes[6],  bytes[7],
+                    bytes[8],  bytes[9],  bytes[10], bytes[11],
+                    bytes[12], bytes[13], bytes[14], bytes[15]
+                ))
+            }
+        "#},
+    ),
+];
 
 // Rust's `bincode` writes a `char` as its UTF-8 bytes with no length prefix,
 // the first byte giving the length, which these write and read a byte at a
@@ -184,77 +235,111 @@ func deserializeUuid<D: Deserializer>(
 // Rust `char`, so one that isn't exactly one Unicode scalar value is
 // rejected. They extend the runtime's protocols, privately to the file, so
 // no generated type or property can hide them.
-const FEATURE_CHAR: &str = r#"private extension Serializer {
-    func serializeChar(value: Character) throws {
-        guard value.unicodeScalars.count == 1 else {
-            throw SerializationError.invalidValue(issue: "A char must be exactly one Unicode scalar value")
-        }
-        for byte in value.utf8 {
-            try serialize_u8(value: byte)
-        }
-    }
-}
-
-private extension Deserializer {
-    func deserializeChar() throws -> Character {
-        let first = try deserialize_u8()
-        let width: Int
-        var code: UInt32
-        switch first {
-        case 0x00...0x7f:
-            width = 1
-            code = UInt32(first)
-        case 0xc2...0xdf:
-            width = 2
-            code = UInt32(first & 0x1f)
-        case 0xe0...0xef:
-            width = 3
-            code = UInt32(first & 0x0f)
-        case 0xf0...0xf4:
-            width = 4
-            code = UInt32(first & 0x07)
-        default:
-            throw DeserializationError.invalidInput(issue: "Invalid char encoding")
-        }
-        for _ in 1..<width {
-            let byte = try deserialize_u8()
-            guard byte & 0xc0 == 0x80 else {
-                throw DeserializationError.invalidInput(issue: "Invalid char encoding")
+const CHAR: &[FixedItem] = &[
+    FixedItem::extension(
+        "Serializer",
+        code! {
+            private extension Serializer {
+                func serializeChar(value: Character) throws {
+                    guard value.unicodeScalars.count == 1 else {
+                        throw SerializationError.invalidValue(issue: "A char must be exactly one Unicode scalar value")
+                    }
+                    for byte in value.utf8 {
+                        try serialize_u8(value: byte)
+                    }
+                }
             }
-            code = code << 6 | UInt32(byte & 0x3f)
-        }
-        let shortest: UInt32 = [0, 0, 0x80, 0x800, 0x10000][width]
-        // `Unicode.Scalar` rejects a surrogate and a code point past U+10FFFF.
-        guard code >= shortest, let scalar = Swift.Unicode.Scalar(code) else {
-            throw DeserializationError.invalidInput(issue: "Invalid char encoding")
-        }
-        return Character(scalar)
-    }
-}
-"#;
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            private extension Deserializer {
+                func deserializeChar() throws -> Character {
+                    let first = try deserialize_u8()
+                    let width: Int
+                    var code: UInt32
+                    switch first {
+                    case 0x00...0x7f:
+                        width = 1
+                        code = UInt32(first)
+                    case 0xc2...0xdf:
+                        width = 2
+                        code = UInt32(first & 0x1f)
+                    case 0xe0...0xef:
+                        width = 3
+                        code = UInt32(first & 0x0f)
+                    case 0xf0...0xf4:
+                        width = 4
+                        code = UInt32(first & 0x07)
+                    default:
+                        throw DeserializationError.invalidInput(issue: "Invalid char encoding")
+                    }
+                    for _ in 1..<width {
+                        let byte = try deserialize_u8()
+                        guard byte & 0xc0 == 0x80 else {
+                            throw DeserializationError.invalidInput(issue: "Invalid char encoding")
+                        }
+                        code = code << 6 | UInt32(byte & 0x3f)
+                    }
+                    let shortest: UInt32 = [0, 0, 0x80, 0x800, 0x10000][width]
+                    // `Unicode.Scalar` rejects a surrogate and a code point past U+10FFFF.
+                    guard code >= shortest, let scalar = Swift.Unicode.Scalar(code) else {
+                        throw DeserializationError.invalidInput(issue: "Invalid char encoding")
+                    }
+                    return Character(scalar)
+                }
+            }
+        },
+    ),
+];
 
-const FEATURE_TUPLE_ARRAY: &str = r"func serializeTupleArray<T, S: Serializer>(
-    value: [T],
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
+const TUPLE_ARRAY: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeTupleArray",
+        code! {
+            func serializeTupleArray<T, S: Serializer>(
+                value: [T],
+                serializer: S,
+                serializeElement: (T, S) throws -> Void
+            ) throws {
+                for item in value {
+                    try serializeElement(item, serializer)
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeTupleArray",
+        code! {
+            func deserializeTupleArray<T, D: Deserializer>(
+                deserializer: D,
+                size: Int,
+                deserializeElement: (D) throws -> T
+            ) throws -> [T] {
+                var obj: [T] = []
+                for _ in 0..<size {
+                    obj.append(try deserializeElement(deserializer))
+                }
+                return obj
+            }
+        },
+    ),
+];
 
-func deserializeTupleArray<T, D: Deserializer>(
-    deserializer: D,
-    size: Int,
-    deserializeElement: (D) throws -> T
-) throws -> [T] {
-    var obj: [T] = []
-    for _ in 0..<size {
-        obj.append(try deserializeElement(deserializer))
+/// The items that the code for `feature` needs.
+const fn items_for(feature: Feature) -> &'static [FixedItem] {
+    match feature {
+        Feature::ListOfT => LIST_OF_T,
+        Feature::MapOfT => MAP_OF_T,
+        Feature::OptionOfT => OPTION_OF_T,
+        Feature::SetOfT => SET_OF_T,
+        Feature::TupleArray => TUPLE_ARRAY,
+        Feature::Char => CHAR,
+        Feature::Uuid => UUID,
+        Feature::BigInt | Feature::Bytes | Feature::Tuple(_) => &[],
     }
-    return obj
 }
-";
 
 // ---------------------------------------------------------------------------
 // EmitterPlugin implementation
@@ -281,45 +366,17 @@ impl EmitterPlugin<Swift> for BincodePlugin {
         vec!["Serde".to_string()]
     }
 
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        for feature in config.features() {
-            match feature {
-                Feature::OptionOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_OPTION_OF_T, config))?;
-                }
-                Feature::ListOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_LIST_OF_T, config))?;
-                }
-                Feature::SetOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_SET_OF_T, config))?;
-                }
-                Feature::MapOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_MAP_OF_T, config))?;
-                }
-                Feature::TupleArray => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_TUPLE_ARRAY, config))?;
-                }
-                Feature::Uuid => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_UUID, config))?;
-                }
-                Feature::Char => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_CHAR, config))?;
-                }
-                _ => {}
-            }
-        }
-        Ok(())
+    /// The functions that read and write the generic containers and the UUIDs of
+    /// the module, and the extensions of `Serializer` and `Deserializer` for a
+    /// `char`.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        Ok(config
+            .features()
+            .iter()
+            .flat_map(|feature| items_for(*feature))
+            .map(|fixed| fixed.item(|source| qualified(source, config)))
+            .collect())
     }
 
     fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {

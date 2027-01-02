@@ -20,8 +20,13 @@ use facet::Facet;
 use crate as fg;
 use crate::{
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation, bincode::BincodePlugin,
-        json::JsonPlugin, module::split, plugin::EmitterPlugin, typescript::TypeScript,
+        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        bincode::BincodePlugin,
+        code::Code,
+        json::JsonPlugin,
+        module::split,
+        plugin::{EmitterPlugin, Item, ModuleView},
+        typescript::TypeScript,
     },
     reflect,
     reflection::format::{Format, QualifiedTypeName},
@@ -999,12 +1004,15 @@ impl EmitterPlugin<TypeScript> for FormatsPlugin {
         }
     }
 
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        if config.module_name() == self.module {
-            self.values.clone()
-        } else {
-            vec![]
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        if module.config().module_name() != self.module {
+            return Ok(vec![]);
         }
+        let constant = |name: &String| {
+            let code = Code::raw(format!("const {name} = 1;"));
+            Item::constant(name, code)
+        };
+        Ok(self.values.iter().map(constant).collect())
     }
 }
 
@@ -1012,8 +1020,8 @@ fn option_of_u64() -> Format {
     Format::Option(Box::new(Format::U64))
 }
 
-/// A format that a plugin declares gives the module header the same aliases
-/// and helpers as a field of that format (#425).
+/// A format that a plugin declares gives the module the same aliases and the
+/// same functions of the Bincode plugin as a field of that format (#425).
 #[test]
 fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
     mod declared {
@@ -1035,7 +1043,11 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
         }
     }
 
-    let header = |root: &str| root[..root.find("export class App").unwrap()].to_string();
+    let without_app = |root: &str| {
+        let (header, rest) = root.split_once("\nexport class App").unwrap();
+        let (_, items) = rest.split_once("\n}\n").unwrap();
+        format!("{header}{items}")
+    };
 
     let install_dir = tempfile::tempdir().unwrap();
     Installer::new("my-package", install_dir.path())
@@ -1056,8 +1068,8 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
         .unwrap();
     let field = std::fs::read_to_string(install_dir.path().join("my-package.ts")).unwrap();
 
-    assert_eq!(header(&declared), header(&field));
-    insta::assert_snapshot!(header(&declared), @r#"
+    assert_eq!(without_app(&declared), without_app(&field));
+    insta::assert_snapshot!(without_app(&declared), @r#"
     import type { Serializer, Deserializer } from "./serde";
     type bool = boolean;
     type Optional<T> = T | null;
@@ -1154,10 +1166,10 @@ fn a_plugin_s_referenced_format_naming_an_unregistered_type_is_rejected() {
     );
 }
 
-/// The helpers that a plugin's referenced format adds take part in the check
+/// The items that a plugin's referenced format adds take part in the check
 /// for two module values with one name (#425).
 #[test]
-fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_plugin_value() {
+fn an_item_for_a_plugin_s_referenced_format_collides_with_a_plugin_value() {
     #[derive(Facet)]
     struct App {
         id: u32,

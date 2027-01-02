@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     self as fg, Registry, reflect,
-    reflection::format::{Format, QualifiedTypeName},
+    reflection::format::{ContainerFormat, Doc, Format, Named, QualifiedTypeName},
 };
 
 /// A type in ROOT, which refers to a type in the namespace `kit`.
@@ -290,6 +290,75 @@ fn two_items_cannot_have_one_name() {
     );
 }
 
+/// No language permits two constants with one name. Swift and Kotlin permit two
+/// functions with one name, which are overloads.
+#[test]
+fn two_constants_cannot_have_one_name() {
+    let clash = "two items have the same name: `LIMIT`, which `ItemsPlugin` declares, and \
+                 `LIMIT`, which `ItemsPlugin` declares. ";
+    let registry = reflect!(Core).unwrap();
+    macro_rules! check {
+        ($language:ident, $plugins:expr) => {{
+            let mut installer = $language::Installer::new("Example", "");
+            for plugin in $plugins {
+                installer = installer.plugin(plugin);
+            }
+            installer.check(&registry).map_err(|e| e.to_string())
+        }};
+    }
+    let check = |language, plugins: Vec<ItemsPlugin>| match language {
+        "swift" => check!(swift, plugins),
+        "kotlin" => check!(kotlin, plugins),
+        _ => check!(typescript, plugins),
+    };
+
+    for (language, constant, functions) in [
+        (
+            "swift",
+            "let LIMIT = 1",
+            ["func limit(_ a: Int) {}", "func limit(_ a: String) {}"],
+        ),
+        (
+            "kotlin",
+            "val LIMIT = 1",
+            ["fun limit(a: Int) {}", "fun limit(a: String) {}"],
+        ),
+        (
+            "typescript",
+            "const LIMIT = 1;",
+            [
+                "function limit(a: number) {}",
+                "function limit(a: string) {}",
+            ],
+        ),
+    ] {
+        let constant = || Item::constant("LIMIT", Code::raw(constant));
+        let one_plugin = vec![ItemsPlugin::new([constant(), constant()])];
+        let two_plugins = vec![
+            ItemsPlugin::new([constant()]),
+            ItemsPlugin::new([constant()]),
+        ];
+        for (plugins, fix) in [
+            (one_plugin, "Change one of the names in `ItemsPlugin`"),
+            (
+                two_plugins,
+                "Use only one of the plugins, or change one of the names",
+            ),
+        ] {
+            let error = check(language, plugins).expect_err(language);
+            assert!(error.ends_with(&format!("{clash}{fix}")), "{error}");
+        }
+
+        let functions = functions.map(|code| Item::function("limit", Code::raw(code)));
+        let result = check(language, vec![ItemsPlugin::new(functions)]);
+        assert_eq!(
+            result.is_err(),
+            language == "typescript",
+            "{language}: {result:?}"
+        );
+    }
+}
+
 /// In TypeScript, the function of an item and the constructor function of a
 /// variant are both values.
 #[test]
@@ -354,13 +423,11 @@ fn an_item_can_go_in_its_own_file() {
 // Files of items
 // ---------------------------------------------------------------------------
 
-/// Adds `items` to each module. It also imports `imports`, declares
-/// `declarations`.
+/// Adds `items` to each module. It also imports `imports`.
 #[derive(Debug, Clone, Default)]
 struct ItemsPlugin {
     items: Vec<Item>,
     imports: Vec<&'static str>,
-    declarations: Vec<&'static str>,
 }
 
 impl ItemsPlugin {
@@ -379,10 +446,6 @@ impl<L> EmitterPlugin<L> for ItemsPlugin {
 
     fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
         Ok(self.items.clone())
-    }
-
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-        self.declarations.iter().map(ToString::to_string).collect()
     }
 }
 
@@ -499,6 +562,69 @@ fn the_files_of_two_items_cannot_differ_only_in_case() {
 // The names of items in the checks of each language
 // ---------------------------------------------------------------------------
 
+/// In Swift and Kotlin, a type alias and a constant each clash with a type and
+/// with a constant. In TypeScript, an alias clashes with a type, and a constant
+/// clashes with a value, which includes a class.
+#[test]
+fn an_alias_clashes_with_a_type_and_a_constant_with_a_value() {
+    type Constructor = fn(&'static str, Code) -> Item;
+    let others: [(&str, Constructor); 6] = [
+        ("class", Item::class),
+        ("interface", Item::interface),
+        ("type_alias", Item::type_alias),
+        ("function", Item::function),
+        ("constant", Item::constant),
+        ("extension", Item::extension),
+    ];
+    let types = ["class", "interface", "type_alias"].as_slice();
+    let values = ["class", "function", "constant"].as_slice();
+    let types_and_constants = ["class", "interface", "type_alias", "constant"].as_slice();
+
+    for (language, alias, constant) in [
+        ("swift", "typealias Name = Int", "let Name = 1"),
+        ("kotlin", "typealias Name = Int", "val Name = 1"),
+        ("typescript", "type Name = number;", "const Name = 1;"),
+    ] {
+        let (alias_clashes, constant_clashes) = if language == "typescript" {
+            (types, values)
+        } else {
+            (types_and_constants, types_and_constants)
+        };
+        for (constructor, code, clashes) in [
+            (Item::type_alias as Constructor, alias, alias_clashes),
+            (Item::constant, constant, constant_clashes),
+        ] {
+            let item = |name| constructor(name, Code::raw(code.replace("Name", name)));
+            let is_rejected = |items: Vec<Item>| {
+                let dir = tempfile::tempdir().unwrap();
+                match generate_core(dir.path(), language, &ItemsPlugin::new(items)) {
+                    Ok(()) => false,
+                    Err(error) => {
+                        let error = error.to_string();
+                        assert!(error.contains("the same name"), "{error}");
+                        true
+                    }
+                }
+            };
+
+            // The registry has the type `Core`, which is a class in TypeScript.
+            assert_eq!(
+                is_rejected(vec![item("Core")]),
+                clashes.contains(&"class"),
+                "{language}, `{code}`, the type `Core`"
+            );
+            for (other, constructor) in others {
+                let other_item = constructor("Widget", Code::raw("Widget"));
+                assert_eq!(
+                    is_rejected(vec![other_item, item("Widget")]),
+                    clashes.contains(&other),
+                    "{language}, `{code}`, {other}"
+                );
+            }
+        }
+    }
+}
+
 /// In Kotlin, an import hides a declaration of the package with the same name.
 /// An extension does not declare its name, so the import of its type stays.
 #[test]
@@ -513,26 +639,44 @@ fn a_kotlin_import_does_not_hide_an_item() {
         read(dir.path(), "kotlin/Example/Example.kt")
     };
 
-    let class = source(Item::class("Widget", code! { class Widget }));
-    assert!(!class.contains("import com.other.Widget"), "{class}");
+    for item in [
+        Item::class("Widget", code! { class Widget }),
+        Item::type_alias("Widget", code! { typealias Widget = Int }),
+        Item::constant("Widget", code! { val Widget = 1 }),
+    ] {
+        let source = source(item);
+        assert!(!source.contains("import com.other.Widget"), "{source}");
+    }
     let extension = source(Item::extension("Widget", code! { fun Widget.name() = 1 }));
     assert!(extension.contains("import com.other.Widget"), "{extension}");
 }
 
-/// An item and a module declaration are names of one module, also if they come
-/// from two hooks.
+/// In C#, `Box` and `Box<T>` are different types, so an item can have the name of
+/// a type with a different number of type parameters. In the other languages, one
+/// name is one type.
 #[test]
-fn an_item_cannot_have_the_name_of_a_module_declaration() {
-    for language in ["kotlin", "csharp", "typescript"] {
-        assert_rejected(
-            language,
-            &ItemsPlugin {
-                declarations: vec!["Helper"],
-                ..ItemsPlugin::new([Item::class("Helper", code! { class Helper {} })])
-            },
-            "two declarations have the same name: `Helper`, which `ItemsPlugin` declares, and \
-             `Helper`, which `ItemsPlugin` declares. Change one of the names in `ItemsPlugin`",
-        );
+fn only_a_csharp_item_can_differ_from_another_type_in_its_type_parameters() {
+    let item = |code| Item::class("Core", Code::raw(code));
+    let generic = || item("class Core<T> {}");
+    let clash = "type `Core` in the root namespace has the same name as `Core`";
+    let two_items = "two items have the same name: `Core`, which `ItemsPlugin` declares";
+
+    assert_rejected("csharp", &ItemsPlugin::new([item("class Core {}")]), clash);
+    for language in ["swift", "kotlin", "typescript"] {
+        assert_rejected(language, &ItemsPlugin::new([generic()]), clash);
+    }
+    assert_rejected(
+        "csharp",
+        &ItemsPlugin::new([generic(), generic()]),
+        two_items,
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let plugin = ItemsPlugin::new([generic(), item("class Core<TKey, TValue> {}")]);
+    generate_core(dir.path(), "csharp", &plugin).unwrap();
+    let source = read(dir.path(), "csharp/Example/Example.cs");
+    for code in ["class Core<T> {}", "class Core<TKey, TValue> {}"] {
+        assert!(source.contains(code), "{source}");
     }
 }
 
@@ -749,10 +893,123 @@ fn a_kotlin_item_cannot_have_the_name_of_an_alias_of_the_json_plugin() {
         .to_string();
     assert_eq!(
         error,
-        "Kotlin: two declarations have the same name: `Bytes`, which `JsonPlugin` declares, and \
+        "Kotlin: two items have the same name: `Bytes`, which `JsonPlugin` declares, and \
          `Bytes`, which `ItemsPlugin` declares. Use only one of the plugins, or change one of \
          the names"
     );
+}
+
+/// The result of `check` in `language` with `plugins`, for the struct `name` with
+/// one field of `format`.
+macro_rules! check_holder {
+    ($language:expr, $name:expr, $format:expr, [$($plugin:expr),*]) => {{
+        let registry = Registry::from([(
+            QualifiedTypeName::root($name.to_string()),
+            ContainerFormat::Struct(
+                vec![Named::new(&$format, "value".to_string())],
+                Doc::new(),
+            ),
+        )]);
+        let result = match $language {
+            "swift" => swift::Installer::new("Example", "")$(.plugin($plugin))*.check(&registry),
+            "kotlin" => kotlin::Installer::new("Example", "")$(.plugin($plugin))*.check(&registry),
+            "csharp" => csharp::Installer::new("Example", "")$(.plugin($plugin))*.check(&registry),
+            "typescript" => {
+                typescript::Installer::new("Example", "")$(.plugin($plugin))*.check(&registry)
+            }
+            language => panic!("{language}"),
+        };
+        result.map_err(|error| error.to_string())
+    }};
+}
+
+/// The builtin plugins add their helpers to a module only if the module uses the
+/// format that needs them. A type cannot have the name of such a helper. In Kotlin,
+/// the checks of the registry find these types first. In Swift and Kotlin, a type
+/// can have the name of a function.
+#[test]
+fn a_type_cannot_have_the_name_of_a_helper_of_a_builtin_plugin() {
+    let option = Format::Option(Box::new(Format::U8));
+    for (language, plugin, name, format) in [
+        ("csharp", "BincodePlugin", "UuidSerde", &Format::Uuid),
+        ("csharp", "BincodePlugin", "CharSerde", &Format::Char),
+        ("csharp", "JsonPlugin", "JsonCharConverter", &Format::Char),
+        ("typescript", "BincodePlugin", "HEX", &Format::Uuid),
+        ("typescript", "BincodePlugin", "serializeOption", &option),
+    ] {
+        let check = |format: &Format| {
+            if plugin == "BincodePlugin" {
+                check_holder!(language, name, format, [BincodePlugin])
+            } else {
+                check_holder!(language, name, format, [JsonPlugin])
+            }
+        };
+        check(&Format::U32).unwrap_or_else(|e| panic!("{language} {name}: {e}"));
+        let error = check(format).unwrap_err();
+        let expected = format!(
+            "type `{name}` in the root namespace has the same name as `{name}`, which `{plugin}` \
+             declares"
+        );
+        assert!(error.contains(&expected), "{language}: {error}");
+    }
+
+    for (name, format) in [
+        ("Bytes", Format::Bytes),
+        ("BytesSerializer", Format::Bytes),
+        ("UUID", Format::Uuid),
+        ("UUIDSerializer", Format::Uuid),
+        ("BigIntegerSerializer", Format::U128),
+    ] {
+        let error = check_holder!("kotlin", name, format, [JsonPlugin]).unwrap_err();
+        let expected = format!("Kotlin: type `{name}` collides with");
+        assert!(error.contains(&expected), "{error}");
+    }
+}
+
+/// The helpers of the two builtin plugins have different names.
+#[test]
+fn the_two_builtin_plugins_can_share_a_module() {
+    let array = Format::TupleArray {
+        content: Box::new(Format::U8),
+        size: 3,
+    };
+    for language in ["swift", "kotlin", "csharp", "typescript"] {
+        for format in [
+            Format::U128,
+            Format::Bytes,
+            Format::Char,
+            Format::Uuid,
+            Format::Seq(Box::new(Format::U8)),
+            Format::Set(Box::new(Format::Str)),
+            Format::Option(Box::new(Format::U8)),
+            Format::Map {
+                key: Box::new(Format::Str),
+                value: Box::new(Format::U8),
+            },
+            array.clone(),
+        ] {
+            check_holder!(language, "Holder", format, [BincodePlugin, JsonPlugin])
+                .unwrap_or_else(|e| panic!("{language} {format:?}: {e}"));
+        }
+    }
+}
+
+/// Two plugins that return one helper declare it two times.
+#[test]
+fn two_plugins_cannot_return_the_same_helper() {
+    for (language, format, helper) in [
+        ("csharp", Format::Uuid, "UuidSerde"),
+        ("csharp", Format::Char, "CharSerde"),
+        ("typescript", Format::Uuid, "HEX"),
+    ] {
+        let error =
+            check_holder!(language, "Holder", format, [BincodePlugin, BincodePlugin]).unwrap_err();
+        let expected = format!(
+            "two items have the same name: `{helper}`, which `BincodePlugin` declares, and \
+             `{helper}`, which `BincodePlugin` declares"
+        );
+        assert!(error.contains(&expected), "{error}");
+    }
 }
 
 /// TypeScript rejects a declaration with the name of an import (TS2440), also if
@@ -1078,16 +1335,41 @@ fn functions_of_two_types_can_have_one_name_in_swift_and_kotlin() {
     assert!(kotlin.contains("import com.codec.encode\n"), "{kotlin}");
 }
 
-/// An imported class would hide a class that belongs to a type.
+/// An import would hide a class, an alias or a constant that belongs to a type.
+/// It stays for a function, which can be an overload of the imported one.
 #[test]
-fn a_kotlin_import_does_not_hide_a_class_of_a_type() {
-    let plugin = TypeItemsPlugin {
-        import: Some("import com.codec.CoreCodec"),
-        ..TypeItemsPlugin::new(|name| vec![class_beside(Item::class, name, "Codec")])
+fn a_kotlin_import_does_not_hide_an_item_of_a_type() {
+    let class: fn(&str) -> Vec<Item> = |name| vec![class_beside(Item::class, name, "Codec")];
+    let alias: fn(&str) -> Vec<Item> = |name| {
+        let code = Code::raw(format!("typealias {name}Codec = {name}"));
+        vec![Item::type_alias(format!("{name}Codec"), code)]
     };
-    let [_, kotlin, ..] = generate_type_items(&reflect!(Core).unwrap(), &[plugin]);
-    let kotlin = kotlin.1.unwrap();
-    assert!(!kotlin.contains("import com.codec.CoreCodec"), "{kotlin}");
+    let constant: fn(&str) -> Vec<Item> = |name| {
+        let code = Code::raw(format!("val {name}Codec = 1"));
+        vec![Item::constant(format!("{name}Codec"), code)]
+    };
+    let function: fn(&str) -> Vec<Item> = |name| {
+        let code = Code::raw(format!("fun {name}Codec(value: {name}) {{}}"));
+        vec![Item::function(format!("{name}Codec"), code)]
+    };
+    for (items, has_import) in [
+        (class, false),
+        (alias, false),
+        (constant, false),
+        (function, true),
+    ] {
+        let plugin = TypeItemsPlugin {
+            import: Some("import com.codec.CoreCodec"),
+            ..TypeItemsPlugin::new(items)
+        };
+        let [_, kotlin, ..] = generate_type_items(&reflect!(Core).unwrap(), &[plugin]);
+        let kotlin = kotlin.1.unwrap();
+        assert_eq!(
+            kotlin.contains("import com.codec.CoreCodec"),
+            has_import,
+            "{kotlin}"
+        );
+    }
 }
 
 /// The record of a variant is nested in the record of its enum, so a class of the
@@ -1118,7 +1400,8 @@ fn a_csharp_class_can_have_the_name_of_a_variant_or_extend_a_type() {
 }
 
 /// A type and a value can have the same name in TypeScript: a function and the
-/// union type of an enum, and an interface and a constructor or match function.
+/// union type of an enum, and an interface or an alias and a constructor or match
+/// function.
 #[test]
 fn a_typescript_type_and_a_value_can_have_one_name() {
     #[derive(Facet)]
@@ -1138,6 +1421,7 @@ fn a_typescript_type_and_a_value_can_have_one_name() {
             Item::function(name, Code::raw(format!("export function {name}() {{}}"))),
             interface("shapeEmpty"),
             interface("matchShape"),
+            Item::type_alias("shapeRound", code! { export type shapeRound = string; }),
         ]
     });
     let [.., typescript] = generate_type_items(&reflect!(Shape).unwrap(), &[plugin]);
@@ -1147,6 +1431,8 @@ fn a_typescript_type_and_a_value_can_have_one_name() {
         "export function Shape()",
         "export const shapeEmpty =",
         "export interface shapeEmpty",
+        "export const shapeRound =",
+        "export type shapeRound =",
         "export function matchShape<",
         "export interface matchShape",
     ] {

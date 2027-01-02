@@ -1,22 +1,12 @@
 //! Unit tests for the TypeScript JSON plugin. They cover the parts that the
 //! emitter snapshots do not show: the imports, the runtime files, the module
-//! helpers and the map and object keys.
+//! items and the map and object keys.
 
 use super::*;
-use crate::generation::{
-    Feature,
-    indent::{IndentConfig, IndentWrite, IndentedWriter},
-};
+use crate::generation::{Feature, hook_probe::module_items_source};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())
-}
-
-fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
-    let mut buf = Vec::new();
-    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
-    f(&mut w).unwrap();
-    String::from_utf8(buf).unwrap()
 }
 
 #[test]
@@ -40,10 +30,9 @@ fn installs_only_the_json_runtime() {
 }
 
 /// The emitter declares the `Uuid` alias (#191), so the plugin has no
-/// module helpers.
+/// module items.
 #[test]
-fn module_helpers_emit_nothing() {
-    let plugin = &JsonPlugin as &dyn EmitterPlugin<TypeScript>;
+fn module_items_emit_nothing() {
     let all = make_config(&[
         Feature::ListOfT,
         Feature::OptionOfT,
@@ -54,7 +43,7 @@ fn module_helpers_emit_nothing() {
         Feature::Bytes,
         Feature::Uuid,
     ]);
-    assert_eq!(render(|w| plugin.module_helpers(w, &all)), "");
+    assert_eq!(module_items_source::<TypeScript>(&JsonPlugin, &all), "");
 }
 
 #[test]

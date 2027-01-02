@@ -1,3 +1,11 @@
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+use std::borrow::Cow;
+
 use super::code::Code;
 
 /// One declaration that a plugin adds to a module.
@@ -23,13 +31,37 @@ use super::code::Code;
 ///
 /// | Constructor | Swift | Kotlin | C# | TypeScript |
 /// |---|---|---|---|---|
-/// | [`class`](Self::class) | `struct`, `class`, `enum`, `actor` | `class`, `object` | `class`, `record`, `struct`, `enum` | `class`, `enum` |
-/// | [`interface`](Self::interface) | `protocol`, `typealias` | `interface`, `typealias` | `interface` | `interface`, `type` |
-/// | [`function`](Self::function) | `func`, `let` | `fun`, `val` | not available | `function`, `const` |
+/// | [`class`](Self::class) | `struct`, `class`, `enum`, `actor` | `class`, `object` | `class`, `record`, `struct`, `enum`, `delegate` | `class`, `enum` |
+/// | [`interface`](Self::interface) | `protocol` | `interface` | `interface` | `interface` |
+/// | [`type_alias`](Self::type_alias) | `typealias` | `typealias` | not available | `type` |
+/// | [`function`](Self::function) | `func` | `fun` | not available | `function` |
+/// | [`constant`](Self::constant) | `let` | `val` | not available | `const` |
 /// | [`extension`](Self::extension) | `extension` | extension function or property | `partial class` of a generated class | `interface` that merges with a generated class |
+///
+/// Use [`class`](Self::class) for each type that is not an interface or an alias,
+/// whatever its keyword. For a variable at module scope, such as a Swift `var`,
+/// use [`constant`](Self::constant).
+///
+/// # Kotlin extension functions
+///
+/// The name of an extension is the type that it extends. So `List` is the name
+/// of the item for `fun <T> List<T>.serialize()`. Do not use
+/// [`function`](Self::function) with the name `serialize` for it, because the
+/// generator then leaves out an import of a function `serialize`. The module can
+/// use both functions, because they are overloads.
+///
+/// A function can also extend a type parameter, as in
+/// `fun <T> T?.serializeOptionOf()`. Then there is no type to name, so use
+/// [`function`](Self::function) with the name `serializeOptionOf`.
+///
+/// # C#
 ///
 /// C# does not have functions or extension methods in a namespace. Put them in a
 /// static class, and use [`class`](Self::class) with the name of that class.
+///
+/// C# permits `Box` and `Box<T>` in one namespace. The generator reads the number
+/// of type parameters from the code of the item, so these two names do not
+/// clash. In the other languages, they do.
 ///
 /// # Examples
 ///
@@ -63,26 +95,37 @@ pub struct Item {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ItemKind {
     Class,
+    /// An interface or a type alias.
     Interface,
     Function,
+    Constant,
     Extension,
 }
 
 impl Item {
-    /// A class, or another type with a constructor or values of its own, such as
-    /// a struct or an enum. In TypeScript, its name is a type and a value.
+    /// A type that is not an interface or an alias, whatever its keyword: a
+    /// `class`, `struct`, `enum`, `record`, `object` or `actor`. In TypeScript, its
+    /// name is a type and a value.
     pub fn class(name: impl Into<String>, code: Code) -> Self {
         Self::new(name, ItemKind::Class, code)
     }
 
-    /// An interface, a protocol or a type alias. In TypeScript, its name is a
-    /// type only.
+    /// An interface or a protocol. In TypeScript, its name is a type only.
     pub fn interface(name: impl Into<String>, code: Code) -> Self {
         Self::new(name, ItemKind::Interface, code)
     }
 
-    /// A function or a constant at module scope. In TypeScript, its name is a
-    /// value only, so a type that is not a class can have the same name.
+    /// A type alias, such as a Kotlin `typealias` or a TypeScript `type`. Its name
+    /// clashes with the same names as the name of an
+    /// [`interface`](Self::interface). In TypeScript, its name is a type only.
+    ///
+    /// C# does not have a type alias in a namespace.
+    pub fn type_alias(name: impl Into<String>, code: Code) -> Self {
+        Self::new(name, ItemKind::Interface, code)
+    }
+
+    /// A function at module scope. In TypeScript, its name is a value only, so a
+    /// type that is not a class can have the same name.
     ///
     /// In Kotlin, an import of the same name would hide a function of a module.
     /// So the generator leaves out such an import. It keeps the import for a
@@ -91,6 +134,26 @@ impl Item {
     /// function is then an overload of the imported one.
     pub fn function(name: impl Into<String>, code: Code) -> Self {
         Self::new(name, ItemKind::Function, code)
+    }
+
+    /// A constant at module scope, such as a Kotlin `val` or a TypeScript `const`.
+    /// Two constants of one module cannot have the same name. In TypeScript, its
+    /// name is a value only, so it clashes with the same names as the name of a
+    /// [`function`](Self::function). In Swift and Kotlin, it clashes with the name of
+    /// a type. The generator does not compare it with the functions there. Swift
+    /// rejects a constant with the name of a function that has no parameters.
+    ///
+    /// In Kotlin, an import of the same name would hide the constant, so the
+    /// generator leaves out such an import.
+    ///
+    /// The items come after the types. So in TypeScript, do not read a `const`
+    /// while the module loads, for example in a static property of a class or in
+    /// an item that comes before it. JavaScript throws a `ReferenceError`. A
+    /// function can read the constant, because it runs later.
+    ///
+    /// C# does not have a constant in a namespace. Put it in a static class.
+    pub fn constant(name: impl Into<String>, code: Code) -> Self {
+        Self::new(name, ItemKind::Constant, code)
     }
 
     /// A declaration that adds members to the type `name`: a Swift extension, a
@@ -117,7 +180,7 @@ impl Item {
     /// language. Items with the same name, such as a class and an extension of
     /// it, share one file in the order of the items.
     ///
-    /// The file starts with the header of the module, without its helpers. The
+    /// The file starts with the header of the module. The
     /// header has the imports of the module and `imports`. Each string has the
     /// form that [`EmitterPlugin::imports`](super::plugin::EmitterPlugin::imports)
     /// has for the language:
@@ -214,5 +277,69 @@ impl Item {
     ))]
     pub(crate) const fn kind(&self) -> ItemKind {
         self.kind
+    }
+}
+
+/// An item of a plugin of this crate whose code is fixed text, such as the
+/// function `serializeArray` of the Bincode plugin.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+#[derive(Debug)]
+pub(crate) struct FixedItem {
+    name: &'static str,
+    kind: ItemKind,
+    code: Code,
+}
+
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+impl FixedItem {
+    /// See [`Item::class`].
+    #[cfg(any(feature = "kotlin", feature = "csharp"))]
+    pub(crate) const fn class(name: &'static str, code: Code) -> Self {
+        Self::new(name, ItemKind::Class, code)
+    }
+
+    /// See [`Item::type_alias`].
+    #[cfg(feature = "kotlin")]
+    pub(crate) const fn type_alias(name: &'static str, code: Code) -> Self {
+        Self::new(name, ItemKind::Interface, code)
+    }
+
+    /// See [`Item::function`].
+    #[cfg(any(feature = "swift", feature = "kotlin", feature = "typescript"))]
+    pub(crate) const fn function(name: &'static str, code: Code) -> Self {
+        Self::new(name, ItemKind::Function, code)
+    }
+
+    /// See [`Item::constant`].
+    #[cfg(feature = "typescript")]
+    pub(crate) const fn constant(name: &'static str, code: Code) -> Self {
+        Self::new(name, ItemKind::Constant, code)
+    }
+
+    /// See [`Item::extension`].
+    #[cfg(any(feature = "swift", feature = "kotlin"))]
+    pub(crate) const fn extension(name: &'static str, code: Code) -> Self {
+        Self::new(name, ItemKind::Extension, code)
+    }
+
+    const fn new(name: &'static str, kind: ItemKind, code: Code) -> Self {
+        Self { name, kind, code }
+    }
+
+    /// The item for one module. `qualify` changes the text for that module, for
+    /// example to qualify a builtin type that the module shadows.
+    pub(crate) fn item<'a>(&'a self, qualify: impl FnOnce(&'a str) -> Cow<'a, str>) -> Item {
+        let code = Code::raw(qualify(self.code.as_str()));
+        Item::new(self.name, self.kind, code)
     }
 }

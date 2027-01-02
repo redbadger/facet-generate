@@ -2308,103 +2308,6 @@ fn fixed_size_arrays_module() {
     type uint16 = number;
     type uint8 = number;
 
-    function serializeArray<T>(
-        value: T[],
-        serializer: Serializer,
-        serializeElement: (item: T, serializer: Serializer) => void,
-    ): void {
-        serializer.serializeLen(value.length);
-        value.forEach((item) => {
-            serializeElement(item, serializer);
-        });
-    }
-
-    function deserializeArray<T>(
-        deserializer: Deserializer,
-        deserializeElement: (deserializer: Deserializer) => T,
-    ): T[] {
-        const length = deserializer.deserializeLen();
-        const list: T[] = [];
-        for (let i = 0; i < length; i++) {
-            list.push(deserializeElement(deserializer));
-        }
-        return list;
-    }
-
-    function serializeMap<K, V>(
-        value: Map<K, V>,
-        serializer: Serializer,
-        serializeEntry: (key: K, value: V, serializer: Serializer) => void,
-    ): void {
-        serializer.serializeLen(value.size);
-        const offsets: number[] = [];
-        for (const [k, v] of value.entries()) {
-            offsets.push(serializer.getBufferOffset());
-            serializeEntry(k, v, serializer);
-        }
-        serializer.sortMapEntries(offsets);
-    }
-
-    function deserializeMap<K, V>(
-        deserializer: Deserializer,
-        deserializeEntry: (deserializer: Deserializer) => [K, V],
-    ): Map<K, V> {
-        const length = deserializer.deserializeLen();
-        const obj = new Map<K, V>();
-        for (let i = 0; i < length; i++) {
-            const [key, value] = deserializeEntry(deserializer);
-            obj.set(key, value);
-        }
-        return obj;
-    }
-
-    function serializeOption<T>(
-        value: T | null,
-        serializer: Serializer,
-        serializeElement: (value: T, serializer: Serializer) => void,
-    ): void {
-        if (value !== null) {
-            serializer.serializeOptionTag(true);
-            serializeElement(value, serializer);
-        } else {
-            serializer.serializeOptionTag(false);
-        }
-    }
-
-    function deserializeOption<T>(
-        deserializer: Deserializer,
-        deserializeElement: (deserializer: Deserializer) => T,
-    ): T | null {
-        const tag = deserializer.deserializeOptionTag();
-        if (!tag) {
-            return null;
-        } else {
-            return deserializeElement(deserializer);
-        }
-    }
-
-    function serializeTupleArray<T>(
-        value: T[],
-        serializer: Serializer,
-        serializeElement: (item: T, serializer: Serializer) => void,
-    ): void {
-        value.forEach((item) => {
-            serializeElement(item, serializer);
-        });
-    }
-
-    function deserializeTupleArray<T>(
-        deserializer: Deserializer,
-        size: number,
-        deserializeElement: (deserializer: Deserializer) => T,
-    ): T[] {
-        const list: T[] = [];
-        for (let i = 0; i < size; i++) {
-            list.push(deserializeElement(deserializer));
-        }
-        return list;
-    }
-
     export type Cell =
         | { kind: "Empty" }
         | { kind: "Filled"; value: ListTuple<[uint8]> }
@@ -2539,6 +2442,103 @@ fn fixed_size_arrays_module() {
             const cell = deserializeCell(deserializer);
             return new Grid(cells,maybe,rows,by_name,nested,cell);
         }
+    }
+
+    function serializeArray<T>(
+        value: T[],
+        serializer: Serializer,
+        serializeElement: (item: T, serializer: Serializer) => void,
+    ): void {
+        serializer.serializeLen(value.length);
+        value.forEach((item) => {
+            serializeElement(item, serializer);
+        });
+    }
+
+    function deserializeArray<T>(
+        deserializer: Deserializer,
+        deserializeElement: (deserializer: Deserializer) => T,
+    ): T[] {
+        const length = deserializer.deserializeLen();
+        const list: T[] = [];
+        for (let i = 0; i < length; i++) {
+            list.push(deserializeElement(deserializer));
+        }
+        return list;
+    }
+
+    function serializeMap<K, V>(
+        value: Map<K, V>,
+        serializer: Serializer,
+        serializeEntry: (key: K, value: V, serializer: Serializer) => void,
+    ): void {
+        serializer.serializeLen(value.size);
+        const offsets: number[] = [];
+        for (const [k, v] of value.entries()) {
+            offsets.push(serializer.getBufferOffset());
+            serializeEntry(k, v, serializer);
+        }
+        serializer.sortMapEntries(offsets);
+    }
+
+    function deserializeMap<K, V>(
+        deserializer: Deserializer,
+        deserializeEntry: (deserializer: Deserializer) => [K, V],
+    ): Map<K, V> {
+        const length = deserializer.deserializeLen();
+        const obj = new Map<K, V>();
+        for (let i = 0; i < length; i++) {
+            const [key, value] = deserializeEntry(deserializer);
+            obj.set(key, value);
+        }
+        return obj;
+    }
+
+    function serializeOption<T>(
+        value: T | null,
+        serializer: Serializer,
+        serializeElement: (value: T, serializer: Serializer) => void,
+    ): void {
+        if (value !== null) {
+            serializer.serializeOptionTag(true);
+            serializeElement(value, serializer);
+        } else {
+            serializer.serializeOptionTag(false);
+        }
+    }
+
+    function deserializeOption<T>(
+        deserializer: Deserializer,
+        deserializeElement: (deserializer: Deserializer) => T,
+    ): T | null {
+        const tag = deserializer.deserializeOptionTag();
+        if (!tag) {
+            return null;
+        } else {
+            return deserializeElement(deserializer);
+        }
+    }
+
+    function serializeTupleArray<T>(
+        value: T[],
+        serializer: Serializer,
+        serializeElement: (item: T, serializer: Serializer) => void,
+    ): void {
+        value.forEach((item) => {
+            serializeElement(item, serializer);
+        });
+    }
+
+    function deserializeTupleArray<T>(
+        deserializer: Deserializer,
+        size: number,
+        deserializeElement: (deserializer: Deserializer) => T,
+    ): T[] {
+        const list: T[] = [];
+        for (let i = 0; i < size; i++) {
+            list.push(deserializeElement(deserializer));
+        }
+        return list;
     }
     "#);
 }

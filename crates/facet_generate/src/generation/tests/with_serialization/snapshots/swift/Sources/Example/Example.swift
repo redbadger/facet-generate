@@ -1,100 +1,5 @@
 import Serde
 
-func serializeArray<T, S: Serializer>(
-    value: [T],
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
-
-func deserializeArray<T, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> [T] {
-    let length = try deserializer.deserialize_len()
-    var obj: [T] = []
-    for _ in 0..<length {
-        obj.append(try deserializeElement(deserializer))
-    }
-    return obj
-}
-
-func serializeMap<K, V, S: Serializer>(
-    value: [K: V],
-    serializer: S,
-    serializeEntry: (K, V, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for (key, value) in value {
-        try serializeEntry(key, value, serializer)
-    }
-}
-
-func deserializeMap<K: Hashable, V, D: Deserializer>(
-    deserializer: D,
-    deserializeEntry: (D) throws -> (K, V)
-) throws -> [K: V] {
-    let length = try deserializer.deserialize_len()
-    var obj: [K: V] = [:]
-    for _ in 0..<length {
-        let (key, value) = try deserializeEntry(deserializer)
-        obj[key] = value
-    }
-    return obj
-}
-
-func serializeOption<T, S: Serializer>(
-    value: T?,
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    if let value = value {
-        try serializer.serialize_option_tag(value: true)
-        try serializeElement(value, serializer)
-    } else {
-        try serializer.serialize_option_tag(value: false)
-    }
-}
-
-func deserializeOption<T, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> T? {
-    let tag = try deserializer.deserialize_option_tag()
-    if tag {
-        return try deserializeElement(deserializer)
-    } else {
-        return nil
-    }
-}
-
-func serializeSet<T: Hashable, S: Serializer>(
-    value: Set<T>,
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
-
-func deserializeSet<T: Hashable, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> Set<T> {
-    let length = try deserializer.deserialize_len()
-    var obj: Set<T> = []
-    for _ in 0..<length {
-        obj.insert(try deserializeElement(deserializer))
-    }
-    return obj
-}
-
 public struct Child: Hashable, Equatable, Sendable {
     public var name: String
 
@@ -248,4 +153,99 @@ indirect public enum Parent: Hashable, Equatable, Sendable {
         }
         return obj
     }
+}
+
+func serializeArray<T, S: Serializer>(
+    value: [T],
+    serializer: S,
+    serializeElement: (T, S) throws -> Void
+) throws {
+    try serializer.serialize_len(value: value.count)
+    for item in value {
+        try serializeElement(item, serializer)
+    }
+}
+
+func deserializeArray<T, D: Deserializer>(
+    deserializer: D,
+    deserializeElement: (D) throws -> T
+) throws -> [T] {
+    let length = try deserializer.deserialize_len()
+    var obj: [T] = []
+    for _ in 0..<length {
+        obj.append(try deserializeElement(deserializer))
+    }
+    return obj
+}
+
+func serializeMap<K, V, S: Serializer>(
+    value: [K: V],
+    serializer: S,
+    serializeEntry: (K, V, S) throws -> Void
+) throws {
+    try serializer.serialize_len(value: value.count)
+    for (key, value) in value {
+        try serializeEntry(key, value, serializer)
+    }
+}
+
+func deserializeMap<K: Hashable, V, D: Deserializer>(
+    deserializer: D,
+    deserializeEntry: (D) throws -> (K, V)
+) throws -> [K: V] {
+    let length = try deserializer.deserialize_len()
+    var obj: [K: V] = [:]
+    for _ in 0..<length {
+        let (key, value) = try deserializeEntry(deserializer)
+        obj[key] = value
+    }
+    return obj
+}
+
+func serializeOption<T, S: Serializer>(
+    value: T?,
+    serializer: S,
+    serializeElement: (T, S) throws -> Void
+) throws {
+    if let value = value {
+        try serializer.serialize_option_tag(value: true)
+        try serializeElement(value, serializer)
+    } else {
+        try serializer.serialize_option_tag(value: false)
+    }
+}
+
+func deserializeOption<T, D: Deserializer>(
+    deserializer: D,
+    deserializeElement: (D) throws -> T
+) throws -> T? {
+    let tag = try deserializer.deserialize_option_tag()
+    if tag {
+        return try deserializeElement(deserializer)
+    } else {
+        return nil
+    }
+}
+
+func serializeSet<T: Hashable, S: Serializer>(
+    value: Set<T>,
+    serializer: S,
+    serializeElement: (T, S) throws -> Void
+) throws {
+    try serializer.serialize_len(value: value.count)
+    for item in value {
+        try serializeElement(item, serializer)
+    }
+}
+
+func deserializeSet<T: Hashable, D: Deserializer>(
+    deserializer: D,
+    deserializeElement: (D) throws -> T
+) throws -> Set<T> {
+    let length = try deserializer.deserialize_len()
+    var obj: Set<T> = []
+    for _ in 0..<length {
+        obj.insert(try deserializeElement(deserializer))
+    }
+    return obj
 }

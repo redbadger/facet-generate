@@ -320,15 +320,12 @@ impl EmitterPlugin<typescript::TypeScript> for NamesPresencePlugin {
         }
     }
 
-    fn module_helpers(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        if config.module_name() == "example" {
-            writeln!(w, "export type CurrentPresence = Kit.Presence;")?;
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        if module.config().module_name() != "example" {
+            return Ok(vec![]);
         }
-        Ok(())
+        let alias = code! { export type CurrentPresence = Kit.Presence; };
+        Ok(vec![Item::type_alias("CurrentPresence", alias)])
     }
 }
 
@@ -421,7 +418,7 @@ impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
                 let ty = typescript::render_type(&format, config);
                 let code =
                     Code::from_writer(|w| writeln!(w, "export type Declared{index} = {ty};"))?;
-                Ok(Item::interface(format!("Declared{index}"), code))
+                Ok(Item::type_alias(format!("Declared{index}"), code))
             })
             .collect()
     }

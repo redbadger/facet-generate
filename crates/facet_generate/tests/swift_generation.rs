@@ -737,15 +737,12 @@ impl EmitterPlugin<SwiftLang> for NamesPresencePlugin {
         }
     }
 
-    fn module_helpers(
-        &self,
-        w: &mut dyn facet_generate::generation::indent::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        if config.module_name() == "Example" {
-            writeln!(w, "public typealias CurrentPresence = Kit.Presence")?;
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        if module.config().module_name() != "Example" {
+            return Ok(vec![]);
         }
-        Ok(())
+        let alias = code! { public typealias CurrentPresence = Kit.Presence };
+        Ok(vec![Item::type_alias("CurrentPresence", alias)])
     }
 }
 

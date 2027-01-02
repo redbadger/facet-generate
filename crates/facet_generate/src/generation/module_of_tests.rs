@@ -16,7 +16,6 @@ use super::{
     bincode::BincodePlugin,
     code::Code,
     csharp,
-    indent::IndentWrite,
     json::JsonPlugin,
     kotlin,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
@@ -151,23 +150,9 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn module_helpers(
-        &self,
-        _w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        self.record("module_helpers", Some(config));
-        Ok(())
-    }
-
     fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
         self.record("module_items", Some(module.config()));
         Ok(vec![])
-    }
-
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        self.record("module_declarations", Some(config));
-        vec![]
     }
 
     fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
@@ -283,7 +268,7 @@ fn the_hooks_for_a_module_are_called_only_in_the_module_of_the_type() {
         seen.extend(one_package);
     });
     // Together the languages call every hook of `Recorder` that records a call.
-    assert_eq!(seen.len(), 16, "{seen:?}");
+    assert_eq!(seen.len(), 14, "{seen:?}");
 }
 
 /// Adds the item `name`.
@@ -409,44 +394,23 @@ fn a_namespace_with_the_name_of_the_package_is_the_root_module() {
     }
 }
 
-/// The names that a plugin declares are checked only in the module to which it
-/// belongs.
+/// The name of an item is checked only in the module to which its plugin belongs.
 #[test]
-fn a_declared_name_is_checked_only_in_the_module_of_the_type() {
-    #[derive(Debug)]
-    struct Declares(QualifiedTypeName);
-
-    impl<L> EmitterPlugin<L> for Declares {
-        fn module_of(&self) -> Option<&QualifiedTypeName> {
-            Some(&self.0)
-        }
-
-        fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-            vec!["Row".to_string()]
-        }
-    }
-
+fn the_name_of_an_item_is_checked_only_in_the_module_of_the_type() {
     let registry = &reflect!(Request).unwrap();
-    let csharp = |type_name| {
-        csharp::Installer::new("Example", "")
-            .plugin(Declares(type_name))
-            .check(registry)
-    };
-    let typescript = |type_name| {
-        typescript::Installer::new("Example", "")
-            .plugin(Declares(type_name))
-            .check(registry)
-    };
-    csharp(request()).unwrap();
-    typescript(request()).unwrap();
-    for error in [csharp(row()).unwrap_err(), typescript(row()).unwrap_err()] {
+    for_each_language!(language => {
+        let check = |type_name| {
+            language::Installer::new("Example", "")
+                .plugin(ItemPlugin { name: "Row", ..ItemPlugin::of(type_name) })
+                .check(registry)
+        };
+        check(request()).unwrap();
+        let error = check(row()).unwrap_err().to_string();
         assert!(
-            error
-                .to_string()
-                .contains("has the same name as `Row`, which `Declares` declares"),
+            error.contains("has the same name as `Row`, which `ItemPlugin` declares"),
             "{error}"
         );
-    }
+    });
 }
 
 /// A plugin that imports `Serde` in one module adds the dependency on the

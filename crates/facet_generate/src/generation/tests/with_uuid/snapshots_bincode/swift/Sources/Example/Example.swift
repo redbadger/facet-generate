@@ -1,6 +1,54 @@
 import Foundation
 import Serde
 
+public struct StructWithUuid: Hashable, Equatable, Sendable {
+    public var id: UUID
+    public var parentId: UUID?
+    public var name: String
+
+    public init(id: UUID, parentId: UUID?, name: String) {
+        self.id = id
+        self.parentId = parentId
+        self.name = name
+    }
+
+    public func serialize<S: Serializer>(serializer: S) throws {
+        try serializer.increase_container_depth()
+        try serializeUuid(value: self.id, serializer: serializer)
+        try serializeOption(value: self.parentId, serializer: serializer) { value, serializer in
+            try serializeUuid(value: value, serializer: serializer)
+        }
+        try serializer.serialize_str(value: self.name)
+        try serializer.decrease_container_depth()
+    }
+
+    public func bincodeSerialize() throws -> [UInt8] {
+        let serializer = BincodeSerializer.init();
+        try self.serialize(serializer: serializer)
+        return serializer.get_bytes()
+    }
+
+    public static func deserialize<D: Deserializer>(deserializer: D) throws -> StructWithUuid {
+        try deserializer.increase_container_depth()
+        let id = try deserializeUuid(deserializer: deserializer)
+        let parentId = try deserializeOption(deserializer: deserializer) { deserializer in
+            try deserializeUuid(deserializer: deserializer)
+        }
+        let name = try deserializer.deserialize_str()
+        try deserializer.decrease_container_depth()
+        return StructWithUuid(id: id, parentId: parentId, name: name)
+    }
+
+    public static func bincodeDeserialize(input: [UInt8]) throws -> StructWithUuid {
+        let deserializer = BincodeDeserializer.init(input: input);
+        let obj = try deserialize(deserializer: deserializer)
+        if deserializer.get_buffer_offset() < input.count {
+            throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
+        }
+        return obj
+    }
+}
+
 func serializeOption<T, S: Serializer>(
     value: T?,
     serializer: S,
@@ -51,52 +99,4 @@ func deserializeUuid<D: Deserializer>(
         bytes[8],  bytes[9],  bytes[10], bytes[11],
         bytes[12], bytes[13], bytes[14], bytes[15]
     ))
-}
-
-public struct StructWithUuid: Hashable, Equatable, Sendable {
-    public var id: UUID
-    public var parentId: UUID?
-    public var name: String
-
-    public init(id: UUID, parentId: UUID?, name: String) {
-        self.id = id
-        self.parentId = parentId
-        self.name = name
-    }
-
-    public func serialize<S: Serializer>(serializer: S) throws {
-        try serializer.increase_container_depth()
-        try serializeUuid(value: self.id, serializer: serializer)
-        try serializeOption(value: self.parentId, serializer: serializer) { value, serializer in
-            try serializeUuid(value: value, serializer: serializer)
-        }
-        try serializer.serialize_str(value: self.name)
-        try serializer.decrease_container_depth()
-    }
-
-    public func bincodeSerialize() throws -> [UInt8] {
-        let serializer = BincodeSerializer.init();
-        try self.serialize(serializer: serializer)
-        return serializer.get_bytes()
-    }
-
-    public static func deserialize<D: Deserializer>(deserializer: D) throws -> StructWithUuid {
-        try deserializer.increase_container_depth()
-        let id = try deserializeUuid(deserializer: deserializer)
-        let parentId = try deserializeOption(deserializer: deserializer) { deserializer in
-            try deserializeUuid(deserializer: deserializer)
-        }
-        let name = try deserializer.deserialize_str()
-        try deserializer.decrease_container_depth()
-        return StructWithUuid(id: id, parentId: parentId, name: name)
-    }
-
-    public static func bincodeDeserialize(input: [UInt8]) throws -> StructWithUuid {
-        let deserializer = BincodeDeserializer.init(input: input);
-        let obj = try deserialize(deserializer: deserializer)
-        if deserializer.get_buffer_offset() < input.count {
-            throw DeserializationError.invalidInput(issue: "Some input bytes were not read")
-        }
-        return obj
-    }
 }

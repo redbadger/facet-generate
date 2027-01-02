@@ -292,8 +292,7 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from `module_helpers`, `type_body_preamble`
-    ///   or `type_body`.
+    /// - an error that a plugin returns from `type_body_preamble` or `type_body`.
     ///   This method does not call those hooks. It does call `type_items` and
     ///   `module_items`, so it finds an error from the items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {

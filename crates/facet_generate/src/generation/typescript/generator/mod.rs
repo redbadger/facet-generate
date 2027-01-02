@@ -73,10 +73,7 @@ impl ModulePlan<'_> {
 
 impl Plan for ModulePlan<'_> {
     /// Fails if the module has a name that the generated code cannot use, or
-    /// two values at module scope with one name. The values include the names
-    /// that the plugins declare with
-    /// [`module_declarations`](EmitterPlugin::module_declarations) and
-    /// [`module_helpers`](EmitterPlugin::module_helpers) (see
+    /// two values at module scope with one name (see
     /// [`check_module_values`](naming::check_module_values)). A type cannot
     /// have the name of an import of a plugin (see
     /// [`check_plugin_imports`](naming::check_plugin_imports)).
@@ -85,8 +82,6 @@ impl Plan for ModulePlan<'_> {
     /// reserved names also gets the formats that the plugins declare. They
     /// have no effect there, because no TypeScript reserved name is bound to
     /// a format.
-    ///
-    /// It also returns an error if a plugin fails to write its module helpers.
     fn check(&self) -> Result<()> {
         check_reserved_names(
             self.original,
@@ -95,7 +90,7 @@ impl Plan for ModulePlan<'_> {
         )?;
         naming::check_plugin_imports(self.original, &self.config, &self.plugins, &[])?;
         check_identifiers(self.original, &naming::RULES, &naming::IDENTIFIERS)?;
-        naming::check_module_values(self.original, &self.config, &self.plugins, &[])
+        naming::check_module_values(self.original, &[])
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
@@ -113,7 +108,7 @@ impl Plan for ModulePlan<'_> {
         plugin_items::check_items(self.original, &naming::RULES, items)?;
         plugin_items::reject_item_files(naming::RULES.language, items, "a module has one file")?;
         naming::check_plugin_imports(self.original, &self.config, &self.plugins, items)?;
-        naming::check_module_values(self.original, &self.config, &self.plugins, items)
+        naming::check_module_values(self.original, items)
     }
 }
 

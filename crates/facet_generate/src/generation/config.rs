@@ -12,7 +12,7 @@
 //!
 //! [`Feature`] flags are discovered automatically by
 //! [`CodeGeneratorConfig::update_from`] scanning the registry — they tell the
-//! installer which container-type helpers (`ListOfT`, `MapOfT`, …) to include.
+//! plugins for which formats (`ListOfT`, `MapOfT`, …) a module needs items.
 //!
 //! There are two configuration levels:
 //!
@@ -266,7 +266,7 @@ pub enum Feature {
     BigInt,
     Bytes,
     /// A `char`. The bincode plugins write it as its UTF-8 bytes, as Rust's
-    /// `bincode` does, through helpers a module holding one declares, and
+    /// `bincode` does, through items that a module holding one declares, and
     /// C# and Swift JSON declare an adapter that reads and writes exactly one
     /// Unicode scalar value.
     Char,

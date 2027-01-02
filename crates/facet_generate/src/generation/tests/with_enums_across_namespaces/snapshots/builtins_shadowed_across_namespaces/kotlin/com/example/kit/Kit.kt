@@ -6,25 +6,6 @@ import com.novi.serde.DeserializationError
 import com.novi.serde.Deserializer
 import com.novi.serde.Serializer
 
-fun <T> kotlin.collections.Set<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
-
-fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): kotlin.collections.Set<T> {
-    val length = deserialize_len()
-    val set = mutableSetOf<T>()
-    repeat(length.toInt()) {
-        set.add(deserializeElement(this))
-    }
-    return set
-}
-
 data class Set(
     val value: UInt,
 ) {
@@ -107,4 +88,23 @@ data class Tray(
             return value
         }
     }
+}
+
+fun <T> kotlin.collections.Set<T>.serialize(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    serializer.serialize_len(size.toLong())
+    forEach { element ->
+        serializer.serializeElement(element)
+    }
+}
+
+fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): kotlin.collections.Set<T> {
+    val length = deserialize_len()
+    val set = mutableSetOf<T>()
+    repeat(length.toInt()) {
+        set.add(deserializeElement(this))
+    }
+    return set
 }

@@ -1,35 +1,28 @@
 //! Unit tests for the TypeScript Bincode plugin. They cover the parts that
-//! the emitter snapshots do not show: the module helpers, the predicates and
+//! the emitter snapshots do not show: the module items, the predicates and
 //! the public `serialize_value`.
 
 use super::*;
 use crate::generation::{
-    CodeGeneratorConfig, Container, Feature,
-    indent::{IndentConfig, IndentedWriter},
-    plugin::EmitContext,
+    CodeGeneratorConfig, Container, Feature, hook_probe::module_items_source, plugin::EmitContext,
 };
-use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging, QualifiedTypeName};
+use crate::{
+    Registry,
+    reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging, QualifiedTypeName},
+};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("test".to_string()).with_features(features.iter().copied())
 }
 
-fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
-    let mut buf = Vec::new();
-    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
-    f(&mut w).unwrap();
-    String::from_utf8(buf).unwrap()
-}
-
 // ---------------------------------------------------------------------------
-// module_helpers
+// module_items
 // ---------------------------------------------------------------------------
 
 #[test]
-fn module_helpers_emit_list_of_t() {
+fn module_items_emit_list_of_t() {
     let cfg = make_config(&[Feature::ListOfT]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-    let out = render(|w| plugin.module_helpers(w, &cfg));
+    let out = module_items_source::<TypeScript>(&BincodePlugin, &cfg);
     insta::assert_snapshot!(out, @"
 
     function serializeArray<T>(
@@ -58,10 +51,9 @@ fn module_helpers_emit_list_of_t() {
 }
 
 #[test]
-fn module_helpers_emit_option_of_t() {
+fn module_items_emit_option_of_t() {
     let cfg = make_config(&[Feature::OptionOfT]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-    let out = render(|w| plugin.module_helpers(w, &cfg));
+    let out = module_items_source::<TypeScript>(&BincodePlugin, &cfg);
     insta::assert_snapshot!(out, @"
 
     function serializeOption<T>(
@@ -92,10 +84,9 @@ fn module_helpers_emit_option_of_t() {
 }
 
 #[test]
-fn module_helpers_emit_only_requested_features() {
+fn module_items_emit_only_requested_features() {
     let cfg = make_config(&[Feature::SetOfT]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-    let out = render(|w| plugin.module_helpers(w, &cfg));
+    let out = module_items_source::<TypeScript>(&BincodePlugin, &cfg);
     insta::assert_snapshot!(out, @"
 
     function serializeSet<T>(
@@ -124,11 +115,66 @@ fn module_helpers_emit_only_requested_features() {
 }
 
 #[test]
-fn module_helpers_no_features_emits_nothing() {
+fn module_items_no_features_emits_nothing() {
     let cfg = make_config(&[]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<TypeScript>;
-    let out = render(|w| plugin.module_helpers(w, &cfg));
+    let out = module_items_source::<TypeScript>(&BincodePlugin, &cfg);
     assert!(out.is_empty(), "expected empty output, got:\n{out}");
+}
+
+/// Each item has the name that its code declares, in the order of the
+/// features.
+#[test]
+fn module_items_have_the_names_of_the_declarations() {
+    let config = make_config(&[
+        Feature::BigInt,
+        Feature::Bytes,
+        Feature::Char,
+        Feature::ListOfT,
+        Feature::MapOfT,
+        Feature::OptionOfT,
+        Feature::SetOfT,
+        Feature::Tuple(4),
+        Feature::TupleArray,
+        Feature::Uuid,
+    ]);
+    let items = EmitterPlugin::<TypeScript>::module_items(
+        &BincodePlugin,
+        &ModuleView::new(&config, &Registry::new()),
+    )
+    .unwrap();
+    let names: Vec<_> = items.iter().map(Item::name).collect();
+    assert_eq!(
+        names,
+        [
+            "writeChar",
+            "readChar",
+            "serializeArray",
+            "deserializeArray",
+            "serializeMap",
+            "deserializeMap",
+            "serializeOption",
+            "deserializeOption",
+            "serializeSet",
+            "deserializeSet",
+            "serializeTupleArray",
+            "deserializeTupleArray",
+            "HEX",
+            "uuidStringToBytes",
+            "bytesToUuidString",
+            "serializeUuid",
+            "deserializeUuid",
+        ]
+    );
+    for item in &items {
+        let code = item.code().as_str();
+        let declares = ["function ", "const "].map(|keyword| format!("{keyword}{}", item.name()));
+        assert!(
+            declares.iter().any(|start| code.starts_with(start)),
+            "{code}"
+        );
+        // One item has one declaration.
+        assert_eq!(code.matches("\n\n").count(), 0, "{code}");
+    }
 }
 
 // ---------------------------------------------------------------------------

@@ -1451,9 +1451,12 @@ fn test_only_bincode_writes_the_build_list_polyfill() {
 
 #[test]
 fn bincode_declares_build_list_only_with_a_fixed_size_array() {
-    use crate::generation::{bincode::BincodePlugin, plugin::EmitterPlugin};
+    use crate::generation::{
+        bincode::BincodePlugin,
+        plugin::{EmitterPlugin, Item, ModuleView},
+    };
 
-    let declarations = |value| {
+    let declares = |value| {
         let field = Named {
             name: "field".to_string(),
             doc: Doc::new(),
@@ -1466,16 +1469,18 @@ fn bincode_declares_build_list_only_with_a_fixed_size_array() {
         );
         let mut config = CodeGeneratorConfig::new("com.example".to_string());
         config.update_from(&registry);
-        EmitterPlugin::<Kotlin>::module_declarations(&BincodePlugin, &config)
+        let items = EmitterPlugin::<Kotlin>::module_items(
+            &BincodePlugin,
+            &ModuleView::new(&config, &registry),
+        )
+        .unwrap();
+        items.iter().map(Item::name).any(|name| name == "buildList")
     };
 
     let array = Format::TupleArray {
         content: Box::new(Format::U8),
         size: 4,
     };
-    assert_eq!(declarations(array), ["buildList"]);
-    assert_eq!(
-        declarations(Format::Seq(Box::new(Format::U8))),
-        Vec::<String>::new()
-    );
+    assert!(declares(array));
+    assert!(!declares(Format::Seq(Box::new(Format::U8))));
 }

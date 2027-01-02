@@ -1,28 +1,5 @@
 import Serde
 
-func serializeSet<T: Hashable, S: Serializer>(
-    value: Swift.Set<T>,
-    serializer: S,
-    serializeElement: (T, S) throws -> Void
-) throws {
-    try serializer.serialize_len(value: value.count)
-    for item in value {
-        try serializeElement(item, serializer)
-    }
-}
-
-func deserializeSet<T: Hashable, D: Deserializer>(
-    deserializer: D,
-    deserializeElement: (D) throws -> T
-) throws -> Swift.Set<T> {
-    let length = try deserializer.deserialize_len()
-    var obj: Swift.Set<T> = []
-    for _ in 0..<length {
-        obj.insert(try deserializeElement(deserializer))
-    }
-    return obj
-}
-
 public struct Set: Hashable, Equatable, Sendable {
     public var value: UInt32
 
@@ -101,4 +78,27 @@ public struct Tray: Sendable {
         }
         return obj
     }
+}
+
+func serializeSet<T: Hashable, S: Serializer>(
+    value: Swift.Set<T>,
+    serializer: S,
+    serializeElement: (T, S) throws -> Void
+) throws {
+    try serializer.serialize_len(value: value.count)
+    for item in value {
+        try serializeElement(item, serializer)
+    }
+}
+
+func deserializeSet<T: Hashable, D: Deserializer>(
+    deserializer: D,
+    deserializeElement: (D) throws -> T
+) throws -> Swift.Set<T> {
+    let length = try deserializer.deserialize_len()
+    var obj: Swift.Set<T> = []
+    for _ in 0..<length {
+        obj.insert(try deserializeElement(deserializer))
+    }
+    return obj
 }

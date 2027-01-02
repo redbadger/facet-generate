@@ -1,15 +1,15 @@
 //! `EmitterPlugin<TypeScript>` implementation for the [`BincodePlugin`].
 //!
-//! Provides feature helper snippets and full type-body generation
-//! (serialize / deserialize methods) for TypeScript Bincode code generation.
+//! Provides full type-body generation (serialize / deserialize methods), and
+//! the functions that these methods call, for TypeScript Bincode code generation.
 //!
 //! # What this plugin handles
 //!
 //! | Extension point | What it provides |
 //! |---|---|
-//! | `module_helpers` | Feature helper snippets (`ArrayOfT`, `SetOfT`, …) |
 //! | `type_body` | `serialize` / `deserialize` methods for structs and enums |
 //! | `type_items` | the functions `serialize{Enum}` and `deserialize{Enum}` of an enum |
+//! | `module_items` | the functions that the methods call (`serializeArray`, `deserializeArray`, …), and the constant `HEX` |
 //!
 //! # TypeScript serialize/deserialize pattern
 //!
@@ -17,6 +17,7 @@
 //! `Deserializer` interfaces, field by field in declaration order and an enum
 //! variant by its index, as bincode lays them out.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
@@ -25,9 +26,9 @@ use heck::ToUpperCamelCase;
 use crate::generation::{
     CodeGeneratorConfig, Feature, SERDE_NAMESPACE,
     code::{Code, code},
-    indent::IndentWrite,
+    item::FixedItem,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
     typescript::{TypeScript, code, naming, param_name, tag_field_name},
 };
@@ -37,182 +38,252 @@ use crate::reflection::format::{
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 
-/// Rewrite the builtin type names in a module-level helper snippet to their
+/// The name of the enum or the map value that the generated code writes.
+const VALUE: Code = code! { value };
+
+/// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// `globalThis` form where the generated module shadows them.
-fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> std::borrow::Cow<'a, str> {
+fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
     qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 // ---------------------------------------------------------------------------
-// Inlined feature helper snippets
+// The fixed items of each feature
 // ---------------------------------------------------------------------------
 
-const FEATURE_LIST_OF_T: &str = r"function serializeArray<T>(
-    value: T[],
-    serializer: Serializer,
-    serializeElement: (item: T, serializer: Serializer) => void,
-): void {
-    serializer.serializeLen(value.length);
-    value.forEach((item) => {
-        serializeElement(item, serializer);
-    });
-}
+const LIST_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeArray",
+        code! {
+            function serializeArray<T>(
+                value: T[],
+                serializer: Serializer,
+                serializeElement: (item: T, serializer: Serializer) => void,
+            ): void {
+                serializer.serializeLen(value.length);
+                value.forEach((item) => {
+                    serializeElement(item, serializer);
+                });
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeArray",
+        code! {
+            function deserializeArray<T>(
+                deserializer: Deserializer,
+                deserializeElement: (deserializer: Deserializer) => T,
+            ): T[] {
+                const length = deserializer.deserializeLen();
+                const list: T[] = [];
+                for (let i = 0; i < length; i++) {
+                    list.push(deserializeElement(deserializer));
+                }
+                return list;
+            }
+        },
+    ),
+];
 
-function deserializeArray<T>(
-    deserializer: Deserializer,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T[] {
-    const length = deserializer.deserializeLen();
-    const list: T[] = [];
-    for (let i = 0; i < length; i++) {
-        list.push(deserializeElement(deserializer));
-    }
-    return list;
-}
-";
+const SET_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeSet",
+        code! {
+            function serializeSet<T>(
+                value: T[],
+                serializer: Serializer,
+                serializeElement: (item: T, serializer: Serializer) => void,
+            ): void {
+                serializer.serializeLen(value.length);
+                value.forEach((item) => {
+                    serializeElement(item, serializer);
+                });
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeSet",
+        code! {
+            function deserializeSet<T>(
+                deserializer: Deserializer,
+                deserializeElement: (deserializer: Deserializer) => T,
+            ): T[] {
+                const length = deserializer.deserializeLen();
+                const list: T[] = [];
+                for (let i = 0; i < length; i++) {
+                    list.push(deserializeElement(deserializer));
+                }
+                return list;
+            }
+        },
+    ),
+];
 
-const FEATURE_SET_OF_T: &str = r"function serializeSet<T>(
-    value: T[],
-    serializer: Serializer,
-    serializeElement: (item: T, serializer: Serializer) => void,
-): void {
-    serializer.serializeLen(value.length);
-    value.forEach((item) => {
-        serializeElement(item, serializer);
-    });
-}
+const MAP_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeMap",
+        code! {
+            function serializeMap<K, V>(
+                value: Map<K, V>,
+                serializer: Serializer,
+                serializeEntry: (key: K, value: V, serializer: Serializer) => void,
+            ): void {
+                serializer.serializeLen(value.size);
+                const offsets: number[] = [];
+                for (const [k, v] of value.entries()) {
+                    offsets.push(serializer.getBufferOffset());
+                    serializeEntry(k, v, serializer);
+                }
+                serializer.sortMapEntries(offsets);
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeMap",
+        code! {
+            function deserializeMap<K, V>(
+                deserializer: Deserializer,
+                deserializeEntry: (deserializer: Deserializer) => [K, V],
+            ): Map<K, V> {
+                const length = deserializer.deserializeLen();
+                const obj = new Map<K, V>();
+                for (let i = 0; i < length; i++) {
+                    const [key, value] = deserializeEntry(deserializer);
+                    obj.set(key, value);
+                }
+                return obj;
+            }
+        },
+    ),
+];
 
-function deserializeSet<T>(
-    deserializer: Deserializer,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T[] {
-    const length = deserializer.deserializeLen();
-    const list: T[] = [];
-    for (let i = 0; i < length; i++) {
-        list.push(deserializeElement(deserializer));
-    }
-    return list;
-}
-";
+const OPTION_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeOption",
+        code! {
+            function serializeOption<T>(
+                value: T | null,
+                serializer: Serializer,
+                serializeElement: (value: T, serializer: Serializer) => void,
+            ): void {
+                if (value !== null) {
+                    serializer.serializeOptionTag(true);
+                    serializeElement(value, serializer);
+                } else {
+                    serializer.serializeOptionTag(false);
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeOption",
+        code! {
+            function deserializeOption<T>(
+                deserializer: Deserializer,
+                deserializeElement: (deserializer: Deserializer) => T,
+            ): T | null {
+                const tag = deserializer.deserializeOptionTag();
+                if (!tag) {
+                    return null;
+                } else {
+                    return deserializeElement(deserializer);
+                }
+            }
+        },
+    ),
+];
 
-const FEATURE_MAP_OF_T: &str = r"function serializeMap<K, V>(
-    value: Map<K, V>,
-    serializer: Serializer,
-    serializeEntry: (key: K, value: V, serializer: Serializer) => void,
-): void {
-    serializer.serializeLen(value.size);
-    const offsets: number[] = [];
-    for (const [k, v] of value.entries()) {
-        offsets.push(serializer.getBufferOffset());
-        serializeEntry(k, v, serializer);
-    }
-    serializer.sortMapEntries(offsets);
-}
+const TUPLE_ARRAY: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeTupleArray",
+        code! {
+            function serializeTupleArray<T>(
+                value: T[],
+                serializer: Serializer,
+                serializeElement: (item: T, serializer: Serializer) => void,
+            ): void {
+                value.forEach((item) => {
+                    serializeElement(item, serializer);
+                });
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeTupleArray",
+        code! {
+            function deserializeTupleArray<T>(
+                deserializer: Deserializer,
+                size: number,
+                deserializeElement: (deserializer: Deserializer) => T,
+            ): T[] {
+                const list: T[] = [];
+                for (let i = 0; i < size; i++) {
+                    list.push(deserializeElement(deserializer));
+                }
+                return list;
+            }
+        },
+    ),
+];
 
-function deserializeMap<K, V>(
-    deserializer: Deserializer,
-    deserializeEntry: (deserializer: Deserializer) => [K, V],
-): Map<K, V> {
-    const length = deserializer.deserializeLen();
-    const obj = new Map<K, V>();
-    for (let i = 0; i < length; i++) {
-        const [key, value] = deserializeEntry(deserializer);
-        obj.set(key, value);
-    }
-    return obj;
-}
-";
-
-const FEATURE_OPTION_OF_T: &str = r"function serializeOption<T>(
-    value: T | null,
-    serializer: Serializer,
-    serializeElement: (value: T, serializer: Serializer) => void,
-): void {
-    if (value !== null) {
-        serializer.serializeOptionTag(true);
-        serializeElement(value, serializer);
-    } else {
-        serializer.serializeOptionTag(false);
-    }
-}
-
-function deserializeOption<T>(
-    deserializer: Deserializer,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T | null {
-    const tag = deserializer.deserializeOptionTag();
-    if (!tag) {
-        return null;
-    } else {
-        return deserializeElement(deserializer);
-    }
-}
-";
-
-const FEATURE_TUPLE_ARRAY: &str = r"function serializeTupleArray<T>(
-    value: T[],
-    serializer: Serializer,
-    serializeElement: (item: T, serializer: Serializer) => void,
-): void {
-    value.forEach((item) => {
-        serializeElement(item, serializer);
-    });
-}
-
-function deserializeTupleArray<T>(
-    deserializer: Deserializer,
-    size: number,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T[] {
-    const list: T[] = [];
-    for (let i = 0; i < size; i++) {
-        list.push(deserializeElement(deserializer));
-    }
-    return list;
-}
-";
-
-const FEATURE_UUID: &str = r"const HEX = '0123456789abcdef';
-
-function uuidStringToBytes(value: Uuid): Uint8Array {
-    const hex = (value as string).replace(/-/g, '');
-    if (hex.length !== 32) {
-        throw new Error(`Invalid UUID: ${value}`);
-    }
-    const bytes = new Uint8Array(16);
-    for (let i = 0; i < 16; i++) {
-        const hi = HEX.indexOf(hex[i * 2].toLowerCase());
-        const lo = HEX.indexOf(hex[i * 2 + 1].toLowerCase());
-        if (hi < 0 || lo < 0) {
-            throw new Error(`Invalid UUID: ${value}`);
-        }
-        bytes[i] = (hi << 4) | lo;
-    }
-    return bytes;
-}
-
-function bytesToUuidString(bytes: Uint8Array): Uuid {
-    if (bytes.length !== 16) {
-        throw new Error(`UUID must be 16 bytes, got ${bytes.length}`);
-    }
-    let s = '';
-    for (let i = 0; i < 16; i++) {
-        s += HEX[(bytes[i] >> 4) & 0xf] + HEX[bytes[i] & 0xf];
-        if (i === 3 || i === 5 || i === 7 || i === 9) {
-            s += '-';
-        }
-    }
-    return s as Uuid;
-}
-
-function serializeUuid(value: Uuid, serializer: Serializer): void {
-    serializer.serializeBytes(uuidStringToBytes(value));
-}
-
-function deserializeUuid(deserializer: Deserializer): Uuid {
-    return bytesToUuidString(deserializer.deserializeBytes());
-}
-";
+const UUID: &[FixedItem] = &[
+    FixedItem::constant("HEX", code!(r"const HEX = '0123456789abcdef';")),
+    FixedItem::function(
+        "uuidStringToBytes",
+        code! {r"
+            function uuidStringToBytes(value: Uuid): Uint8Array {
+                const hex = (value as string).replace(/-/g, '');
+                if (hex.length !== 32) {
+                    throw new Error(`Invalid UUID: ${value}`);
+                }
+                const bytes = new Uint8Array(16);
+                for (let i = 0; i < 16; i++) {
+                    const hi = HEX.indexOf(hex[i * 2].toLowerCase());
+                    const lo = HEX.indexOf(hex[i * 2 + 1].toLowerCase());
+                    if (hi < 0 || lo < 0) {
+                        throw new Error(`Invalid UUID: ${value}`);
+                    }
+                    bytes[i] = (hi << 4) | lo;
+                }
+                return bytes;
+            }
+        "},
+    ),
+    FixedItem::function(
+        "bytesToUuidString",
+        code! {r"
+            function bytesToUuidString(bytes: Uint8Array): Uuid {
+                if (bytes.length !== 16) {
+                    throw new Error(`UUID must be 16 bytes, got ${bytes.length}`);
+                }
+                let s = '';
+                for (let i = 0; i < 16; i++) {
+                    s += HEX[(bytes[i] >> 4) & 0xf] + HEX[bytes[i] & 0xf];
+                    if (i === 3 || i === 5 || i === 7 || i === 9) {
+                        s += '-';
+                    }
+                }
+                return s as Uuid;
+            }
+        "},
+    ),
+    FixedItem::function(
+        "serializeUuid",
+        code! {
+            function serializeUuid(value: Uuid, serializer: Serializer): void {
+                serializer.serializeBytes(uuidStringToBytes(value));
+            }
+        },
+    ),
+    FixedItem::function(
+        "deserializeUuid",
+        code! {
+            function deserializeUuid(deserializer: Deserializer): Uuid {
+                return bytesToUuidString(deserializer.deserializeBytes());
+            }
+        },
+    ),
+];
 
 // Rust's `bincode` writes a `char` as its UTF-8 bytes with no length prefix,
 // the first byte giving the length, which these write and read a byte at a
@@ -220,65 +291,89 @@ function deserializeUuid(deserializer: Deserializer): Uuid {
 // needs nothing new. A string that isn't exactly one Unicode scalar value is
 // rejected. No enum's `serialize{Name}` function can be named like them, and
 // `globalThis.String` is the global whatever the module declares or imports.
-const FEATURE_CHAR: &str = r#"function writeChar(value: string, serializer: Serializer): void {
-    const code = value.codePointAt(0);
-    if (
-        code === undefined ||
-        value.length !== (code > 0xffff ? 2 : 1) ||
-        (code >= 0xd800 && code <= 0xdfff)
-    ) {
-        throw new Error("A char must be exactly one Unicode scalar value");
-    }
-    if (code < 0x80) {
-        serializer.serializeU8(code);
-    } else if (code < 0x800) {
-        serializer.serializeU8(0xc0 | (code >> 6));
-        serializer.serializeU8(0x80 | (code & 0x3f));
-    } else if (code < 0x10000) {
-        serializer.serializeU8(0xe0 | (code >> 12));
-        serializer.serializeU8(0x80 | ((code >> 6) & 0x3f));
-        serializer.serializeU8(0x80 | (code & 0x3f));
-    } else {
-        serializer.serializeU8(0xf0 | (code >> 18));
-        serializer.serializeU8(0x80 | ((code >> 12) & 0x3f));
-        serializer.serializeU8(0x80 | ((code >> 6) & 0x3f));
-        serializer.serializeU8(0x80 | (code & 0x3f));
-    }
-}
+const CHAR: &[FixedItem] = &[
+    FixedItem::function(
+        "writeChar",
+        code! {
+            function writeChar(value: string, serializer: Serializer): void {
+                const code = value.codePointAt(0);
+                if (
+                    code === undefined ||
+                    value.length !== (code > 0xffff ? 2 : 1) ||
+                    (code >= 0xd800 && code <= 0xdfff)
+                ) {
+                    throw new Error("A char must be exactly one Unicode scalar value");
+                }
+                if (code < 0x80) {
+                    serializer.serializeU8(code);
+                } else if (code < 0x800) {
+                    serializer.serializeU8(0xc0 | (code >> 6));
+                    serializer.serializeU8(0x80 | (code & 0x3f));
+                } else if (code < 0x10000) {
+                    serializer.serializeU8(0xe0 | (code >> 12));
+                    serializer.serializeU8(0x80 | ((code >> 6) & 0x3f));
+                    serializer.serializeU8(0x80 | (code & 0x3f));
+                } else {
+                    serializer.serializeU8(0xf0 | (code >> 18));
+                    serializer.serializeU8(0x80 | ((code >> 12) & 0x3f));
+                    serializer.serializeU8(0x80 | ((code >> 6) & 0x3f));
+                    serializer.serializeU8(0x80 | (code & 0x3f));
+                }
+            }
+        },
+    ),
+    FixedItem::function(
+        "readChar",
+        code! {
+            function readChar(deserializer: Deserializer): string {
+                const first = deserializer.deserializeU8();
+                let width: number;
+                let code: number;
+                if (first <= 0x7f) {
+                    width = 1;
+                    code = first;
+                } else if (first >= 0xc2 && first <= 0xdf) {
+                    width = 2;
+                    code = first & 0x1f;
+                } else if (first >= 0xe0 && first <= 0xef) {
+                    width = 3;
+                    code = first & 0x0f;
+                } else if (first >= 0xf0 && first <= 0xf4) {
+                    width = 4;
+                    code = first & 0x07;
+                } else {
+                    throw new Error("Invalid char encoding");
+                }
+                for (let i = 1; i < width; i++) {
+                    const byte = deserializer.deserializeU8();
+                    if ((byte & 0xc0) !== 0x80) {
+                        throw new Error("Invalid char encoding");
+                    }
+                    code = (code << 6) | (byte & 0x3f);
+                }
+                const shortest = [0, 0, 0x80, 0x800, 0x10000][width];
+                if (code < shortest || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+                    throw new Error("Invalid char encoding");
+                }
+                return globalThis.String.fromCodePoint(code);
+            }
+        },
+    ),
+];
 
-function readChar(deserializer: Deserializer): string {
-    const first = deserializer.deserializeU8();
-    let width: number;
-    let code: number;
-    if (first <= 0x7f) {
-        width = 1;
-        code = first;
-    } else if (first >= 0xc2 && first <= 0xdf) {
-        width = 2;
-        code = first & 0x1f;
-    } else if (first >= 0xe0 && first <= 0xef) {
-        width = 3;
-        code = first & 0x0f;
-    } else if (first >= 0xf0 && first <= 0xf4) {
-        width = 4;
-        code = first & 0x07;
-    } else {
-        throw new Error("Invalid char encoding");
+/// The items that the code for `feature` needs.
+const fn items_for(feature: Feature) -> &'static [FixedItem] {
+    match feature {
+        Feature::ListOfT => LIST_OF_T,
+        Feature::MapOfT => MAP_OF_T,
+        Feature::OptionOfT => OPTION_OF_T,
+        Feature::SetOfT => SET_OF_T,
+        Feature::TupleArray => TUPLE_ARRAY,
+        Feature::Char => CHAR,
+        Feature::Uuid => UUID,
+        Feature::BigInt | Feature::Bytes | Feature::Tuple(_) => &[],
     }
-    for (let i = 1; i < width; i++) {
-        const byte = deserializer.deserializeU8();
-        if ((byte & 0xc0) !== 0x80) {
-            throw new Error("Invalid char encoding");
-        }
-        code = (code << 6) | (byte & 0x3f);
-    }
-    const shortest = [0, 0, 0x80, 0x800, 0x10000][width];
-    if (code < shortest || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
-        throw new Error("Invalid char encoding");
-    }
-    return globalThis.String.fromCodePoint(code);
 }
-"#;
 
 // ---------------------------------------------------------------------------
 // EmitterPlugin implementation
@@ -320,45 +415,16 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
         files
     }
 
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        for feature in config.features() {
-            match feature {
-                Feature::ListOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_LIST_OF_T, config))?;
-                }
-                Feature::OptionOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_OPTION_OF_T, config))?;
-                }
-                Feature::SetOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_SET_OF_T, config))?;
-                }
-                Feature::MapOfT => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_MAP_OF_T, config))?;
-                }
-                Feature::TupleArray => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_TUPLE_ARRAY, config))?;
-                }
-                Feature::Uuid => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_UUID, config))?;
-                }
-                Feature::Char => {
-                    writeln!(w)?;
-                    write!(w, "{}", qualified(FEATURE_CHAR, config))?;
-                }
-                Feature::BigInt | Feature::Bytes | Feature::Tuple(_) => {}
-            }
-        }
-        Ok(())
+    /// The functions that read and write the generic containers, the UUIDs and
+    /// the `char`s of the module, and the constant `HEX` that they use.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        Ok(config
+            .features()
+            .iter()
+            .flat_map(|feature| items_for(*feature))
+            .map(|fixed| fixed.item(|source| qualified(source, config)))
+            .collect())
     }
 
     fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
@@ -452,7 +518,7 @@ fn serialize_function(
     let function = Code::raw(naming::enum_function_name(naming::SERIALIZE, name));
     let name = code::type_name(name);
     let tag_field = tag_field_name(tagging);
-    let tag = code::member(&code! { value }, tag_field);
+    let tag = code::member(&VALUE, tag_field);
     let any_tag = code::member(&code! { (value as any) }, tag_field);
     let error = builtin("Error", config);
     let throw = code! { throw new $error("Unknown variant: " + $any_tag); };
@@ -537,14 +603,13 @@ fn serialize_members(
     variant: &VariantFormat,
     config: &CodeGeneratorConfig,
 ) -> Vec<Code> {
-    let value = code! { value };
     let shape = Shape::of_variant(variant);
     // The expression for each member of the variant, and its format.
     let members: Vec<(Code, &Format)> = match tagging {
         // The content property holds the value of a newtype, the array of a
         // tuple, or the object of a struct.
         EnumTagging::Adjacent { content, .. } => {
-            let holder = code::member(&value, content);
+            let holder = code::member(&VALUE, content);
             match shape {
                 Shape::NewType(format) => vec![(holder, format)],
                 Shape::Tuple(formats) => formats
@@ -563,7 +628,7 @@ fn serialize_members(
         _ => shape
             .member_refs()
             .into_iter()
-            .map(|(member, format)| (code::member(&value, &member), format))
+            .map(|(member, format)| (code::member(&VALUE, &member), format))
             .collect(),
     };
     members
@@ -719,7 +784,7 @@ fn serialize_statements(expr: &Code, format: &Format, config: &CodeGeneratorConf
         }
         Format::Map { key, value } => {
             let write_key = serialize_statements(&code! { key }, key, config);
-            let write_value = serialize_statements(&code! { value }, value, config);
+            let write_value = serialize_statements(&VALUE, value, config);
             code! {
                 serializeMap($expr, serializer, (key, value, serializer) => {
                     $write_key

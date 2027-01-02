@@ -147,11 +147,6 @@ fn faults(language: &str) -> Vec<(Registry, &'static str)> {
                 ),
                 "Option<Option<T>>",
             ),
-            // `BincodePlugin` declares this class in its helpers.
-            (
-                holder("UuidSerde", Format::Uuid),
-                "has the same name as `UuidSerde`",
-            ),
         ],
         "typescript" => vec![
             (reserved("Optional"), "type `Optional`"),
@@ -163,8 +158,6 @@ fn faults(language: &str) -> Vec<(Registry, &'static str)> {
                 },
                 "would both be `matchColor`",
             ),
-            // `BincodePlugin` declares this constant in its helpers.
-            (holder("HEX", Format::Uuid), "has the same name as `HEX`"),
         ],
         _ => panic!("{language}"),
     }

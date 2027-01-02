@@ -15,9 +15,7 @@
 //!    `Named<Format>`, `Format`, `Doc`). This is where the TypeScript language
 //!    mapping lives: type aliases, an `export class` per struct and a
 //!    discriminated-union `export type` per enum, and, through the plugins,
-//!    serialize/deserialize code. Feature helpers
-//!    (`ArrayOfT`, `SetOfT`, etc.) are embedded as `include_bytes!` snippets
-//!    and emitted as needed.
+//!    serialize/deserialize code.
 //!
 //! 3. **installer** — Project scaffolding. [`Installer`] writes a ready-to-build
 //!    TypeScript project: it copies serde/bincode runtime sources, splits the

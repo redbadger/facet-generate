@@ -1,5 +1,5 @@
-//! Internal bincode plugin — provides bincode-specific imports and module
-//! helpers through the `EmitterPlugin` trait.
+//! Internal bincode plugin — provides bincode-specific imports and items
+//! through the `EmitterPlugin` trait.
 //!
 //! This module lives inside the core crate so it can share types and feature
 //! constants with the language emitters.
@@ -9,10 +9,9 @@
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `imports` | Language-specific bincode package imports |
-//! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
-//! | `module_declarations` | the `buildList` polyfill, so no import hides it (Kotlin); the `UuidSerde` and `CharSerde` classes (C#) |
 //! | `type_body` | `serialize` / `deserialize` methods + wrappers |
 //! | `type_items` | the class `{Enum}Bincode` of an all-unit enum (C#); an enum's `serialize{Enum}` and `deserialize{Enum}` functions (TypeScript) |
+//! | `module_items` | the functions that the methods call, such as `serializeArray`, and the `buildList` polyfill (Kotlin); the `UuidSerde` and `CharSerde` classes (C#) |
 
 #[cfg(feature = "kotlin")]
 pub mod kotlin;
@@ -97,9 +96,9 @@ pub(crate) enum Leaf {
     /// string is the name of the primitive in upper camel case, for example `I64`
     /// or `Str`.
     Plain(&'static str),
-    /// A `char`. Each language writes it through a helper.
+    /// A `char`. Each language writes it through a fixed item of the module.
     Char,
-    /// A UUID. Each language writes it through a helper.
+    /// A UUID. Each language writes it through a fixed item of the module.
     Uuid,
 }
 

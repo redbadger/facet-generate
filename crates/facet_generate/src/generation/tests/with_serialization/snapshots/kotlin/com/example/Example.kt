@@ -6,85 +6,6 @@ import com.novi.serde.DeserializationError
 import com.novi.serde.Deserializer
 import com.novi.serde.Serializer
 
-fun <T> List<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
-
-fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
-    val length = deserialize_len()
-    val list = mutableListOf<T>()
-    repeat(length.toInt()) {
-        list.add(deserializeElement(this))
-    }
-    return list
-}
-
-fun <K, V> Map<K, V>.serialize(
-    serializer: Serializer,
-    serializeEntry: Serializer.(K, V) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { (key, value) ->
-        serializer.serializeEntry(key, value)
-    }
-}
-
-fun <K, V> Deserializer.deserializeMapOf(deserializeEntry: (Deserializer) -> Pair<K, V>): Map<K, V> {
-    val length = deserialize_len()
-    val map = mutableMapOf<K, V>()
-    repeat(length.toInt()) {
-        val (key, value) = deserializeEntry(this)
-        map[key] = value
-    }
-    return map
-}
-
-fun <T> T?.serializeOptionOf(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    if (this != null) {
-        serializer.serialize_option_tag(true)
-        serializer.serializeElement(this)
-    } else {
-        serializer.serialize_option_tag(false)
-    }
-}
-
-fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
-    val tag = deserialize_option_tag()
-    return if (tag) {
-        deserializeElement(this)
-    } else {
-        null
-    }
-}
-
-fun <T> Set<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
-
-fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): Set<T> {
-    val length = deserialize_len()
-    val set = mutableSetOf<T>()
-    repeat(length.toInt()) {
-        set.add(deserializeElement(this))
-    }
-    return set
-}
-
 data class Child(
     val name: String,
 ) {
@@ -256,4 +177,83 @@ sealed interface Parent {
             return value
         }
     }
+}
+
+fun <T> List<T>.serialize(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    serializer.serialize_len(size.toLong())
+    forEach { element ->
+        serializer.serializeElement(element)
+    }
+}
+
+fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
+    val length = deserialize_len()
+    val list = mutableListOf<T>()
+    repeat(length.toInt()) {
+        list.add(deserializeElement(this))
+    }
+    return list
+}
+
+fun <K, V> Map<K, V>.serialize(
+    serializer: Serializer,
+    serializeEntry: Serializer.(K, V) -> Unit,
+) {
+    serializer.serialize_len(size.toLong())
+    forEach { (key, value) ->
+        serializer.serializeEntry(key, value)
+    }
+}
+
+fun <K, V> Deserializer.deserializeMapOf(deserializeEntry: (Deserializer) -> Pair<K, V>): Map<K, V> {
+    val length = deserialize_len()
+    val map = mutableMapOf<K, V>()
+    repeat(length.toInt()) {
+        val (key, value) = deserializeEntry(this)
+        map[key] = value
+    }
+    return map
+}
+
+fun <T> T?.serializeOptionOf(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    if (this != null) {
+        serializer.serialize_option_tag(true)
+        serializer.serializeElement(this)
+    } else {
+        serializer.serialize_option_tag(false)
+    }
+}
+
+fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
+    val tag = deserialize_option_tag()
+    return if (tag) {
+        deserializeElement(this)
+    } else {
+        null
+    }
+}
+
+fun <T> Set<T>.serialize(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    serializer.serialize_len(size.toLong())
+    forEach { element ->
+        serializer.serializeElement(element)
+    }
+}
+
+fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): Set<T> {
+    val length = deserialize_len()
+    val set = mutableSetOf<T>()
+    repeat(length.toInt()) {
+        set.add(deserializeElement(this))
+    }
+    return set
 }

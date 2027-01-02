@@ -158,7 +158,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **`EmitterPlugin::module_items` replaces `module_footer`.** A plugin now returns each declaration with its name, as an `Item`. The plugins make the items after the registry of every module passes its checks, and before anything is written. So an error from a plugin leaves the output directory as it was, and does not hide an error of the registry. The generator also finds two declarations with the same name. To change your plugin, note these things [#441](https://github.com/redbadger/facet-generate/issues/441):
-  - Return one item for each declaration. Delete the names of the items from `module_declarations`, because the generator already has them.
+  - Return one item for each declaration. Delete `module_declarations`, because the generator gets the names from the items.
   - Delete the blank line at the start of the code. The generator writes one before each item.
   - If the code has a statement that declares nothing, put the statement in the item that it uses.
 
@@ -183,7 +183,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **`EmitterPlugin::type_items` replaces `after_type`.** A plugin now returns each declaration beside a type with its name, as an `Item`. The hook is called for the same types, in the same order and with the same context. It is called after the registry of every module passes its checks, and before anything is written. So an installer's `check` finds an error from it, and the names of the items are checked. An error gives the type to which the item belongs. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441) [#438](https://github.com/redbadger/facet-generate/issues/438):
-  - Return one item for each declaration. Delete the names of the items from `module_declarations`. That hook now lists only what `module_helpers` declares.
+  - Return one item for each declaration. Delete `module_declarations`, because the generator gets the names from the items.
   - Delete the blank line at the start of the code. The generator writes one before each item.
   - If two names in a module are the same, the generator returns an error. To add members to a generated type, for example with a C# `partial class`, use `Item::extension`.
   - Only a generator writes the items. `Container::write`, from the `Emitter` trait, writes only the type. If you call it directly, you do not get the declarations beside the type, such as `serializeColor` in TypeScript or `ColorBincode` in C#. Use the `output` function of a generator.
@@ -213,6 +213,49 @@ All notable changes to this project will be documented in this file.
       let name = format!("{}Codec", csharp::type_name(ctx.name()));
       let code = Code::raw(format!("public static class {name} {{ }}"));
       Ok(vec![Item::class(name, code)])
+  }
+  ```
+
+- **`EmitterPlugin::module_items` also replaces `module_helpers` and `module_declarations`.** A plugin now returns an alias or a function that the code of the types needs as an `Item` too. So the generator has the name of each declaration, and a plugin does not list the names. These things are different [#441](https://github.com/redbadger/facet-generate/issues/441):
+  - The items come at the end of the module, after the types. So the functions, classes and aliases from `BincodePlugin` and `JsonPlugin` move from the start of a module to its end. Their content does not change. They are now in the same order in each language, which is the order of the formats in `Feature`.
+  - TypeScript: do not read a `const` of a plugin while the module loads, for example in a static property. The constant is now after the classes, so JavaScript throws a `ReferenceError`.
+  - The generator now compares the name of each class, interface and alias of a plugin with the types of the module and with the other items. If two are the same, it returns an error. In TypeScript, it compares functions and constants too. In Swift and Kotlin, it compares each constant with the types and with the other constants. It does not compare functions there, because two functions can have the same name. Before, Kotlin and C# compared only the names in `module_declarations`, and Swift did not have the check.
+  - For a Kotlin extension function, use `Item::extension` with the name of the type that it extends. For a type alias, use `Item::type_alias`. For a constant, use `Item::constant`.
+  - C#: give the name of a generic class without its type parameters, for example `Box` for `Box<T>`. The generator reads their number from the code. So do not write ``Box`1``.
+  - Only a generator writes the items. `Module::write`, from the `Emitter` trait, writes only the header of the module.
+
+  **Rust (before)**
+  ```rust
+  fn module_helpers(&self, w: &mut dyn IndentWrite, config: &CodeGeneratorConfig) -> io::Result<()> {
+      if config.has_feature(Feature::Uuid) {
+          writeln!(w, "typealias Id = java.util.UUID")?;
+          writeln!(w)?;
+          writeln!(w, "fun List<Id>.join(): String = joinToString()")?;
+      }
+      Ok(())
+  }
+
+  fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+      if config.has_feature(Feature::Uuid) {
+          vec!["Id".to_string()]
+      } else {
+          vec![]
+      }
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+      if !module.config().has_feature(Feature::Uuid) {
+          return Ok(vec![]);
+      }
+      let alias = code! { typealias Id = java.util.UUID };
+      let join = code! { fun List<Id>.join(): String = joinToString() };
+      Ok(vec![
+          Item::type_alias("Id", alias),
+          Item::extension("List", join),
+      ])
   }
   ```
 
@@ -282,7 +325,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook for the code of a type or for the helpers, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook for the code of a type, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
   - `Code::into_string` is new. It returns the text as a `String`.
@@ -303,7 +346,7 @@ All notable changes to this project will be documented in this file.
 ### 🐛 Bug Fixes
 
 - **TypeScript: a type with the name `tuple`, `seq`, `optional`, `uuid` or `listTuple` generates.** Before, the generator compared the `UpperCamelCase` name, such as `Tuple`, with the names that the generated code uses, and returned an error. TypeScript types keep the name from the registry, so `tuple` and `Tuple` are different names [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **TypeScript: a plugin declaration with the name of an imported namespace is an error.** An example is a class `Kit` from a plugin in a module that has `import * as Kit from "./kit"`. Before, the generator wrote a module that did not type-check, if the plugin gave the name in `module_declarations`. A declaration with the name of an import of a plugin is an error too [#494](https://github.com/redbadger/facet-generate/issues/494)
+- **TypeScript: a plugin declaration with the name of an imported namespace is an error.** An example is a class `Kit` from a plugin in a module that has `import * as Kit from "./kit"`. Before, the generator wrote a module that did not type-check. A declaration with the name of an import of a plugin is an error too [#494](https://github.com/redbadger/facet-generate/issues/494)
 - **C# and TypeScript: an import that two plugins return is written one time.** Before, the module had it two times. TypeScript rejects the second one, and C# gives a warning [#495](https://github.com/redbadger/facet-generate/issues/495)
 
 ## [0.23.5] - 2026-12-30

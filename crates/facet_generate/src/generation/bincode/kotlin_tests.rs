@@ -1,9 +1,9 @@
 //! Unit tests for the Kotlin Bincode plugin. They cover the parts that the
-//! emitter snapshots do not show: the imports, the module helpers, the
+//! emitter snapshots do not show: the imports, the module items, the
 //! predicates and the public `serialize_value`.
 
 use super::*;
-use crate::generation::{CodeGeneratorConfig, indent::IndentedWriter};
+use crate::generation::{CodeGeneratorConfig, hook_probe::module_items_source};
 use crate::reflection::format::EnumTagging;
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
@@ -61,17 +61,9 @@ fn bigint_feature_adds_imports() {
 }
 
 #[test]
-fn module_helpers_emit_list_of_t() {
+fn module_items_emit_list_of_t() {
     let cfg = make_config(&[Feature::ListOfT]);
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<Kotlin>;
-
-    let mut buf = Vec::new();
-    {
-        let mut w = IndentedWriter::new(&mut buf, cfg.indent());
-        plugin.module_helpers(&mut w, &cfg).unwrap();
-    }
-
-    let output = String::from_utf8(buf).unwrap();
+    let output = module_items_source::<Kotlin>(&BincodePlugin, &cfg);
     insta::assert_snapshot!(output, @"
     fun <T> List<T>.serialize(
         serializer: Serializer,

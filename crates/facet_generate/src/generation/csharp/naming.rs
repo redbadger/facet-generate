@@ -4,28 +4,20 @@
 //! are intentionally omitted: the generated identifiers that need escaping are
 //! method locals and parameters, where those words are valid unescaped.
 
-use std::{
-    borrow::Cow,
-    collections::BTreeMap,
-    io,
-    sync::{Arc, LazyLock},
-};
+use std::{borrow::Cow, sync::LazyLock};
 
 use heck::ToUpperCamelCase;
 use regex::Regex;
 
 use crate::{
-    Registry,
     generation::{
         collision::{TypeName, VariantName},
         config::CodeGeneratorConfig,
-        csharp::emitter::CSharp,
         naming::{
             EscapeStyle, ForbiddenNames, FormatBoundNames, IdentifierCheck, NamingRules, Owner,
             qualify,
         },
-        plugin::EmitterPlugin,
-        plugin_items::{DeclaredName, declaration_clash, declared_names, type_clash},
+        plugin_items::PluginItem,
         shape::Shape,
     },
     reflection::format::{Format, Named, Namespace, QualifiedTypeName, VariantFormat},
@@ -357,6 +349,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
     forbidden_members: FORBIDDEN_MEMBERS,
     format_bound_types: &[],
     type_case,
+    type_parameters,
     member_case,
     member_identifier,
     variant_identifier,
@@ -372,60 +365,53 @@ pub(crate) const BINCODE_SUFFIX: &str = "Bincode";
 /// plugin writes beside each type.
 pub(crate) const JSON_CONVERTER_SUFFIX: &str = "JsonConverter";
 
-/// Fails if a class at namespace scope has the name of a class that a plugin
-/// declares in its [`module_helpers`](EmitterPlugin::module_helpers) (#358). An
-/// example is a struct `UuidSerde` in a module with a `Uuid` field, with the
-/// Bincode plugin.
+/// The number of type parameters of the type `name` that `code` declares, such
+/// as 1 for `class Box<T>`. C# permits `Box` and `Box<T>` in one namespace.
 ///
-/// The classes of the module are the types of `registry` that the module of
-/// `config` generates. The names of a plugin are its
-/// [`module_declarations`](EmitterPlugin::module_declarations). A variant record
-/// is nested in the record of its enum, so it is not at namespace scope, and the
-/// check does not compare it.
-///
-/// This check does not read the items of the plugins. The functions
-/// [`check_items`](crate::generation::plugin_items::check_items) and
-/// [`check_items_with_declarations`](crate::generation::plugin_items::check_items_with_declarations)
-/// compare them.
-///
-/// Run before anything is written, so a failing registry produces no output.
-///
-/// # Errors
-///
-/// Returns [`io::ErrorKind::InvalidInput`] naming the first two classes with
-/// one name. The checks run in this order, and each reads the plugins, then
-/// their names, in their order:
-///
-/// 1. Each name of each plugin is compared with the classes of the module.
-/// 2. Each name of each plugin is compared with the earlier names of the
-///    plugins.
-pub(crate) fn check_plugin_declarations(
-    registry: &Registry,
-    config: &CodeGeneratorConfig,
-    plugins: &[Arc<dyn EmitterPlugin<CSharp>>],
-) -> io::Result<()> {
-    let classes: BTreeMap<String, &QualifiedTypeName> = registry
-        .keys()
-        .filter(|name| config.generates(name))
-        .map(|name| (type_case(&name.name), name))
-        .collect();
-    let plugin_names = declared_names(plugins, config, &[]);
+/// The declaration is the first place where `name` comes after a keyword such as
+/// `class` on the same line, outside a `//` comment. If there is no such place,
+/// the result is 0.
+fn type_parameters(code: &str, name: &str) -> usize {
+    const DECLARES: [&str; 5] = ["class", "delegate", "interface", "record", "struct"];
+    let in_word = |c: char| c.is_alphanumeric() || c == '_';
 
-    // 1. The names of the plugins with the classes of the module.
-    for declared in &plugin_names {
-        if let Some(class) = classes.get(&declared.name) {
-            return Err(type_clash(RULES.language, class, declared));
+    let declared = code.match_indices(name).find_map(|(start, _)| {
+        let line = code[..start].rsplit('\n').next().unwrap_or_default();
+        let after = &code[start + name.len()..];
+        let is_declared = !line.contains("//")
+            && !line.ends_with(in_word)
+            && !after.starts_with(in_word)
+            && line
+                .split(|c| !in_word(c))
+                .any(|word| DECLARES.contains(&word));
+        is_declared.then_some(after)
+    });
+    let Some(list) = declared.and_then(|after| after.trim_start().strip_prefix('<')) else {
+        return 0;
+    };
+
+    // An attribute of a type parameter can have brackets and commas of its own.
+    let (mut count, mut depth) = (1, 0_usize);
+    for c in list.chars() {
+        match c {
+            '>' if depth == 0 => break,
+            ',' if depth == 0 => count += 1,
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
         }
     }
+    count
+}
 
-    // 2. The names of the plugins with each other.
-    let mut seen: BTreeMap<&str, &DeclaredName> = BTreeMap::new();
-    for declared in &plugin_names {
-        if let Some(first) = seen.insert(&declared.name, declared) {
-            return Err(declaration_clash(RULES.language, first, declared));
-        }
+/// The CLR name of the type that `item` declares, without its namespace. A
+/// generic type has its number of type parameters after a backtick, such as
+/// ``Box`1``.
+pub(crate) fn clr_type_name(item: &PluginItem) -> String {
+    match type_parameters(item.code(), item.name()) {
+        0 => item.name().to_string(),
+        count => format!("{}`{count}", item.name()),
     }
-    Ok(())
 }
 
 /// Returns `true` if a type whose `UpperCamelCase` name is `name` is in scope
@@ -613,8 +599,13 @@ pub(crate) fn builtin<'a>(name: &'a str, config: &CodeGeneratorConfig) -> Cow<'a
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
-    use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging};
+    use crate::{
+        Registry,
+        reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging},
+    };
 
     #[test]
     fn lookup_tables_are_sorted_for_binary_search() {

@@ -268,9 +268,9 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from `type_body`. This method does not call
-    ///   that hook. It calls `module_helpers`, to read the names that the helpers
-    ///   declare, `type_items` and `module_items`
+    /// - an error that a plugin returns from `type_body`. This method does not
+    ///   call that hook. It does call `type_items` and `module_items`, so it
+    ///   finds an error from the items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;
@@ -416,9 +416,8 @@ impl Installer {
     /// - a module imports a namespace under a name that its header already
     ///   binds: one its plugins import (`serializer` as `Serializer`, TS2300),
     ///   an alias it exports (`uuid` as `Uuid`, beside a `Uuid` field,
-    ///   TS2395), a value its plugins' helpers declare (TS2440), or a name
-    ///   its plugins declare in an item or a module declaration (`kit` as
-    ///   `Kit`, TS2395).
+    ///   TS2395), or one that an item of its plugins declares (`kit` as
+    ///   `Kit`, TS2440, or TS2395 if the item is exported).
     /// - a module imports a namespace under the name of a global that the
     ///   plugins' code for it constructs (`map` as `Map`, beside a map
     ///   field or a map that a plugin declares), which the namespace would
@@ -439,7 +438,7 @@ impl Installer {
         let registry = plan.registry();
 
         let file = format!("{}.ts", config.module_name());
-        let scope = emitter::module_scope(config, plan.plugins(), items, &file)?;
+        let scope = emitter::module_scope(config, plan.plugins(), items, &file);
         let mut bindings = BTreeMap::<String, &str>::new();
         for name in config.referenced_namespaces() {
             let binding = name.to_upper_camel_case();

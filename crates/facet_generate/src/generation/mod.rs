@@ -235,8 +235,10 @@ impl<'a> From<(&'a QualifiedTypeName, &'a ContainerFormat)> for Container<'a> {
 /// [`module_items`](plugin::EmitterPlugin::module_items), checks the names of the
 /// items, and writes them. So if you call `write` on a [`Container`], you get the
 /// type without declarations that a plugin puts beside it, such as the
-/// `serialize{Enum}` function of `BincodePlugin` in TypeScript. To get them, use
-/// the `output` function of a generator.
+/// `serialize{Enum}` function of `BincodePlugin` in TypeScript. If you call
+/// `write` on a [`Module`](module::Module), you get the header without the
+/// functions that the code of the types calls, such as `serializeArray`. To get
+/// all the items, use the `output` function of a generator.
 ///
 /// # Usage
 ///

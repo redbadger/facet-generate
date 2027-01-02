@@ -109,7 +109,8 @@ impl Plan for ModulePlan<'_> {
 
     /// Fails if an item has the name of a type or of another item.
     fn check_items(&self, items: &[PluginItem]) -> Result<()> {
-        plugin_items::check_items(self.original, &naming::RULES, items)
+        plugin_items::check_items(self.original, &naming::RULES, items)?;
+        plugin_items::check_constants(self.original, &naming::RULES, items)
     }
 }
 
@@ -300,8 +301,7 @@ impl<'a> SwiftCodeGenerator<'a> {
 
     /// Renders the files of the items that go in their own file (see
     /// [`Item::in_own_file`](plugin::Item::in_own_file)). Each file has the
-    /// header of the module without the module helpers, which the file of the
-    /// module declares.
+    /// header of the module.
     ///
     /// # Errors
     ///

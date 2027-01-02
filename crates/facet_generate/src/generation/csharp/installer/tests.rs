@@ -488,7 +488,7 @@ fn item_file_is_written_in_the_namespace_directory() {
         std::fs::read_to_string(install_dir.path().join("Example/Types/FfiBridge.cs")).unwrap();
 
     // The module's usings and namespace, merged with those of the item, and none
-    // of the module helpers.
+    // of the other items.
     insta::assert_snapshot!(file, @r"
     using CommunityToolkit.Mvvm.ComponentModel;
     using Facet.Runtime.Serde;
@@ -1688,8 +1688,8 @@ impl EmitterPlugin<CSharp> for FormatsPlugin {
     }
 }
 
-/// A format that a plugin declares gives the module header the same imports
-/// and helpers as a field of that format (#425).
+/// A format that a plugin declares gives the module the same imports and the
+/// same classes of the Bincode plugin as a field of that format (#425).
 #[test]
 fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
     mod declared {
@@ -1719,7 +1719,9 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
             .generate(registry)
             .unwrap();
         let root = std::fs::read_to_string(install_dir.path().join("Example/Example.cs")).unwrap();
-        root[..root.find("App").unwrap()].to_string()
+        let (header, rest) = root.split_once("App").unwrap();
+        let (_, items) = rest.split_once("\n}\n").unwrap();
+        format!("{header}{items}")
     };
 
     let declared = generate(
@@ -1734,10 +1736,10 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
     );
 }
 
-/// A helper class that a plugin's referenced format adds takes part in the
-/// check for a type with the name of a plugin class (#425).
+/// A class that a plugin's referenced format adds takes part in the check for a
+/// type with the name of an item (#425).
 #[test]
-fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
+fn an_item_for_a_plugin_s_referenced_format_collides_with_a_type() {
     #[derive(Facet)]
     struct CharSerde {
         flag: bool,
@@ -1757,7 +1759,7 @@ fn a_helper_for_a_plugin_s_referenced_format_collides_with_a_type() {
     };
     assert!(error.contains("CharSerde"), "{error}");
 
-    // Without the declared format, the module has no `CharSerde` helper.
+    // Without the declared format, the module does not have the class `CharSerde`.
     Installer::new("Example", tempfile::tempdir().unwrap().path())
         .plugin(BincodePlugin)
         .generate(&registry)

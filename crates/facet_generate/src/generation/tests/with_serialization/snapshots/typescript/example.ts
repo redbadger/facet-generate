@@ -4,6 +4,103 @@ type Optional<T> = T | null;
 type Seq<T> = T[];
 type str = string;
 
+export class Child {
+    constructor (public name: str) {
+    }
+
+    public serialize(serializer: Serializer): void {
+        serializer.serializeStr(this.name);
+    }
+
+    static deserialize(deserializer: Deserializer): Child {
+        const name = deserializer.deserializeStr();
+        return new Child(name);
+    }
+}
+
+export class MyStruct {
+    constructor (public string_to_int: Map<str,int32>, public map_to_list: Map<str,Seq<int32>>, public option_of_vec_of_set: Optional<Seq<Seq<str>>>, public parent: Parent) {
+    }
+
+    public serialize(serializer: Serializer): void {
+        serializeMap(this.string_to_int, serializer, (key, value, serializer) => {
+            serializer.serializeStr(key);
+            serializer.serializeI32(value);
+        });
+        serializeMap(this.map_to_list, serializer, (key, value, serializer) => {
+            serializer.serializeStr(key);
+            serializeArray(value, serializer, (item, serializer) => {
+                serializer.serializeI32(item);
+            });
+        });
+        serializeOption(this.option_of_vec_of_set, serializer, (value, serializer) => {
+            serializeArray(value, serializer, (item, serializer) => {
+                serializeSet(item, serializer, (item, serializer) => {
+                    serializer.serializeStr(item);
+                });
+            });
+        });
+        serializeParent(this.parent, serializer);
+    }
+
+    static deserialize(deserializer: Deserializer): MyStruct {
+        const string_to_int = deserializeMap(deserializer, (deserializer) => {
+            const key = deserializer.deserializeStr();
+            const value = deserializer.deserializeI32();
+            return [key, value];
+        });
+        const map_to_list = deserializeMap(deserializer, (deserializer) => {
+            const key = deserializer.deserializeStr();
+            const value = deserializeArray(deserializer, (deserializer) => {
+                return deserializer.deserializeI32();
+            });
+            return [key, value];
+        });
+        const option_of_vec_of_set = deserializeOption(deserializer, (deserializer) => {
+            return deserializeArray(deserializer, (deserializer) => {
+                return deserializeSet(deserializer, (deserializer) => {
+                    return deserializer.deserializeStr();
+                });
+            });
+        });
+        const parent = deserializeParent(deserializer);
+        return new MyStruct(string_to_int,map_to_list,option_of_vec_of_set,parent);
+    }
+}
+
+export type Parent =
+    | { kind: "Child"; value: Child };
+
+export const parentChild = (value: Child): Parent => ({ kind: "Child", value });
+
+export function matchParent<R>(value: Parent, cases: {
+    Child: (v: Extract<Parent, { kind: "Child" }>) => R;
+}): R {
+    return cases[value.kind as Parent["kind"]](value as never);
+}
+
+export function serializeParent(value: Parent, serializer: Serializer): void {
+    switch (value.kind) {
+        case "Child": {
+            serializer.serializeVariantIndex(0);
+            value.value.serialize(serializer);
+            break;
+        }
+        default: throw new Error("Unknown variant: " + (value as any).kind);
+    }
+}
+
+export function deserializeParent(deserializer: Deserializer): Parent {
+    const index = deserializer.deserializeVariantIndex();
+    switch (index) {
+        case 0: {
+            const value = Child.deserialize(deserializer);
+            return { kind: "Child", value };
+        }
+        default: throw new Error("Unknown variant index for Parent: " + index);
+    }
+}
+
 function serializeArray<T>(
     value: T[],
     serializer: Serializer,
@@ -100,101 +197,4 @@ function deserializeSet<T>(
         list.push(deserializeElement(deserializer));
     }
     return list;
-}
-
-export class Child {
-    constructor (public name: str) {
-    }
-
-    public serialize(serializer: Serializer): void {
-        serializer.serializeStr(this.name);
-    }
-
-    static deserialize(deserializer: Deserializer): Child {
-        const name = deserializer.deserializeStr();
-        return new Child(name);
-    }
-}
-
-export class MyStruct {
-    constructor (public string_to_int: Map<str,int32>, public map_to_list: Map<str,Seq<int32>>, public option_of_vec_of_set: Optional<Seq<Seq<str>>>, public parent: Parent) {
-    }
-
-    public serialize(serializer: Serializer): void {
-        serializeMap(this.string_to_int, serializer, (key, value, serializer) => {
-            serializer.serializeStr(key);
-            serializer.serializeI32(value);
-        });
-        serializeMap(this.map_to_list, serializer, (key, value, serializer) => {
-            serializer.serializeStr(key);
-            serializeArray(value, serializer, (item, serializer) => {
-                serializer.serializeI32(item);
-            });
-        });
-        serializeOption(this.option_of_vec_of_set, serializer, (value, serializer) => {
-            serializeArray(value, serializer, (item, serializer) => {
-                serializeSet(item, serializer, (item, serializer) => {
-                    serializer.serializeStr(item);
-                });
-            });
-        });
-        serializeParent(this.parent, serializer);
-    }
-
-    static deserialize(deserializer: Deserializer): MyStruct {
-        const string_to_int = deserializeMap(deserializer, (deserializer) => {
-            const key = deserializer.deserializeStr();
-            const value = deserializer.deserializeI32();
-            return [key, value];
-        });
-        const map_to_list = deserializeMap(deserializer, (deserializer) => {
-            const key = deserializer.deserializeStr();
-            const value = deserializeArray(deserializer, (deserializer) => {
-                return deserializer.deserializeI32();
-            });
-            return [key, value];
-        });
-        const option_of_vec_of_set = deserializeOption(deserializer, (deserializer) => {
-            return deserializeArray(deserializer, (deserializer) => {
-                return deserializeSet(deserializer, (deserializer) => {
-                    return deserializer.deserializeStr();
-                });
-            });
-        });
-        const parent = deserializeParent(deserializer);
-        return new MyStruct(string_to_int,map_to_list,option_of_vec_of_set,parent);
-    }
-}
-
-export type Parent =
-    | { kind: "Child"; value: Child };
-
-export const parentChild = (value: Child): Parent => ({ kind: "Child", value });
-
-export function matchParent<R>(value: Parent, cases: {
-    Child: (v: Extract<Parent, { kind: "Child" }>) => R;
-}): R {
-    return cases[value.kind as Parent["kind"]](value as never);
-}
-
-export function serializeParent(value: Parent, serializer: Serializer): void {
-    switch (value.kind) {
-        case "Child": {
-            serializer.serializeVariantIndex(0);
-            value.value.serialize(serializer);
-            break;
-        }
-        default: throw new Error("Unknown variant: " + (value as any).kind);
-    }
-}
-
-export function deserializeParent(deserializer: Deserializer): Parent {
-    const index = deserializer.deserializeVariantIndex();
-    switch (index) {
-        case 0: {
-            const value = Child.deserialize(deserializer);
-            return { kind: "Child", value };
-        }
-        default: throw new Error("Unknown variant index for Parent: " + index);
-    }
 }

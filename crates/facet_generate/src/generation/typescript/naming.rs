@@ -29,8 +29,7 @@ use crate::{
         },
         plugin::EmitterPlugin,
         plugin_items::{
-            DeclaredName, PluginItem, declaration_clash, declared_names, registry_clash,
-            type_clash, variant_clash,
+            PluginItem, declarations, item_clash, registry_clash, type_clash, variant_clash,
         },
         shape::Shape,
     },
@@ -114,8 +113,8 @@ pub(crate) const QUALIFIED: &[(&str, &str)] = &[
 /// plugin's code names no global, reaching its runtime through `$json`, but
 /// another plugin's may.
 pub(crate) const CONSTRUCTED_GLOBALS: &[(&str, ConstructsGlobal)] = &[
-    // The enum functions throw on an unknown variant, the `Uuid` helpers on a
-    // malformed UUID, and the `char` helpers on a string or bytes that aren't
+    // The enum functions throw on an unknown variant, the `Uuid` functions on a
+    // malformed UUID, and the `char` functions on a string or bytes that aren't
     // one Unicode scalar value.
     (
         "Error",
@@ -124,7 +123,7 @@ pub(crate) const CONSTRUCTED_GLOBALS: &[(&str, ConstructsGlobal)] = &[
             by_format: |format| matches!(format, Format::Uuid | Format::Char),
         },
     ),
-    // The `deserializeMap` helper.
+    // The function `deserializeMap`.
     (
         "Map",
         ConstructsGlobal {
@@ -132,7 +131,7 @@ pub(crate) const CONSTRUCTED_GLOBALS: &[(&str, ConstructsGlobal)] = &[
             by_format: |format| matches!(format, Format::Map { .. }),
         },
     ),
-    // The Bincode plugin's `Uuid` helper.
+    // The Bincode plugin's `Uuid` functions.
     (
         "Uint8Array",
         ConstructsGlobal {
@@ -216,8 +215,8 @@ pub(crate) fn scope_names<'a>(
     })
 }
 
-/// Reject a type of `registry`, or a name that a plugin declares, if an attached
-/// plugin imports that name into the module of `config`.
+/// Reject a type of `registry`, or an item of a plugin, if an attached plugin
+/// imports its name into the module of `config`.
 ///
 /// A class or an exported type cannot have the name of an import (TS2440,
 /// TS2395). The names are those that the [`imports`](EmitterPlugin::imports)
@@ -226,10 +225,9 @@ pub(crate) fn scope_names<'a>(
 /// [`FORBIDDEN_TYPES`], the verbatim registry name is compared first, and then
 /// its `UpperCamelCase` form.
 ///
-/// The names that a plugin declares are those that [`declared_names`] gives. If
-/// the plugins did not make their items yet, `items` is empty. An exported type
-/// can have the name of a value, so this check does not compare them with the
-/// types. [`check_module_values`] compares them with the classes.
+/// If the plugins did not make their items yet, `items` is empty. An exported
+/// type can have the name of a value, so this check does not compare the items
+/// with the types. [`check_module_values`] compares them with the classes.
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
@@ -237,7 +235,7 @@ pub(crate) fn scope_names<'a>(
 ///
 /// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
 /// naming the first type, in registry order, whose name a plugin imports, and
-/// then the first declared name that a plugin imports.
+/// then the first item whose name a plugin imports.
 pub(crate) fn check_plugin_imports(
     registry: &Registry,
     config: &CodeGeneratorConfig,
@@ -266,11 +264,11 @@ pub(crate) fn check_plugin_imports(
              generated code; rename it with #[facet(rename = \"...\")]"
         )));
     }
-    for declared in declared_names(plugins, config, items) {
-        if imported.contains(&declared.name) {
+    for item in declarations(items) {
+        if imported.iter().any(|import| import == item.name()) {
             return Err(invalid(format!(
-                "TypeScript: {declared}, collides with the `{}` import used by the generated code",
-                declared.name
+                "TypeScript: {item}, collides with the `{}` import used by the generated code",
+                item.name()
             )));
         }
     }
@@ -399,7 +397,7 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
 ///
 /// The constructor functions of all the enums of a module are in one scope,
 /// with the match function of each enum (`match{Enum}`), the class of each
-/// other type, and the functions that the plugins write. So the variant
+/// other type, and the items of the plugins that are values. So the variant
 /// `Http::RequestError` and the variant `HttpRequest::Error` both become
 /// `httpRequestError`, the variant `Match::Status` becomes `matchStatus`, the
 /// match function of `Status`, and with the Bincode plugin the variant
@@ -409,37 +407,28 @@ pub(crate) const IDENTIFIERS: IdentifierCheck = IdentifierCheck {
 /// two variants of one enum with one constructor function, so this check
 /// runs after it.
 ///
-/// The names of a plugin are those that [`declared_names`] gives for the module
-/// of `config` (its module declarations, then its items that are values), then
-/// those that its [`module_helpers`](EmitterPlugin::module_helpers) declare. If
-/// the plugins did not make their items yet, `items` is empty. An item that is
-/// only a type can have the name of a value, so this check does not read it. A
-/// plugin can give one name two times, for example the function `serializeArray`
-/// for an enum `Array` and the helper `serializeArray` (#363).
+/// If the plugins did not make their items yet, `items` is empty. An item that is
+/// only a type can have the name of a value, so this check does not read it. Two
+/// items of one plugin can have one name, for example the function
+/// `serializeArray` for an enum `Array` and the function `serializeArray` of the
+/// module (#363).
 ///
 /// Run before anything is written, so a failing registry produces no output.
 ///
 /// # Errors
 ///
-/// Returns an error if a plugin fails to write its module helpers, and
-/// [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput) naming
-/// the first two values with one name. The checks run in this order, and each
-/// reads the registry, then the plugins, in their order:
+/// Returns [`io::ErrorKind::InvalidInput`](std::io::ErrorKind::InvalidInput)
+/// naming the first two values with one name. The checks run in this order, and
+/// each reads the registry, then the items, in their order:
 ///
 /// 1. For each enum, and each of its variants in order, the constructor
 ///    function is compared first with those of the earlier enums, and then
 ///    with the match functions and the classes.
 /// 2. The match functions and the classes are compared with each other.
-/// 3. Each name of each plugin is compared with the constructor functions,
-///    the match functions and the classes.
-/// 4. Each name of each plugin is compared with the earlier names of the
-///    plugins.
-pub(crate) fn check_module_values(
-    registry: &Registry,
-    config: &CodeGeneratorConfig,
-    plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
-    items: &[PluginItem],
-) -> io::Result<()> {
+/// 3. Each item is compared with the constructor functions, the match functions
+///    and the classes.
+/// 4. Each item is compared with the earlier items.
+pub(crate) fn check_module_values(registry: &Registry, items: &[PluginItem]) -> io::Result<()> {
     // The match functions and the classes. The first of two with one name is
     // kept, and check 2 reports the second.
     let mut others = BTreeMap::new();
@@ -494,50 +483,31 @@ pub(crate) fn check_module_values(
         )));
     }
 
-    // The names of the plugins.
-    let declared = declared_names(plugins, config, items);
-    let mut plugin_names = Vec::new();
-    for (plugin_index, plugin) in plugins.iter().enumerate() {
-        plugin_names.extend(
-            declared
-                .iter()
-                .filter(|declared| declared.plugin_index == plugin_index)
-                // An interface and a value can have the same name.
-                .filter(|declared| declared.item.is_none_or(PluginItem::is_value))
-                .cloned(),
-        );
-        for name in super::emitter::helper_names(config, &**plugin)? {
-            plugin_names.push(DeclaredName {
-                name,
-                plugin_index,
-                plugin: plugin.name(),
-                item: None,
-            });
-        }
-    }
+    // An interface and a value can have the same name.
+    let values = || items.iter().filter(|item| item.is_value());
 
-    // 3. The names of the plugins with the values of the module.
+    // 3. The items with the values of the module.
     let language = RULES.language;
-    for declared in &plugin_names {
-        if let Some((name, variant)) = constructors.get(&declared.name) {
+    for item in values() {
+        if let Some((name, variant)) = constructors.get(item.name()) {
             let what = format!("the constructor function of {}", VariantName(name, variant));
-            return Err(variant_clash(language, what, declared));
+            return Err(variant_clash(language, what, item));
         }
-        match others.get(&declared.name) {
-            Some(TypeValue::Class(name)) => return Err(type_clash(language, name, declared)),
+        match others.get(item.name()) {
+            Some(TypeValue::Class(name)) => return Err(type_clash(language, name, item)),
             Some(TypeValue::MatchFunction(name)) => {
                 let what = format!("the match function of {}", TypeName(name));
-                return Err(registry_clash(language, what, name, declared));
+                return Err(registry_clash(language, what, name, item));
             }
             None => {}
         }
     }
 
-    // 4. The names of the plugins with each other.
-    let mut seen: BTreeMap<&str, &DeclaredName> = BTreeMap::new();
-    for declared in &plugin_names {
-        if let Some(first) = seen.insert(&declared.name, declared) {
-            return Err(declaration_clash(language, first, declared));
+    // 4. The items with each other.
+    let mut seen: BTreeMap<&str, &PluginItem> = BTreeMap::new();
+    for item in values() {
+        if let Some(first) = seen.insert(item.name(), item) {
+            return Err(item_clash(language, first, item));
         }
     }
     Ok(())
@@ -602,6 +572,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
     forbidden_members: FORBIDDEN_MEMBERS,
     format_bound_types: &[],
     type_case,
+    type_parameters: |_, _| 0,
     member_case,
     member_identifier,
     variant_identifier,
@@ -741,50 +712,6 @@ mod tests {
     #[test]
     fn escaping_is_idempotent() {
         assert_eq!(RULES.escape("let_"), "let_");
-    }
-
-    /// The names read from the module helpers of the Bincode plugin, with
-    /// every feature, are the functions and the `HEX` constant that it
-    /// writes, in order.
-    #[test]
-    fn bincode_helper_names_are_read_from_its_helpers() {
-        use crate::generation::{Feature, bincode::BincodePlugin};
-
-        let config = CodeGeneratorConfig::new("test".to_string()).with_features([
-            Feature::BigInt,
-            Feature::Bytes,
-            Feature::Char,
-            Feature::ListOfT,
-            Feature::MapOfT,
-            Feature::OptionOfT,
-            Feature::SetOfT,
-            Feature::Tuple(4),
-            Feature::TupleArray,
-            Feature::Uuid,
-        ]);
-        let names = super::super::emitter::helper_names(&config, &BincodePlugin).unwrap();
-        assert_eq!(
-            names,
-            [
-                "writeChar",
-                "readChar",
-                "serializeArray",
-                "deserializeArray",
-                "serializeMap",
-                "deserializeMap",
-                "serializeOption",
-                "deserializeOption",
-                "serializeSet",
-                "deserializeSet",
-                "serializeTupleArray",
-                "deserializeTupleArray",
-                "HEX",
-                "uuidStringToBytes",
-                "bytesToUuidString",
-                "serializeUuid",
-                "deserializeUuid",
-            ]
-        );
     }
 
     #[test]

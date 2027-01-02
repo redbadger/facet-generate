@@ -1015,7 +1015,7 @@ fn item_file_is_written_beside_the_module() {
         std::fs::read_to_string(install_dir.path().join("Sources/App/FfiBridge.swift")).unwrap();
 
     // The module's own imports, merged with those of the item, and none of the
-    // module helpers.
+    // other items.
     insta::assert_snapshot!(file, @r"
     import Serde
     import Shared
@@ -2243,8 +2243,8 @@ impl EmitterPlugin<Swift> for FormatsPlugin {
     }
 }
 
-/// A format that a plugin declares gives the module header the same imports
-/// and helpers as a field of that format (#425).
+/// A format that a plugin declares gives the module the same imports and the
+/// same functions of the Bincode plugin as a field of that format (#425).
 #[test]
 fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
     mod declared {
@@ -2276,7 +2276,9 @@ fn a_plugin_s_referenced_format_is_declared_as_a_field_of_that_format_is() {
         let root =
             std::fs::read_to_string(install_dir.path().join("Sources/Example/Example.swift"))
                 .unwrap();
-        root[..root.find("App").unwrap()].to_string()
+        let (header, rest) = root.split_once("App").unwrap();
+        let (_, items) = rest.split_once("\n}\n").unwrap();
+        format!("{header}{items}")
     };
 
     let declared = generate(

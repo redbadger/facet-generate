@@ -8,52 +8,6 @@ import com.novi.serde.Deserializer
 import com.novi.serde.Serializer
 import java.util.UUID
 
-fun <T> T?.serializeOptionOf(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    if (this != null) {
-        serializer.serialize_option_tag(true)
-        serializer.serializeElement(this)
-    } else {
-        serializer.serialize_option_tag(false)
-    }
-}
-
-fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
-    val tag = deserialize_option_tag()
-    return if (tag) {
-        deserializeElement(this)
-    } else {
-        null
-    }
-}
-
-fun UUID.serialize(serializer: Serializer) {
-    val bytes = ByteArray(16)
-    val msb = mostSignificantBits
-    val lsb = leastSignificantBits
-    for (i in 0..7) {
-        bytes[i]     = (msb ushr (56 - i * 8) and 0xff).toByte()
-        bytes[8 + i] = (lsb ushr (56 - i * 8) and 0xff).toByte()
-    }
-    serializer.serialize_bytes(Bytes(bytes))
-}
-
-fun Deserializer.deserializeUuid(): UUID {
-    val bytes = deserialize_bytes().content
-    if (bytes.size != 16) {
-        throw DeserializationError("UUID must be 16 bytes, got ${bytes.size}")
-    }
-    var msb = 0L
-    var lsb = 0L
-    for (i in 0..7) {
-        msb = (msb shl 8) or (bytes[i].toLong() and 0xff)
-        lsb = (lsb shl 8) or (bytes[8 + i].toLong() and 0xff)
-    }
-    return UUID(msb, lsb)
-}
-
 data class StructWithUuid(
     val id: UUID,
     val parentId: UUID? = null,
@@ -101,4 +55,50 @@ data class StructWithUuid(
             return value
         }
     }
+}
+
+fun <T> T?.serializeOptionOf(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    if (this != null) {
+        serializer.serialize_option_tag(true)
+        serializer.serializeElement(this)
+    } else {
+        serializer.serialize_option_tag(false)
+    }
+}
+
+fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
+    val tag = deserialize_option_tag()
+    return if (tag) {
+        deserializeElement(this)
+    } else {
+        null
+    }
+}
+
+fun UUID.serialize(serializer: Serializer) {
+    val bytes = ByteArray(16)
+    val msb = mostSignificantBits
+    val lsb = leastSignificantBits
+    for (i in 0..7) {
+        bytes[i]     = (msb ushr (56 - i * 8) and 0xff).toByte()
+        bytes[8 + i] = (lsb ushr (56 - i * 8) and 0xff).toByte()
+    }
+    serializer.serialize_bytes(Bytes(bytes))
+}
+
+fun Deserializer.deserializeUuid(): UUID {
+    val bytes = deserialize_bytes().content
+    if (bytes.size != 16) {
+        throw DeserializationError("UUID must be 16 bytes, got ${bytes.size}")
+    }
+    var msb = 0L
+    var lsb = 0L
+    for (i in 0..7) {
+        msb = (msb shl 8) or (bytes[i].toLong() and 0xff)
+        lsb = (lsb shl 8) or (bytes[8 + i].toLong() and 0xff)
+    }
+    return UUID(msb, lsb)
 }
