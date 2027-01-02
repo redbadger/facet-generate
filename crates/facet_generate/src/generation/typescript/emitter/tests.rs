@@ -32,6 +32,7 @@ use crate as fg;
 use facet::Facet;
 
 use super::*;
+use crate::generation::plugin::Item;
 use crate::{emit, emit_two_modules, generation::typescript::TypeScriptCodeGenerator};
 
 #[test]
@@ -1027,33 +1028,33 @@ fn type_in_root_and_named_namespace() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `after_type` hook
+// Plugin `type_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that records every `after_type` call, to pin down where the hook
-/// fires and with what context.
+/// A plugin that records each `type_items` call in an item, to show for what the
+/// hook is called and with what context.
 #[derive(Debug)]
-struct AfterTypeProbe;
+struct TypeItemsProbe;
 
-impl EmitterPlugin<TypeScript> for AfterTypeProbe {
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
-        writeln!(
-            w,
-            "// after_type: {} (variant: {})",
+impl EmitterPlugin<TypeScript> for TypeItemsProbe {
+    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+        let call = format!(
+            "// type_items: {} (variant: {})",
             ctx.name(),
             ctx.is_variant()
-        )
+        );
+        Ok(vec![Item::extension(ctx.name(), Code::raw(call))])
     }
 }
 
 #[test]
-fn after_type_fires_once_for_a_class() {
+fn type_items_is_called_once_for_a_class() {
     #[derive(Facet)]
     struct Point {
         x: i32,
     }
 
-    let actual = emit!(Point as TypeScript with AfterTypeProbe).unwrap();
+    let actual = emit!(Point as TypeScript with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
 
@@ -1061,12 +1062,13 @@ fn after_type_fires_once_for_a_class() {
         constructor (public x: int32) {
         }
     }
-    // after_type: Point (variant: false)
+
+    // type_items: Point (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_an_enum_not_per_variant() {
+fn type_items_is_called_once_for_an_enum_not_per_variant() {
     #[derive(Facet)]
     #[repr(C)]
     #[expect(dead_code, reason = "the payload only has to exist for reflection")]
@@ -1075,7 +1077,7 @@ fn after_type_fires_once_for_an_enum_not_per_variant() {
         Round(u32),
     }
 
-    let actual = emit!(Shape as TypeScript with AfterTypeProbe).unwrap();
+    let actual = emit!(Shape as TypeScript with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @r#"
 
 
@@ -1093,7 +1095,8 @@ fn after_type_fires_once_for_an_enum_not_per_variant() {
     }): R {
         return cases[value.kind as Shape["kind"]](value as never);
     }
-    // after_type: Shape (variant: false)
+
+    // type_items: Shape (variant: false)
     "#);
 }
 
@@ -1594,7 +1597,7 @@ pub(super) fn emit_renamed<'a, T: Facet<'a>>(
     tag: Option<&str>,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
 ) -> String {
-    use crate::generation::{Container, Emitter as _, indent::IndentedWriter};
+    use crate::generation::{Container, indent::IndentedWriter, plugin_items};
     use std::io::Write as _;
 
     let mut registry = crate::reflect!(T).unwrap();
@@ -1623,9 +1626,10 @@ pub(super) fn emit_renamed<'a, T: Facet<'a>>(
     cfg.update_from(&registry);
     let mut w = IndentedWriter::new(&mut out, cfg.indent());
     let lang = TypeScript::new(&cfg, &registry).with_plugins(plugins);
+    let items = plugin_items::type_items(&lang, &registry).unwrap();
     for container in registry.iter().map(Container::from) {
         writeln!(&mut w).unwrap();
-        container.write(&mut w, &lang).unwrap();
+        plugin_items::write_type(&mut w, &container, &lang, &items).unwrap();
     }
     String::from_utf8(out).unwrap()
 }

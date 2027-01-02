@@ -25,7 +25,6 @@ use std::{
 
 use super::{
     CodeGeneratorConfig,
-    indent::IndentWrite,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
 use crate::{
@@ -58,9 +57,9 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn after_type(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
         self.record(ctx.config);
-        Ok(())
+        Ok(vec![])
     }
 
     fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {

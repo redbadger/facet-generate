@@ -32,6 +32,7 @@ use crate::{self as fg};
 use facet::Facet;
 
 use super::*;
+use crate::generation::plugin::Item;
 use crate::{emit, emit_two_modules, generation::kotlin::KotlinCodeGenerator};
 
 #[test]
@@ -898,44 +899,45 @@ fn plugin_writes_a_doc_comment_at_the_body_indentation() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `after_type` hook
+// Plugin `type_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that records every `after_type` call, to pin down where the hook
-/// fires and with what context.
+/// A plugin that records each `type_items` call in an item, to show for what the
+/// hook is called and with what context.
 #[derive(Debug)]
-struct AfterTypeProbe;
+struct TypeItemsProbe;
 
-impl EmitterPlugin<Kotlin> for AfterTypeProbe {
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
-        writeln!(
-            w,
-            "// after_type: {} (variant: {})",
+impl EmitterPlugin<Kotlin> for TypeItemsProbe {
+    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+        let call = format!(
+            "// type_items: {} (variant: {})",
             ctx.name(),
             ctx.is_variant()
-        )
+        );
+        Ok(vec![Item::extension(ctx.name(), Code::raw(call))])
     }
 }
 
 #[test]
-fn after_type_fires_once_for_a_data_class() {
+fn type_items_is_called_once_for_a_data_class() {
     #[derive(Facet)]
     struct Point {
         x: i32,
     }
 
-    let actual = emit!(Point as Kotlin with AfterTypeProbe).unwrap();
+    let actual = emit!(Point as Kotlin with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     data class Point(
         val x: Int,
     )
-    // after_type: Point (variant: false)
+
+    // type_items: Point (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_an_enum_class() {
+fn type_items_is_called_once_for_an_enum_class() {
     #[derive(Facet)]
     #[repr(C)]
     enum Flag {
@@ -943,19 +945,20 @@ fn after_type_fires_once_for_an_enum_class() {
         Off,
     }
 
-    let actual = emit!(Flag as Kotlin with AfterTypeProbe).unwrap();
+    let actual = emit!(Flag as Kotlin with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     enum class Flag {
         ON,
         OFF;
     }
-    // after_type: Flag (variant: false)
+
+    // type_items: Flag (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_a_sealed_interface_not_per_variant() {
+fn type_items_is_called_once_for_a_sealed_interface_not_per_variant() {
     #[derive(Facet)]
     #[repr(C)]
     #[expect(dead_code, reason = "the payload only has to exist for reflection")]
@@ -964,7 +967,7 @@ fn after_type_fires_once_for_a_sealed_interface_not_per_variant() {
         Round(u32),
     }
 
-    let actual = emit!(Shape as Kotlin with AfterTypeProbe).unwrap();
+    let actual = emit!(Shape as Kotlin with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     sealed interface Shape {
@@ -974,7 +977,8 @@ fn after_type_fires_once_for_a_sealed_interface_not_per_variant() {
             val value: UInt,
         ) : Shape
     }
-    // after_type: Shape (variant: false)
+
+    // type_items: Shape (variant: false)
     ");
 }
 

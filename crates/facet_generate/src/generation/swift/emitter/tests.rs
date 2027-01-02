@@ -35,6 +35,7 @@ use crate as fg;
 use facet::Facet;
 
 use super::*;
+use crate::generation::plugin::Item;
 use crate::{emit, emit_two_modules, generation::swift::SwiftCodeGenerator};
 
 #[test]
@@ -1118,33 +1119,33 @@ fn type_in_root_and_map_in_named_namespace() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `after_type` hook
+// Plugin `type_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that records every `after_type` call, to pin down where the hook
-/// fires and with what context.
+/// A plugin that records each `type_items` call in an item, to show for what the
+/// hook is called and with what context.
 #[derive(Debug)]
-struct AfterTypeProbe;
+struct TypeItemsProbe;
 
-impl EmitterPlugin<Swift> for AfterTypeProbe {
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        writeln!(
-            w,
-            "// after_type: {} (variant: {})",
+impl EmitterPlugin<Swift> for TypeItemsProbe {
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        let call = format!(
+            "// type_items: {} (variant: {})",
             ctx.name(),
             ctx.is_variant()
-        )
+        );
+        Ok(vec![Item::extension(ctx.name(), Code::raw(call))])
     }
 }
 
 #[test]
-fn after_type_fires_once_for_a_struct() {
+fn type_items_is_called_once_for_a_struct() {
     #[derive(Facet)]
     struct Point {
         x: i32,
     }
 
-    let actual = emit!(Point as Swift with AfterTypeProbe).unwrap();
+    let actual = emit!(Point as Swift with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     public struct Point: Hashable, Equatable, Sendable {
@@ -1154,12 +1155,13 @@ fn after_type_fires_once_for_a_struct() {
             self.x = x
         }
     }
-    // after_type: Point (variant: false)
+
+    // type_items: Point (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_an_enum_not_per_case() {
+fn type_items_is_called_once_for_an_enum_not_per_case() {
     #[derive(Facet)]
     #[repr(C)]
     #[expect(dead_code, reason = "the payload only has to exist for reflection")]
@@ -1168,14 +1170,15 @@ fn after_type_fires_once_for_an_enum_not_per_case() {
         Round(u32),
     }
 
-    let actual = emit!(Shape as Swift with AfterTypeProbe).unwrap();
+    let actual = emit!(Shape as Swift with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     indirect public enum Shape: Hashable, Equatable, Sendable {
         case empty
         case round(UInt32)
     }
-    // after_type: Shape (variant: false)
+
+    // type_items: Shape (variant: false)
     ");
 }
 
@@ -1844,7 +1847,7 @@ fn conformances_of_a_box_are_qualified_beside_types_of_those_names() {
 // `EmitContext::is_indirect` (#309)
 // ---------------------------------------------------------------------------
 
-/// A plugin that writes, in `type_body` and in `after_type`, the members of
+/// A plugin that writes, in `type_body` and in `type_items`, the members of
 /// the type for which `ctx.is_indirect` is `true`.
 #[derive(Debug)]
 struct IndirectProbe;
@@ -1868,8 +1871,9 @@ impl EmitterPlugin<Swift> for IndirectProbe {
         )))
     }
 
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        writeln!(w, "// after_type: [{}]", Self::indirect_members(ctx))
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        let members = format!("// type_items: [{}]", Self::indirect_members(ctx));
+        Ok(vec![Item::extension(ctx.name(), Code::raw(members))])
     }
 }
 
@@ -1908,7 +1912,8 @@ fn is_indirect_gives_the_members_in_a_box() {
         case v(M)
         // type_body: []
     }
-    // after_type: []
+
+    // type_items: []
 
     public struct M: Hashable, Equatable, Sendable {
         public var id: UInt8
@@ -1927,7 +1932,8 @@ fn is_indirect_gives_the_members_in_a_box() {
         }
         // type_body: [n]
     }
-    // after_type: [n]
+
+    // type_items: [n]
 
     public struct N: Hashable, Equatable, Sendable {
         public var value: M? {
@@ -1944,7 +1950,8 @@ fn is_indirect_gives_the_members_in_a_box() {
         }
         // type_body: [value]
     }
-    // after_type: [value]
+
+    // type_items: [value]
 
     public struct S: Hashable, Equatable, Sendable {
         public var field0: UInt8
@@ -1963,7 +1970,8 @@ fn is_indirect_gives_the_members_in_a_box() {
         }
         // type_body: [field1]
     }
-    // after_type: [field1]
+
+    // type_items: [field1]
     ");
 }
 

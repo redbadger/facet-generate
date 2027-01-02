@@ -213,7 +213,9 @@ pub type Registry = BTreeMap<QualifiedTypeName, ContainerFormat>;
 /// ```
 ///
 /// This skips the [`Module`](generation::module::Module) header (no `package`
-/// or `import` statements) — it only emits the type declarations. Useful in
+/// or `import` statements) — it only emits the type declarations, each with the
+/// items that the plugins add to it. The items are collected and written with the
+/// functions that the generators use. Useful in
 /// tests to assert on individual type output without the file-level boilerplate.
 #[cfg(all(
     test,
@@ -230,7 +232,7 @@ macro_rules! emit {
     };
     ($($ty:ident),* as $language:ident with $($plugin:expr),* $(,)?) => {
         || -> ::std::result::Result<String, Box<dyn ::std::error::Error>> {
-            use $crate::generation::{Container, Emitter as _, CodeGeneratorConfig, indent::IndentedWriter};
+            use $crate::generation::{CodeGeneratorConfig, Container, indent::IndentedWriter, plugin_items};
             use std::io::Write as _;
             let mut out = Vec::new();
             let mut cfg = CodeGeneratorConfig::new("test".to_string());
@@ -239,9 +241,10 @@ macro_rules! emit {
             let mut w = IndentedWriter::new(&mut out, cfg.indent());
             let lang = $language::new(&cfg, &registry)
                 $(.with_plugin(::std::sync::Arc::new($plugin)))*;
+            let items = plugin_items::type_items(&lang, &registry)?;
             for container in registry.iter().map(Container::from) {
                 writeln!(&mut w)?;
-                container.write(&mut w, &lang)?;
+                plugin_items::write_type(&mut w, &container, &lang, &items)?;
             }
             Ok(String::from_utf8(out)?)
         }()

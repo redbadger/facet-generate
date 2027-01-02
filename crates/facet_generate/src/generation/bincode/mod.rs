@@ -10,8 +10,9 @@
 //! |---|---|
 //! | `imports` | Language-specific bincode package imports |
 //! | `module_helpers` | Feature helper snippets (`ListOfT`, `SetOfT`, …) |
-//! | `module_declarations` | the `buildList` polyfill, so no import hides it (Kotlin); the `{Enum}Bincode`, `UuidSerde` and `CharSerde` classes (C#); an enum's `serialize{Enum}` / `deserialize{Enum}` functions (TypeScript) |
+//! | `module_declarations` | the `buildList` polyfill, so no import hides it (Kotlin); the `UuidSerde` and `CharSerde` classes (C#) |
 //! | `type_body` | `serialize` / `deserialize` methods + wrappers |
+//! | `type_items` | the class `{Enum}Bincode` of an all-unit enum (C#); an enum's `serialize{Enum}` and `deserialize{Enum}` functions (TypeScript) |
 
 #[cfg(feature = "kotlin")]
 pub mod kotlin;

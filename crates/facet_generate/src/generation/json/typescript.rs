@@ -11,8 +11,7 @@
 //! |---|---|
 //! | `imports` | `import * as $json from "./serde/json";` |
 //! | `type_body` | static `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize` on a class |
-//! | `after_type` | `toJson{Enum}` / `fromJson{Enum}` and `jsonSerialize{Enum}` / `jsonDeserialize{Enum}` beside an enum |
-//! | `module_declarations` | those four functions of each enum, which the TypeScript check compares with the other names of the module |
+//! | `type_items` | the functions `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and `jsonDeserialize{Enum}` of an enum |
 //! | `runtime_files` | `serde/json.ts` |
 //!
 //! A class's methods are static, so that the plain object an internally
@@ -45,8 +44,7 @@ use heck::ToUpperCamelCase;
 use crate::generation::{
     CodeGeneratorConfig, SERDE_NAMESPACE,
     code::{Code, code},
-    indent::IndentWrite,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
     shape::Shape,
     typescript::{TypeScript, code, naming, render_type, tag_field_name},
 };
@@ -87,25 +85,18 @@ impl EmitterPlugin<TypeScript> for JsonPlugin {
         }
     }
 
-    /// `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and
-    /// `jsonDeserialize{Enum}` for each enum of the module, which
-    /// [`after_type`](Self::after_type) writes.
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        naming::enum_functions(config, naming::JSON_ENUM_FUNCTIONS)
-    }
-
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(EnumFormat {
+    /// Returns the functions `toJson{Enum}`, `fromJson{Enum}`,
+    /// `jsonSerialize{Enum}` and `jsonDeserialize{Enum}` of an enum.
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        let ContainerFormat::Enum(EnumFormat {
             variants, tagging, ..
         }) = ctx.container.format
-        {
-            let codec = Codec { config: ctx.config };
-            let variants: Vec<_> = variants.values().collect();
-            codec
-                .enum_functions(ctx.name(), &variants, tagging)
-                .write(w)?;
-        }
-        Ok(())
+        else {
+            return Ok(vec![]);
+        };
+        let codec = Codec { config: ctx.config };
+        let variants: Vec<_> = variants.values().collect();
+        Ok(codec.enum_functions(ctx.name(), &variants, tagging))
     }
 }
 
@@ -475,45 +466,52 @@ impl Codec<'_> {
     // Enums
     // -----------------------------------------------------------------------
 
-    /// `toJson{Enum}` / `fromJson{Enum}` and `jsonSerialize{Enum}` /
-    /// `jsonDeserialize{Enum}`.
-    ///
-    /// They start with a blank line, which comes after the declarations of the
-    /// enum.
+    /// The functions `toJson{Enum}`, `fromJson{Enum}`, `jsonSerialize{Enum}` and
+    /// `jsonDeserialize{Enum}`, each in an item.
     fn enum_functions(
         &self,
         name: &str,
         variants: &[&Named<VariantFormat>],
         tagging: &EnumTagging,
-    ) -> Code {
+    ) -> Vec<Item> {
         let json = runtime();
-        let function = |prefix| Code::raw(naming::enum_function_name(prefix, name));
-        let to_json = function(naming::TO_JSON);
-        let from_json = function(naming::FROM_JSON);
-        let json_serialize = function(naming::JSON_SERIALIZE);
-        let json_deserialize = function(naming::JSON_DESERIALIZE);
+        let [to_json, from_json, json_serialize, json_deserialize] = [
+            naming::TO_JSON,
+            naming::FROM_JSON,
+            naming::JSON_SERIALIZE,
+            naming::JSON_DESERIALIZE,
+        ]
+        .map(|prefix| Code::raw(naming::enum_function_name(prefix, name)));
         let to_json_body = self.enum_to_json(name, variants, tagging);
         let from_json_body = self.enum_from_json(name, variants, tagging);
         let name = code::type_name(name);
 
-        code! {
-
+        let to_json_function = code! {
             export function $to_json(value: $name): $json.JsonValue {
                 $to_json_body
             }
-
+        };
+        let from_json_function = code! {
             export function $from_json(json: unknown): $name {
                 $from_json_body
             }
-
+        };
+        let json_serialize_function = code! {
             export function $json_serialize(value: $name): string {
                 return $json.stringify($to_json(value));
             }
-
+        };
+        let json_deserialize_function = code! {
             export function $json_deserialize(text: string): $name {
                 return $from_json($json.parse(text));
             }
-        }
+        };
+        vec![
+            Item::function(to_json.as_str(), to_json_function),
+            Item::function(from_json.as_str(), from_json_function),
+            Item::function(json_serialize.as_str(), json_serialize_function),
+            Item::function(json_deserialize.as_str(), json_deserialize_function),
+        ]
     }
 
     /// The statements that return the JSON of `value`, a value of the enum

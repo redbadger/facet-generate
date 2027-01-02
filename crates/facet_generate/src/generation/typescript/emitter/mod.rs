@@ -72,7 +72,7 @@ use crate::{
         module::Module,
         naming::{Owner, qualify_helper},
         plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
-        plugin_items::{self, DeclaredName, PluginItem},
+        plugin_items::{self, DeclaredName, LanguageTag, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{
@@ -142,6 +142,16 @@ impl Module {
             .external_packages()
             .get(namespace)
             .map_or_else(|| format!("./{namespace}"), super::import_path)
+    }
+}
+
+impl LanguageTag for TypeScript {
+    fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
+        &self.plugins
+    }
+
+    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
+        EmitContext::top_level(container, &self.config)
     }
 }
 
@@ -237,7 +247,7 @@ pub(crate) fn module_scope(
         .into_iter()
         .filter(|declared| !merges(declared))
         .map(|declared| {
-            let clause = declared.describe(plugins);
+            let clause = declared.to_string();
             (declared.name, clause)
         });
     Ok(naming::scope_names(&imports.join("\n"), file)
@@ -282,7 +292,7 @@ impl Emitter<TypeScript> for Container<'_> {
         } = self;
 
         let doc = container_doc(format);
-        let ctx = EmitContext::top_level(self, &lang.config);
+        let ctx = lang.context(self);
         let declaration = match format {
             ContainerFormat::Enum(EnumFormat {
                 variants, tagging, ..
@@ -296,15 +306,7 @@ impl Emitter<TypeScript> for Container<'_> {
             )?,
         };
         // A blank line comes before each type.
-        declaration.with_prefix("\n").write(w)?;
-
-        // Plugin after-type hook — fires once per top-level type, after all the
-        // declarations of the type.
-        for plugin in lang.plugins() {
-            plugin.after_type(w, &ctx)?;
-        }
-
-        Ok(())
+        declaration.with_prefix("\n").write(w)
     }
 }
 

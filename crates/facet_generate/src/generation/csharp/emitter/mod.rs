@@ -97,6 +97,7 @@ use crate::{
         invalid,
         module::Module,
         plugin::{self, EmitContext, EmitterPlugin, collect_code},
+        plugin_items::LanguageTag,
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat},
@@ -157,6 +158,16 @@ impl CSharp {
     #[must_use]
     pub fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
         &self.plugins
+    }
+}
+
+impl LanguageTag for CSharp {
+    fn plugins(&self) -> &[Arc<dyn EmitterPlugin<Self>>] {
+        &self.plugins
+    }
+
+    fn context<'a>(&'a self, container: &'a Container<'a>) -> EmitContext<'a> {
+        EmitContext::top_level(container, &self.config)
     }
 }
 
@@ -224,7 +235,7 @@ impl Emitter<CSharp> for Container<'_> {
 
         let shape = Shape::of_container(format);
         let doc = container_doc(format);
-        let ctx = EmitContext::top_level(self, &lang.config);
+        let ctx = lang.context(self);
         let declaration = match shape {
             Shape::Enum(variants) if shape.all_unit() => enum_(name, variants, doc, lang, &ctx),
             Shape::Enum(variants) => {
@@ -236,15 +247,7 @@ impl Emitter<CSharp> for Container<'_> {
                 class(name, &shape.members(), doc, lang, &ctx)?
             }
         };
-        declaration.write(w)?;
-
-        // Plugin after-type hook — fires once per top-level type, after its
-        // closing brace.
-        for plugin in lang.plugins() {
-            plugin.after_type(w, &ctx)?;
-        }
-
-        Ok(())
+        declaration.write(w)
     }
 }
 

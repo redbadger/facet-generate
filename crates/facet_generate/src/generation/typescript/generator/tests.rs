@@ -923,18 +923,21 @@ fn field_named_serializer_is_rejected() {
 // Plugin `module_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that marks `after_type` and adds an item, to make sure that the
-/// item comes one time, after every type and every `after_type` output.
+/// A plugin that adds an item to each type and an item to the module, to make
+/// sure that the item of the module comes one time, after every type and its
+/// item.
 #[derive(Debug)]
 struct ItemProbe;
 
 impl crate::generation::plugin::EmitterPlugin<TypeScript> for ItemProbe {
-    fn after_type(
+    fn type_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// after_type: {}", ctx.name())
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        Ok(vec![crate::generation::plugin::Item::extension(
+            ctx.name(),
+            crate::generation::code::Code::raw(format!("// type item: {}", ctx.name())),
+        )])
     }
 
     fn module_items(
@@ -974,19 +977,19 @@ fn two_struct_registry() -> Registry {
 }
 
 #[test]
-fn an_item_comes_once_after_every_type_and_after_type() {
+fn a_module_item_comes_once_after_every_type_and_its_items() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = two_struct_registry();
     let output = render_output(&config, vec![Arc::new(ItemProbe)], &registry);
 
     assert_eq!(output.matches("// item: root").count(), 1, "{output}");
     let item = output.find("// item: ").unwrap();
-    let last_after_type = output.find("// after_type: Second").unwrap();
+    let last_type_item = output.find("// type item: Second").unwrap();
     assert!(
-        output.find("// after_type: First").unwrap() < last_after_type,
+        output.find("// type item: First").unwrap() < last_type_item,
         "{output}"
     );
-    assert!(last_after_type < item, "{output}");
+    assert!(last_type_item < item, "{output}");
     assert!(output[..item].ends_with("\n\n"), "{output}");
     assert!(output.trim_end().ends_with("// item: root"), "{output}");
 }
@@ -996,12 +999,15 @@ fn an_item_comes_once_after_every_type_and_after_type() {
 struct TaggedProbe(&'static str);
 
 impl crate::generation::plugin::EmitterPlugin<TypeScript> for TaggedProbe {
-    fn after_type(
+    fn type_items(
         &self,
-        w: &mut dyn crate::generation::IndentWrite,
         ctx: &crate::generation::plugin::EmitContext,
-    ) -> std::io::Result<()> {
-        writeln!(w, "// after_type {}: {}", self.0, ctx.name())
+    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
+        let code = format!("// type item {}: {}", self.0, ctx.name());
+        Ok(vec![crate::generation::plugin::Item::extension(
+            ctx.name(),
+            crate::generation::code::Code::raw(code),
+        )])
     }
 
     fn module_items(
@@ -1016,7 +1022,7 @@ impl crate::generation::plugin::EmitterPlugin<TypeScript> for TaggedProbe {
 }
 
 #[test]
-fn items_follow_every_after_type_in_registration_order() {
+fn module_items_follow_every_type_item_in_registration_order() {
     let config = CodeGeneratorConfig::new("root".to_string());
     let registry = two_struct_registry();
     let output = render_output(
@@ -1025,10 +1031,10 @@ fn items_follow_every_after_type_in_registration_order() {
         &registry,
     );
 
-    let last_after_type = output.find("// after_type b: Second").unwrap();
+    let last_type_item = output.find("// type item b: Second").unwrap();
     let item_a = output.find("// item a").unwrap();
     let item_b = output.find("// item b").unwrap();
-    assert!(last_after_type < item_a, "{output}");
+    assert!(last_type_item < item_a, "{output}");
     assert!(item_a < item_b, "{output}");
 
     // Each item starts after a blank line, at column 0.

@@ -100,7 +100,11 @@ impl Plan for ModulePlan<'_> {
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
-        plugin_items::module_items(&self.plugins, &ModuleView::new(&self.config, self.original))
+        plugin_items::collect_items(
+            &SwiftCodeGenerator::lang(self),
+            &self.requalified,
+            &ModuleView::new(&self.config, self.original),
+        )
     }
 
     /// Fails if an item has the name of a type or of another item.
@@ -190,8 +194,10 @@ impl<'a> SwiftCodeGenerator<'a> {
     /// writes anything, if the registry has a name that the generated code
     /// cannot use, or a map key or set element that is not `Hashable`.
     ///
-    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
-    /// check of the registry. This function also returns an error, before it
+    /// Each plugin makes its items, with
+    /// [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
+    /// registry. This function also returns an error, before it
     /// writes anything, if a plugin cannot make its items, if an item has the
     /// name of a type, or if an item goes in its own file. Only the
     /// installer writes such a file.
@@ -286,10 +292,10 @@ impl<'a> SwiftCodeGenerator<'a> {
 
         for container in plan.requalified.iter().map(Container::from) {
             writeln!(w)?;
-            container.write(w, &lang)?;
+            plugin_items::write_type(w, &container, &lang, plan.items())?;
         }
 
-        plugin_items::write_items(w, plan.items())
+        plugin_items::write_module_items(w, plan.items())
     }
 
     /// Renders the files of the items that go in their own file (see

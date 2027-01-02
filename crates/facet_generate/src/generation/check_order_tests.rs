@@ -1,6 +1,7 @@
 //! Tests of the order of the checks. First come the checks that do not need the
 //! items of the plugins, for every module. Then the plugins make their items
-//! ([`EmitterPlugin::module_items`]), and then come the checks of the items.
+//! ([`EmitterPlugin::type_items`] and [`EmitterPlugin::module_items`]), and then
+//! come the checks of the items.
 
 use std::{
     io,
@@ -13,7 +14,7 @@ use super::{
     CodeGeneratorConfig,
     bincode::BincodePlugin,
     code::Code,
-    plugin::{EmitterPlugin, Item, ModuleView},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
 use crate::{
     Registry, reflect,
@@ -28,14 +29,24 @@ enum Color {
     Green,
 }
 
-/// Records the namespace of each module for which `module_items` is called. The
-/// hook fails in the module of the namespace `fails_in`, and returns `items` in
-/// the other modules.
+/// The hook of `RecordsItems` that fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hook {
+    Type,
+    Module,
+}
+
+/// Records each call of `type_items`, as the name of the type, and each call of
+/// `module_items`, as the namespace of the module. The hook `fails` fails in the
+/// module of the namespace `fails_in`. In the other modules, `type_items` returns
+/// `type_items` and `module_items` returns `items`.
 #[derive(Debug, Clone)]
 struct RecordsItems {
     calls: Arc<Mutex<Vec<String>>>,
     fails_in: Namespace,
+    fails: Hook,
     items: Vec<Item>,
+    type_items: Vec<Item>,
 }
 
 impl RecordsItems {
@@ -43,8 +54,19 @@ impl RecordsItems {
         Self {
             calls: Arc::default(),
             fails_in: namespace,
+            fails: Hook::Module,
             items: vec![],
+            type_items: vec![],
         }
+    }
+
+    /// Records `call` of `hook` in the module of `config`.
+    fn record(&self, hook: Hook, call: String, config: &CodeGeneratorConfig) -> io::Result<()> {
+        self.calls.lock().unwrap().push(call);
+        if hook == self.fails && *config.namespace() == self.fails_in {
+            return Err(io::Error::other("no items today"));
+        }
+        Ok(())
     }
 
     fn calls(&self) -> Vec<String> {
@@ -53,12 +75,14 @@ impl RecordsItems {
 }
 
 impl<L> EmitterPlugin<L> for RecordsItems {
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
+        self.record(Hook::Type, ctx.container.name.to_string(), ctx.config)?;
+        Ok(self.type_items.clone())
+    }
+
     fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
-        let namespace = module.config().namespace();
-        self.calls.lock().unwrap().push(namespace.to_string());
-        if *namespace == self.fails_in {
-            return Err(io::Error::other("no items today"));
-        }
+        let config = module.config();
+        self.record(Hook::Module, config.namespace().to_string(), config)?;
         Ok(self.items.clone())
     }
 }
@@ -101,11 +125,6 @@ fn in_namespace(registry: Registry, namespace: &Namespace) -> Registry {
 /// checks that find the faults are different.
 fn faults(language: &str) -> Vec<(Registry, &'static str)> {
     let reserved = |name| holder(name, Format::U32);
-    let beside_color = |name| {
-        let mut registry = reflect!(Color).unwrap();
-        registry.extend(holder(name, Format::U32));
-        registry
-    };
     let tuple = |len| Format::Tuple(vec![Format::U8; len]);
     match language {
         "swift" => vec![
@@ -128,17 +147,24 @@ fn faults(language: &str) -> Vec<(Registry, &'static str)> {
                 ),
                 "Option<Option<T>>",
             ),
-            // `BincodePlugin` declares this class for the enum.
-            (beside_color("ColorBincode"), "would both be `ColorBincode`"),
+            // `BincodePlugin` declares this class in its helpers.
+            (
+                holder("UuidSerde", Format::Uuid),
+                "has the same name as `UuidSerde`",
+            ),
         ],
         "typescript" => vec![
             (reserved("Optional"), "type `Optional`"),
-            (beside_color("matchColor"), "would both be `matchColor`"),
-            // `BincodePlugin` declares this function for the enum.
             (
-                beside_color("serializeColor"),
-                "would both be `serializeColor`",
+                {
+                    let mut registry = reflect!(Color).unwrap();
+                    registry.extend(holder("matchColor", Format::U32));
+                    registry
+                },
+                "would both be `matchColor`",
             ),
+            // `BincodePlugin` declares this constant in its helpers.
+            (holder("HEX", Format::Uuid), "has the same name as `HEX`"),
         ],
         _ => panic!("{language}"),
     }
@@ -276,7 +302,28 @@ macro_rules! tests_of {
                             ..RecordsItems::failing_in(kit())
                         },
                         "no items today",
-                        &["ROOT", "kit"]
+                        &["ROOT::Core", "ROOT", "kit::Row", "kit"]
+                    );
+                }
+            }
+
+            /// The same with an item of a type. `module_items` is not called in
+            /// the module in which `type_items` fails.
+            #[test]
+            fn an_installer_asks_for_the_items_of_every_type_before_it_checks_them() {
+                let mut registry = in_namespace(holder("Row", Format::U32), &kit());
+                registry.extend(holder("Core", Format::U32));
+                for (name, code) in [("Core", "class Core {}"), ("Other", "class Misnamed {}")] {
+                    assert_installer_rejects!(
+                        $language,
+                        &registry,
+                        RecordsItems {
+                            fails: Hook::Type,
+                            type_items: vec![Item::class(name, Code::raw(code))],
+                            ..RecordsItems::failing_in(kit())
+                        },
+                        "no items today",
+                        &["ROOT::Core", "ROOT", "kit::Row"]
                     );
                 }
             }

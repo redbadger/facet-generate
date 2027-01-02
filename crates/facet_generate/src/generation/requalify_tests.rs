@@ -30,7 +30,6 @@ use std::{
 use super::{
     CodeGeneratorConfig,
     code::Code,
-    indent::IndentWrite,
     module,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView},
 };
@@ -51,9 +50,9 @@ struct Capture {
 }
 
 impl<L> EmitterPlugin<L> for Capture {
-    fn after_type(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
         *self.emitted.lock().unwrap() = Some(ctx.config.clone());
-        Ok(())
+        Ok(vec![])
     }
 
     fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {

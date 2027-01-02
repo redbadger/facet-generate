@@ -4912,7 +4912,7 @@ fn variants_named_like_their_data_enum_take_an_underscore() {
 /// source, so the test puts them in the registry.
 #[test]
 fn wire_names_with_line_and_paragraph_separators_are_escaped() {
-    use crate::generation::{CodeGeneratorConfig, Container, Emitter as _, indent::IndentedWriter};
+    use crate::generation::{CodeGeneratorConfig, Container, indent::IndentedWriter, plugin_items};
     use crate::reflection::format::{ContainerFormat, EnumFormat, QualifiedTypeName};
 
     #[derive(Facet)]
@@ -4947,9 +4947,10 @@ fn wire_names_with_line_and_paragraph_separators_are_escaped() {
     let lang = CSharp::new(&cfg, &registry).with_plugin(Arc::new(JsonPlugin));
     let mut out = Vec::new();
     let mut w = IndentedWriter::new(&mut out, cfg.indent());
+    let items = plugin_items::type_items(&lang, &registry).unwrap();
     for container in registry.iter().map(Container::from) {
         writeln!(&mut w).unwrap();
-        container.write(&mut w, &lang).unwrap();
+        plugin_items::write_type(&mut w, &container, &lang, &items).unwrap();
     }
     let actual = String::from_utf8(out).unwrap();
     assert!(

@@ -5,7 +5,7 @@
 use super::*;
 use crate::generation::{
     Feature,
-    indent::{IndentConfig, IndentedWriter},
+    indent::{IndentConfig, IndentWrite, IndentedWriter},
 };
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {

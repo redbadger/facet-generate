@@ -27,6 +27,7 @@ use std::sync::Arc;
 use facet::Facet;
 
 use super::*;
+use crate::generation::plugin::Item;
 
 use crate::{self as fg, emit};
 
@@ -832,58 +833,60 @@ fn struct_with_external_namespace_type() {
 }
 
 // ---------------------------------------------------------------------------
-// Plugin `after_type` hook
+// Plugin `type_items` hook
 // ---------------------------------------------------------------------------
 
-/// A plugin that records every `after_type` call, to pin down where the hook
-/// fires and with what context.
+/// A plugin that records each `type_items` call in an item, to show for what the
+/// hook is called and with what context.
 #[derive(Debug)]
-struct AfterTypeProbe;
+struct TypeItemsProbe;
 
-impl EmitterPlugin<CSharp> for AfterTypeProbe {
-    fn after_type(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> std::io::Result<()> {
-        writeln!(
-            w,
-            "// after_type: {} (variant: {})",
+impl EmitterPlugin<CSharp> for TypeItemsProbe {
+    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+        let call = format!(
+            "// type_items: {} (variant: {})",
             ctx.name(),
             ctx.is_variant()
-        )
+        );
+        Ok(vec![Item::extension(ctx.name(), Code::raw(call))])
     }
 }
 
 #[test]
-fn after_type_fires_once_for_a_class() {
+fn type_items_is_called_once_for_a_class() {
     #[derive(Facet)]
     struct Point {
         x: i32,
     }
 
-    let actual = emit!(Point as CSharp with AfterTypeProbe).unwrap();
+    let actual = emit!(Point as CSharp with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     public partial class Point : ObservableObject {
         [ObservableProperty]
         public required partial int X { get; set; }
     }
-    // after_type: Point (variant: false)
+
+    // type_items: Point (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_a_sealed_record() {
+fn type_items_is_called_once_for_a_sealed_record() {
     #[derive(Facet)]
     struct Marker;
 
-    let actual = emit!(Marker as CSharp with AfterTypeProbe).unwrap();
+    let actual = emit!(Marker as CSharp with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     public sealed record Marker;
-    // after_type: Marker (variant: false)
+
+    // type_items: Marker (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_an_enum() {
+fn type_items_is_called_once_for_an_enum() {
     #[derive(Facet)]
     #[repr(C)]
     enum Flag {
@@ -891,19 +894,20 @@ fn after_type_fires_once_for_an_enum() {
         Off,
     }
 
-    let actual = emit!(Flag as CSharp with AfterTypeProbe).unwrap();
+    let actual = emit!(Flag as CSharp with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     public enum Flag {
         On,
         Off
     }
-    // after_type: Flag (variant: false)
+
+    // type_items: Flag (variant: false)
     ");
 }
 
 #[test]
-fn after_type_fires_once_for_a_record_hierarchy_not_per_variant() {
+fn type_items_is_called_once_for_a_record_hierarchy_not_per_variant() {
     #[derive(Facet)]
     #[repr(C)]
     #[expect(dead_code, reason = "the payload only has to exist for reflection")]
@@ -912,7 +916,7 @@ fn after_type_fires_once_for_a_record_hierarchy_not_per_variant() {
         Round(u32),
     }
 
-    let actual = emit!(Shape as CSharp with AfterTypeProbe).unwrap();
+    let actual = emit!(Shape as CSharp with TypeItemsProbe).unwrap();
     insta::assert_snapshot!(actual, @"
 
     public abstract record Shape {
@@ -920,7 +924,8 @@ fn after_type_fires_once_for_a_record_hierarchy_not_per_variant() {
 
         public sealed record Round(uint Value) : Shape;
     }
-    // after_type: Shape (variant: false)
+
+    // type_items: Shape (variant: false)
     ");
 }
 

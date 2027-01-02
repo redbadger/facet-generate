@@ -30,10 +30,9 @@ use facet_generate::{
         CodeGeneratorConfig, Container,
         bincode::BincodePlugin,
         csharp::{self, CSharp, CSharpCodeGenerator, CSharpConfig},
-        indent::IndentWrite,
         kotlin::{self, Kotlin, KotlinCodeGenerator},
         module,
-        plugin::{EmitContext, EmitterPlugin, Requalify},
+        plugin::{EmitContext, EmitterPlugin, Item, Requalify},
         swift::{self, Swift, SwiftCodeGenerator},
         typescript::{self, TypeScript, TypeScriptCodeGenerator},
     },
@@ -114,9 +113,9 @@ fn registry() -> Registry {
 struct Capture(Mutex<Option<CodeGeneratorConfig>>);
 
 impl<L> EmitterPlugin<L> for Capture {
-    fn after_type(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
         *self.0.lock().unwrap() = Some(ctx.config.clone());
-        Ok(())
+        Ok(vec![])
     }
 }
 

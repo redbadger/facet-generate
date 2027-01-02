@@ -72,7 +72,7 @@ If your program deletes the output of an earlier run, call the installer's `chec
 example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
 the checks that `generate` runs before it writes, and does not write anything. It asks each plugin
 for its [items](#items), so it finds an error from them. It cannot find an error that a plugin
-returns from a hook for the code of a type or for the helpers, such as `type_body` or `after_type`.
+returns from a hook for the code in a type, such as `type_body`.
 
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
@@ -100,8 +100,8 @@ answer every time and have no side effects.
 | `type_conformances` | after the type name | type | ✓ | | ✓ | |
 | `type_body_preamble` | start of a sealed interface | type | | ✓ | | |
 | `type_body` | end of a type body | type | ✓ | ✓ | ✓ | ✓ |
-| `after_type` | after every top-level type | type | ✓ | ✓ | ✓ | ✓ |
-| `module_items` | after the checks of the registry, before anything is written; the items come after every type | module | ✓ | ✓ | ✓ | ✓ |
+| `type_items` | after the checks of the registry, before anything is written; the items come directly after the type | type | ✓ | ✓ | ✓ | ✓ |
+| `module_items` | after `type_items`; the items come after every type and its items | module | ✓ | ✓ | ✓ | ✓ |
 | `field_annotations` | above a field | type | | ✓ | ✓ | |
 | `enum_variant_annotations` | before an `enum class` constant | type | | ✓ | | |
 | `runtime_files` | installer | package | ✓ | ✓ | ✓ | ✓ |
@@ -184,7 +184,7 @@ The type, field and variant hooks receive an [`EmitContext`](crate::generation::
   `sealed interface`. It also builds one for each constant of an `enum class`, for
   `enum_variant_annotations`. In both, `ctx.container` is the enum. So a hook that reads
   `ctx.container.format` must check `ctx.is_variant()` first. In every other language, and
-  for every `after_type` call, `ctx.is_variant()` is `false`.
+  for every `type_items` call, `ctx.is_variant()` is `false`.
 - In a variant context, `ctx.variant.name` (and `ctx.name()`) is the variant's name in
   registry spelling, which is also its wire name. `ctx.variant.identifier` is the name of
   the Kotlin declaration: the constant, such as `VARIANT1`, or the class, such as `` `in` ``.
@@ -240,7 +240,10 @@ language:
 - If the hook returns an error, the emitter returns the same error and does not write any part
   of the type.
 
-`module_helpers` and `after_type` get a writer, a `&mut dyn`
+`type_items` and `module_items` return a `Vec` of [items](#items). An `Item` holds the `Code` of one
+declaration and its name.
+
+`module_helpers` gets a writer, a `&mut dyn`
 [`IndentWrite`](crate::generation::indent::IndentWrite). Write a `Code` to it with
 [`Code::write`](crate::generation::code::Code::write). You can also use `writeln!` on the writer.
 Then, to write a `{ }` block or an indented body, use the functions in the
@@ -266,24 +269,19 @@ are the same. So in TypeScript, import each name with a statement of its own.
 [`module_helpers`](crate::generation::plugin::EmitterPlugin::module_helpers) writes code after
 the imports and before the first type: type aliases, helper functions, shared declarations.
 [`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations)
-lists the type names a plugin declares at module scope (a `typealias` or a helper
-class, for example). Kotlin leaves out imports of those names, which would hide
-the declarations. C# uses them to reject external CLR mappings that would bind
-to a local plugin type. C# also rejects a type of the module with one of these
-names, before it writes anything. An example is a struct `ColorBincode` beside
-an enum `Color` that the Bincode plugin writes the class `ColorBincode` for.
-A plugin must report the types that its helpers and its `after_type` declare. It
-must not report its [items](#items), because the generator already has their
-names.
+lists the names that `module_helpers` declares at module scope, such as a `typealias` or a helper
+class. It must not list the names of the [items](#items), because the generator already has them.
+Each language uses the names in its own way:
 
-TypeScript uses them to reject a module in which two values at module scope get
-one name, before it writes anything. A TypeScript plugin reports the functions,
-constants and classes that its `after_type` declares, such as
-`serializeColor` beside an enum `Color`. It does not report the names of its
-`module_helpers`. TypeScript reads those names from the code that the helpers
-write, so it would see each of them two times.
-The check compares these names with the constructor functions, the match
-functions and the classes of the module, and with each other.
+| Language | Use of the names |
+|---|---|
+| Kotlin | leaves out an import of one of the names, because the import would hide the declaration, and rejects an item with one of the names |
+| C# | rejects a type of the module, an item or an external CLR mapping with one of the names |
+| TypeScript | reads the names from the code that the helpers write, so a TypeScript plugin does not implement this hook |
+
+TypeScript rejects a module in which two values at module scope have one name. The values are the
+constructor functions, the match functions, the classes, the names of the helpers, and the items
+that are classes or functions. All these checks come before anything is written.
 
 C# declaration preflight receives the same prepared configuration as emitted
 code, including requalified enum names. Plugins can use the normal
@@ -305,9 +303,9 @@ your code uses and that no type of the module uses. Each of these has its own se
 ### Items
 
 An item is one declaration that your plugin adds to a module, such as a class, an interface or a
-function. Return the items from
-[`module_items`](crate::generation::plugin::EmitterPlugin::module_items). We recommend items for
-each declaration that does not belong to one type of the registry.
+function. Return an item that belongs to one type of the registry from
+[`type_items`](crate::generation::plugin::EmitterPlugin::type_items). Return each other item from
+[`module_items`](crate::generation::plugin::EmitterPlugin::module_items).
 
 Each [`Item`](crate::generation::plugin::Item) holds the name of the declaration and its code:
 
@@ -353,15 +351,67 @@ The items are made before anything is written, in this order:
 2. Each plugin makes its items, for every module.
 3. The generator checks the items.
 
-So your hook gets only a registry that the generator accepts. The generator writes the items after
-every type and every `after_type` output, with a blank line before each one. The hook gets a
+So your hook gets only a registry that the generator accepts. The hook gets a
 [`ModuleView`](crate::generation::plugin::ModuleView), which has the config of the module and the
 types that the module generates.
+
+For a declaration that belongs to one type, implement
+[`type_items`](crate::generation::plugin::EmitterPlugin::type_items). It gets
+[the context of a type](#the-context-a-type-hook-receives). This plugin adds a static class beside
+each type:
+
+**Rust**
+```rust
+# #[cfg(feature = "csharp")]
+# {
+use facet_generate::generation::{
+    code::{Code, code},
+    csharp::{self, CSharp},
+    plugin::{EmitContext, EmitterPlugin, Item},
+};
+
+/// Adds a static class `{Type}Codec` beside each type.
+#[derive(Debug)]
+struct CodecPlugin;
+
+impl EmitterPlugin<CSharp> for CodecPlugin {
+    fn type_items(&self, ctx: &EmitContext) -> std::io::Result<Vec<Item>> {
+        let type_name = csharp::type_name(ctx.name());
+        let codec_name = format!("{type_name}Codec");
+        let (ty, codec) = (Code::raw(type_name), Code::raw(&codec_name));
+        let class = code! {
+            public static class $codec {
+                public static string Name($ty value) => nameof($ty);
+            }
+        };
+        Ok(vec![Item::class(codec_name, class)])
+    }
+}
+# }
+```
+
+The items of a type are written directly after the type, and the items of the module after every
+type and its items. Items from more than one plugin are in the order of the plugins. The generator
+writes one blank line before each item, so do not put a blank line at the start of the code.
+
+Only a generator writes items. If you call an [`Emitter`](crate::generation::Emitter) directly, it
+writes the type without its items.
 
 The generator compares the name of an item with the other names of the module. If two names are
 the same, the installer returns an error and does not write anything. So the name must be the one
 that the code declares. If the code does not contain the name, that is an error too. Kotlin leaves
 out an import that would hide an item.
+
+The error gives the two declarations, the plugin and the fix. For an item from `type_items`, it also
+gives the type to which the item belongs:
+
+**Error message**
+```text
+C#: type `ColorCodec` in the root namespace has the same name as `ColorCodec`, which `CodecPlugin` declares for type `Color` in the root namespace. Rename one of the types with `#[facet(rename = "...")]`
+```
+
+Two names can be the same where the language permits it. In Swift and Kotlin, two functions can have
+one name. In TypeScript, a function can have the name of an interface or a type alias.
 
 The constructor says what the name declares:
 
@@ -370,10 +420,11 @@ The constructor says what the name declares:
 | [`Item::class`](crate::generation::plugin::Item::class) | a class, a struct, an enum or a Kotlin `object` |
 | [`Item::interface`](crate::generation::plugin::Item::interface) | an interface, a protocol or a type alias |
 | [`Item::function`](crate::generation::plugin::Item::function) | a function or a constant |
-| [`Item::extension`](crate::generation::plugin::Item::extension) | a Swift extension, or a Kotlin extension function or property |
+| [`Item::extension`](crate::generation::plugin::Item::extension) | a Swift extension, a Kotlin extension function or property, a C# `partial class` of a generated class, or a TypeScript `interface` that merges with a generated class |
 
 If a user of your plugin chooses the name of an item, for example through the name of a group, call
-[`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from.
+[`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from. An
+item from `type_items` doesn't need an origin. Without one, the error gives the type.
 
 #### An item in its own file
 
@@ -407,16 +458,16 @@ a module import of a class `Text`. To keep the module import, import the functio
 |---|---|
 | a declaration that does not belong to one type | `module_items` |
 | a member of a type | `type_body` |
-| a declaration for each type, such as an extension or a function beside it | `after_type` |
+| a declaration for a type, such as an extension or a function beside it | `type_items` |
 | an alias or a function that the code of the types needs | `module_helpers` |
 
-`module_items` is the only one of these hooks that gives the names to the generator with the code.
-If you declare a name at module scope in `after_type` or `module_helpers`, report it through
-[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations).
+`module_items` and `type_items` give the names to the generator with the code. If you declare a name
+at module scope in `module_helpers`, report it through
+[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations). In
+TypeScript this is not necessary.
 
 An item can hold a statement too, for example a call that registers a class in TypeScript. Put the
-statement in the code of the item for that class. If one item declares a second name, report the
-second name through `module_declarations`.
+statement in the code of the item for that class. If your code declares two names, return two items.
 
 ### Type hooks
 
@@ -450,11 +501,11 @@ whitespace, the emitter doesn't write a blank line for it.
 start of a Kotlin `sealed interface`, before the variant classes — the Bincode plugin declares
 the abstract `serialize` method there.
 
-[`after_type`](crate::generation::plugin::EmitterPlugin::after_type) writes after a type's
-closing brace: extensions, free functions and other declarations for that type. It is called once for every
-top-level type in all four languages — in TypeScript after an enum's union type and its helper
-functions — and never for a variant. A plugin that only means to act on one shape of
-type checks `ctx.container.format` and returns `Ok(())` for the rest.
+[`type_items`](crate::generation::plugin::EmitterPlugin::type_items) returns the
+[items](#items) that belong to a type: extensions, functions and other declarations beside it. It
+is called once for every top-level type in all four languages, and not for a variant. If your
+plugin adds items to some types only, check `ctx.container.format`, and return `Ok(vec![])` for the
+other types.
 
 ### Field and variant hooks
 
@@ -491,7 +542,7 @@ only: entries for the generated module's SPM target `dependencies:` array, such 
 The Swift installer makes a generated target depend on the `Serde` target only when a plugin
 imports `Serde` for that module, as `BincodePlugin` and `JsonPlugin` do. The installer reads only
 [`imports`](crate::generation::plugin::EmitterPlugin::imports). If the code of your plugin uses a
-`Serde` type, in `after_type`, in an item or anywhere else, return `"Serde"` from
+`Serde` type, in `type_body`, in an item or anywhere else, return `"Serde"` from
 `imports`. A `"Serde"` in the imports of an item's own file alone does not add the dependency. If your
 plugin is the only plugin, it does not need runtime files.
 
@@ -1076,5 +1127,5 @@ layered.
 - Crux's
   [plugins](https://github.com/redbadger/crux/tree/master/crux_core/src/type_generation/facet/plugins),
   which generate the shell side of a Crux app in all four languages. They write mostly
-  through `after_type` (C# uses `type_body` for a property that has to be inside a record), use
+  through `module_items` (C# uses `type_body` for a property that has to be inside a record), use
   `references` and `target_dependencies`, and respell names generically over the language.

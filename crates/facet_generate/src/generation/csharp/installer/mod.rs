@@ -236,8 +236,10 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
-    /// Each plugin makes its [items](EmitterPlugin::module_items) only after every
-    /// check of the registry, for every module. This method also fails before
+    /// Each plugin makes its items, with
+    /// [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
+    /// registry, for every module. This method also fails before
     /// writing anything when a plugin cannot make its items, when an item has the
     /// same name as a type or another declaration, or when an item
     /// goes in a file that the module cannot have.
@@ -288,10 +290,9 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from one of these hooks:
-    ///   `module_helpers`, `type_body` or `after_type`. This method does not call
-    ///   those hooks. It does call `module_items`, so it finds an error from the
-    ///   items
+    /// - an error that a plugin returns from `module_helpers` or `type_body`.
+    ///   This method does not call those hooks. It does call `type_items` and
+    ///   `module_items`, so it finds an error from the items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;

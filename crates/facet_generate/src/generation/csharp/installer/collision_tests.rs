@@ -458,9 +458,9 @@ fn rejects_a_type_named_like_a_class_that_a_plugin_declares() {
     generates("Example", &reflect!(Apart).unwrap());
 
     let clash = reflect!(Clash).unwrap();
-    let message = "C#: type `ColorBincode` in the root namespace and the class `ColorBincode` \
-                   that `BincodePlugin` writes for the type `Color` in the root namespace would \
-                   both be `ColorBincode`; rename one of them with #[facet(rename = \"...\")]";
+    let message = "C#: type `ColorBincode` in the root namespace has the same name as \
+                   `ColorBincode`, which `BincodePlugin` declares for type `Color` in the root \
+                   namespace. Rename one of the types with `#[facet(rename = \"...\")]`";
 
     assert_eq!(rejection("Example", &clash), message);
 
