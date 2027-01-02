@@ -1972,7 +1972,7 @@ fn is_indirect_gives_the_members_in_a_box() {
 }
 
 // ---------------------------------------------------------------------------
-// Public naming / type-rendering helpers
+// Public naming / type-rendering functions
 // ---------------------------------------------------------------------------
 
 #[test]

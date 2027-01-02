@@ -153,7 +153,7 @@ fn test_that_swift_code_shadowing_builtin_names_compiles_with_bincode() {
 }
 
 /// Types named `Character` and `Unicode` shadow the standard library's, which
-/// both plugins' `char` helpers name (#213).
+/// both plugins' `char` items name (#213).
 #[test]
 fn test_that_swift_code_with_chars_beside_types_named_like_builtins_compiles() {
     #[derive(Facet)]

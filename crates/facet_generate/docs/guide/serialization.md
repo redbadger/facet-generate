@@ -391,7 +391,7 @@ won't read or write serde's untagged JSON.
   generates; every other type — an enum with payloads, for example, or a struct with a field
   kotlinx would encode differently — names its own `JsonSerializer`, built on `JsonCoding.kt` in the runtime. The installer adds
   the `kotlinx-serialization-json` dependency and serialization compiler plugin to
-  `build.gradle.kts`. Kotlin has no `jsonSerialize` helper: use your `Json` instance.
+  `build.gradle.kts`. Kotlin does not have a `jsonSerialize` method: use your `Json` instance.
 - **C#**: each type carries `[JsonConverter(typeof(TJsonConverter))]` and properties carry
   `[JsonPropertyName("…")]`, so `JsonSerializer.Serialize(value)` also produces serde's JSON with
   no options set. `JsonSerialize` / `JsonDeserialize` wrap `JsonSerde` in the

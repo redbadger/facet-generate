@@ -194,12 +194,12 @@ fn mapped_clr_names_keep_case_and_segment_boundaries(#[case] mapped: &str, #[cas
 }
 
 #[rstest::rstest]
-#[case::enum_bincode_helper("LocalBincode", None, RuntimeCodec::Bincode)]
+#[case::enum_bincode_class("LocalBincode", None, RuntimeCodec::Bincode)]
 #[case::enum_json_converter("LocalJsonConverter", None, RuntimeCodec::Json)]
-#[case::char_bincode_helper("CharSerde", Some(Format::Char), RuntimeCodec::Bincode)]
-#[case::uuid_bincode_helper("UuidSerde", Some(Format::Uuid), RuntimeCodec::Bincode)]
+#[case::char_bincode_class("CharSerde", Some(Format::Char), RuntimeCodec::Bincode)]
+#[case::uuid_bincode_class("UuidSerde", Some(Format::Uuid), RuntimeCodec::Bincode)]
 #[case::char_json_converter("JsonCharConverter", Some(Format::Char), RuntimeCodec::Json)]
-fn mapped_types_cannot_bind_to_builtin_plugin_helpers(
+fn mapped_types_cannot_bind_to_builtin_plugin_items(
     #[case] external: &str,
     #[case] field: Option<Format>,
     #[case] codec: RuntimeCodec,
@@ -282,17 +282,17 @@ fn a_generic_item_does_not_conflict_with_a_mapped_type(#[case] code: Code) {
 }
 
 #[derive(Debug)]
-struct EnumConditionalHelper;
+struct EnumConditionalItem;
 
-impl EmitterPlugin<CSharp> for EnumConditionalHelper {
+impl EmitterPlugin<CSharp> for EnumConditionalItem {
     fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         let local = QualifiedTypeName::root("Local".to_string());
         let rendered = crate::generation::csharp::requalify(module.config(), &local);
         if !module.config().is_unit_enum(&rendered) {
             return Ok(vec![]);
         }
-        let helper = code! { public class CustomHelper {} };
-        Ok(vec![Item::class("CustomHelper", helper)])
+        let class = code! { public class CustomHelper {} };
+        Ok(vec![Item::class("CustomHelper", class)])
     }
 }
 
@@ -313,7 +313,7 @@ fn declaration_metadata_uses_the_emission_enum_config() {
     );
     let dir = tempfile::tempdir().unwrap();
     let error = external_geometry(dir.path(), "Example.App")
-        .plugin(EnumConditionalHelper)
+        .plugin(EnumConditionalItem)
         .generate(&registry)
         .unwrap_err();
     assert!(
@@ -426,12 +426,12 @@ fn custom_runtime_metadata_is_included() {
 }
 
 #[derive(Debug)]
-struct SourceSpellingHelper {
+struct SourceSpellingPlugin {
     name: &'static str,
     runtime: bool,
 }
 
-impl EmitterPlugin<CSharp> for SourceSpellingHelper {
+impl EmitterPlugin<CSharp> for SourceSpellingPlugin {
     fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         if self.runtime {
             return Ok(vec![]);
@@ -474,7 +474,7 @@ fn declaration_metadata_rejects_source_spelling_aliases(
         "Example.App"
     };
     let error = external_geometry(dir.path(), namespace)
-        .plugin(SourceSpellingHelper { name, runtime })
+        .plugin(SourceSpellingPlugin { name, runtime })
         .generate(&collision_registry(None, "Local", "CustomHelper"))
         .unwrap_err();
     assert!(

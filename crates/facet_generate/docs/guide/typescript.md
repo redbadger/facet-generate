@@ -250,7 +250,7 @@ const parsed: Drawing = Drawing.jsonDeserialize(json);
 
 A class has `serialize` and a static `deserialize` for bincode, and static
 `toJson`, `fromJson`, `jsonSerialize` and `jsonDeserialize` for JSON. An enum is
-a type rather than a class, so its helpers are functions beside it:
+a type rather than a class, so it has functions beside it instead:
 `serializeShape`, `deserializeShape`, `toJsonShape`, `fromJsonShape`,
 `jsonSerializeShape` and `jsonDeserializeShape`. [Serialization: bincode and
 JSON](crate::guide::serialization) covers what the two formats look like on the

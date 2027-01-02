@@ -479,7 +479,7 @@ builtin through its `global::` name, such as
   struct becomes a sealed record too.
 - **Bincode.** `BincodePlugin` implements `IBincodeSerializable` and
   `IBincodeDeserializable<T>`, with `Serialize` / `Deserialize` and the
-  `BincodeSerialize` / `BincodeDeserialize` wrappers. The helpers for
+  `BincodeSerialize` / `BincodeDeserialize` wrappers. The functions for
   collections, maps and options live once, in `BincodeHelpers.cs`, rather than in
   each module.
 - **JSON.** `JsonPlugin` writes a `JsonConverter` for each type, attaches it

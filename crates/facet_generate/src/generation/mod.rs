@@ -115,7 +115,7 @@ pub(crate) mod doc_comment;
 )]
 pub(crate) mod collision;
 
-/// Helpers that every installer shares: the check for an external module and
+/// Functions that every installer shares: the check for an external module and
 /// the step that writes the runtime files of the plugins.
 #[cfg_attr(
     not(any(

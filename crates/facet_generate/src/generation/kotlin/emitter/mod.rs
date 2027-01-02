@@ -420,7 +420,7 @@ fn sealed_variant(
 }
 
 // ---------------------------------------------------------------------------
-// Public helpers for plugin authors
+// Public functions for plugin authors
 // ---------------------------------------------------------------------------
 
 /// The spelling the emitter gives a reference to `name`, a type name in

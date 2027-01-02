@@ -51,7 +51,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, GenerationError,
     code::{Code, code},
     item::FixedItem,
-    naming::qualify_helper,
+    naming::qualify_builtins,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
     swift::{Swift, code, emitter::initialize, naming},
@@ -67,7 +67,7 @@ use super::JsonPlugin;
 // ---------------------------------------------------------------------------
 
 impl EmitterPlugin<Swift> for JsonPlugin {
-    /// The JSON helpers.
+    /// The functions and types that the JSON code needs.
     fn runtime_files(&self) -> Vec<RuntimeFile> {
         vec![RuntimeFile {
             relative_path: "Sources/Serde/JsonCoding.swift".to_string(),
@@ -92,7 +92,7 @@ impl EmitterPlugin<Swift> for JsonPlugin {
             .iter()
             .map(|fixed| {
                 fixed.item(|source| {
-                    qualify_helper(source, naming::QUALIFIED, |name| {
+                    qualify_builtins(source, naming::QUALIFIED, |name| {
                         naming::shadows(name, config)
                     })
                 })

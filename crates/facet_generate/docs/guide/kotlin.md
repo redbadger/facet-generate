@@ -308,7 +308,7 @@ check(json.decodeFromString(Drawing.serializer(), text) == drawing)
 ```
 
 `bincodeDeserialize` throws `DeserializationError` when bytes are left over
-after the value. `JsonPlugin` generates no helpers of its own in Kotlin: the
+after the value. `JsonPlugin` does not generate functions of its own in Kotlin: the
 types are `@Serializable`, and you configure `Json` as your code needs. serde
 ignores unknown keys, so `ignoreUnknownKeys = true` reads what a newer Rust
 side writes. [Serialization: bincode and JSON](crate::guide::serialization)

@@ -135,7 +135,7 @@ use crate::reflection::format::{Format, Named, QualifiedTypeName, VariantFormat}
 /// [`container`](Self::container) is in registry spelling. Write that name
 /// bare where it is the name of the declaration. Requalify it once before you
 /// write it as a type reference somewhere else. Also requalify it before you
-/// give it to a helper such as
+/// give it to a function such as
 /// [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum). For
 /// the full rule, see the guide section
 /// [Naming references correctly](crate::guide::plugins#naming-references-correctly).
@@ -415,7 +415,7 @@ pub struct VariantInfo<'a> {
 /// Pass such a name or format through the language's `requalify` or
 /// `requalify_format` exactly once. Do this before the plugin writes the name
 /// or format as a type reference. Also do it before the plugin gives the name
-/// or format to a helper such as
+/// or format to a function such as
 /// [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum).
 /// Write the container's own name bare where it is the name of the
 /// declaration. For the full rule, the functions of each language and the
@@ -1305,7 +1305,7 @@ impl RuntimeFile {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers for calling plugin lists
+// Functions that call a hook of each plugin
 // ---------------------------------------------------------------------------
 
 /// Invoke a string-returning plugin method across all plugins and collect

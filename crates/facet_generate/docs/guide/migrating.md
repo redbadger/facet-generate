@@ -1014,7 +1014,7 @@ format.visit(&mut |format| {
 });
 ```
 
-### Plugin helpers
+### Functions that call the plugins
 
 `collect_from_plugins` and `any_plugin` are private
 ([#313](https://github.com/redbadger/facet-generate/issues/313)). Iterate over the plugins with

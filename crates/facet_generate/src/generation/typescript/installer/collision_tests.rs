@@ -276,9 +276,9 @@ fn rejects_a_namespace_named_like_a_global_an_enum_constructs() {
     );
 }
 
-/// The Bincode `Uuid` helper constructs a `Uint8Array` (TS2351).
+/// The Bincode `Uuid` function constructs a `Uint8Array` (TS2351).
 #[test]
-fn rejects_a_namespace_named_like_a_global_the_uuid_helper_constructs() {
+fn rejects_a_namespace_named_like_a_global_the_uuid_function_constructs() {
     #[derive(Facet)]
     #[facet(fg::namespace = "uint8_array")]
     struct Thing {
@@ -518,10 +518,10 @@ fn rejects_a_namespace_named_like_an_exported_alias() {
     );
 }
 
-/// The Bincode plugin's `Uuid` helpers declare `const HEX`: "TS2440: Import
+/// The Bincode plugin's `Uuid` items declare `const HEX`: "TS2440: Import
 /// declaration conflicts with local declaration of 'HEX'".
 #[test]
-fn rejects_a_namespace_named_like_a_plugin_helper() {
+fn rejects_a_namespace_named_like_a_plugin_item() {
     #[derive(Facet)]
     #[facet(fg::namespace = "h_e_x")]
     struct Thing {
@@ -544,7 +544,7 @@ fn rejects_a_namespace_named_like_a_plugin_helper() {
 /// Each name is only in scope where the module binds it, so each of these
 /// type-checks: `serializer` with no plugin, or with the JSON plugin, which
 /// imports its runtime as `$json`; `uuid` with no `Uuid` field; and, with
-/// the Bincode plugin, `h_e_x` with no `Uuid` helpers, and `seq`, `optional`, `tuple` and `list_tuple` beside
+/// the Bincode plugin, `h_e_x` with no `Uuid` items, and `seq`, `optional`, `tuple` and `list_tuple` beside
 /// their aliases, which are local types that merge with a namespace import.
 #[test]
 fn allows_namespaces_named_like_names_the_module_does_not_bind() {
@@ -1232,7 +1232,7 @@ fn json_function_registries() -> Vec<(Registry, &'static str, &'static str)> {
 }
 
 /// An enum `Read` with a variant `Char`, whose constructor function is
-/// `readChar`. The Bincode plugin writes its own `readChar` helper only in a
+/// `readChar`. The Bincode plugin writes its own `readChar` function only in a
 /// module that uses `char`.
 mod read_char {
     use super::*;
@@ -1378,11 +1378,11 @@ fn install_module_rejects_a_constructor_function_named_like_a_function_of_a_plug
     assert_eq!(error, identifier_rejection(&registry, Plugins::Bincode));
 }
 
-/// The Bincode plugin writes the `readChar` helper only in a module that uses
+/// The Bincode plugin writes the `readChar` function only in a module that uses
 /// `char`. Without `char`, `Read::Char` can have the name `readChar`. With
 /// `char` but without the Bincode plugin, it can too.
 #[test]
-fn allows_a_constructor_function_named_like_a_helper_that_is_not_written() {
+fn allows_a_constructor_function_named_like_a_plugin_function_that_is_not_written() {
     let with_char = {
         use read_char::App;
         reflect!(App).unwrap()
@@ -1397,10 +1397,10 @@ fn allows_a_constructor_function_named_like_a_helper_that_is_not_written() {
 }
 
 /// In a module that uses `char`, the Bincode plugin writes the `readChar`
-/// helper, so `Read::Char` collides with it: "TS2300: Duplicate identifier
+/// function, so `Read::Char` collides with it: "TS2300: Duplicate identifier
 /// 'readChar'" (#327).
 #[test]
-fn rejects_a_constructor_function_named_like_a_helper_of_a_plugin() {
+fn rejects_a_constructor_function_named_like_read_char_of_a_plugin() {
     let registry = {
         use read_char::App;
         reflect!(App).unwrap()
@@ -1492,12 +1492,12 @@ fn rejects_a_class_named_like_a_function_of_a_plugin() {
     );
 }
 
-/// The `Uuid` helpers of the Bincode plugin declare the constant `HEX`, so a
+/// The `Uuid` items of the Bincode plugin declare the constant `HEX`, so a
 /// class `HEX` in a module that uses a `Uuid` collides with it with that
 /// plugin ("TS2451: Cannot redeclare block-scoped variable 'HEX'"), and not
 /// without it.
 #[test]
-fn rejects_a_class_named_like_a_constant_of_a_helper() {
+fn rejects_a_class_named_like_a_constant_of_a_plugin() {
     #[derive(Facet)]
     #[allow(dead_code)]
     #[facet(rename = "HEX")]
@@ -1522,10 +1522,10 @@ fn rejects_a_class_named_like_a_constant_of_a_helper() {
     );
 }
 
-/// Enums named like the generic helpers of the Bincode plugin, each in a
+/// Enums named like the generic functions of the Bincode plugin, each in a
 /// module that uses the matching format, so that the plugin writes the
-/// helper.
-mod helper_enums {
+/// function.
+mod container_enums {
     use std::collections::{BTreeMap, BTreeSet};
 
     use super::*;
@@ -1606,9 +1606,9 @@ mod helper_enums {
     }
 }
 
-/// Each registry of [`helper_enums`], with the name of its enum.
-fn helper_enum_registries() -> Vec<(Registry, &'static str)> {
-    use helper_enums::{UsesArray, UsesMap, UsesOption, UsesSet, UsesTupleArray};
+/// Each registry of [`container_enums`], with the name of its enum.
+fn container_enum_registries() -> Vec<(Registry, &'static str)> {
+    use container_enums::{UsesArray, UsesMap, UsesOption, UsesSet, UsesTupleArray};
 
     vec![
         (reflect!(UsesArray).unwrap(), "Array"),
@@ -1619,11 +1619,11 @@ fn helper_enum_registries() -> Vec<(Registry, &'static str)> {
     ]
 }
 
-/// Without the Bincode plugin, no `serialize{Enum}` function and no helper is
-/// written, so each enum of [`helper_enums`] can have its name.
+/// Without the Bincode plugin, no `serialize{Enum}` function and no generic function is
+/// written, so each enum of [`container_enums`] can have its name.
 #[test]
-fn allows_an_enum_named_like_a_helper_of_a_plugin_not_used() {
-    for (registry, _) in helper_enum_registries() {
+fn allows_an_enum_named_like_a_function_of_a_plugin_not_used() {
+    for (registry, _) in container_enum_registries() {
         identifiers_allowed(&registry, Plugins::None);
         identifiers_allowed(&registry, Plugins::Json);
     }
@@ -1636,8 +1636,8 @@ fn allows_an_enum_named_like_a_helper_of_a_plugin_not_used() {
 /// `Option`, `Set`, `Map` or `TupleArray` gets two functions with one name:
 /// "TS2393: Duplicate function implementation" (#363).
 #[test]
-fn rejects_an_enum_named_like_a_helper_of_a_plugin() {
-    for (registry, name) in helper_enum_registries() {
+fn rejects_an_enum_named_like_a_function_of_a_plugin() {
+    for (registry, name) in container_enum_registries() {
         assert_eq!(
             identifier_rejection(&registry, Plugins::Bincode),
             format!(

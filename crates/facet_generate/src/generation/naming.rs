@@ -228,7 +228,7 @@ fn is_identifier_char(c: char) -> bool {
 /// `ArrayList<T>` is not (it has its own table entry), nor is `List` inside a
 /// longer identifier such as `deserializeListOf`. A name already preceded by a
 /// `.` is part of a qualified path and is left alone.
-pub(crate) fn qualify_helper<'a>(
+pub(crate) fn qualify_builtins<'a>(
     src: &'a str,
     table: &[(&'static str, &'static str)],
     is_shadowed: impl Fn(&str) -> bool,
@@ -709,24 +709,24 @@ mod tests {
     }
 
     #[test]
-    fn qualify_helper_is_a_no_op_when_nothing_is_shadowed() {
+    fn qualify_builtins_is_a_no_op_when_nothing_is_shadowed() {
         let src = "fun <T> List<T>.serialize()";
         assert!(matches!(
-            qualify_helper(src, TABLE, shadowed(&[])),
+            qualify_builtins(src, TABLE, shadowed(&[])),
             Cow::Borrowed(_)
         ));
     }
 
     #[test]
-    fn qualify_helper_respects_word_boundaries() {
+    fn qualify_builtins_respects_word_boundaries() {
         assert_eq!(
-            qualify_helper("fun <T> List<T>.serialize()", TABLE, shadowed(&["List"])),
+            qualify_builtins("fun <T> List<T>.serialize()", TABLE, shadowed(&["List"])),
             "fun <T> kotlin.collections.List<T>.serialize()"
         );
         // A longer identifier that merely starts with the bare name is left
         // alone — `ArrayList` has its own entry.
         assert_eq!(
-            qualify_helper(
+            qualify_builtins(
                 "val list = ArrayList<T>(capacity)",
                 TABLE,
                 shadowed(&["List"])
@@ -734,7 +734,7 @@ mod tests {
             "val list = ArrayList<T>(capacity)"
         );
         assert_eq!(
-            qualify_helper(
+            qualify_builtins(
                 "val list = ArrayList<T>(capacity)",
                 TABLE,
                 shadowed(&["ArrayList"])
@@ -743,7 +743,7 @@ mod tests {
         );
         // Nor is a bare name that sits inside a longer identifier.
         assert_eq!(
-            qualify_helper(
+            qualify_builtins(
                 "deserializer.deserializeListOf {}",
                 TABLE,
                 shadowed(&["List"])
@@ -752,15 +752,15 @@ mod tests {
         );
         // An already-qualified path is not qualified again.
         assert_eq!(
-            qualify_helper("kotlin.collections.List<T>", TABLE, shadowed(&["List"])),
+            qualify_builtins("kotlin.collections.List<T>", TABLE, shadowed(&["List"])),
             "kotlin.collections.List<T>"
         );
     }
 
     #[test]
-    fn qualify_helper_rewrites_every_occurrence() {
+    fn qualify_builtins_rewrites_every_occurrence() {
         assert_eq!(
-            qualify_helper("Set<T> to Set<U>", TABLE, shadowed(&["Set"])),
+            qualify_builtins("Set<T> to Set<U>", TABLE, shadowed(&["Set"])),
             "kotlin.collections.Set<T> to kotlin.collections.Set<U>"
         );
     }

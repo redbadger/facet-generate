@@ -1573,10 +1573,10 @@ fn property_named_after_its_own_type_leaves_static_calls_bare() {
     "#);
 }
 
-/// A property named like a helper class (`{Enum}Bincode`, `BincodeHelpers`,
+/// A property named like a static class (`{Enum}Bincode`, `BincodeHelpers`,
 /// `UuidSerde`) hides it, in `Serialize` as well as `Deserialize`.
 #[test]
-fn property_named_like_a_helper_class_qualifies_calls_on_it() {
+fn property_named_like_a_static_class_qualifies_calls_on_it() {
     #[derive(Facet)]
     #[repr(C)]
     #[allow(unused)]

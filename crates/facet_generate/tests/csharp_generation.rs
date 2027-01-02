@@ -302,7 +302,7 @@ fn test_that_csharp_code_shadowing_json_converter_names_compiles_with_json() {
     dotnet_build(&dir);
 }
 
-/// A unit-only enum from another namespace goes through its helper class,
+/// A unit-only enum from another namespace goes through its static class,
 /// qualified like the type (`Example.Kit.PresenceBincode`), and the ROOT
 /// `Unit` struct, which shadows the runtime's `Unit` in the `Kit` namespace
 /// too, makes that namespace qualify it.
@@ -376,7 +376,7 @@ fn test_that_csharp_code_compiles_when_the_package_ends_in_a_namespace() {
 ///
 /// A simple name in a C# member binds to a property or nested type of the
 /// enclosing class before it reaches a type of the namespace, so each of these
-/// hid the type (or helper class) a static call was made on, unless the call
+/// hid the type (or static class) a static call was made on, unless the call
 /// is written through a name a property can't hide.
 #[allow(dead_code)]
 mod named_like_types {
@@ -409,7 +409,7 @@ mod named_like_types {
         pub other: Presence,
     }
 
-    /// The helper classes: `MoodBincode`, `BincodeHelpers`, `UuidSerde` and
+    /// The static classes: `MoodBincode`, `BincodeHelpers`, `UuidSerde` and
     /// `CharSerde`.
     #[derive(Facet)]
     pub struct Tally {
@@ -422,7 +422,7 @@ mod named_like_types {
         pub letter: char,
     }
 
-    /// A property of a variant's nested record hides a helper class in the
+    /// A property of a variant's nested record hides a static class in the
     /// variant's `Serialize` override.
     #[derive(Facet)]
     #[repr(C)]
@@ -616,7 +616,7 @@ fn test_that_csharp_code_with_types_named_near_plugin_classes_compiles() {
 /// rejects it. `JsonHelpers` is not a forbidden type name, because the JSON
 /// converters always qualify the class.
 #[test]
-fn test_that_csharp_code_with_members_named_like_the_runtime_helpers_compiles() {
+fn test_that_csharp_code_with_members_named_like_the_runtime_classes_compiles() {
     #[derive(Facet)]
     #[allow(dead_code)]
     struct Holder {
@@ -629,7 +629,7 @@ fn test_that_csharp_code_with_members_named_like_the_runtime_helpers_compiles() 
     #[derive(Facet)]
     #[repr(C)]
     #[allow(dead_code)]
-    enum HelperEvent {
+    enum RuntimeClassEvent {
         JsonHelpers {
             list: Vec<Option<u32>>,
         },
@@ -647,7 +647,7 @@ fn test_that_csharp_code_with_members_named_like_the_runtime_helpers_compiles() 
         BincodeHelpers(u32),
     }
 
-    let registry = reflect!(Holder, HelperEvent).unwrap();
+    let registry = reflect!(Holder, RuntimeClassEvent).unwrap();
     for (bincode, json) in [(true, false), (false, true), (true, true)] {
         let dir = tempdir().unwrap();
         let mut installer = csharp::Installer::new("Example", &dir);

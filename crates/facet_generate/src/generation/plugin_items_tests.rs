@@ -1026,12 +1026,12 @@ macro_rules! check_holder {
     }};
 }
 
-/// The builtin plugins add their helpers to a module only if the module uses the
-/// format that needs them. A type cannot have the name of such a helper. In Kotlin,
+/// The builtin plugins add their items to a module only if the module uses the
+/// format that needs them. A type cannot have the name of such an item. In Kotlin,
 /// the checks of the registry find these types first. In Swift and Kotlin, a type
 /// can have the name of a function.
 #[test]
-fn a_type_cannot_have_the_name_of_a_helper_of_a_builtin_plugin() {
+fn a_type_cannot_have_the_name_of_an_item_of_a_builtin_plugin() {
     let option = Format::Option(Box::new(Format::U8));
     for (language, plugin, name, format) in [
         ("csharp", "BincodePlugin", "UuidSerde", &Format::Uuid),
@@ -1069,7 +1069,7 @@ fn a_type_cannot_have_the_name_of_a_helper_of_a_builtin_plugin() {
     }
 }
 
-/// The helpers of the two builtin plugins have different names.
+/// The items of the two builtin plugins have different names.
 #[test]
 fn the_two_builtin_plugins_can_share_a_module() {
     let array = Format::TupleArray {
@@ -1097,10 +1097,10 @@ fn the_two_builtin_plugins_can_share_a_module() {
     }
 }
 
-/// Two plugins that return one helper declare it two times.
+/// Two plugins that return one item declare it two times.
 #[test]
-fn two_plugins_cannot_return_the_same_helper() {
-    for (language, format, helper) in [
+fn two_plugins_cannot_return_the_same_item() {
+    for (language, format, item) in [
         ("csharp", Format::Uuid, "UuidSerde"),
         ("csharp", Format::Char, "CharSerde"),
         ("typescript", Format::Uuid, "HEX"),
@@ -1108,8 +1108,8 @@ fn two_plugins_cannot_return_the_same_helper() {
         let error =
             check_holder!(language, "Holder", format, [BincodePlugin, BincodePlugin]).unwrap_err();
         let expected = format!(
-            "two items have the same name: `{helper}`, which `BincodePlugin` declares, and \
-             `{helper}`, which `BincodePlugin` declares"
+            "two items have the same name: `{item}`, which `BincodePlugin` declares, and \
+             `{item}`, which `BincodePlugin` declares"
         );
         assert!(error.contains(&expected), "{error}");
     }

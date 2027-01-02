@@ -1170,7 +1170,7 @@ fn is_indirect_is_false_in_kotlin() {
 }
 
 // ---------------------------------------------------------------------------
-// Public naming / type-rendering helpers
+// Public naming / type-rendering functions
 // ---------------------------------------------------------------------------
 
 #[test]

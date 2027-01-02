@@ -1317,7 +1317,7 @@ fn unsupported_scalar(shape: &Shape, kind: &str) -> ReferenceError {
 /// Extract a rename value from shape attributes.
 ///
 /// In the latest facet, `#[facet(rename = "...")]` on a container is stored
-/// in `shape.attributes` rather than `shape.rename`. This helper checks the
+/// in `shape.attributes` rather than `shape.rename`. This function checks the
 /// attributes for a builtin `rename` key and returns the value if found.
 fn extract_rename_from_shape_attributes(shape: &Shape) -> Option<&'static str> {
     for attr in shape.attributes {

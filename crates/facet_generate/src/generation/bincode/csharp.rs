@@ -8,8 +8,8 @@
 //! whether a type is an all-unit-variant enum
 //! ([`is_unit_enum`](crate::generation::CodeGeneratorConfig::is_unit_enum)) at
 //! call time.  C-style enums (all-unit-variant enums) are
-//! emitted as plain C# `enum` types and must be serialized via a static
-//! `{EnumName}Bincode` helper class rather than instance methods.
+//! emitted as plain C# `enum` types and must be serialized via the static
+//! class `{EnumName}Bincode` rather than instance methods.
 //!
 //! # Extension points implemented
 //!
@@ -18,7 +18,7 @@
 //! | `imports` | `using Facet.Runtime.Bincode;` |
 //! | `type_conformances` | `IBincodeSerializable`, `IBincodeDeserializable<T>` (non-unit enums/structs) |
 //! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods (non-unit enums/structs) |
-//! | `type_items` | `{EnumName}Bincode` static helper class for all-unit enums |
+//! | `type_items` | the static class `{EnumName}Bincode` for all-unit enums |
 //! | `module_items` | the static classes `UuidSerde` and `CharSerde` |
 
 use std::borrow::Cow;
@@ -36,7 +36,7 @@ use crate::generation::{
         unwrap_single,
     },
     item::FixedItem,
-    naming::qualify_helper,
+    naming::qualify_builtins,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
@@ -53,7 +53,7 @@ const DESERIALIZER: Code = code! { deserializer };
 /// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// fully qualified form where the generated module shadows them.
 fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
-    qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
+    qualify_builtins(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
 // ---------------------------------------------------------------------------
@@ -225,7 +225,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// The class `UuidSerde` if the module has a UUID, and the class `CharSerde`
     /// if it has a `char`.
     ///
-    /// The helpers for collections (`BincodeHelpers`) are in a shared runtime
+    /// The functions for collections (`BincodeHelpers`) are in a shared runtime
     /// file, so only these two are in the module. `CharSerde` is generated, and
     /// not in the runtime, so that an external serde package needs nothing new.
     fn module_items(&self, module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
@@ -241,7 +241,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// Injects `IBincodeSerializable` and `IBincodeDeserializable<T>` conformances.
     ///
     /// All-unit enums are plain C# `enum` types that cannot implement interfaces, so
-    /// they return an empty list here. Their bincode helpers come from
+    /// they return an empty list here. Their bincode methods come from
     /// [`type_items`](Self::type_items).
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
         if Shape::of_container(ctx.container.format).all_unit() {
@@ -257,8 +257,8 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 
     /// Returns the bincode methods for the type body.
     ///
-    /// - All-unit enum → nothing (the helpers are an item, from `type_items`)
-    /// - Non-unit enum → abstract `Serialize`, per-variant helpers, static `Deserialize`
+    /// - All-unit enum → nothing (the methods are in an item, from `type_items`)
+    /// - Non-unit enum → abstract `Serialize`, the members of each variant, static `Deserialize`
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
     fn type_body(&self, ctx: &EmitContext) -> Code {
         if let ContainerFormat::Enum(EnumFormat {
@@ -274,7 +274,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .values()
                     .map(|v| (naming::variant_record_name(ctx.name(), &v.name), None)),
             );
-            record_bincode_helpers(ctx.name(), variants_map, &scope)
+            record_bincode_members(ctx.name(), variants_map, &scope)
         } else {
             let fields = ctx.fields();
             let properties = naming::struct_properties(ctx.name(), &fields);
@@ -288,7 +288,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         }
     }
 
-    /// Returns the `{EnumName}Bincode` static helper class of an all-unit enum.
+    /// Returns the static class `{EnumName}Bincode` of an all-unit enum.
     fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         let (ContainerFormat::Enum(EnumFormat { variants, .. }), true) = (
             ctx.container.format,
@@ -299,7 +299,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         let enum_name = naming::type_case(ctx.name());
         Ok(vec![Item::class(
             format!("{enum_name}{}", naming::BINCODE_SUFFIX),
-            enum_bincode_helpers(&Code::raw(enum_name), variants),
+            enum_bincode_class(&Code::raw(enum_name), variants),
         )])
     }
 }
@@ -315,7 +315,7 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
 /// hides a type: a class with a property `Presence` of any type but `Presence`
 /// turns `Presence.Deserialize(d)` in its static `Deserialize` into a call on
 /// the instance property (CS0120), and a property `BincodeHelpers` does the same
-/// to a runtime helper. `members` holds the names of every property and nested
+/// to a runtime class. `members` holds the names of every property and nested
 /// type in scope, and a static call on a type whose first name segment is one
 /// of them is written through its `global::` qualified name instead.
 ///
@@ -385,7 +385,7 @@ impl<'a> Scope<'a> {
     }
 
     /// Whether a member hides the first segment of `name`, a reference to
-    /// `type_name` if it names a type rather than a helper class.
+    /// `type_name` if it names a type rather than a static class of the generated code or the runtime.
     fn hides(&self, name: &str, type_name: Option<&QualifiedTypeName>) -> bool {
         let first = name.split('.').next().unwrap_or(name);
         self.members.iter().any(|member| {
@@ -412,7 +412,7 @@ impl<'a> Scope<'a> {
 
     /// The name to call the static class `name`, declared in `namespace`,
     /// through.
-    fn helper_target(&self, name: &'static str, namespace: &Code) -> Code {
+    fn class_target(&self, name: &'static str, namespace: &Code) -> Code {
         let target = Code::raw(name);
         if self.hides(name, None) {
             code! { global::$namespace.$target }
@@ -422,17 +422,17 @@ impl<'a> Scope<'a> {
     }
 
     fn bincode_helpers(&self) -> Code {
-        self.helper_target("BincodeHelpers", &code! { Facet.Runtime.Bincode })
+        self.class_target("BincodeHelpers", &code! { Facet.Runtime.Bincode })
     }
 
     /// `UuidSerde` is emitted into every module's own namespace.
     fn uuid_serde(&self) -> Code {
-        self.helper_target("UuidSerde", &code::namespace_name(self.cfg.module_name()))
+        self.class_target("UuidSerde", &code::namespace_name(self.cfg.module_name()))
     }
 
     /// `CharSerde` is emitted into every module's own namespace.
     fn char_serde(&self) -> Code {
-        self.helper_target("CharSerde", &code::namespace_name(self.cfg.module_name()))
+        self.class_target("CharSerde", &code::namespace_name(self.cfg.module_name()))
     }
 }
 
@@ -507,13 +507,13 @@ fn class_bincode_methods(
     }
 }
 
-/// The bincode helpers for an `abstract record` type hierarchy:
+/// The bincode members of an `abstract record` type hierarchy:
 ///
 /// - `public abstract void Serialize(ISerializer serializer);`
-/// - The [`variant_bincode_helpers`] of each variant
+/// - The [`variant_bincode_members`] of each variant
 /// - `public static {Base} Deserialize(IDeserializer deserializer)` dispatch
 /// - `BincodeSerialize` / `BincodeDeserialize` wrappers
-fn record_bincode_helpers(
+fn record_bincode_members(
     enum_name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     scope: &Scope<'_>,
@@ -521,8 +521,8 @@ fn record_bincode_helpers(
     // The record is declared with this name. `enum_name` stays the Rust name,
     // because the `naming` functions take Rust names.
     let base = code::type_name(enum_name);
-    let variant_helpers: Vec<Code> = wire_indexes(variants)
-        .map(|(write, _, variant)| variant_bincode_helpers(&base, enum_name, variant, write, scope))
+    let variant_members: Vec<Code> = wire_indexes(variants)
+        .map(|(write, _, variant)| variant_bincode_members(&base, enum_name, variant, write, scope))
         .collect();
     let arms: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
@@ -537,7 +537,7 @@ fn record_bincode_helpers(
     code! {
         public abstract void Serialize(ISerializer serializer);
 
-        $(variant_helpers "\n\n")
+        $(variant_members "\n\n")
 
         public static $base Deserialize(IDeserializer deserializer)
         {
@@ -558,13 +558,13 @@ fn record_bincode_helpers(
     }
 }
 
-/// The bincode helpers for one variant of the record `base`:
+/// The bincode members of the record `base` for one variant:
 ///
 /// - The `private static Deserialize{Variant}` method, which `Deserialize` of
 ///   the base record calls
 /// - The `sealed partial record {Variant}` with the `Serialize` override, which
 ///   writes `index`
-fn variant_bincode_helpers(
+fn variant_bincode_members(
     base: &Code,
     enum_name: &str,
     variant: &Named<VariantFormat>,
@@ -622,12 +622,12 @@ fn variant_bincode_helpers(
     }
 }
 
-/// The static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
+/// The static class `{EnumName}Bincode` for a C-style (all-unit-variant) enum.
 ///
 /// Because plain C# `enum` types cannot implement interfaces, all bincode serialization
 /// logic is placed in a separate static class with `Serialize`, `Deserialize`,
 /// `BincodeSerialize`, and `BincodeDeserialize` static methods.
-fn enum_bincode_helpers(enum_name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
+fn enum_bincode_class(enum_name: &Code, variants: &BTreeMap<u32, Named<VariantFormat>>) -> Code {
     let arms: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
             let member = code::enum_member_name(&variant.name);
@@ -748,8 +748,8 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
     let helpers = scope.bincode_helpers();
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
-            let helper = scope.type_target(qtn, "Bincode");
-            code! { $helper.Serialize($value, $serializer) }
+            let target = scope.type_target(qtn, "Bincode");
+            code! { $target.Serialize($value, $serializer) }
         }
         Format::TypeName(_) => code! { $value.Serialize($serializer) },
         Format::Option(inner)
@@ -757,7 +757,7 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
         | Format::Set(inner)
         | Format::TupleArray { content: inner, .. } => {
             let method = match format {
-                Format::Option(_) => option_serialize_helper(inner, scope.cfg),
+                Format::Option(_) => option_serialize_method(inner, scope.cfg),
                 Format::TupleArray { .. } => code! { SerializeArray },
                 _ => code! { SerializeCollection },
             };
@@ -810,7 +810,7 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
             code! { $target.Deserialize($deserializer) }
         }
         Format::Option(inner) => {
-            let method = option_deserialize_helper(inner, scope.cfg);
+            let method = option_deserialize_method(inner, scope.cfg);
             let read_item = deserialize_lambda(inner, scope);
             code! { $helpers.$method($deserializer, $read_item) }
         }
@@ -862,7 +862,7 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
 /// `config` must be the config of the module that is generated, because it
 /// decides how a named type is serialized. A C-style enum (an enum with only
 /// unit variants) is a plain C# `enum`, and goes through its static
-/// `{Enum}Bincode` helper. Every other type has a `Serialize` method.
+/// class `{Enum}Bincode`. Every other type has a `Serialize` method.
 /// [`CodeGeneratorConfig::is_unit_enum`] tells the two apart.
 pub fn serialize_value(value: &Code, format: &Format, config: &CodeGeneratorConfig) -> Code {
     let statements = serialize_statements(value, &SERIALIZER, format, &Scope::new(config));
@@ -1000,14 +1000,14 @@ fn deserialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
 }
 
 // ---------------------------------------------------------------------------
-// Option helpers
+// Methods for an option
 // ---------------------------------------------------------------------------
 
 /// Returns the `BincodeHelpers` method name for serializing an `Option<T>`.
 ///
 /// Value types (including C-style enums) use `SerializeOption`; reference types
 /// use `SerializeOptionRef`.
-fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
+fn option_serialize_method(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
     if is_csharp_value_type(inner, cfg) {
         code! { SerializeOption }
     } else {
@@ -1019,7 +1019,7 @@ fn option_serialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
 ///
 /// Value types (including C-style enums) use `DeserializeOption`; reference
 /// types use `DeserializeOptionRef`.
-fn option_deserialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
+fn option_deserialize_method(inner: &Format, cfg: &CodeGeneratorConfig) -> Code {
     if is_csharp_value_type(inner, cfg) {
         code! { DeserializeOption }
     } else {
@@ -1028,7 +1028,7 @@ fn option_deserialize_helper(inner: &Format, cfg: &CodeGeneratorConfig) -> Code 
 }
 
 // ---------------------------------------------------------------------------
-// Type rendering helpers
+// Value types
 // ---------------------------------------------------------------------------
 
 /// Returns `true` for C# value types (structs, primitives, tuples, and C-style

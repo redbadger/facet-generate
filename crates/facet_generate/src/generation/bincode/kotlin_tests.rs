@@ -121,7 +121,7 @@ fn type_body_preamble_noop_for_enum_class() {
 }
 
 // ---------------------------------------------------------------------------
-// serialize_value — public helper for plugin authors
+// serialize_value — public function for plugin authors
 // ---------------------------------------------------------------------------
 
 #[test]

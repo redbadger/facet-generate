@@ -81,7 +81,7 @@ fn module_items_emit_only_requested_features() {
 }
 
 // ---------------------------------------------------------------------------
-// serialize_value — public helper for plugin authors
+// serialize_value — public function for plugin authors
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -101,7 +101,7 @@ fn serialize_value_emits_a_method_call_for_a_named_type() {
 }
 
 #[test]
-fn serialize_value_emits_a_helper_call_for_a_container() {
+fn serialize_value_emits_a_function_call_for_a_container() {
     let cfg = make_config(&[]);
     let format = Format::Seq(Box::new(Format::U8));
     let out = serialize_value(&code! { output }, &format, &cfg);

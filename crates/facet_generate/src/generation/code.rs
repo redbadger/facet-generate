@@ -237,7 +237,7 @@ impl Code {
     ///
     /// The caller vouches that `text` is valid code in the target language, in
     /// each place that inserts it. Nothing escapes or checks the text. Use it
-    /// for text that you wrote, or for the result of a helper that escapes. Do
+    /// for text that you wrote, or for the result of a function that escapes. Do
     /// not use it for a name, a doc or other text from the user's types: use
     /// the `code` module of the language.
     ///

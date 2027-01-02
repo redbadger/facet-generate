@@ -49,7 +49,7 @@ let registry = RegistryBuilder::new()
     .build()?;
 ```
 
-To generate code from the registry, use a language-specific `Installer`, then call `generate()` — the installer splits by namespace, installs runtimes, generates each module, and writes the package manifest. Add a plugin such as `BincodePlugin` or `JsonPlugin` to include serialization code and install whatever runtime it needs; omit `.plugin(...)` for plain type definitions only. `BincodePlugin` adds `serialize`/`deserialize` methods in every language. `JsonPlugin` writes and reads the JSON that Rust's `serde_json` does for the same types, so JSON written on either side reads on the other. It uses each platform's own JSON support where there is one: kotlinx.serialization in Kotlin, System.Text.Json in C# (with a generated converter per type), and `Codable` in Swift. In TypeScript it generates `toJson`/`fromJson` and installs a small runtime, `serde/json.ts`. C#, Swift and TypeScript types also get `jsonSerialize`/`jsonDeserialize` helpers (`JsonSerialize`/`JsonDeserialize` in C#). serde ignores unknown keys; to do the same in Kotlin, configure your `Json` with `ignoreUnknownKeys = true`. TypeScript reads and writes 64- and 128-bit integers beyond 2^53 exactly through `JSON.rawJSON` and the `JSON.parse` reviver's `context.source`, which need Node 21+, Deno 1.37+, Chrome 114+, Safari 18.4+ or Firefox 135+; on an older engine, only such an integer throws.
+To generate code from the registry, use a language-specific `Installer`, then call `generate()` — the installer splits by namespace, installs runtimes, generates each module, and writes the package manifest. Add a plugin such as `BincodePlugin` or `JsonPlugin` to include serialization code and install whatever runtime it needs; omit `.plugin(...)` for plain type definitions only. `BincodePlugin` adds `serialize`/`deserialize` methods in every language. `JsonPlugin` writes and reads the JSON that Rust's `serde_json` does for the same types, so JSON written on either side reads on the other. It uses each platform's own JSON support where there is one: kotlinx.serialization in Kotlin, System.Text.Json in C# (with a generated converter per type), and `Codable` in Swift. In TypeScript it generates `toJson`/`fromJson` and installs a small runtime, `serde/json.ts`. C#, Swift and TypeScript types also get `jsonSerialize`/`jsonDeserialize` methods (`JsonSerialize`/`JsonDeserialize` in C#). serde ignores unknown keys; to do the same in Kotlin, configure your `Json` with `ignoreUnknownKeys = true`. TypeScript reads and writes 64- and 128-bit integers beyond 2^53 exactly through `JSON.rawJSON` and the `JSON.parse` reviver's `context.source`, which need Node 21+, Deno 1.37+, Chrome 114+, Safari 18.4+ or Firefox 135+; on an older engine, only such an integer throws.
 
 ```rust
 use facet_generate::generation::bincode::BincodePlugin;
@@ -75,7 +75,7 @@ csharp::Installer::new("Example", &out_dir)
     .generate(&registry)?;
 ```
 
-With `BincodePlugin`, structs and enums gain `serialize`/`deserialize` members. In TypeScript, where an enum is emitted as a discriminated union rather than a class, the plugin instead emits standalone `serializeX`/`deserializeX` functions alongside per-variant constructor functions and an exhaustive `matchX` helper. The examples below show the full generated module for both `Point` (struct) and `Shape` (enum) in each language.
+With `BincodePlugin`, structs and enums gain `serialize`/`deserialize` members. In TypeScript, where an enum is emitted as a discriminated union rather than a class, the plugin instead emits standalone `serializeX`/`deserializeX` functions alongside per-variant constructor functions and an exhaustive `matchX` function. The examples below show the full generated module for both `Point` (struct) and `Shape` (enum) in each language.
 
 > [!NOTE]
 > The code blocks below are generated from the real output of the code
@@ -727,8 +727,8 @@ explicitly and assigns them in the constructor from renamed parameters; classes 
 keep the compact parameter-property form. Kotlin soft keywords such as `value`, `field`,
 `import` and `data` are ordinary identifiers and are left alone.
 
-Plugins that derive identifiers from field or variant names should use the same helpers the
-emitters use, so that their output agrees with the generated type. Most of these helpers are
+Plugins that derive identifiers from field or variant names should use the same functions as the
+emitters, so that their output agrees with the generated type. Most of these functions are
 in the `code` module of each language: `field_name` and `case_name` in `swift::code`,
 `field_name`, `variant_class_name` and `enum_constant_name` in `kotlin::code`, and
 `param_name` in `typescript::code`. For a name that is already in the correct case, use
