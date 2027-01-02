@@ -3,29 +3,6 @@ import * as Kit from "./kit";
 type Seq<T> = T[];
 type uint32 = number;
 
-function serializeSet<T>(
-    value: T[],
-    serializer: Serializer,
-    serializeElement: (item: T, serializer: Serializer) => void,
-): void {
-    serializer.serializeLen(value.length);
-    value.forEach((item) => {
-        serializeElement(item, serializer);
-    });
-}
-
-function deserializeSet<T>(
-    deserializer: Deserializer,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T[] {
-    const length = deserializer.deserializeLen();
-    const list: T[] = [];
-    for (let i = 0; i < length; i++) {
-        list.push(deserializeElement(deserializer));
-    }
-    return list;
-}
-
 export class Shelf {
     constructor (public set: Kit.Set, public ids: Seq<uint32>, public unit: Unit) {
     }
@@ -60,4 +37,27 @@ export class Unit {
         const value = deserializer.deserializeU32();
         return new Unit(value);
     }
+}
+
+function serializeSet<T>(
+    value: T[],
+    serializer: Serializer,
+    serializeElement: (item: T, serializer: Serializer) => void,
+): void {
+    serializer.serializeLen(value.length);
+    value.forEach((item) => {
+        serializeElement(item, serializer);
+    });
+}
+
+function deserializeSet<T>(
+    deserializer: Deserializer,
+    deserializeElement: (deserializer: Deserializer) => T,
+): T[] {
+    const length = deserializer.deserializeLen();
+    const list: T[] = [];
+    for (let i = 0; i < length; i++) {
+        list.push(deserializeElement(deserializer));
+    }
+    return list;
 }

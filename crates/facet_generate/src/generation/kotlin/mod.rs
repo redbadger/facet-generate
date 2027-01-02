@@ -16,8 +16,7 @@
 //!    `Named<Format>`, `Format`, `Doc`). This is where the Kotlin language
 //!    mapping lives: type names, serialization annotations, `data class` /
 //!    `sealed interface` / `enum class` selection, and bincode
-//!    serialize/deserialize method generation. Feature helpers (`BigInt`, `ListOfT`,
-//!    etc.) are embedded as `include_bytes!` snippets and emitted as needed.
+//!    serialize/deserialize method generation.
 //!
 //! 3. **installer** — Project scaffolding. [`Installer`] writes a
 //!    Kotlin project: it copies serde/bincode runtime sources, splits the

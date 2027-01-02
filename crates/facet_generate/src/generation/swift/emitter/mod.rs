@@ -8,7 +8,7 @@
 //!
 //! | AST node | Swift output |
 //! |---|---|
-//! | [`Module`] | `import` statements, feature helpers |
+//! | [`Module`] | `import` statements |
 //! | [`Container`] | `public struct` or `indirect public enum` |
 //! | [`Format`] | Inline type expression (`Int32`, `[String]`, `Set<T>`, …) |
 //! | [`Doc`] | `///` doc comments, written by [`write_doc`](crate::generation::swift::write_doc); the docs of a struct variant's fields go in a `- Parameters:` list on its case |
@@ -34,13 +34,14 @@
 //! - With no plugins, only type declarations are emitted, with the same
 //!   conformances, boxes and `==` as with a plugin that adds nothing.
 //!
-//! # Feature helpers
+//! # Items of the plugins
 //!
-//! The bincode feature helpers (`serializeArray`, `serializeOption`, etc.) are
-//! inlined in `BincodePlugin` (`generation/bincode/swift.rs`).
-//! They are emitted via the [`EmitterPlugin::module_helpers`] hook when the
-//! corresponding [`Feature`] flag is set by
-//! [`CodeGeneratorConfig::update_from`].
+//! The functions that the bincode code calls (`serializeArray`,
+//! `serializeOption`, and so on) are items of `BincodePlugin`
+//! (`generation/bincode/swift.rs`). The plugin returns them from
+//! [`EmitterPlugin::module_items`] if [`CodeGeneratorConfig::update_from`] sets
+//! the [`Feature`] that needs them. The generator writes them at the end of the
+//! module.
 //!
 //! # Hashable / Equatable
 //!
@@ -248,9 +249,8 @@ fn is_equatable_auto(format: &Format, lang: &Swift) -> bool {
 /// Write the module header — the `import` lines for external namespaces and
 /// for every plugin, merged with `extra_imports` (bare Swift module names).
 ///
-/// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// item in its own file, which needs the same header but none of the module
-/// helpers (they are declared once, in the module file).
+/// Both the emitter of [`Module`] and the generator, for the file of an item, use
+/// it.
 ///
 /// # Errors
 ///
@@ -295,14 +295,7 @@ pub(crate) fn base_imports(config: &CodeGeneratorConfig) -> Vec<String> {
 
 impl Emitter<Swift> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Swift) -> Result<()> {
-        write_module_header(w, self.config(), lang, &[])?;
-
-        // Plugin module helpers (feature snippets).
-        for plugin in lang.plugins() {
-            plugin.module_helpers(w, self.config())?;
-        }
-
-        Ok(())
+        write_module_header(w, self.config(), lang, &[])
     }
 }
 

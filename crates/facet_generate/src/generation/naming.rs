@@ -88,6 +88,12 @@ pub(crate) struct NamingRules {
     pub format_bound_types: FormatBoundNames,
     /// How a container or variant name is cased in the generated source.
     pub type_case: fn(&str) -> String,
+    /// The number of type parameters that a declaration of a type gives to that
+    /// type. The arguments are the code of the declaration and the name of the
+    /// type. Two types can have the same name if this number is different. It is
+    /// always 0 in a language that rejects two such types, which is every
+    /// language except C#.
+    pub type_parameters: fn(&str, &str) -> usize,
     /// How a field name is cased in the generated source.
     pub member_case: fn(&str) -> String,
     /// The identifier that the generated code declares for a member of the
@@ -215,8 +221,8 @@ fn is_identifier_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Rewrite every shadowed builtin in a module-level helper snippet to its
-/// qualified form.
+/// Rewrite every shadowed builtin in module-level code, such as that of a fixed
+/// item, to its qualified form.
 ///
 /// Replacement is word-boundary aware: `List<T>` is rewritten but
 /// `ArrayList<T>` is not (it has its own table entry), nor is `List` inside a
@@ -651,6 +657,7 @@ mod tests {
             variants_are_types: false,
             numbered_components_forbidden: false,
             leading_digit_forbidden: false,
+            type_parameters: |_, _| 0,
         }
     }
 

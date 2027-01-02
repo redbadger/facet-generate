@@ -3,6 +3,28 @@ type Optional<T> = T | null;
 type str = string;
 export type Uuid = string & { readonly __uuid: unique symbol };
 
+export class StructWithUuid {
+    constructor (public id: Uuid, public parent_id: Optional<Uuid>, public name: str) {
+    }
+
+    public serialize(serializer: Serializer): void {
+        serializeUuid(this.id, serializer);
+        serializeOption(this.parent_id, serializer, (value, serializer) => {
+            serializeUuid(value, serializer);
+        });
+        serializer.serializeStr(this.name);
+    }
+
+    static deserialize(deserializer: Deserializer): StructWithUuid {
+        const id = deserializeUuid(deserializer);
+        const parent_id = deserializeOption(deserializer, (deserializer) => {
+            return deserializeUuid(deserializer);
+        });
+        const name = deserializer.deserializeStr();
+        return new StructWithUuid(id,parent_id,name);
+    }
+}
+
 function serializeOption<T>(
     value: T | null,
     serializer: Serializer,
@@ -67,26 +89,4 @@ function serializeUuid(value: Uuid, serializer: Serializer): void {
 
 function deserializeUuid(deserializer: Deserializer): Uuid {
     return bytesToUuidString(deserializer.deserializeBytes());
-}
-
-export class StructWithUuid {
-    constructor (public id: Uuid, public parent_id: Optional<Uuid>, public name: str) {
-    }
-
-    public serialize(serializer: Serializer): void {
-        serializeUuid(this.id, serializer);
-        serializeOption(this.parent_id, serializer, (value, serializer) => {
-            serializeUuid(value, serializer);
-        });
-        serializer.serializeStr(this.name);
-    }
-
-    static deserialize(deserializer: Deserializer): StructWithUuid {
-        const id = deserializeUuid(deserializer);
-        const parent_id = deserializeOption(deserializer, (deserializer) => {
-            return deserializeUuid(deserializer);
-        });
-        const name = deserializer.deserializeStr();
-        return new StructWithUuid(id,parent_id,name);
-    }
 }

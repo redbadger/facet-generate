@@ -27,17 +27,15 @@
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
 //! | `type_body_preamble` | Start of type body, before variants | abstract method declarations |
 //! | `type_body` | Inside the type body, after fields | `fun patching(...)` |
-//! | `module_helpers` | After imports, before types | feature helper snippets |
 //! | `type_items` | For each type, after the checks of the registry and before anything is written | an extension, a function or a converter class for the type |
-//! | `module_items` | After `type_items` of every type, before anything is written | a class, an interface or a function beside the types |
-//! | `module_declarations` | When the Kotlin emitter writes imports, when the C# generator checks for a type with the name of a plugin class, when the C# installer checks external mappings, and when the TypeScript generator checks for two values with one name | a `typealias` from `module_helpers`, but not the name of an item |
+//! | `module_items` | After `type_items` of every type, before anything is written | a class, an interface, a type alias, a function or a constant beside the types |
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
 //! | `runtime_declarations` | When the C# installer or generator checks its input, before it writes anything | the CLR names of the runtime types |
 //! | `manifest_dependencies` | When writing the build manifest | `kotlinx-serialization-json` |
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
-//! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and helpers and imports its namespace |
+//! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and the functions that it needs, and imports its namespace |
 //!
 //! ## Where items land
 //!
@@ -102,7 +100,7 @@ use super::code::code;
 use super::config::DeclaredFormat;
 #[cfg(feature = "swift")]
 use super::swift::indirect::Indirection;
-use super::{CodeGeneratorConfig, Container, indent::IndentWrite, shape::Shape};
+use super::{CodeGeneratorConfig, Container, shape::Shape};
 pub use super::{item::Item, module_view::ModuleView};
 use crate::Registry;
 #[cfg(any(
@@ -390,10 +388,8 @@ pub struct VariantInfo<'a> {
 /// return [`Item`] values. Each one holds the `Code` of one declaration and its
 /// name.
 ///
-/// [`module_helpers`](Self::module_helpers) gets a writer, `&mut dyn
-/// IndentWrite`. Write a block of code to it with [`Code::write`]. The functions
-/// in the [`indent`](super::indent) module, such as
-/// [`block`](super::indent::block), take a `dyn IndentWrite` too.
+/// No hook gets a writer. If you have code that needs one, such as the functions
+/// in the [`indent`](super::indent) module, call [`Code::from_writer`].
 ///
 /// # Names and formats from outside `EmitContext`
 ///
@@ -447,7 +443,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// | Hooks | Called |
     /// |---|---|
-    /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_items`](Self::module_items), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
+    /// | [`imports`](Self::imports), [`module_items`](Self::module_items), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
     /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`type_items`](Self::type_items), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
     /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
     ///
@@ -534,29 +530,10 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
         vec![]
     }
 
-    /// Module-level helper code to emit after imports but before any type
-    /// declarations.
-    ///
-    /// Use this for feature helper snippets (e.g. `ListOfT.kt`), type aliases
-    /// and other declarations that the code of the types needs. For a class, an
-    /// interface or a function that the types do not need, use
-    /// [`module_items`](Self::module_items).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if writing the helper code fails.
-    fn module_helpers(
-        &self,
-        _w: &mut dyn IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        Ok(())
-    }
-
     /// The declarations that this plugin adds to the module, such as a class, an
-    /// interface or a function. This hook is the recommended way to add a
-    /// declaration that does not belong to one type of the registry. For a
-    /// declaration that belongs to one type, use
+    /// interface, a type alias, a function or a constant. The code of the types can
+    /// use them.
+    /// For a declaration that belongs to one type, use
     /// [`type_items`](Self::type_items).
     ///
     /// Called one time for each module, in the order in which the plugins were
@@ -571,9 +548,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// items.
     ///
     /// The generator compares the name of each item with the names of the types,
-    /// of the other items and of the imports. So do not also give the name in
-    /// [`module_declarations`](Self::module_declarations). Clashes give an error
-    /// before the installer writes anything:
+    /// of the other items and of the imports. Clashes give an error before the
+    /// installer writes anything:
     ///
     /// **Error message**
     /// ```text
@@ -614,34 +590,6 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// does not write anything.
     fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
         Ok(vec![])
-    }
-
-    /// The names that [`module_helpers`](Self::module_helpers) declares at module
-    /// scope, such as a `typealias` or a class. Do not give the names of the
-    /// items from [`type_items`](Self::type_items) and
-    /// [`module_items`](Self::module_items). The generator already has them.
-    ///
-    /// The Kotlin emitter leaves out any import of one of these names, from
-    /// itself or any plugin, since an explicit import would hide the
-    /// declaration.
-    /// The C# installer checks these names when rejecting external CLR
-    /// mappings that would bind to a local helper instead of an imported type.
-    /// Before it writes anything, the C# generator rejects a module with a
-    /// type of one of these names.
-    /// Use plain CLR identifiers, with metadata arity for generic types;
-    /// source escapes and formatting characters are not supported.
-    ///
-    /// # TypeScript
-    ///
-    /// In TypeScript, do not give the names that
-    /// [`module_helpers`](Self::module_helpers) declares. The TypeScript
-    /// generator reads those names from the code that the helpers write, so
-    /// it would see each of them two times. Before it writes anything, the
-    /// generator rejects a module in which two values have one name. The values
-    /// are the constructor functions, the match functions, the classes, the
-    /// names of the helpers and the items that are classes or functions.
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-        vec![]
     }
 
     // ----- type-level hooks -----
@@ -986,7 +934,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// The generator declares some items only for the formats that the
     /// module uses. Examples are the TypeScript type aliases (`Optional`,
-    /// `uint64`), some imports, and the `BincodePlugin` helpers
+    /// `uint64`), some imports, and the functions of `BincodePlugin`
     /// (`serializeOption`, `serializeOptionOf`). If the code of a plugin uses
     /// a format that no type of the module uses, these items are missing.
     /// Then the code does not compile. Return such a format here. The

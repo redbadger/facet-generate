@@ -19,7 +19,9 @@
 //! | `type_conformances` | `IBincodeSerializable`, `IBincodeDeserializable<T>` (non-unit enums/structs) |
 //! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods (non-unit enums/structs) |
 //! | `type_items` | `{EnumName}Bincode` static helper class for all-unit enums |
+//! | `module_items` | the static classes `UuidSerde` and `CharSerde` |
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -34,101 +36,128 @@ use crate::generation::{
         CSharp, code, naming, needs_deep_equality, render_comparer, serde_runtime_files,
         unwrap_single,
     },
-    indent::IndentWrite,
+    item::FixedItem,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{
     ContainerFormat, EnumFormat, Format, Named, QualifiedTypeName, VariantFormat,
 };
 
+/// The parameter of the generated methods that write a value.
+const SERIALIZER: Code = code! { serializer };
+
+/// The parameter of the generated methods that read a value.
+const DESERIALIZER: Code = code! { deserializer };
+
+/// Rewrite the builtin type names in the code of a [`FixedItem`] to their
+/// fully qualified form where the generated module shadows them.
+fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
+    qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
+}
+
 // ---------------------------------------------------------------------------
-// Feature helper snippets
+// The fixed items of each feature
 // ---------------------------------------------------------------------------
 
-/// C# UUID serialization helper class.
+/// The C# class that writes and reads a UUID.
 ///
-/// Emitted once per module (via `module_helpers`) when `Feature::Uuid` is
-/// active.  Uses the .NET 5+ `bigEndian: true` overloads of
+/// It uses the .NET 5+ `bigEndian: true` overloads of
 /// `Guid.TryWriteBytes` / `new Guid(bytes, bigEndian: true)` to produce
 /// RFC 4122 byte order, matching Rust's `uuid::Uuid::as_bytes()` wire
 /// format.
-const FEATURE_UUID: &str = r#"internal static class UuidSerde
-{
-    public static void Serialize(Guid value, ISerializer serializer)
-    {
-        // .NET 5+: bigEndian: true produces RFC 4122 byte order,
-        // matching Rust's uuid::Uuid::as_bytes() wire format.
-        Span<byte> bytes = stackalloc byte[16];
-        value.TryWriteBytes(bytes, bigEndian: true, out _);
-        serializer.SerializeBytes(bytes.ToArray());
-    }
-
-    public static Guid Deserialize(IDeserializer deserializer)
-    {
-        var bytes = deserializer.DeserializeBytes();
-        if (bytes.Length != 16)
+const UUID: &[FixedItem] = &[FixedItem::class(
+    "UuidSerde",
+    code! {
+        internal static class UuidSerde
         {
-            throw new DeserializationError($"UUID must be 16 bytes, got {bytes.Length}");
-        }
-        return new Guid(bytes, bigEndian: true);
-    }
-}
-"#;
+            public static void Serialize(Guid value, ISerializer serializer)
+            {
+                // .NET 5+: bigEndian: true produces RFC 4122 byte order,
+                // matching Rust's uuid::Uuid::as_bytes() wire format.
+                Span<byte> bytes = stackalloc byte[16];
+                value.TryWriteBytes(bytes, bigEndian: true, out _);
+                serializer.SerializeBytes(bytes.ToArray());
+            }
 
-/// C# `char` serialization helper class.
+            public static Guid Deserialize(IDeserializer deserializer)
+            {
+                var bytes = deserializer.DeserializeBytes();
+                if (bytes.Length != 16)
+                {
+                    throw new DeserializationError($"UUID must be 16 bytes, got {bytes.Length}");
+                }
+                return new Guid(bytes, bigEndian: true);
+            }
+        }
+    },
+)];
+
+/// The C# class that writes and reads a `char`.
 ///
-/// Emitted once per module (via `module_helpers`) when `Feature::Char` is
-/// active. A Rust `char` is one Unicode scalar value, which a C# `char` (one
+/// A Rust `char` is one Unicode scalar value, which a C# `char` (one
 /// UTF-16 code unit) cannot hold outside the BMP, so the generated types
 /// declare it as a `string`. Rust's `bincode` writes it as its UTF-8 bytes
 /// with no length prefix, the first byte giving the length, which these write
 /// and read a byte at a time through the runtime's `u8` methods.
-const FEATURE_CHAR: &str = r#"internal static class CharSerde
-{
-    public static void Serialize(string value, ISerializer serializer)
-    {
-        if (value is null
-            || global::System.Text.Rune.DecodeFromUtf16(value, out var rune, out var length) != global::System.Buffers.OperationStatus.Done
-            || length != value.Length)
+const CHAR: &[FixedItem] = &[FixedItem::class(
+    "CharSerde",
+    code! {
+        internal static class CharSerde
         {
-            throw new SerializationError("A char must be exactly one Unicode scalar value");
-        }
-        var bytes = new byte[4];
-        var count = rune.EncodeToUtf8(bytes);
-        for (var i = 0; i < count; i++)
-        {
-            serializer.SerializeU8(bytes[i]);
-        }
-    }
+            public static void Serialize(string value, ISerializer serializer)
+            {
+                if (value is null
+                    || global::System.Text.Rune.DecodeFromUtf16(value, out var rune, out var length) != global::System.Buffers.OperationStatus.Done
+                    || length != value.Length)
+                {
+                    throw new SerializationError("A char must be exactly one Unicode scalar value");
+                }
+                var bytes = new byte[4];
+                var count = rune.EncodeToUtf8(bytes);
+                for (var i = 0; i < count; i++)
+                {
+                    serializer.SerializeU8(bytes[i]);
+                }
+            }
 
-    public static string Deserialize(IDeserializer deserializer)
-    {
-        var first = deserializer.DeserializeU8();
-        var width = first switch
-        {
-            <= 0x7f => 1,
-            >= 0xc2 and <= 0xdf => 2,
-            >= 0xe0 and <= 0xef => 3,
-            >= 0xf0 and <= 0xf4 => 4,
-            _ => throw new DeserializationError("Invalid char encoding"),
-        };
-        var bytes = new byte[width];
-        bytes[0] = first;
-        for (var i = 1; i < width; i++)
-        {
-            bytes[i] = deserializer.DeserializeU8();
+            public static string Deserialize(IDeserializer deserializer)
+            {
+                var first = deserializer.DeserializeU8();
+                var width = first switch
+                {
+                    <= 0x7f => 1,
+                    >= 0xc2 and <= 0xdf => 2,
+                    >= 0xe0 and <= 0xef => 3,
+                    >= 0xf0 and <= 0xf4 => 4,
+                    _ => throw new DeserializationError("Invalid char encoding"),
+                };
+                var bytes = new byte[width];
+                bytes[0] = first;
+                for (var i = 1; i < width; i++)
+                {
+                    bytes[i] = deserializer.DeserializeU8();
+                }
+                if (global::System.Text.Rune.DecodeFromUtf8(bytes, out var rune, out var length) != global::System.Buffers.OperationStatus.Done
+                    || length != width)
+                {
+                    throw new DeserializationError("Invalid char encoding");
+                }
+                return rune.ToString();
+            }
         }
-        if (global::System.Text.Rune.DecodeFromUtf8(bytes, out var rune, out var length) != global::System.Buffers.OperationStatus.Done
-            || length != width)
-        {
-            throw new DeserializationError("Invalid char encoding");
-        }
-        return rune.ToString();
+    },
+)];
+
+/// The items that the code for `feature` needs.
+const fn items_for(feature: Feature) -> &'static [FixedItem] {
+    match feature {
+        Feature::Char => CHAR,
+        Feature::Uuid => UUID,
+        _ => &[],
     }
 }
-"#;
 
 impl EmitterPlugin<CSharp> for BincodePlugin {
     fn runtime_declarations(&self) -> Vec<String> {
@@ -194,41 +223,20 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
         imports
     }
 
-    /// Emits the `UuidSerde` helper class when `Feature::Uuid` is active, and
-    /// the `CharSerde` helper class when `Feature::Char` is.
+    /// The class `UuidSerde` if the module has a UUID, and the class `CharSerde`
+    /// if it has a `char`.
     ///
-    /// C# puts collection-type helpers (`BincodeHelpers`) into a shared runtime
-    /// file, so only UUID and `char` need a per-module snippet. The `char`
-    /// helper is generated rather than in the runtime so that an external
-    /// serde package needs nothing new.
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        for (feature, helper) in [(Feature::Uuid, FEATURE_UUID), (Feature::Char, FEATURE_CHAR)] {
-            if config.has_feature(feature) {
-                write!(
-                    w,
-                    "{}",
-                    qualify_helper(helper, naming::QUALIFIED, |name| naming::shadows(
-                        name, config
-                    ))
-                )?;
-                writeln!(w)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The names of the classes that [`module_helpers`](Self::module_helpers)
-    /// declares.
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        [(Feature::Uuid, "UuidSerde"), (Feature::Char, "CharSerde")]
-            .into_iter()
-            .filter(|(feature, _)| config.has_feature(*feature))
-            .map(|(_, name)| name.to_string())
-            .collect()
+    /// The helpers for collections (`BincodeHelpers`) are in a shared runtime
+    /// file, so only these two are in the module. `CharSerde` is generated, and
+    /// not in the runtime, so that an external serde package needs nothing new.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        Ok(config
+            .features()
+            .iter()
+            .flat_map(|feature| items_for(*feature))
+            .map(|fixed| fixed.item(|source| qualified(source, config)))
+            .collect())
     }
 
     /// Injects `IBincodeSerializable` and `IBincodeDeserializable<T>` conformances.
@@ -447,7 +455,7 @@ fn class_bincode_methods(
         .zip(properties)
         .flat_map(|(field, property)| {
             let property = Code::raw(property);
-            serialize_statements(&property, &code! { serializer }, &field.value, scope)
+            serialize_statements(&property, &SERIALIZER, &field.value, scope)
         })
         .collect();
     let locals: Vec<Code> = fields.iter().map(|f| local_name(&f.name)).collect();
@@ -455,7 +463,7 @@ fn class_bincode_methods(
         .iter()
         .zip(&locals)
         .flat_map(|(field, local)| {
-            deserialize_statements(local, &code! { deserializer }, &field.value, scope)
+            deserialize_statements(local, &DESERIALIZER, &field.value, scope)
         })
         .collect();
     let return_value = if fields.is_empty() {
@@ -575,7 +583,7 @@ fn variant_bincode_helpers(
         .iter()
         .zip(&locals)
         .flat_map(|((_, format), local)| {
-            deserialize_statements(local, &code! { deserializer }, format, scope)
+            deserialize_statements(local, &DESERIALIZER, format, scope)
         })
         .collect();
 
@@ -591,7 +599,7 @@ fn variant_bincode_helpers(
         .iter()
         .flat_map(|(name, format)| {
             let property = Code::raw(name);
-            serialize_statements(&property, &code! { serializer }, format, &record_scope)
+            serialize_statements(&property, &SERIALIZER, format, &record_scope)
         })
         .collect();
 
@@ -860,8 +868,7 @@ fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> 
 /// `{Enum}Bincode` helper. Every other type has a `Serialize` method.
 /// [`CodeGeneratorConfig::is_unit_enum`] tells the two apart.
 pub fn serialize_value(value: &Code, format: &Format, config: &CodeGeneratorConfig) -> Code {
-    let statements =
-        serialize_statements(value, &code! { serializer }, format, &Scope::new(config));
+    let statements = serialize_statements(value, &SERIALIZER, format, &Scope::new(config));
     code! { $statements }
 }
 

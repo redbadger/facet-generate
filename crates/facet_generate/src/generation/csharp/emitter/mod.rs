@@ -58,8 +58,8 @@
 //!
 //! Like Kotlin, Swift, and TypeScript, C# uses reusable helper functions for
 //! serializing/deserializing generic container types (collections, maps,
-//! options, arrays). Instead of per-module snippet files (as the other
-//! languages use), C# places these helpers in a single shared runtime file
+//! options, arrays). Instead of items in each module (as in the other
+//! languages), C# places these helpers in a single shared runtime file
 //! (`Facet/Runtime/Bincode/BincodeHelpers.cs`). This works because C#
 //! file-scoped namespaces and `using` directives make a helper class in
 //! `Facet.Runtime.Bincode` accessible from any generated namespace without
@@ -175,9 +175,8 @@ impl LanguageTag for CSharp {
 /// plugin-provided, and the caller's `extra_imports`, each a whole
 /// `using …;` directive) and the file-scoped `namespace` declaration.
 ///
-/// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// item in its own file, which needs the same header but none of the module
-/// helpers (they are declared once, in the module file).
+/// Both the emitter of [`Module`] and the generator, for the file of an item, use
+/// it.
 ///
 /// # Errors
 ///
@@ -213,16 +212,7 @@ pub(crate) fn write_module_header<W: IndentWrite>(
 impl Emitter<CSharp> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
         write_module_header(w, self.config(), lang, &[])?;
-        writeln!(w)?;
-        // Plugin module helpers (e.g. UuidSerde from BincodePlugin).
-        // These are emitted per-module file rather than into a shared runtime
-        // file because they reference types (e.g. Guid) that may not be in
-        // scope in the shared runtime namespace. Each helper ends with a
-        // blank line.
-        for plugin in lang.plugins() {
-            plugin.module_helpers(w, self.config())?;
-        }
-        Ok(())
+        writeln!(w)
     }
 }
 

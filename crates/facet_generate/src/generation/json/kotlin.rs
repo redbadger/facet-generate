@@ -9,12 +9,11 @@
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `imports` | `kotlinx.serialization` imports, and the runtime's JSON serializers |
-//! | `module_helpers` | serializers for `Bytes`, `UUID` and `BigInteger` |
-//! | `module_declarations` | the `Bytes` and `UUID` aliases, so no import hides them |
 //! | `type_annotations` | `@Serializable`, naming the type's own serializer where it has one |
 //! | `field_annotations` | `@SerialName` with the field's wire name (and `@EncodeDefault` on an optional field) |
 //! | `enum_variant_annotations` | `@SerialName` with the variant's wire name |
 //! | `type_body` | the `serialName` accessor of an `enum class`, and a nested `JsonSerializer` object where the type needs one |
+//! | `module_items` | serializers for `Bytes`, `UUID` and `BigInteger`, and the `Bytes` and `UUID` aliases |
 //! | `runtime_files` | the serde runtime, and `JsonCoding.kt` |
 //!
 //! # Wire format
@@ -45,15 +44,16 @@
 //! `JsonSerializer` object, built on the runtime's `JsonElementSerializer` or
 //! `JsonNewTypeSerializer`.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 
 use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
-    indent::IndentWrite,
+    item::FixedItem,
     kotlin::{Kotlin, code, naming, render_type, serde_runtime_files},
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{
@@ -62,7 +62,7 @@ use crate::reflection::format::{
 
 use super::JsonPlugin;
 
-/// The `Bytes` JSON helper — a custom `KSerializer<com.novi.serde.Bytes>` that
+/// The JSON items for `Bytes`: a custom `KSerializer<com.novi.serde.Bytes>` that
 /// writes the serde runtime's `Bytes` class as a JSON array of numbers
 /// from 0 to 255, as `serde_json` writes a `Vec<u8>`, plus the `Bytes` alias
 /// that binds it to the emitted type name.
@@ -70,57 +70,80 @@ use super::JsonPlugin;
 /// The emitter writes a bare `Bytes` for [`Format::Bytes`](crate::reflection::format::Format::Bytes),
 /// and `com.novi.serde.Bytes` is not itself `@Serializable`, so without this
 /// alias kotlinx.serialization has neither a name nor a serializer for it.
-const FEATURE_BYTES: &str = r"private object BytesSerializer : KSerializer<com.novi.serde.Bytes> {
-    private val delegate = ListSerializer(kotlin.UByte.serializer())
-    override val descriptor = delegate.descriptor
-    override fun deserialize(decoder: Decoder): com.novi.serde.Bytes =
-        com.novi.serde.Bytes(decoder.decodeSerializableValue(delegate).map { it.toByte() }.toByteArray())
-    override fun serialize(encoder: Encoder, value: com.novi.serde.Bytes) =
-        encoder.encodeSerializableValue(delegate, value.content.map { it.toUByte() })
-}
+const BYTES: &[FixedItem] = &[
+    FixedItem::class(
+        "BytesSerializer",
+        code! {
+            private object BytesSerializer : KSerializer<com.novi.serde.Bytes> {
+                private val delegate = ListSerializer(kotlin.UByte.serializer())
+                override val descriptor = delegate.descriptor
+                override fun deserialize(decoder: Decoder): com.novi.serde.Bytes =
+                    com.novi.serde.Bytes(decoder.decodeSerializableValue(delegate).map { it.toByte() }.toByteArray())
+                override fun serialize(encoder: Encoder, value: com.novi.serde.Bytes) =
+                    encoder.encodeSerializableValue(delegate, value.content.map { it.toUByte() })
+            }
+        },
+    ),
+    FixedItem::type_alias(
+        "Bytes",
+        code! { typealias Bytes = @Serializable(with = BytesSerializer::class) com.novi.serde.Bytes },
+    ),
+];
 
-typealias Bytes = @Serializable(with = BytesSerializer::class) com.novi.serde.Bytes
-";
-
-/// The `UUID` JSON helper — a custom `KSerializer<java.util.UUID>` that
+/// The JSON items for `UUID`: a custom `KSerializer<java.util.UUID>` that
 /// round-trips `UUID` values through JSON string literals.
-const FEATURE_UUID: &str = r#"private object UUIDSerializer : KSerializer<java.util.UUID> {
-    override val descriptor = PrimitiveSerialDescriptor("UUID", PrimitiveKind.STRING)
-    override fun deserialize(decoder: Decoder): java.util.UUID = java.util.UUID.fromString(decoder.decodeString())
-    override fun serialize(encoder: Encoder, value: java.util.UUID) = encoder.encodeString(value.toString())
-}
+const UUID: &[FixedItem] = &[
+    FixedItem::class(
+        "UUIDSerializer",
+        code! {
+            private object UUIDSerializer : KSerializer<java.util.UUID> {
+                override val descriptor = PrimitiveSerialDescriptor("UUID", PrimitiveKind.STRING)
+                override fun deserialize(decoder: Decoder): java.util.UUID = java.util.UUID.fromString(decoder.decodeString())
+                override fun serialize(encoder: Encoder, value: java.util.UUID) = encoder.encodeString(value.toString())
+            }
+        },
+    ),
+    FixedItem::type_alias(
+        "UUID",
+        code! { typealias UUID = @Serializable(with = UUIDSerializer::class) java.util.UUID },
+    ),
+];
 
-typealias UUID = @Serializable(with = UUIDSerializer::class) java.util.UUID
-"#;
-
-/// The `BigInteger` JSON helper — a custom `KSerializer<BigInteger>` that
+/// The JSON item for `BigInteger`: a custom `KSerializer<BigInteger>` that
 /// round-trips a 128-bit integer through an unquoted JSON number, as
 /// `serde_json` writes it.
 ///
 /// The types that hold one name it in their own serializers: a `typealias`
 /// cannot bind it, since the module's `import java.math.BigInteger` outranks
 /// a same-package declaration.
-const FEATURE_BIGINT: &str = r#"@OptIn(ExperimentalSerializationApi::class)
-private object BigIntegerSerializer : KSerializer<BigInteger> {
-    override val descriptor =
-        PrimitiveSerialDescriptor("java.math.BigInteger", PrimitiveKind.STRING)
+const BIGINT: &[FixedItem] = &[FixedItem::class(
+    "BigIntegerSerializer",
+    code! {
+        @OptIn(ExperimentalSerializationApi::class)
+        private object BigIntegerSerializer : KSerializer<BigInteger> {
+            override val descriptor =
+                PrimitiveSerialDescriptor("java.math.BigInteger", PrimitiveKind.STRING)
 
-    override fun deserialize(decoder: Decoder): BigInteger =
-        when (decoder) {
-            is JsonDecoder -> decoder.decodeJsonElement().jsonPrimitive.content.toBigInteger()
-            else -> decoder.decodeString().toBigInteger()
-        }
+            override fun deserialize(decoder: Decoder): BigInteger =
+                when (decoder) {
+                    is JsonDecoder -> decoder.decodeJsonElement().jsonPrimitive.content.toBigInteger()
+                    else -> decoder.decodeString().toBigInteger()
+                }
 
-    override fun serialize(encoder: Encoder, value: BigInteger) =
-        when (encoder) {
-            is JsonEncoder -> encoder.encodeJsonElement(JsonUnquotedLiteral(value.toString()))
-            else -> encoder.encodeString(value.toString())
+            override fun serialize(encoder: Encoder, value: BigInteger) =
+                when (encoder) {
+                    is JsonEncoder -> encoder.encodeJsonElement(JsonUnquotedLiteral(value.toString()))
+                    else -> encoder.encodeString(value.toString())
+                }
         }
-}
-"#;
+    },
+)];
 
 /// The name of the serializer object nested in each type that has one.
-const SERIALIZER: &str = "JsonSerializer";
+const SERIALIZER: Code = code! { JsonSerializer };
+
+/// The parameter of the generated lambdas that read a JSON element.
+const ELEMENT: Code = code! { element };
 
 /// The runtime's JSON serializers, which every module imports.
 const RUNTIME_SERIALIZERS: &[&str] = &[
@@ -131,6 +154,16 @@ const RUNTIME_SERIALIZERS: &[&str] = &[
     "JsonTripleSerializer",
     "JsonUnitSerializer",
 ];
+
+/// The items that the code for `feature` needs.
+const fn items_for(feature: Feature) -> &'static [FixedItem] {
+    match feature {
+        Feature::BigInt => BIGINT,
+        Feature::Bytes => BYTES,
+        Feature::Uuid => UUID,
+        _ => &[],
+    }
+}
 
 impl EmitterPlugin<Kotlin> for JsonPlugin {
     /// Returns the serde Kotlin runtime sources, and the JSON serializers the
@@ -247,41 +280,17 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         imports
     }
 
-    /// JSON helper snippets for a Kotlin module.
-    ///
-    /// Emits the custom `KSerializer`s (and, where the underlying type is not
-    /// `@Serializable`, the `typealias` that binds them to the emitted type
-    /// name) for whichever of `Bytes`, `UUID` and `BigInteger` the module uses.
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        if config.has_feature(Feature::Bytes) {
-            write!(w, "{FEATURE_BYTES}")?;
-            writeln!(w)?;
-        }
-        if config.has_feature(Feature::Uuid) {
-            write!(w, "{FEATURE_UUID}")?;
-            writeln!(w)?;
-        }
-        if config.has_feature(Feature::BigInt) {
-            write!(w, "{FEATURE_BIGINT}")?;
-            writeln!(w)?;
-        }
-        Ok(())
-    }
-
-    /// The `Bytes` and `UUID` aliases from [`module_helpers`](Self::module_helpers).
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        let mut names = vec![];
-        if config.has_feature(Feature::Bytes) {
-            names.push("Bytes".to_string());
-        }
-        if config.has_feature(Feature::Uuid) {
-            names.push("UUID".to_string());
-        }
-        names
+    /// A `KSerializer` for each of `Bytes`, `UUID` and `BigInteger` that the
+    /// module uses. For `Bytes` and `UUID`, an alias binds the serializer to the
+    /// name that the emitter writes.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        Ok(config
+            .features()
+            .iter()
+            .flat_map(|feature| items_for(*feature))
+            .map(|fixed| fixed.item(Cow::Borrowed))
+            .collect())
     }
 
     /// The annotations above each type.
@@ -297,8 +306,8 @@ impl EmitterPlugin<Kotlin> for JsonPlugin {
         }
         let name = ctx.name();
         if has_serializer(ctx.container.format, ctx.config) {
-            let (name, serializer) = (code::type_name(name), Code::raw(SERIALIZER));
-            return vec![code! { @Serializable(with = $name.$serializer::class) }];
+            let name = code::type_name(name);
+            return vec![code! { @Serializable(with = $name.$SERIALIZER::class) }];
         }
         let mut annotations = vec![];
         if let ContainerFormat::Struct(fields, _) = ctx.container.format
@@ -600,7 +609,6 @@ fn element_serializer(
     to_json: &Code,
     from_json: &Code,
 ) -> Code {
-    let serializer = Code::raw(SERIALIZER);
     let type_name = code::string_literal(name.as_str());
     let tagging = match tagging {
         None | Some(EnumTagging::External) => Code::default(),
@@ -619,7 +627,7 @@ fn element_serializer(
     };
 
     code! {
-        object $serializer : JsonElementSerializer<$name>(
+        object $SERIALIZER : JsonElementSerializer<$name>(
             $type_name,
             $tagging
             toJson = { value ->
@@ -786,12 +794,11 @@ fn unit_struct(name: &Code) -> Code {
 
 /// Rust writes a newtype struct as the value it wraps.
 fn newtype_struct(name: &Code, format: &Format, names: &Names) -> Code {
-    let serializer = Code::raw(SERIALIZER);
     let value_type = Code::raw(names.render(format));
     let value_serializer = Code::raw(names.serializer(format));
 
     code! {
-        object $serializer : JsonNewTypeSerializer<$name, $value_type>(
+        object $SERIALIZER : JsonNewTypeSerializer<$name, $value_type>(
             serializer = { $value_serializer },
             wrap = { $name(it) },
             unwrap = { it.value },
@@ -802,7 +809,7 @@ fn newtype_struct(name: &Code, format: &Format, names: &Names) -> Code {
 /// Rust writes a tuple struct as an array.
 fn tuple_struct(name: &Code, formats: &[Format], names: &Names) -> Code {
     let to_json = encode_elements(formats, names);
-    let from_json = decode_elements(name, &code! { element }, formats, names);
+    let from_json = decode_elements(name, &ELEMENT, formats, names);
     element_serializer(name, None, &to_json, &from_json)
 }
 
@@ -810,7 +817,7 @@ fn tuple_struct(name: &Code, formats: &[Format], names: &Names) -> Code {
 /// names.
 fn named_struct(name: &Code, fields: &[Named<Format>], names: &Names) -> Code {
     let to_json = encode_fields(fields, names);
-    let from_json = decode_fields(name, &code! { element }, fields, names);
+    let from_json = decode_fields(name, &ELEMENT, fields, names);
     element_serializer(name, None, &to_json, &from_json)
 }
 

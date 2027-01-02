@@ -6,46 +6,6 @@ import com.novi.serde.DeserializationError
 import com.novi.serde.Deserializer
 import com.novi.serde.Serializer
 
-fun <T> List<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
-
-fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
-    val length = deserialize_len()
-    val list = mutableListOf<T>()
-    repeat(length.toInt()) {
-        list.add(deserializeElement(this))
-    }
-    return list
-}
-
-fun <T> T?.serializeOptionOf(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    if (this != null) {
-        serializer.serialize_option_tag(true)
-        serializer.serializeElement(this)
-    } else {
-        serializer.serialize_option_tag(false)
-    }
-}
-
-fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
-    val tag = deserialize_option_tag()
-    return if (tag) {
-        deserializeElement(this)
-    } else {
-        null
-    }
-}
-
 data class Card(
     val presence: com.example.kit.Presence,
     val shape: com.example.kit.Shape,
@@ -175,5 +135,45 @@ data class Sighting(
             }
             return value
         }
+    }
+}
+
+fun <T> List<T>.serialize(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    serializer.serialize_len(size.toLong())
+    forEach { element ->
+        serializer.serializeElement(element)
+    }
+}
+
+fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
+    val length = deserialize_len()
+    val list = mutableListOf<T>()
+    repeat(length.toInt()) {
+        list.add(deserializeElement(this))
+    }
+    return list
+}
+
+fun <T> T?.serializeOptionOf(
+    serializer: Serializer,
+    serializeElement: Serializer.(T) -> Unit,
+) {
+    if (this != null) {
+        serializer.serialize_option_tag(true)
+        serializer.serializeElement(this)
+    } else {
+        serializer.serialize_option_tag(false)
+    }
+}
+
+fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
+    val tag = deserialize_option_tag()
+    return if (tag) {
+        deserializeElement(this)
+    } else {
+        null
     }
 }

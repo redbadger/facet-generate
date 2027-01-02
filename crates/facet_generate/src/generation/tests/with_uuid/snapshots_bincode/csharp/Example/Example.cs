@@ -7,28 +7,6 @@ using System;
 
 namespace Example;
 
-internal static class UuidSerde
-{
-    public static void Serialize(Guid value, ISerializer serializer)
-    {
-        // .NET 5+: bigEndian: true produces RFC 4122 byte order,
-        // matching Rust's uuid::Uuid::as_bytes() wire format.
-        Span<byte> bytes = stackalloc byte[16];
-        value.TryWriteBytes(bytes, bigEndian: true, out _);
-        serializer.SerializeBytes(bytes.ToArray());
-    }
-
-    public static Guid Deserialize(IDeserializer deserializer)
-    {
-        var bytes = deserializer.DeserializeBytes();
-        if (bytes.Length != 16)
-        {
-            throw new DeserializationError($"UUID must be 16 bytes, got {bytes.Length}");
-        }
-        return new Guid(bytes, bigEndian: true);
-    }
-}
-
 public partial class StructWithUuid : ObservableObject, IBincodeSerializable, IBincodeDeserializable<StructWithUuid> {
     [ObservableProperty]
     public required partial Guid Id { get; set; }
@@ -80,5 +58,27 @@ public partial class StructWithUuid : ObservableObject, IBincodeSerializable, IB
             throw new DeserializationError("Some input bytes were not read");
         }
         return value;
+    }
+}
+
+internal static class UuidSerde
+{
+    public static void Serialize(Guid value, ISerializer serializer)
+    {
+        // .NET 5+: bigEndian: true produces RFC 4122 byte order,
+        // matching Rust's uuid::Uuid::as_bytes() wire format.
+        Span<byte> bytes = stackalloc byte[16];
+        value.TryWriteBytes(bytes, bigEndian: true, out _);
+        serializer.SerializeBytes(bytes.ToArray());
+    }
+
+    public static Guid Deserialize(IDeserializer deserializer)
+    {
+        var bytes = deserializer.DeserializeBytes();
+        if (bytes.Length != 16)
+        {
+            throw new DeserializationError($"UUID must be 16 bytes, got {bytes.Length}");
+        }
+        return new Guid(bytes, bigEndian: true);
     }
 }

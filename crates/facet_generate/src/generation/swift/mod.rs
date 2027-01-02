@@ -15,9 +15,7 @@
 //!    `Named<Format>`, `Format`, `Doc`). This is where the Swift language
 //!    mapping lives: type names, `Serializer`/`Deserializer` protocol methods,
 //!    `public struct` / `indirect public enum` selection, and bincode
-//!    serialize/deserialize method generation. Feature helpers (`ListOfT`,
-//!    `SetOfT`, etc.) are embedded as `include_bytes!` snippets and emitted as
-//!    needed.
+//!    serialize/deserialize method generation.
 //!
 //! 3. **`installer`** — Project scaffolding. [`Installer`] writes a ready-to-build
 //!    Swift package: it copies serde runtime sources, splits the registry by

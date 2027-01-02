@@ -10,11 +10,11 @@
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `imports` | `using Facet.Runtime.Json;`, `using System.Text.Json;` and `using System.Text.Json.Serialization;` |
-//! | `module_helpers` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_annotations` | `[JsonConverter(typeof({Type}JsonConverter))]` |
 //! | `field_annotations` | `[JsonPropertyName("…")]` with a struct field's wire name |
 //! | `type_body` | `JsonSerialize` / `JsonDeserialize` methods (non-unit enums/structs) |
 //! | `type_items` | the type's `{Type}JsonConverter` |
+//! | `module_items` | `JsonCharConverter`, the converter of a `char`, which checks it is one Unicode scalar value |
 //! | `runtime_files` | the serde runtime, `JsonSerde.cs` and `JsonHelpers.cs` |
 //!
 //! # Wire format
@@ -37,6 +37,7 @@
 //! as the field's format is, and reaches another generated type through the
 //! converter its own attribute names.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
 
@@ -49,8 +50,8 @@ use crate::generation::{
         CSharp, code, is_value_type, naming, needs_deep_equality, render_comparer,
         render_type_hiding, serde_runtime_files,
     },
-    indent::IndentWrite,
-    plugin::{EmitContext, EmitterPlugin, Item, RuntimeFile},
+    item::FixedItem,
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{
@@ -111,27 +112,18 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
         imports
     }
 
-    /// Emits the `JsonCharConverter` class when `Feature::Char` is active.
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        if config.has_feature(Feature::Char) {
-            write!(w, "{FEATURE_CHAR}")?;
-            writeln!(w)?;
-        }
-        Ok(())
-    }
-
-    /// The name of the class that [`module_helpers`](Self::module_helpers)
-    /// declares.
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        if config.has_feature(Feature::Char) {
-            vec!["JsonCharConverter".to_string()]
+    /// The class `JsonCharConverter`, if the module has a `char`.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        let items = if config.has_feature(Feature::Char) {
+            CHAR
         } else {
-            vec![]
-        }
+            &[]
+        };
+        Ok(items
+            .iter()
+            .map(|fixed| fixed.item(Cow::Borrowed))
+            .collect())
     }
 
     /// `[JsonConverter(typeof({Type}JsonConverter))]`, naming the converter
@@ -195,7 +187,7 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers
+// The fixed item of a `char`, and the JSON methods
 // ---------------------------------------------------------------------------
 
 /// The converter of a `char`, emitted once per module that has one.
@@ -207,32 +199,36 @@ impl EmitterPlugin<CSharp> for JsonPlugin {
 /// The runtime's `JsonHelpers.Str` checks nothing, so this is generated rather
 /// than added to the runtime, and an external serde package needs nothing
 /// new. Every type is qualified, since a generated type could shadow it.
-const FEATURE_CHAR: &str = r#"internal sealed class JsonCharConverter : global::System.Text.Json.Serialization.JsonConverter<string>
-{
-    public override bool HandleNull => true;
+const CHAR: &[FixedItem] = &[FixedItem::class(
+    "JsonCharConverter",
+    code! {
+        internal sealed class JsonCharConverter : global::System.Text.Json.Serialization.JsonConverter<string>
+        {
+            public override bool HandleNull => true;
 
-    public override string Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options) =>
-        reader.TokenType == global::System.Text.Json.JsonTokenType.String
-            ? Check(reader.GetString()!)
-            : throw new global::System.Text.Json.JsonException($"Expected a string for a char, found {reader.TokenType}");
+            public override string Read(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options) =>
+                reader.TokenType == global::System.Text.Json.JsonTokenType.String
+                    ? Check(reader.GetString()!)
+                    : throw new global::System.Text.Json.JsonException($"Expected a string for a char, found {reader.TokenType}");
 
-    public override void Write(global::System.Text.Json.Utf8JsonWriter writer, string value, global::System.Text.Json.JsonSerializerOptions options) =>
-        writer.WriteStringValue(Check(value));
+            public override void Write(global::System.Text.Json.Utf8JsonWriter writer, string value, global::System.Text.Json.JsonSerializerOptions options) =>
+                writer.WriteStringValue(Check(value));
 
-    public override string ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options) =>
-        Check(reader.GetString()!);
+            public override string ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options) =>
+                Check(reader.GetString()!);
 
-    public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, string value, global::System.Text.Json.JsonSerializerOptions options) =>
-        writer.WritePropertyName(Check(value));
+            public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, string value, global::System.Text.Json.JsonSerializerOptions options) =>
+                writer.WritePropertyName(Check(value));
 
-    private static string Check(string value) =>
-        value is not null
-            && global::System.Text.Rune.DecodeFromUtf16(value, out _, out var length) == global::System.Buffers.OperationStatus.Done
-            && length == value.Length
-            ? value
-            : throw new global::System.Text.Json.JsonException("A char must be exactly one Unicode scalar value");
-}
-"#;
+            private static string Check(string value) =>
+                value is not null
+                    && global::System.Text.Rune.DecodeFromUtf16(value, out _, out var length) == global::System.Buffers.OperationStatus.Done
+                    && length == value.Length
+                    ? value
+                    : throw new global::System.Text.Json.JsonException("A char must be exactly one Unicode scalar value");
+        }
+    },
+)];
 
 /// The runtime class the JSON helpers call, in `Facet.Runtime.Json`.
 const JSON_SERDE: &str = "JsonSerde";

@@ -228,7 +228,7 @@ pub(crate) const FORBIDDEN_TYPES: ForbiddenNames = &[
 /// beside a field of a particular format: `Bytes` where a `#[facet(bytes)]`
 /// field is serialized, `UUID` beside a `Uuid`, `BigInteger` beside a 128-bit
 /// integer, `TupleN` and `JsonTupleNSerializer` beside an N-tuple. Elsewhere
-/// the import, alias or helper is not even written, so a declaration of that
+/// the import, alias or item is not even written, so a declaration of that
 /// name only collides within the scope that has such a field — the whole
 /// module for a top-level type, and the enclosing enum for a variant, since a
 /// nested class outranks the file's imports inside the class that declares
@@ -393,6 +393,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
     forbidden_members: FORBIDDEN_MEMBERS,
     format_bound_types: FORMAT_BOUND_TYPES,
     type_case,
+    type_parameters: |_, _| 0,
     member_case,
     member_identifier,
     variant_identifier,

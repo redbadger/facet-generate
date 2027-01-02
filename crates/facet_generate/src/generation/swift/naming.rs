@@ -697,6 +697,7 @@ pub(crate) const RULES: NamingRules = NamingRules {
     forbidden_members: FORBIDDEN_MEMBERS,
     format_bound_types: &[],
     type_case,
+    type_parameters: |_, _| 0,
     member_case,
     member_identifier,
     variant_identifier,

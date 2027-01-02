@@ -1,4 +1,5 @@
-//! A plugin for the tests of what the emitters do with the output of a hook.
+//! A plugin for the tests of what the emitters do with the output of a hook, and
+//! a function that calls a hook without a generator.
 
 use std::io;
 
@@ -63,4 +64,21 @@ impl<L> EmitterPlugin<L> for HookProbe {
     fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<Code> {
         self.annotations()
     }
+}
+
+/// The source of the [`module_items`](EmitterPlugin::module_items) of `plugin`
+/// for the module of `config`, with a blank line between two items.
+#[cfg(any(feature = "kotlin", feature = "swift", feature = "typescript"))]
+pub(crate) fn module_items_source<L>(
+    plugin: &impl EmitterPlugin<L>,
+    config: &super::CodeGeneratorConfig,
+) -> String {
+    let items = plugin
+        .module_items(&super::plugin::ModuleView::new(
+            config,
+            &crate::Registry::new(),
+        ))
+        .unwrap();
+    let sources: Vec<&str> = items.iter().map(|item| item.code().as_str()).collect();
+    sources.join("\n\n")
 }

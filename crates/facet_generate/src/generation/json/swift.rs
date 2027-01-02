@@ -9,9 +9,9 @@
 //! | Extension point | What it provides |
 //! |---|---|
 //! | `imports` | `import Serde` |
-//! | `module_helpers` | the adapter of a `char`, which checks it is one Unicode scalar value |
 //! | `type_conformances` | `Codable` |
 //! | `type_body` | `CodingKeys`, hand-written `init(from:)` / `encode(to:)` where synthesis would not match, and `jsonSerialize` / `jsonDeserialize` wrappers |
+//! | `module_items` | the adapter of a `char`, which checks it is one Unicode scalar value |
 //! | `runtime_files` | `JsonCoding.swift` |
 //!
 //! # Wire format
@@ -51,9 +51,9 @@ use heck::ToUpperCamelCase as _;
 use crate::generation::{
     CodeGeneratorConfig, Feature,
     code::{Code, code},
-    indent::IndentWrite,
+    item::FixedItem,
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
     swift::{Swift, code, emitter::initialize, naming},
 };
@@ -81,23 +81,24 @@ impl EmitterPlugin<Swift> for JsonPlugin {
         vec!["Serde".to_string()]
     }
 
-    /// Emits the `char` adapter when `Feature::Char` is active.
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        if config.has_feature(Feature::Char) {
-            writeln!(w)?;
-            write!(
-                w,
-                "{}",
-                qualify_helper(FEATURE_CHAR, naming::QUALIFIED, |name| {
-                    naming::shadows(name, config)
+    /// The adapter of a `char`, if the module has one.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        let items = if config.has_feature(Feature::Char) {
+            CHAR
+        } else {
+            &[]
+        };
+        Ok(items
+            .iter()
+            .map(|fixed| {
+                fixed.item(|source| {
+                    qualify_helper(source, naming::QUALIFIED, |name| {
+                        naming::shadows(name, config)
+                    })
                 })
-            )?;
-        }
-        Ok(())
+            })
+            .collect())
     }
 
     fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
@@ -174,39 +175,58 @@ impl<'a> Names<'a> {
 /// external serde package needs nothing new. It's nested in an extension of
 /// `Serde.JsonChar`, privately to the file, so no generated type can clash
 /// with it.
-const FEATURE_CHAR: &str = r#"extension Serde.JsonChar {
-    fileprivate struct Scalar: Codable {
-        var value: Character
+const CHAR: &[FixedItem] = &[FixedItem::extension(
+    "JsonChar",
+    code! {r#"
+        extension Serde.JsonChar {
+            fileprivate struct Scalar: Codable {
+                var value: Character
 
-        init(_ value: Character) {
-            self.value = value
-        }
+                init(_ value: Character) {
+                    self.value = value
+                }
 
-        init(from decoder: Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            let string = try container.decode(String.self)
-            guard string.unicodeScalars.count == 1, let value = string.first else {
-                throw DecodingError.dataCorruptedError(
-                    in: container,
-                    debugDescription: "Expected a single Unicode scalar value, found \"\(string)\""
-                )
+                init(from decoder: Decoder) throws {
+                    let container = try decoder.singleValueContainer()
+                    let string = try container.decode(String.self)
+                    guard string.unicodeScalars.count == 1, let value = string.first else {
+                        throw DecodingError.dataCorruptedError(
+                            in: container,
+                            debugDescription: "Expected a single Unicode scalar value, found \"\(string)\""
+                        )
+                    }
+                    self.value = value
+                }
+
+                func encode(to encoder: Encoder) throws {
+                    guard value.unicodeScalars.count == 1 else {
+                        throw EncodingError.invalidValue(
+                            value,
+                            .init(codingPath: encoder.codingPath, debugDescription: "A char must be exactly one Unicode scalar value")
+                        )
+                    }
+                    var container = encoder.singleValueContainer()
+                    try container.encode(String(value))
+                }
             }
-            self.value = value
         }
+    "#},
+)];
 
-        func encode(to encoder: Encoder) throws {
-            guard value.unicodeScalars.count == 1 else {
-                throw EncodingError.invalidValue(
-                    value,
-                    .init(codingPath: encoder.codingPath, debugDescription: "A char must be exactly one Unicode scalar value")
-                )
-            }
-            var container = encoder.singleValueContainer()
-            try container.encode(String(value))
-        }
-    }
-}
-"#;
+/// The parameter of the generated `init(from:)`.
+const DECODER: Code = code! { decoder };
+
+/// The parameter of the generated `encode(to:)`.
+const ENCODER: Code = code! { encoder };
+
+/// The local that holds the container of a type.
+const CONTAINER: Code = code! { container };
+
+/// The local that holds the container of the payload of a variant.
+const NESTED: Code = code! { nested };
+
+/// The pattern that discards a value.
+const WILDCARD: Code = code! { _ };
 
 /// The key type of objects whose keys are computed at run time.
 const JSON_KEY: &str = "Serde.JsonKey";
@@ -370,7 +390,7 @@ fn local(name: &str, depth: usize) -> Code {
 /// without its value, so it is not bound.
 fn binding(format: &Format, local: Code) -> Code {
     if matches!(unwrap_single(format), Format::Unit) {
-        code! { _ }
+        WILDCARD
     } else {
         local
     }
@@ -776,11 +796,10 @@ fn unit_struct(names: &Names) -> Code {
 
 /// Rust writes a newtype struct as the value it wraps.
 fn newtype_struct(ctx: &EmitContext, format: &Format, names: &Names) -> Code {
-    let (decoder, encoder) = (code! { decoder }, code! { encoder });
-    let value = decode(format, Slot::Whole(&decoder), 0, names);
+    let value = decode(format, Slot::Whole(&DECODER), 0, names);
     let read_value = initialize("value", ctx.is_indirect("value"), &value);
     let property = code! { self.value };
-    let write_value = encode(format, &property, Slot::Whole(&encoder), 0, names);
+    let write_value = encode(format, &property, Slot::Whole(&ENCODER), 0, names);
 
     code! {
         public init(from decoder: $(names.decoder)) throws {
@@ -798,12 +817,11 @@ fn tuple_struct(ctx: &EmitContext, formats: &[Format], names: &Names) -> Code {
     let members = Shape::Tuple(formats).member_refs();
     // With no elements to read or write, the container is never mutated.
     let (read_container, write_container) = if formats.is_empty() {
-        (Code::raw("let container"), Code::raw("_"))
+        (Code::raw("let container"), WILDCARD)
     } else {
         (Code::raw("var container"), Code::raw("var container"))
     };
-    let container = code! { container };
-    let slot = Slot::Unkeyed(&container);
+    let slot = Slot::Unkeyed(&CONTAINER);
     let read_members: Vec<Code> = members
         .iter()
         .map(|(member, format)| {
@@ -811,7 +829,7 @@ fn tuple_struct(ctx: &EmitContext, formats: &[Format], names: &Names) -> Code {
             initialize(member, ctx.is_indirect(member), &value)
         })
         .collect();
-    let end_check = end_check(&container, ctx.name(), names);
+    let end_check = end_check(&CONTAINER, ctx.name(), names);
     let write_members: Vec<Code> = members
         .iter()
         .map(|(member, format)| {
@@ -879,15 +897,14 @@ fn struct_(ctx: &EmitContext, fields: &[Named<Format>], names: &Names) -> Code {
         return coding_keys;
     }
 
-    let container = code! { container };
     let read_fields: Vec<Code> = fields
         .iter()
         .map(|field| {
-            let value = decode_field(field, &container, names);
+            let value = decode_field(field, &CONTAINER, names);
             initialize(&field.name, ctx.is_indirect(&field.name), &value)
         })
         .collect();
-    let write_fields = encode_fields(fields, &container, names, |i| {
+    let write_fields = encode_fields(fields, &CONTAINER, names, |i| {
         let property = code::field_name(&fields[i].name);
         code! { self.$property }
     });
@@ -975,7 +992,7 @@ fn case_pattern(variant: &Named<VariantFormat>) -> Code {
         .enumerate()
         .map(|(i, format)| {
             if matches!(unwrap_single(format), Format::Unit) {
-                return Code::raw("_");
+                return WILDCARD;
             }
             let payload = payload(i);
             code! { let $payload }
@@ -1174,21 +1191,23 @@ fn payload_decode(name: &str, variant: &Named<VariantFormat>, key: &Code, names:
     match &variant.value {
         VariantFormat::Unit => construct(variant, vec![]),
         VariantFormat::NewType(format) => {
-            let container = &code! { container };
-            let value = decode(format, Slot::Keyed { container, key }, 0, names);
+            let slot = Slot::Keyed {
+                container: &CONTAINER,
+                key,
+            };
+            let value = decode(format, slot, 0, names);
             construct(variant, vec![value])
         }
         VariantFormat::Tuple(formats) => {
             // With no elements to read, the container is never mutated.
             let keyword = Code::raw(if formats.is_empty() { "let" } else { "var" });
-            let nested = code! { nested };
             let values = formats
                 .iter()
-                .map(|format| decode(format, Slot::Unkeyed(&nested), 0, names))
+                .map(|format| decode(format, Slot::Unkeyed(&NESTED), 0, names))
                 .collect();
             let construct = construct(variant, values);
             let label = format!("{name}.{}", variant.name);
-            let end_check = end_check(&nested, &label, names);
+            let end_check = end_check(&NESTED, &label, names);
 
             code! {
                 $keyword nested = try container.nestedUnkeyedContainer(forKey: $key)
@@ -1217,10 +1236,9 @@ fn construct_struct_variant(
     fields: &[Named<Format>],
     names: &Names,
 ) -> Code {
-    let nested = code! { nested };
     let values = fields
         .iter()
-        .map(|field| decode_field(field, &nested, names))
+        .map(|field| decode_field(field, &NESTED, names))
         .collect();
     construct(variant, values)
 }
@@ -1231,14 +1249,11 @@ fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> 
     match &variant.value {
         VariantFormat::Unit => Code::default(),
         VariantFormat::NewType(format) => {
-            let container = &code! { container };
-            encode(
-                format,
-                &payload(0),
-                Slot::Keyed { container, key },
-                0,
-                names,
-            )
+            let slot = Slot::Keyed {
+                container: &CONTAINER,
+                key,
+            };
+            encode(format, &payload(0), slot, 0, names)
         }
         VariantFormat::Tuple(formats) => {
             let nested = if formats.is_empty() {
@@ -1247,11 +1262,10 @@ fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> 
                 "var nested"
             };
             let nested = Code::raw(nested);
-            let container = code! { nested };
             let encode: Vec<Code> = formats
                 .iter()
                 .enumerate()
-                .map(|(i, format)| encode(format, &payload(i), Slot::Unkeyed(&container), 0, names))
+                .map(|(i, format)| encode(format, &payload(i), Slot::Unkeyed(&NESTED), 0, names))
                 .collect();
 
             code! {
@@ -1263,7 +1277,7 @@ fn payload_encode(variant: &Named<VariantFormat>, key: &Code, names: &Names) -> 
             let keys = variant_keys_type(variant, fields);
             let nested = if fields.is_empty() { "_" } else { "var nested" };
             let nested = Code::raw(nested);
-            let encode = encode_fields(fields, &code! { nested }, names, payload);
+            let encode = encode_fields(fields, &NESTED, names, payload);
 
             code! {
                 $nested = container.nestedContainer(keyedBy: $keys.self, forKey: $key)
@@ -1409,8 +1423,7 @@ fn internal_variant_decode(
         }
         // The tag is not an entry of a map payload.
         VariantFormat::NewType(format) if matches!(**format, Format::Map { .. }) => {
-            let decoder = code! { decoder };
-            let body = decode_map(format, Slot::Whole(&decoder), 0, Some(tag), names);
+            let body = decode_map(format, Slot::Whole(&DECODER), 0, Some(tag), names);
             construct(variant, vec![closure(&names.render(format), &body)])
         }
         // The tag is not a field or an entry of a named payload.
@@ -1446,7 +1459,7 @@ fn internal_payload_encode(variant: &Named<VariantFormat>, names: &Names) -> Cod
         VariantFormat::NewType(format) => internal_newtype_encode(format, names),
         VariantFormat::Struct(fields) if !fields.is_empty() => {
             let keys = variant_keys(variant);
-            let encode = encode_fields(fields, &code! { nested }, names, payload);
+            let encode = encode_fields(fields, &NESTED, names, payload);
             code! {
                 var nested = encoder.container(keyedBy: $keys.self)
                 $encode
@@ -1504,13 +1517,7 @@ fn internal_newtype_encode(format: &Format, names: &Names) -> Code {
     if is_native(format) {
         return code! { try payload0.encode(to: encoder) };
     }
-    encode(
-        format,
-        &payload(0),
-        Slot::Whole(&code! { encoder }),
-        0,
-        names,
-    )
+    encode(format, &payload(0), Slot::Whole(&ENCODER), 0, names)
 }
 
 /// `{"tag": "Name", "content": …}` — `#[facet(tag = "…", content = "…")]`.

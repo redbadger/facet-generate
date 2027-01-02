@@ -1,7 +1,7 @@
 # Writing a plugin
 
 A plugin adds code to what `facet_generate` writes: extra methods on a type, declarations
-beside it, imports, helper code at the top of a module, source files of its own, runtime files
+beside it, declarations for a whole module, imports, source files of its own, runtime files
 and manifest entries. The serialization support is built this way —
 [`BincodePlugin`](crate::generation::bincode::BincodePlugin) and
 [`JsonPlugin`](crate::generation::json::JsonPlugin) are plugins like any other — and so is
@@ -21,8 +21,8 @@ Generation has three layers:
   module and writes the package manifest.
 - The **generator** (for example
   [`TypeScriptCodeGenerator`](crate::generation::typescript::TypeScriptCodeGenerator)) writes
-  one module: its header (package or namespace declaration, imports, module helpers) followed by
-  each type.
+  one module: its header (package or namespace declaration, imports), then each type, and then the
+  [items](#items) of the plugins.
 - The **emitter** writes each type, and calls the plugins at fixed points while it does.
 
 A plugin is a type that implements
@@ -82,18 +82,15 @@ are called only by the installer. `output` writes one file, so it returns an err
 registry has that type. It does not return an error for a missing type, because the type can be in
 another module.
 
-A hook may be called more than once for the same module — the TypeScript installer calls
-`module_helpers` and `imports` once to check for name collisions and again to write the module,
-and the Swift installer asks for `imports` several times — so a hook should return the same
-answer every time and have no side effects.
+A hook can be called more than once for the same module. For example, the TypeScript installer calls
+`imports` to check for two names that are the same, and again to write the module. So a hook must
+return the same answer every time and must not have side effects.
 
 ## The hooks
 
 | Hook | Called | For | Swift | Kotlin | C# | TS |
 |---|---|---|:-:|:-:|:-:|:-:|
 | `imports` | module header | module | ✓ | ✓ | ✓ | ✓ |
-| `module_helpers` | after imports, before types | module | ✓ | ✓ | ✓ | ✓ |
-| `module_declarations` | module header / C# name check and external mapping preflight / TS name check | module | | ✓ | ✓ | ✓ |
 | `runtime_declarations` | C# external mapping preflight | package | | | ✓ | |
 | `references` | once per module, before the header | module | ✓ | ✓ | ✓ | ✓ |
 | `type_annotations` | above a type | type | | ✓ | ✓ | |
@@ -243,11 +240,9 @@ language:
 `type_items` and `module_items` return a `Vec` of [items](#items). An `Item` holds the `Code` of one
 declaration and its name.
 
-`module_helpers` gets a writer, a `&mut dyn`
-[`IndentWrite`](crate::generation::indent::IndentWrite). Write a `Code` to it with
-[`Code::write`](crate::generation::code::Code::write). You can also use `writeln!` on the writer.
-Then, to write a `{ }` block or an indented body, use the functions in the
-[`indent`](crate::generation::indent) module, such as
+A hook does not get a writer. If you have code that writes to one, collect its output with
+[`Code::from_writer`](crate::generation::code::Code::from_writer). To write a `{ }` block or an
+indented body, use the functions in the [`indent`](crate::generation::indent) module, such as
 [`block`](crate::generation::indent::block) and
 [`indent`](crate::generation::indent::indent). Each one takes the body as a closure and restores
 the indentation after it.
@@ -266,28 +261,11 @@ a bare module name in Swift (`"Serde"`), a whole line in Kotlin
 (`r#"import * as $json from "./serde/json";"#`). Two imports are duplicates only if the whole strings
 are the same. So in TypeScript, import each name with a statement of its own.
 
-[`module_helpers`](crate::generation::plugin::EmitterPlugin::module_helpers) writes code after
-the imports and before the first type: type aliases, helper functions, shared declarations.
-[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations)
-lists the names that `module_helpers` declares at module scope, such as a `typealias` or a helper
-class. It must not list the names of the [items](#items), because the generator already has them.
-Each language uses the names in its own way:
-
-| Language | Use of the names |
-|---|---|
-| Kotlin | leaves out an import of one of the names, because the import would hide the declaration, and rejects an item with one of the names |
-| C# | rejects a type of the module, an item or an external CLR mapping with one of the names |
-| TypeScript | reads the names from the code that the helpers write, so a TypeScript plugin does not implement this hook |
-
-TypeScript rejects a module in which two values at module scope have one name. The values are the
-constructor functions, the match functions, the classes, the names of the helpers, and the items
-that are classes or functions. All these checks come before anything is written.
-
-C# declaration preflight receives the same prepared configuration as emitted
-code, including requalified enum names. Plugins can use the normal
-`config.is_unit_enum(csharp::requalify(config, name))` query to select helpers.
-For C#, declaration metadata uses plain CLR identifiers (including metadata
-arity for generic types), without source escapes or formatting characters.
+[`module_items`](crate::generation::plugin::EmitterPlugin::module_items) returns the
+[items](#items) that do not belong to one type: functions, type aliases and other declarations that
+the code of the types shares. The config of the module has the enum names as the generated code
+writes them. So in C#, call `config.is_unit_enum(csharp::requalify(config, name))` to decide
+which items to return.
 
 [`runtime_declarations`](crate::generation::plugin::EmitterPlugin::runtime_declarations)
 reports full CLR names of types provided by a C# plugin's `runtime_files`,
@@ -411,16 +389,24 @@ C#: type `ColorCodec` in the root namespace has the same name as `ColorCodec`, w
 ```
 
 Two names can be the same where the language permits it. In Swift and Kotlin, two functions can have
-one name. In TypeScript, a function can have the name of an interface or a type alias.
+one name. Two constants cannot, and a constant cannot have the name of a type. In TypeScript, a
+function can have the name of an interface or a type alias. In C#, `Box` and `Box<T>` are different
+types. Give the name without the type parameters. The generator reads their number from the code.
 
 The constructor says what the name declares:
 
 | Constructor | Use it for |
 |---|---|
-| [`Item::class`](crate::generation::plugin::Item::class) | a class, a struct, an enum or a Kotlin `object` |
-| [`Item::interface`](crate::generation::plugin::Item::interface) | an interface, a protocol or a type alias |
-| [`Item::function`](crate::generation::plugin::Item::function) | a function or a constant |
+| [`Item::class`](crate::generation::plugin::Item::class) | each type that is not an interface or an alias, whatever its keyword: `class`, `struct`, `enum`, `record`, `object` or `actor` |
+| [`Item::interface`](crate::generation::plugin::Item::interface) | an interface or a protocol |
+| [`Item::type_alias`](crate::generation::plugin::Item::type_alias) | a Swift or Kotlin `typealias`, or a TypeScript `type` |
+| [`Item::function`](crate::generation::plugin::Item::function) | a function |
+| [`Item::constant`](crate::generation::plugin::Item::constant) | a Swift `let`, a Kotlin `val` or a TypeScript `const` |
 | [`Item::extension`](crate::generation::plugin::Item::extension) | a Swift extension, a Kotlin extension function or property, a C# `partial class` of a generated class, or a TypeScript `interface` that merges with a generated class |
+
+The name of an extension is the type that it extends. So `List` is the name of the item for the Kotlin
+function `fun <T> List<T>.serialize()`. A function can also extend a type parameter, as in
+`fun <T> T?.serializeOptionOf()`. Then use `Item::function` with the name of the function.
 
 If a user of your plugin chooses the name of an item, for example through the name of a group, call
 [`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from. An
@@ -440,7 +426,7 @@ let bridge = code! { class FfiBridge(private val ffi: CoreFfi = CoreFfi()) };
 let item = Item::class("FfiBridge", bridge).in_own_file(["import com.example.shared.CoreFfi"]);
 ```
 
-The file has the header of the module, without the module helpers, and the imports of the item.
+The file has the header of the module, and the imports of the item.
 Items with the same name share one file, for example a class and an extension of it. Unlike runtime
 files, this file is also written when the serde runtime is external. A TypeScript module is one file,
 so this is an error in TypeScript.
@@ -456,15 +442,17 @@ a module import of a class `Text`. To keep the module import, import the functio
 
 | The code | Hook |
 |---|---|
-| a declaration that does not belong to one type | `module_items` |
+| a declaration that does not belong to one type, such as a function that the code of many types calls | `module_items` |
 | a member of a type | `type_body` |
 | a declaration for a type, such as an extension or a function beside it | `type_items` |
-| an alias or a function that the code of the types needs | `module_helpers` |
 
-`module_items` and `type_items` give the names to the generator with the code. If you declare a name
-at module scope in `module_helpers`, report it through
-[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations). In
-TypeScript this is not necessary.
+If only some modules need the declaration, return it only for those modules. For example,
+`BincodePlugin` reads `config.features()`, and returns the function `serializeOption` only if the
+module uses an option.
+
+The items come after the types. In TypeScript, do not read a `const` from an item while the module
+loads, for example in a static property. JavaScript throws a `ReferenceError`. A function can read
+the constant, because it runs later.
 
 An item can hold a statement too, for example a call that registers a class in TypeScript. Put the
 statement in the code of the item for that class. If your code declares two names, return two items.
@@ -750,8 +738,8 @@ use facet_generate::{
     self as fg,
     generation::{
         CodeGeneratorConfig,
-        indent::IndentWrite,
-        plugin::EmitterPlugin,
+        code::code,
+        plugin::{EmitterPlugin, Item, ModuleView},
         typescript::{self, TypeScript},
     },
     reflection::{
@@ -794,15 +782,12 @@ impl EmitterPlugin<TypeScript> for CurrentPresence {
         vec![Format::TypeName(presence())]
     }
 
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
         let mut format = Format::TypeName(presence());
-        typescript::requalify_format(config, &mut format);
-        let presence = typescript::render_type(&format, config);
-        writeln!(w, "export type CurrentPresence = {presence};")
+        typescript::requalify_format(module.config(), &mut format);
+        let presence = typescript::code::render_type(&format, module.config());
+        let alias = code! { export type CurrentPresence = $presence; };
+        Ok(vec![Item::type_alias("CurrentPresence", alias)])
     }
 }
 
@@ -1111,7 +1096,7 @@ generated code with the real compiler.
   `deno check`. This crate's own compilation tests do it, in `tests/swift_generation.rs`,
   `tests/kotlin_generation.rs`, `tests/csharp_generation.rs` and
   `tests/typescript_generation.rs`; `test_that_swift_code_naming_a_plugin_s_referenced_type_compiles`
-  in the first is a test of a plugin's `references` and `module_helpers` in exactly this
+  in the first is a test of a plugin's `references` and `module_items` in exactly this
   shape.
 
 The [contributing guide](crate::guide::contributing) describes how the crate's own tests are

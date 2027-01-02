@@ -8,7 +8,7 @@
 //!
 //! | AST node | TypeScript output |
 //! |---|---|
-//! | [`Module`] | `import` statements, type aliases, feature helpers |
+//! | [`Module`] | `import` statements, type aliases |
 //! | [`Container`] | `export class` for a struct; for an enum, an `export type` discriminated union on `kind` (or the `#[facet(tag)]` name) |
 //! | [`Named<Format>`](Named) | `public` property declaration |
 //! | [`Format`] | Inline type expression (`number`, `string`, `Array<T>`, …) |
@@ -37,14 +37,15 @@
 //! # Plugin-dependent output
 //!
 //! The [`TypeScript`] language tag carries a list of [`EmitterPlugin`]s.
-//! All encoding-specific behaviour — serialize / deserialize methods and
-//! feature helper snippets — is delegated to those plugins. With no plugins,
+//! All encoding-specific behaviour — serialize / deserialize methods and the
+//! functions that they call — is delegated to those plugins. With no plugins,
 //! only plain type declarations are emitted.
 //!
 //! # Plugins
 //!
 //! - [`BincodePlugin`](crate::generation::bincode::BincodePlugin) supplies
-//!   `serialize` / `deserialize` methods and the Bincode feature helpers.
+//!   `serialize` / `deserialize` methods, and the functions that they call
+//!   (`serializeArray`, and so on) as items of the module.
 //! - [`JsonPlugin`](crate::generation::json::JsonPlugin) supplies static
 //!   `toJson` / `fromJson` and `jsonSerialize` / `jsonDeserialize` methods
 //!   (functions beside an enum) that match `serde_json`.
@@ -72,7 +73,7 @@ use crate::{
         module::Module,
         naming::{Owner, qualify_helper},
         plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
-        plugin_items::{self, DeclaredName, LanguageTag, PluginItem},
+        plugin_items::{self, LanguageTag, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{
@@ -84,7 +85,7 @@ use crate::{
 /// Language tag for TypeScript code generation.
 ///
 /// Carries a plugin list that controls all encoding-specific behaviour
-/// (serialize/deserialize methods, feature helpers, imports). Use
+/// (serialize/deserialize methods, items, imports). Use
 /// [`with_plugin`](Self::with_plugin) to add plugins.
 #[derive(Debug, Clone)]
 pub struct TypeScript {
@@ -136,6 +137,9 @@ impl TypeScript {
     }
 }
 
+/// The parameter that holds an enum or the value of a newtype variant.
+const VALUE: Code = code! { value };
+
 impl Module {
     fn ts_namespace_import_path(&self, namespace: &str) -> String {
         self.config()
@@ -183,11 +187,6 @@ impl Emitter<TypeScript> for Module {
             writeln!(w, "{}", aliases.join("\n"))?;
         }
 
-        // Plugin module helpers (feature helper snippets).
-        for plugin in lang.plugins() {
-            plugin.module_helpers(w, self.config())?;
-        }
-
         Ok(())
     }
 }
@@ -208,74 +207,35 @@ fn type_aliases(config: &CodeGeneratorConfig) -> Vec<String> {
         .collect()
 }
 
-/// The names that a module's header adds to its scope besides its namespace
-/// imports: what its plugins import, its type aliases, its plugins' module
-/// helpers, and the names that its plugins declare (see
-/// [`declared_names`](plugin_items::declared_names)). Each comes with the
-/// clause that says where it is from, for the file `file`.
+/// The names that a module has in its scope besides its types and its namespace
+/// imports: what its plugins import, its type aliases, and the names that the
+/// `items` of its plugins declare. Each comes with the clause that says where it
+/// is from, for the file `file`.
 ///
 /// Only a name a namespace import collides with is listed: an import of any
 /// kind (TS2300), an exported declaration (TS2395), or a value (TS2440). A
 /// local type (`type Seq<T>`) merges with a namespace import.
-///
-/// # Errors
-///
-/// Returns an error if a plugin fails to write its module helpers.
 pub(crate) fn module_scope(
     config: &CodeGeneratorConfig,
     plugins: &[Arc<dyn EmitterPlugin<TypeScript>>],
     items: &[PluginItem],
     file: &str,
-) -> Result<Vec<(String, String)>> {
-    let mut helpers = Vec::new();
-    {
-        let mut w = IndentedWriter::new(&mut helpers, config.indent());
-        for plugin in plugins {
-            plugin.module_helpers(&mut w, config)?;
-        }
-    }
+) -> Vec<(String, String)> {
     let imports = collect_from_plugins(plugins, |p| p.imports(config));
-    let declarations = type_aliases(config).join("\n") + "\n" + &String::from_utf8_lossy(&helpers);
+    let aliases = type_aliases(config);
     // An interface that is not exported merges with a namespace import.
-    let merges = |declared: &DeclaredName| {
-        declared.item.is_some_and(|item| {
-            !item.is_value()
-                && !naming::scope_names(item.code(), file).any(|(name, _)| name == declared.name)
-        })
+    let merges = |item: &PluginItem| {
+        !item.is_value()
+            && !naming::scope_names(item.code(), file).any(|(name, _)| name == item.name())
     };
-    let declared = plugin_items::declared_names(plugins, config, items)
-        .into_iter()
-        .filter(|declared| !merges(declared))
-        .map(|declared| {
-            let clause = declared.to_string();
-            (declared.name, clause)
-        });
-    Ok(naming::scope_names(&imports.join("\n"), file)
-        .chain(naming::scope_names(&declarations, file))
-        .chain(declared)
-        .collect())
-}
-
-/// The names that the [`module_helpers`](EmitterPlugin::module_helpers) of
-/// `plugin` declare in the module of `config`, in the order it writes them.
-/// They are read from the code that it writes, so they always agree with it.
-///
-/// # Errors
-///
-/// Returns an error if the plugin fails to write its module helpers.
-pub(crate) fn helper_names(
-    config: &CodeGeneratorConfig,
-    plugin: &dyn EmitterPlugin<TypeScript>,
-) -> Result<Vec<String>> {
-    let mut helpers = Vec::new();
-    {
-        let mut w = IndentedWriter::new(&mut helpers, config.indent());
-        plugin.module_helpers(&mut w, config)?;
-    }
-    let source = String::from_utf8_lossy(&helpers);
-    Ok(naming::scope_names(&source, "")
-        .map(|(name, _)| name)
-        .collect())
+    naming::scope_names(&imports.join("\n"), file)
+        .chain(naming::scope_names(&aliases.join("\n"), file))
+        .chain(
+            plugin_items::declarations(items)
+                .filter(|item| !merges(item))
+                .map(|item| (item.name().to_string(), item.to_string())),
+        )
+        .collect()
 }
 
 impl Emitter<TypeScript> for Doc {
@@ -803,7 +763,7 @@ fn variant_constructor(
             names.push(if tagging.is_in_object(format) {
                 code! { ...value }
             } else {
-                code! { value }
+                VALUE
             });
         }
         VariantFormat::Tuple(formats) => {
@@ -876,7 +836,7 @@ fn match_function(
         // no tag to read (#383).
         code! { return value; }
     } else {
-        let tag = code::member(&code! { value }, tag_field);
+        let tag = code::member(&VALUE, tag_field);
         let tag_type = code::string_literal(tag_field);
         code! { return cases[$tag as $name[$tag_type]](value as never); }
     };

@@ -1,7 +1,14 @@
 use super::*;
 use crate as fg;
 use crate::reflection::format::Format;
-use crate::{generation::bincode::BincodePlugin, reflect};
+use crate::{
+    generation::{
+        bincode::BincodePlugin,
+        code::{Code, code},
+        plugin::{Item, ModuleView},
+    },
+    reflect,
+};
 use facet::Facet;
 
 #[rstest::rstest]
@@ -227,96 +234,65 @@ fn mapped_types_cannot_bind_to_builtin_plugin_helpers(
     assert!(dir.path().read_dir().unwrap().next().is_none());
 }
 
+/// Adds one item to each module.
 #[derive(Debug)]
-struct DeclaredHelper;
-
-impl EmitterPlugin<CSharp> for DeclaredHelper {
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-        vec!["@CustomHelper".to_string()]
-    }
-
-    fn module_helpers(
-        &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        writeln!(w, "public class @CustomHelper {{}}")
-    }
-}
-
-#[test]
-fn mapped_types_cannot_bind_to_declared_helper_types() {
-    let dir = tempfile::tempdir().unwrap();
-    let error = external_geometry(dir.path(), "Example.App")
-        .plugin(DeclaredHelper)
-        .generate(&collision_registry(None, "Local", "CustomHelper"))
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("plugin declaration `@CustomHelper`"),
-        "{error}"
-    );
-    assert!(dir.path().read_dir().unwrap().next().is_none());
-}
-
-#[derive(Debug)]
-struct ItemHelper;
+struct ItemHelper(Item);
 
 impl EmitterPlugin<CSharp> for ItemHelper {
-    fn module_items(
-        &self,
-        _module: &crate::generation::plugin::ModuleView,
-    ) -> std::io::Result<Vec<crate::generation::plugin::Item>> {
-        let helper = crate::generation::code::code! { public class CustomHelper {} };
-        Ok(vec![
-            crate::generation::plugin::Item::class("CustomHelper", helper)
-                .in_own_file(None::<&str>),
-        ])
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        Ok(vec![self.0.clone()])
     }
 }
 
-/// The name of an item is a declaration too, also if the item goes in its own
-/// file.
-#[test]
-fn mapped_types_cannot_bind_to_items() {
+/// An item can have the name in the file of the module or in its own file. A
+/// verbatim identifier (`@Name`) has the same CLR name as `Name`.
+#[rstest::rstest]
+#[case::in_the_module(Item::class("CustomHelper", code! { public class CustomHelper {} }))]
+#[case::in_its_own_file(
+    Item::class("CustomHelper", code! { public class CustomHelper {} }).in_own_file(None::<&str>)
+)]
+#[case::verbatim(Item::class("@CustomHelper", code! { public class @CustomHelper {} }))]
+#[case::delegate(Item::class("CustomHelper", code! { public delegate T CustomHelper(int x); }))]
+fn mapped_types_cannot_bind_to_items(#[case] item: Item) {
     let dir = tempfile::tempdir().unwrap();
+    let expected = format!("plugin declaration `{}`", item.name());
     let error = external_geometry(dir.path(), "Example.App")
-        .plugin(ItemHelper)
+        .plugin(ItemHelper(item))
         .generate(&collision_registry(None, "Local", "CustomHelper"))
         .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("plugin declaration `CustomHelper`"),
-        "{error}"
-    );
+    assert!(error.to_string().contains(&expected), "{error}");
     assert!(dir.path().read_dir().unwrap().next().is_none());
+}
+
+/// The CLR name of a generic class has its number of type parameters, so
+/// `CustomHelper<T>` and `CustomHelper` are different types.
+#[rstest::rstest]
+#[case::class(code! { public class CustomHelper<T> where T : class {} })]
+#[case::with_a_base(code! { public record struct CustomHelper<TKey, TValue>(TKey Key); })]
+#[case::after_a_comment(code! {
+    /// <summary>A class CustomHelper.</summary>
+    public interface CustomHelper<in T> {}
+})]
+fn a_generic_item_does_not_conflict_with_a_mapped_type(#[case] code: Code) {
+    let dir = tempfile::tempdir().unwrap();
+    external_geometry(dir.path(), "Example.App")
+        .plugin(ItemHelper(Item::class("CustomHelper", code)))
+        .generate(&collision_registry(None, "Local", "CustomHelper"))
+        .unwrap();
 }
 
 #[derive(Debug)]
 struct EnumConditionalHelper;
 
 impl EmitterPlugin<CSharp> for EnumConditionalHelper {
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
         let local = QualifiedTypeName::root("Local".to_string());
-        let rendered = crate::generation::csharp::requalify(config, &local);
-        if config.is_unit_enum(&rendered) {
-            vec!["CustomHelper".to_string()]
-        } else {
-            vec![]
+        let rendered = crate::generation::csharp::requalify(module.config(), &local);
+        if !module.config().is_unit_enum(&rendered) {
+            return Ok(vec![]);
         }
-    }
-
-    fn module_helpers(
-        &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        if !self.module_declarations(config).is_empty() {
-            w.write_all(b"public class CustomHelper {}\n")?;
-        }
-        Ok(())
+        let helper = code! { public class CustomHelper {} };
+        Ok(vec![Item::class("CustomHelper", helper)])
     }
 }
 
@@ -456,23 +432,12 @@ struct SourceSpellingHelper {
 }
 
 impl EmitterPlugin<CSharp> for SourceSpellingHelper {
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
+    fn module_items(&self, _module: &ModuleView) -> std::io::Result<Vec<Item>> {
         if self.runtime {
-            vec![]
-        } else {
-            vec![self.name.to_string()]
+            return Ok(vec![]);
         }
-    }
-
-    fn module_helpers(
-        &self,
-        w: &mut dyn crate::generation::IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
-        if !self.runtime {
-            writeln!(w, "public class {} {{}}", self.name)?;
-        }
-        Ok(())
+        let code = Code::raw(format!("public class {} {{}}", self.name));
+        Ok(vec![Item::class(self.name, code)])
     }
 
     fn runtime_declarations(&self) -> Vec<String> {

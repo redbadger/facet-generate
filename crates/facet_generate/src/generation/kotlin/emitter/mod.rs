@@ -8,7 +8,7 @@
 //!
 //! | AST node | Kotlin output |
 //! |---|---|
-//! | [`Module`] | `package` declaration, `import` statements, feature helpers |
+//! | [`Module`] | `package` declaration, `import` statements |
 //! | [`Container`] | `data class`, `data object`, `sealed interface`, or `enum class` |
 //! | [`Named<Format>`](Named) | A single `val` property declaration |
 //! | [`Format`] | An inline type expression (`Int`, `List<String>`, `Pair<A, B>`, …) |
@@ -38,15 +38,15 @@
 //!   convenience `bincodeSerialize` / `bincodeDeserialize` wrappers.
 //! - With no plugins, only plain type declarations are emitted.
 //!
-//! # Feature helpers
+//! # Items of the plugins
 //!
-//! The emitter writes no feature helpers of its own.
-//!
-//! Bincode container helpers (`List<T>.serialize`, `Set<T>.serialize`, etc.)
-//! and the `buildList` polyfill for Kotlin < 1.6.0 are inlined in
-//! `BincodePlugin` (`generation/bincode/kotlin.rs`).
-//! The JSON `Bytes`, `UUID` and `BigInteger` `KSerializer`s are inlined in
-//! `JsonPlugin` (`generation/json/kotlin.rs`).
+//! The functions that the bincode code calls (`List<T>.serialize`,
+//! `Set<T>.serialize`, and so on) and the `buildList` polyfill for Kotlin < 1.6.0
+//! are items of `BincodePlugin` (`generation/bincode/kotlin.rs`). The
+//! `KSerializer`s for `Bytes`, `UUID` and `BigInteger` are items of `JsonPlugin`
+//! (`generation/json/kotlin.rs`). The plugins return them from
+//! [`EmitterPlugin::module_items`], and the generator writes them at the end of
+//! the module.
 
 use std::{borrow::Cow, collections::BTreeMap, io::Result, string::ToString, sync::Arc};
 
@@ -62,7 +62,7 @@ use crate::{
         indent::IndentWrite,
         module::Module,
         plugin::{self, EmitContext, EmitterPlugin, VariantInfo, collect_code},
-        plugin_items::{self, LanguageTag, PluginItem},
+        plugin_items::{LanguageTag, PluginItem},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, Named, QualifiedTypeName, VariantFormat},
@@ -146,12 +146,11 @@ impl LanguageTag for Kotlin {
 /// Write the module header — the `package` declaration and the sorted,
 /// deduplicated `import` lines (feature-driven, plugin-provided, and the
 /// caller's `extra_imports`, each a whole `import …` line), less any that
-/// would hide a name that a plugin declares (see
-/// [`declared_names`](plugin_items::declared_names)).
+/// would hide an item of a plugin (see
+/// [`is_hidden_by_import`](PluginItem::is_hidden_by_import)).
 ///
-/// Shared by [`Module`]'s emitter and by the generator when it renders a
-/// item in its own file, which needs the same header but none of the module
-/// helpers (they are declared once, in the module file).
+/// Both the emitter of [`Module`] and the generator, for the file of an item, use
+/// it.
 ///
 /// # Errors
 ///
@@ -220,12 +219,11 @@ pub(crate) fn write_module_header<W: IndentWrite>(
     // An import outranks a declaration in the same package, so drop any
     // import of a name a plugin declares, such as JSON's `UUID` and `Bytes`
     // aliases. Bincode then uses those aliases, which are the same types (#204).
-    let declared = plugin_items::declared_names(lang.plugins(), config, &lang.items);
     imports.retain(|import| {
-        !declared
+        !lang
+            .items
             .iter()
-            .filter(|declared| declared.item.is_none_or(PluginItem::is_hidden_by_import))
-            .any(|declared| imported_name(import) == declared.name)
+            .any(|item| item.is_hidden_by_import() && imported_name(import) == item.name())
     });
 
     imports.sort_unstable();
@@ -259,20 +257,7 @@ fn imported_name(import: &str) -> &str {
 
 impl Emitter<Kotlin> for Module {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        write_module_header(w, self.config(), lang, &[])?;
-
-        // --- Plugin module helpers ---
-        let mut features_out = vec![];
-        {
-            let mut fw = w.child(&mut features_out);
-            for plugin in lang.plugins() {
-                plugin.module_helpers(&mut fw, self.config())?;
-            }
-        }
-
-        w.write_all(&features_out)?;
-
-        Ok(())
+        write_module_header(w, self.config(), lang, &[])
     }
 }
 

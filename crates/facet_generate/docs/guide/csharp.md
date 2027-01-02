@@ -329,11 +329,11 @@ types or namespaces before writing any files. `global::` prevents lexical
 shadowing, but cannot choose between two assemblies defining the same full
 type name. Choose a different app root or external mapping when those names
 would collide.
-Custom plugins report the type names of their helpers and of their runtime through
-[`module_declarations`](crate::generation::plugin::EmitterPlugin::module_declarations)
-and [`runtime_declarations`](crate::generation::plugin::EmitterPlugin::runtime_declarations)
-so these checks include their declarations too. The checks also read the names of
-the [items](crate::guide::plugins#items) of a plugin.
+These checks also read the names of the [items](crate::guide::plugins#items) of each
+plugin. If the code of an item has type parameters, they are part of the CLR name: an
+item `Box<T>` does not conflict with an external type `Box`. A custom plugin gives
+the type names of its runtime files with
+[`runtime_declarations`](crate::generation::plugin::EmitterPlugin::runtime_declarations).
 
 When projects use serialization plugins, configure them to take `serde` from
 one external runtime project as described in [Runtimes](#runtimes). This keeps

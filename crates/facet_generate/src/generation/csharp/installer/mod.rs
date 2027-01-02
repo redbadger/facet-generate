@@ -51,7 +51,7 @@ use crate::{
         module::{self, Module},
         naming::mentions,
         plugin::{self, EmitterPlugin, RuntimeFile},
-        plugin_items::{self, DeclaredName, ItemFile, PluginItem},
+        plugin_items::{self, ItemFile, PluginItem},
         registry_references,
     },
     reflection::format::{Namespace, QualifiedTypeName},
@@ -290,9 +290,9 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from `module_helpers` or `type_body`.
-    ///   This method does not call those hooks. It does call `type_items` and
-    ///   `module_items`, so it finds an error from the items
+    /// - an error that a plugin returns from `type_body`. This method does not
+    ///   call that hook. It does call `type_items` and `module_items`, so it
+    ///   finds an error from the items
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);
         self.prepare(&modules)?;
@@ -553,9 +553,9 @@ impl Installer {
         Ok(())
     }
 
-    /// Inventory installed runtime types, reflected types and module helpers
-    /// using the config of each plan, which the module is written with. The
-    /// inventory also has the items of `generated`.
+    /// The CLR names of the installed runtime types, of the types of each
+    /// module, and of the items of `generated`, each with the phrase for it in an
+    /// error message.
     fn generated_clr_types(
         &self,
         generated: &[(&ModulePlan, &[PluginItem])],
@@ -588,14 +588,15 @@ impl Installer {
                     TypeName(name).to_string(),
                 );
             }
-            let declared = plugin_items::declared_names(plan.plugins(), plan.config(), items);
-            for DeclaredName { name, .. } in declared {
-                if !naming::plain_type_identifier(&name) {
+            for item in plugin_items::declarations(items) {
+                if !naming::plain_identifier(item.name()) {
                     return Err(invalid(format!(
-                        "C#: module declaration {name:?} requires a plain CLR type identifier"
+                        "C#: item {:?} requires a plain CLR type identifier",
+                        item.name()
                     ))
                     .into());
                 }
+                let name = naming::clr_type_name(item);
                 declarations
                     .entry(clr_identity(&format!("{namespace}.{name}")))
                     .or_insert_with(|| format!("plugin declaration `{name}` in `{namespace}`"));

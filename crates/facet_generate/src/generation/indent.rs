@@ -55,8 +55,7 @@ pub trait IndentWrite: Write {
     ///
     /// The child writes to its own separate `out` — the parent's buffer is
     /// unaffected.  Use this when output ordering forces you to buffer content
-    /// before flushing it to the parent (e.g. writing feature helpers after
-    /// imports).
+    /// before flushing it to the parent.
     fn child<W: Write>(&self, out: W) -> IndentedWriter<W>
     where
         Self: Sized,

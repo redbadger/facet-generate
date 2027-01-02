@@ -8,8 +8,14 @@ use std::{fmt::Debug, io, marker::PhantomData};
 use facet::Facet;
 
 use super::{
-    CodeGeneratorConfig, bincode::BincodePlugin, csharp, indent::IndentWrite, json::JsonPlugin,
-    kotlin, plugin::EmitterPlugin, swift, typescript,
+    CodeGeneratorConfig,
+    bincode::BincodePlugin,
+    code::Code,
+    csharp,
+    json::JsonPlugin,
+    kotlin,
+    plugin::{EmitterPlugin, Item, ModuleView},
+    swift, typescript,
 };
 use crate::{
     Registry, reflect,
@@ -20,8 +26,7 @@ use crate::{
 #[derive(Debug, Default)]
 struct Verbose {
     formats: Vec<Format>,
-    declarations: Vec<&'static str>,
-    helpers: &'static str,
+    functions: Vec<&'static str>,
 }
 
 impl<L> EmitterPlugin<L> for Verbose {
@@ -29,34 +34,18 @@ impl<L> EmitterPlugin<L> for Verbose {
         self.formats.clone()
     }
 
-    fn module_declarations(&self, _config: &CodeGeneratorConfig) -> Vec<String> {
-        self.declarations.iter().map(ToString::to_string).collect()
-    }
-
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        _config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        w.write_all(self.helpers.as_bytes())
+    fn module_items(&self, _module: &ModuleView) -> io::Result<Vec<Item>> {
+        let function = |name: &&str| {
+            let code = Code::raw(format!("function {name}() {{}}"));
+            Item::function(*name, code)
+        };
+        Ok(self.functions.iter().map(function).collect())
     }
 }
 
 #[derive(Facet)]
 struct App {
     id: u32,
-}
-
-#[derive(Facet)]
-struct AppBincode {
-    id: u32,
-}
-
-#[derive(Facet)]
-#[repr(C)]
-#[expect(dead_code, reason = "the variants only have to exist for reflection")]
-enum Color {
-    Red,
 }
 
 fn missing() -> Format {
@@ -142,50 +131,17 @@ fn a_format_that_the_language_cannot_declare() {
 }
 
 #[test]
-fn a_csharp_class() {
-    let declares = |name| Verbose {
-        declarations: vec![name],
-        ..Verbose::default()
-    };
-    assert_eq!(
-        csharp_error(declares("App"), &reflect!(App).unwrap()),
-        "C#: type `App` in the root namespace has the same name as `App`, which `Verbose` \
-         declares. Rename the type with `#[facet(rename = \"...\")]`"
-    );
-    // A module declaration does not belong to a type, whatever its name is.
-    assert_eq!(
-        csharp_error(declares("AppBincode"), &reflect!(App, AppBincode).unwrap()),
-        "C#: type `AppBincode` in the root namespace has the same name as `AppBincode`, which \
-         `Verbose` declares. Rename the type with `#[facet(rename = \"...\")]`"
-    );
-}
-
-#[test]
 fn a_typescript_value() {
-    let registry = reflect!(Color).unwrap();
     assert_eq!(
         typescript_error(
             Verbose {
-                declarations: vec!["paint", "paint"],
+                functions: vec!["paint", "paint"],
                 ..Verbose::default()
             },
-            &registry
+            &reflect!(App).unwrap()
         ),
-        "TypeScript: two declarations have the same name: `paint`, which `Verbose` declares, \
-         and `paint`, which `Verbose` declares. Change one of the names in `Verbose`"
-    );
-    assert_eq!(
-        typescript_error(
-            Verbose {
-                declarations: vec!["serializeColor"],
-                helpers: "function serializeColor() {}\n",
-                ..Verbose::default()
-            },
-            &registry
-        ),
-        "TypeScript: two declarations have the same name: `serializeColor`, which `Verbose` \
-         declares, and `serializeColor`, which `Verbose` declares. Change one of the names in \
-         `Verbose`"
+        "TypeScript: two items have the same name: `paint`, which `Verbose` declares, and \
+         `paint`, which `Verbose` declares. Change one of the names in `Verbose`"
     );
 }
 

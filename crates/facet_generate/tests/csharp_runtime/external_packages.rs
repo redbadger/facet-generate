@@ -11,11 +11,10 @@ use facet_generate as fg;
 use facet_generate::{
     Registry,
     generation::{
-        CodeGeneratorConfig, ExternalPackage, PackageLocation,
+        ExternalPackage, PackageLocation,
         bincode::BincodePlugin,
         code::Code,
         csharp,
-        indent::IndentWrite,
         json::JsonPlugin,
         plugin::{EmitterPlugin, Item, ModuleView},
     },
@@ -224,46 +223,33 @@ if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
 }
 
 /// A custom plugin qualifies independently reflected types using the same
-/// C# settings as the generator, in both module helpers and items.
+/// C# settings as the generator, in the file of the module and in a file of its
+/// own.
 #[derive(Debug)]
 struct ExternalEnumHelper(csharp::CSharpConfig);
 
 impl EmitterPlugin<csharp::CSharp> for ExternalEnumHelper {
-    fn module_declarations(&self, _: &CodeGeneratorConfig) -> Vec<String> {
-        vec!["ExternalEnumHelper".to_string()]
-    }
-
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> std::io::Result<()> {
+    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
+        let config = module.config();
         let color = QualifiedTypeName::namespaced("geometry".to_string(), "Color".to_string());
+        let mut format = Format::TypeName(color.clone());
+        self.0.requalify_format(config, &mut format);
         let color = self.0.requalify(config, &color);
         assert!(
             config.is_unit_enum(&color),
             "external enum metadata must use the mapped name"
         );
-        let rendered = csharp::render_type(&Format::TypeName(color), config);
-        writeln!(
-            w,
-            "public static class ExternalEnumHelper {{ public static System.Type EnumType => typeof({rendered}); }}"
-        )
-    }
 
-    fn module_items(&self, module: &ModuleView) -> std::io::Result<Vec<Item>> {
-        let config = module.config();
-        let mut color = Format::TypeName(QualifiedTypeName::namespaced(
-            "geometry".to_string(),
-            "Color".to_string(),
-        ));
-        self.0.requalify_format(config, &mut color);
-        let rendered = csharp::render_type(&color, config);
-        let code = Code::raw(format!(
-            "public static class ExternalEnumItem {{ public static System.Type EnumType => typeof({rendered}); }}"
-        ));
+        let item = |name: &str, format: &Format| {
+            let rendered = csharp::render_type(format, config);
+            let code = Code::raw(format!(
+                "public static class {name} {{ public static System.Type EnumType => typeof({rendered}); }}"
+            ));
+            Item::class(name, code)
+        };
         Ok(vec![
-            Item::class("ExternalEnumItem", code).in_own_file(None::<&str>),
+            item("ExternalEnumHelper", &Format::TypeName(color)),
+            item("ExternalEnumItem", &format).in_own_file(None::<&str>),
         ])
     }
 }

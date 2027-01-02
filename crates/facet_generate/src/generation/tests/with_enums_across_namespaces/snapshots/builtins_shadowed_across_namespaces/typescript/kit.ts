@@ -3,29 +3,6 @@ type Seq<T> = T[];
 type uint32 = number;
 type unit = null;
 
-function serializeSet<T>(
-    value: T[],
-    serializer: Serializer,
-    serializeElement: (item: T, serializer: Serializer) => void,
-): void {
-    serializer.serializeLen(value.length);
-    value.forEach((item) => {
-        serializeElement(item, serializer);
-    });
-}
-
-function deserializeSet<T>(
-    deserializer: Deserializer,
-    deserializeElement: (deserializer: Deserializer) => T,
-): T[] {
-    const length = deserializer.deserializeLen();
-    const list: T[] = [];
-    for (let i = 0; i < length; i++) {
-        list.push(deserializeElement(deserializer));
-    }
-    return list;
-}
-
 export class Set {
     constructor (public value: uint32) {
     }
@@ -58,4 +35,27 @@ export class Tray {
         });
         return new Tray(nothing,ids);
     }
+}
+
+function serializeSet<T>(
+    value: T[],
+    serializer: Serializer,
+    serializeElement: (item: T, serializer: Serializer) => void,
+): void {
+    serializer.serializeLen(value.length);
+    value.forEach((item) => {
+        serializeElement(item, serializer);
+    });
+}
+
+function deserializeSet<T>(
+    deserializer: Deserializer,
+    deserializeElement: (deserializer: Deserializer) => T,
+): T[] {
+    const length = deserializer.deserializeLen();
+    const list: T[] = [];
+    for (let i = 0; i < length; i++) {
+        list.push(deserializeElement(deserializer));
+    }
+    return list;
 }

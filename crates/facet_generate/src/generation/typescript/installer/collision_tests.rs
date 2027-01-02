@@ -430,54 +430,15 @@ fn rejects_a_namespace_named_like_a_plugin_import() {
     );
 }
 
-/// Declares a class `Kit` in its helpers, and gives its name in
-/// `module_declarations`.
-#[derive(Debug)]
-struct KitDeclaration;
-
-impl EmitterPlugin<TypeScript> for KitDeclaration {
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        if config.module_name() == "Example" {
-            vec!["Kit".to_string()]
-        } else {
-            vec![]
-        }
-    }
-}
-
-/// "TS2440: Import declaration conflicts with local declaration of 'Kit'".
-#[test]
-fn rejects_a_namespace_named_like_a_module_declaration() {
-    #[derive(Facet)]
-    #[facet(fg::namespace = "kit")]
-    struct Thing {
-        x: u32,
-    }
-
-    #[derive(Facet)]
-    struct App {
-        thing: Thing,
-    }
-
-    let dir = tempfile::tempdir().unwrap();
-    let error = Installer::new("Example", dir.path())
-        .plugin(KitDeclaration)
-        .generate(&reflect!(App).unwrap())
-        .unwrap_err();
-    assert!(dir.path().read_dir().unwrap().next().is_none());
-    assert_eq!(
-        error.to_string(),
-        "TypeScript: namespace \"kit\" is imported as `Kit` in `Example.ts`, the same as `Kit`, \
-         which `KitDeclaration` declares. Choose a different namespace"
-    );
-}
-
-/// An item is a declaration too. "TS2395: Individual declarations in merged
-/// declaration 'Kit' must be all exported or all local". An interface that is
+/// "TS2440: Import declaration conflicts with local declaration of 'Kit'", or
+/// "TS2395: Individual declarations in merged declaration 'Kit' must be all
+/// exported or all local". An interface that is
 /// not exported merges with the import.
 #[rstest::rstest]
 #[case::class("export class Kit {}", Item::class, false)]
 #[case::local_class("class Kit {}", Item::class, false)]
+#[case::constant("const Kit = 1;", Item::constant, false)]
+#[case::exported_alias("export type Kit = string;", Item::type_alias, false)]
 #[case::exported_interface("export interface Kit {}", Item::interface, false)]
 #[case::local_interface("interface Kit {}", Item::interface, true)]
 fn rejects_a_namespace_named_like_an_item(
@@ -576,7 +537,7 @@ fn rejects_a_namespace_named_like_a_plugin_helper() {
     assert_eq!(
         rejection("Example", &reflect!(App).unwrap()),
         "TypeScript: namespace \"h_e_x\" is imported as `HEX` in `Example.ts`, the same as `HEX`, \
-         which `Example.ts` declares. Choose a different namespace"
+         which `BincodePlugin` declares. Choose a different namespace"
     );
 }
 
@@ -1680,7 +1641,7 @@ fn rejects_an_enum_named_like_a_helper_of_a_plugin() {
         assert_eq!(
             identifier_rejection(&registry, Plugins::Bincode),
             format!(
-                "TypeScript: two declarations have the same name: `serialize{name}`, which \
+                "TypeScript: two items have the same name: `serialize{name}`, which \
                  `BincodePlugin` declares for type `{name}` in the root namespace, and \
                  `serialize{name}`, which `BincodePlugin` declares. Rename the type with \
                  `#[facet(rename = \"...\")]`"

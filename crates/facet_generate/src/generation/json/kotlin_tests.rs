@@ -1,9 +1,11 @@
 //! Unit tests for the Kotlin JSON plugin. They cover the parts that the
-//! emitter snapshots do not show: the imports, the module helpers, the
+//! emitter snapshots do not show: the imports, the module items, the
 //! predicates, the literals and the serializers.
 
 use super::*;
-use crate::generation::{CodeGeneratorConfig, kotlin::string_literal};
+use crate::generation::{
+    CodeGeneratorConfig, hook_probe::module_items_source, kotlin::string_literal,
+};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("com.example".to_string()).with_features(features.iter().copied())
@@ -50,14 +52,7 @@ fn bytes_adds_json_imports_and_alias() {
     import kotlinx.serialization.encoding.Encoder
     ");
 
-    let mut buf = Vec::new();
-    {
-        use crate::generation::indent::IndentedWriter;
-        let mut w = IndentedWriter::new(&mut buf, cfg.indent());
-        plugin.module_helpers(&mut w, &cfg).unwrap();
-    }
-
-    let output = String::from_utf8(buf).unwrap();
+    let output = module_items_source::<Kotlin>(&JsonPlugin, &cfg);
     insta::assert_snapshot!(output, @"
     private object BytesSerializer : KSerializer<com.novi.serde.Bytes> {
         private val delegate = ListSerializer(kotlin.UByte.serializer())
@@ -102,18 +97,9 @@ fn bigint_adds_json_imports() {
 }
 
 #[test]
-fn bigint_module_helpers_emit_feature() {
+fn bigint_adds_a_serializer() {
     let cfg = make_config(&[Feature::BigInt]);
-    let plugin = &JsonPlugin as &dyn EmitterPlugin<Kotlin>;
-
-    let mut buf = Vec::new();
-    {
-        use crate::generation::indent::IndentedWriter;
-        let mut w = IndentedWriter::new(&mut buf, cfg.indent());
-        plugin.module_helpers(&mut w, &cfg).unwrap();
-    }
-
-    let output = String::from_utf8(buf).unwrap();
+    let output = module_items_source::<Kotlin>(&JsonPlugin, &cfg);
     insta::assert_snapshot!(output, @r#"
     @OptIn(ExperimentalSerializationApi::class)
     private object BigIntegerSerializer : KSerializer<BigInteger> {

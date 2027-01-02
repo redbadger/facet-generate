@@ -1,30 +1,36 @@
 //! `EmitterPlugin<Kotlin>` implementation for the bincode plugin.
 //!
-//! Provides bincode-specific imports, feature helper snippets, and type-body
-//! generation (serialize / deserialize method bodies) for Kotlin code
-//! generation.
+//! Provides bincode-specific imports, type-body generation (serialize /
+//! deserialize method bodies), and the functions that these methods call, for
+//! Kotlin code generation.
 //!
 //! The JVM package names (`serde_package`, `bincode_package`) needed to
 //! generate the correct import statements are computed on-the-fly from the
 //! [`CodeGeneratorConfig`] passed to every [`EmitterPlugin`] method.
 
-use std::{collections::BTreeMap, io};
+use std::{borrow::Cow, collections::BTreeMap, io};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
     BINCODE_NAMESPACE, CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
-    indent::IndentWrite,
+    item::FixedItem,
     kotlin::{Kotlin, code, naming, serde_runtime_files},
     naming::qualify_helper,
-    plugin::{EmitContext, EmitterPlugin, RuntimeFile},
+    plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
 use crate::reflection::format::{ContainerFormat, EnumFormat, Format, Named, VariantFormat};
 
-/// Rewrite the builtin type names in a module-level helper snippet to their
+/// The name of the key of a map entry in the generated code.
+const KEY: Code = code! { key };
+
+/// The name of the value of a map entry in the generated code.
+const VALUE: Code = code! { value };
+
+/// Rewrite the builtin type names in the code of a [`FixedItem`] to their
 /// fully qualified form where the generated module shadows them.
-fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> std::borrow::Cow<'a, str> {
+fn qualified<'a>(src: &'a str, config: &CodeGeneratorConfig) -> Cow<'a, str> {
     qualify_helper(src, naming::QUALIFIED, |name| naming::shadows(name, config))
 }
 
@@ -44,210 +50,300 @@ fn resolve_package(config: &CodeGeneratorConfig, namespace: &str, default: &str)
         .unwrap_or_else(|| default.to_string())
 }
 
-const FEATURE_TUPLE_ARRAY: &str = r"/**
- * Compatibility functions for buildList, ensuring support for Kotlin versions < 1.6.0
- *
- * These functions provide the same functionality as the standard library buildList functions
- * introduced in Kotlin 1.6.0. On Kotlin 1.6+, the compiler will prefer the standard library
- * versions due to better overload resolution, so these serve as fallbacks for older versions.
- *
- * The functions are inline and generate efficient bytecode equivalent to the standard library
- * implementations, so there's no performance penalty when included.
- */
-inline fun <T> buildList(capacity: Int, builderAction: MutableList<T>.() -> Unit): List<T> {
-    val list = ArrayList<T>(capacity)
-    list.builderAction()
-    return list
-}
+/// The code that reads a fixed-size array calls `buildList`. The two items have
+/// one name because the functions are overloads.
+const TUPLE_ARRAY: &[FixedItem] = &[
+    FixedItem::function(
+        "buildList",
+        code! {
+            /**
+             * Compatibility functions for buildList, ensuring support for Kotlin versions < 1.6.0
+             *
+             * These functions provide the same functionality as the standard library buildList functions
+             * introduced in Kotlin 1.6.0. On Kotlin 1.6+, the compiler will prefer the standard library
+             * versions due to better overload resolution, so these serve as fallbacks for older versions.
+             *
+             * The functions are inline and generate efficient bytecode equivalent to the standard library
+             * implementations, so there's no performance penalty when included.
+             */
+            inline fun <T> buildList(capacity: Int, builderAction: MutableList<T>.() -> Unit): List<T> {
+                val list = ArrayList<T>(capacity)
+                list.builderAction()
+                return list
+            }
+        },
+    ),
+    FixedItem::function(
+        "buildList",
+        code! {
+            inline fun <T> buildList(builderAction: MutableList<T>.() -> Unit): List<T> {
+                val list = mutableListOf<T>()
+                list.builderAction()
+                return list
+            }
+        },
+    ),
+];
 
-inline fun <T> buildList(builderAction: MutableList<T>.() -> Unit): List<T> {
-    val list = mutableListOf<T>()
-    list.builderAction()
-    return list
-}
-";
+// The functions that write and read the generic containers. Each one extends the
+// type that it writes, or `Deserializer`.
+const LIST_OF_T: &[FixedItem] = &[
+    FixedItem::extension(
+        "List",
+        code! {
+            fun <T> List<T>.serialize(
+                serializer: Serializer,
+                serializeElement: Serializer.(T) -> Unit,
+            ) {
+                serializer.serialize_len(size.toLong())
+                forEach { element ->
+                    serializer.serializeElement(element)
+                }
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
+                val length = deserialize_len()
+                val list = mutableListOf<T>()
+                repeat(length.toInt()) {
+                    list.add(deserializeElement(this))
+                }
+                return list
+            }
+        },
+    ),
+];
 
-// Bincode container helper snippets — inlined Kotlin source fragments
-// (extension functions on `Serializer` / `Deserializer`) that teach the serde
-// runtime how to handle generic containers.  Written into the module header
-// when the corresponding [`Feature`] flag is active.
-const FEATURE_LIST_OF_T: &str = r"fun <T> List<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
+const MAP_OF_T: &[FixedItem] = &[
+    FixedItem::extension(
+        "Map",
+        code! {
+            fun <K, V> Map<K, V>.serialize(
+                serializer: Serializer,
+                serializeEntry: Serializer.(K, V) -> Unit,
+            ) {
+                serializer.serialize_len(size.toLong())
+                forEach { (key, value) ->
+                    serializer.serializeEntry(key, value)
+                }
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            fun <K, V> Deserializer.deserializeMapOf(deserializeEntry: (Deserializer) -> Pair<K, V>): Map<K, V> {
+                val length = deserialize_len()
+                val map = mutableMapOf<K, V>()
+                repeat(length.toInt()) {
+                    val (key, value) = deserializeEntry(this)
+                    map[key] = value
+                }
+                return map
+            }
+        },
+    ),
+];
 
-fun <T> Deserializer.deserializeListOf(deserializeElement: (Deserializer) -> T): List<T> {
-    val length = deserialize_len()
-    val list = mutableListOf<T>()
-    repeat(length.toInt()) {
-        list.add(deserializeElement(this))
-    }
-    return list
-}
-";
+const OPTION_OF_T: &[FixedItem] = &[
+    FixedItem::function(
+        "serializeOptionOf",
+        code! {
+            fun <T> T?.serializeOptionOf(
+                serializer: Serializer,
+                serializeElement: Serializer.(T) -> Unit,
+            ) {
+                if (this != null) {
+                    serializer.serialize_option_tag(true)
+                    serializer.serializeElement(this)
+                } else {
+                    serializer.serialize_option_tag(false)
+                }
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
+                val tag = deserialize_option_tag()
+                return if (tag) {
+                    deserializeElement(this)
+                } else {
+                    null
+                }
+            }
+        },
+    ),
+];
 
-const FEATURE_MAP_OF_T: &str = r"fun <K, V> Map<K, V>.serialize(
-    serializer: Serializer,
-    serializeEntry: Serializer.(K, V) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { (key, value) ->
-        serializer.serializeEntry(key, value)
-    }
-}
-
-fun <K, V> Deserializer.deserializeMapOf(deserializeEntry: (Deserializer) -> Pair<K, V>): Map<K, V> {
-    val length = deserialize_len()
-    val map = mutableMapOf<K, V>()
-    repeat(length.toInt()) {
-        val (key, value) = deserializeEntry(this)
-        map[key] = value
-    }
-    return map
-}
-";
-
-const FEATURE_OPTION_OF_T: &str = r"fun <T> T?.serializeOptionOf(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    if (this != null) {
-        serializer.serialize_option_tag(true)
-        serializer.serializeElement(this)
-    } else {
-        serializer.serialize_option_tag(false)
-    }
-}
-
-fun <T> Deserializer.deserializeOptionOf(deserializeElement: (Deserializer) -> T): T? {
-    val tag = deserialize_option_tag()
-    return if (tag) {
-        deserializeElement(this)
-    } else {
-        null
-    }
-}
-";
-
-const FEATURE_SET_OF_T: &str = r"fun <T> Set<T>.serialize(
-    serializer: Serializer,
-    serializeElement: Serializer.(T) -> Unit,
-) {
-    serializer.serialize_len(size.toLong())
-    forEach { element ->
-        serializer.serializeElement(element)
-    }
-}
-
-fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): Set<T> {
-    val length = deserialize_len()
-    val set = mutableSetOf<T>()
-    repeat(length.toInt()) {
-        set.add(deserializeElement(this))
-    }
-    return set
-}
-";
+const SET_OF_T: &[FixedItem] = &[
+    FixedItem::extension(
+        "Set",
+        code! {
+            fun <T> Set<T>.serialize(
+                serializer: Serializer,
+                serializeElement: Serializer.(T) -> Unit,
+            ) {
+                serializer.serialize_len(size.toLong())
+                forEach { element ->
+                    serializer.serializeElement(element)
+                }
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            fun <T> Deserializer.deserializeSetOf(deserializeElement: (Deserializer) -> T): Set<T> {
+                val length = deserialize_len()
+                val set = mutableSetOf<T>()
+                repeat(length.toInt()) {
+                    set.add(deserializeElement(this))
+                }
+                return set
+            }
+        },
+    ),
+];
 
 // The runtime holds a 128-bit integer as an `Int128` / `UInt128`, but the
 // generated types declare it as a `BigInteger`, which these convert from and
 // to. A `BigInteger` out of the Rust type's range is rejected rather than
 // truncated.
-const FEATURE_BIG_INT: &str = r#"private fun Serializer.serializeI128(value: BigInteger) {
-    if (value.bitLength() > 127) {
-        throw SerializationError("Value out of range for an i128: $value")
-    }
-    serialize_i128(Int128(high = value.shiftRight(64).toLong(), low = value.toLong().toULong()))
-}
-
-private fun Serializer.serializeU128(value: BigInteger) {
-    if (value.signum() < 0 || value.bitLength() > 128) {
-        throw SerializationError("Value out of range for a u128: $value")
-    }
-    serialize_u128(UInt128(high = value.shiftRight(64).toLong().toULong(), low = value.toLong().toULong()))
-}
-
-private fun Deserializer.deserializeI128(): BigInteger {
-    val value = deserialize_i128()
-    return BigInteger.valueOf(value.high).shiftLeft(64).or(BigInteger(value.low.toString()))
-}
-
-private fun Deserializer.deserializeU128(): BigInteger {
-    val value = deserialize_u128()
-    return BigInteger(value.high.toString()).shiftLeft(64).or(BigInteger(value.low.toString()))
-}
-"#;
+//
+// The name of an extension is the type that it extends, so the names repeat.
+const BIG_INT: &[FixedItem] = &[
+    FixedItem::extension(
+        "Serializer",
+        code! {
+            private fun Serializer.serializeI128(value: BigInteger) {
+                if (value.bitLength() > 127) {
+                    throw SerializationError("Value out of range for an i128: $value")
+                }
+                serialize_i128(Int128(high = value.shiftRight(64).toLong(), low = value.toLong().toULong()))
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Serializer",
+        code! {
+            private fun Serializer.serializeU128(value: BigInteger) {
+                if (value.signum() < 0 || value.bitLength() > 128) {
+                    throw SerializationError("Value out of range for a u128: $value")
+                }
+                serialize_u128(UInt128(high = value.shiftRight(64).toLong().toULong(), low = value.toLong().toULong()))
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            private fun Deserializer.deserializeI128(): BigInteger {
+                val value = deserialize_i128()
+                return BigInteger.valueOf(value.high).shiftLeft(64).or(BigInteger(value.low.toString()))
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            private fun Deserializer.deserializeU128(): BigInteger {
+                val value = deserialize_u128()
+                return BigInteger(value.high.toString()).shiftLeft(64).or(BigInteger(value.low.toString()))
+            }
+        },
+    ),
+];
 
 // A Rust `char` is one Unicode scalar value, which a Kotlin `Char` cannot hold
 // outside the BMP, so the generated types declare it as a `String`. Rust's
 // `bincode` writes it as its UTF-8 bytes with no length prefix, the first byte
 // giving the length, which these write and read a byte at a time.
-const FEATURE_CHAR: &str = r#"private fun Serializer.serializeChar(value: String) {
-    val isScalar = when (value.length) {
-        1 -> !value[0].isSurrogate()
-        2 -> value[0].isHighSurrogate() && value[1].isLowSurrogate()
-        else -> false
-    }
-    if (!isScalar) {
-        throw SerializationError("A char must be exactly one Unicode scalar value")
-    }
-    for (byte in value.encodeToByteArray()) {
-        serialize_u8(byte.toUByte())
-    }
-}
+const CHAR: &[FixedItem] = &[
+    FixedItem::extension(
+        "Serializer",
+        code! {
+            private fun Serializer.serializeChar(value: String) {
+                val isScalar = when (value.length) {
+                    1 -> !value[0].isSurrogate()
+                    2 -> value[0].isHighSurrogate() && value[1].isLowSurrogate()
+                    else -> false
+                }
+                if (!isScalar) {
+                    throw SerializationError("A char must be exactly one Unicode scalar value")
+                }
+                for (byte in value.encodeToByteArray()) {
+                    serialize_u8(byte.toUByte())
+                }
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            private fun Deserializer.deserializeChar(): String {
+                val first = deserialize_u8()
+                val width = when (first.toInt()) {
+                    in 0x00..0x7f -> 1
+                    in 0xc2..0xdf -> 2
+                    in 0xe0..0xef -> 3
+                    in 0xf0..0xf4 -> 4
+                    else -> throw DeserializationError("Invalid char encoding")
+                }
+                val bytes = ByteArray(width)
+                bytes[0] = first.toByte()
+                for (i in 1 until width) {
+                    bytes[i] = deserialize_u8().toByte()
+                }
+                return try {
+                    bytes.decodeToString(throwOnInvalidSequence = true)
+                } catch (e: kotlin.text.CharacterCodingException) {
+                    throw DeserializationError("Invalid char encoding")
+                }
+            }
+        },
+    ),
+];
 
-private fun Deserializer.deserializeChar(): String {
-    val first = deserialize_u8()
-    val width = when (first.toInt()) {
-        in 0x00..0x7f -> 1
-        in 0xc2..0xdf -> 2
-        in 0xe0..0xef -> 3
-        in 0xf0..0xf4 -> 4
-        else -> throw DeserializationError("Invalid char encoding")
-    }
-    val bytes = ByteArray(width)
-    bytes[0] = first.toByte()
-    for (i in 1 until width) {
-        bytes[i] = deserialize_u8().toByte()
-    }
-    return try {
-        bytes.decodeToString(throwOnInvalidSequence = true)
-    } catch (e: kotlin.text.CharacterCodingException) {
-        throw DeserializationError("Invalid char encoding")
-    }
-}
-"#;
-
-const FEATURE_UUID: &str = r#"fun UUID.serialize(serializer: Serializer) {
-    val bytes = ByteArray(16)
-    val msb = mostSignificantBits
-    val lsb = leastSignificantBits
-    for (i in 0..7) {
-        bytes[i]     = (msb ushr (56 - i * 8) and 0xff).toByte()
-        bytes[8 + i] = (lsb ushr (56 - i * 8) and 0xff).toByte()
-    }
-    serializer.serialize_bytes(Bytes(bytes))
-}
-
-fun Deserializer.deserializeUuid(): UUID {
-    val bytes = deserialize_bytes().content
-    if (bytes.size != 16) {
-        throw DeserializationError("UUID must be 16 bytes, got ${bytes.size}")
-    }
-    var msb = 0L
-    var lsb = 0L
-    for (i in 0..7) {
-        msb = (msb shl 8) or (bytes[i].toLong() and 0xff)
-        lsb = (lsb shl 8) or (bytes[8 + i].toLong() and 0xff)
-    }
-    return UUID(msb, lsb)
-}
-"#;
+const UUID: &[FixedItem] = &[
+    FixedItem::extension(
+        "UUID",
+        code! {
+            fun UUID.serialize(serializer: Serializer) {
+                val bytes = ByteArray(16)
+                val msb = mostSignificantBits
+                val lsb = leastSignificantBits
+                for (i in 0..7) {
+                    bytes[i]     = (msb ushr (56 - i * 8) and 0xff).toByte()
+                    bytes[8 + i] = (lsb ushr (56 - i * 8) and 0xff).toByte()
+                }
+                serializer.serialize_bytes(Bytes(bytes))
+            }
+        },
+    ),
+    FixedItem::extension(
+        "Deserializer",
+        code! {
+            fun Deserializer.deserializeUuid(): UUID {
+                val bytes = deserialize_bytes().content
+                if (bytes.size != 16) {
+                    throw DeserializationError("UUID must be 16 bytes, got ${bytes.size}")
+                }
+                var msb = 0L
+                var lsb = 0L
+                for (i in 0..7) {
+                    msb = (msb shl 8) or (bytes[i].toLong() and 0xff)
+                    lsb = (lsb shl 8) or (bytes[8 + i].toLong() and 0xff)
+                }
+                return UUID(msb, lsb)
+            }
+        },
+    ),
+];
 
 /// The Kotlin spelling of the builtin type `name`, from [`naming::builtin`].
 fn builtin(name: &str, cfg: &CodeGeneratorConfig) -> Code {
@@ -317,8 +413,8 @@ pub fn serialize_value(value: &Code, format: &Format, _config: &CodeGeneratorCon
 /// `serialize` or `deserialize`.
 fn plain_method(prefix: &str, name: &str) -> Code {
     Code::raw(match name {
-        // A 128-bit integer goes through a module helper. The helpers have
-        // camelCase names.
+        // A 128-bit integer goes through a function of the module. These functions
+        // have camelCase names.
         "I128" | "U128" => format!("{prefix}{name}"),
         _ => format!("{prefix}_{}", name.to_lowercase()),
     })
@@ -348,8 +444,8 @@ fn serialize_statements(expr: &Code, format: &Format, level: usize) -> Code {
             code! { $expr.serialize(serializer) $lambda }
         }
         Format::Map { key, value } => {
-            let write_key = serialize_statements(&code! { key }, key, level + 1);
-            let write_value = serialize_statements(&code! { value }, value, level + 1);
+            let write_key = serialize_statements(&KEY, key, level + 1);
+            let write_value = serialize_statements(&VALUE, value, level + 1);
             code! {
                 $expr.serialize(serializer) { key, value ->
                     $write_key
@@ -358,7 +454,7 @@ fn serialize_statements(expr: &Code, format: &Format, level: usize) -> Code {
             }
         }
         // A fixed-size array is a tuple to bincode: its elements with no
-        // length prefix, so not the `List<T>.serialize` helper.
+        // length prefix, so not the function `List<T>.serialize`.
         Format::TupleArray { content, .. } => {
             let lambda = serialize_lambda(content, level);
             code! { $expr.forEach $lambda }
@@ -485,8 +581,8 @@ fn deserialize_expr(format: &Format) -> Code {
             }
         }
         Format::Map { key, value } => {
-            let read_key = binding(&code! { key }, &deserialize_expr(key), !key.is_leaf());
-            let read_value = binding(&code! { value }, &deserialize_expr(value), !value.is_leaf());
+            let read_key = binding(&KEY, &deserialize_expr(key), !key.is_leaf());
+            let read_value = binding(&VALUE, &deserialize_expr(value), !value.is_leaf());
             code! {
                 deserializer.deserializeMapOf {
                     $read_key
@@ -743,6 +839,21 @@ fn unknown_index(name: &Code) -> Code {
     code!(r#"else -> throw DeserializationError("Unknown variant index for «name»: $index")"#)
 }
 
+/// The items that the code for `feature` needs.
+const fn items_for(feature: Feature) -> &'static [FixedItem] {
+    match feature {
+        Feature::BigInt => BIG_INT,
+        Feature::ListOfT => LIST_OF_T,
+        Feature::MapOfT => MAP_OF_T,
+        Feature::OptionOfT => OPTION_OF_T,
+        Feature::SetOfT => SET_OF_T,
+        Feature::TupleArray => TUPLE_ARRAY,
+        Feature::Char => CHAR,
+        Feature::Uuid => UUID,
+        Feature::Bytes | Feature::Tuple(_) => &[],
+    }
+}
+
 // ---------------------------------------------------------------------------
 // EmitterPlugin implementation
 // ---------------------------------------------------------------------------
@@ -791,18 +902,18 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
                     imports.push("import java.math.BigInteger".to_string());
                     imports.push(format!("import {sp}.Int128"));
                     imports.push(format!("import {sp}.UInt128"));
-                    // The helpers reject a value out of the Rust type's range.
+                    // The functions reject a value out of the Rust type's range.
                     imports.push(format!("import {sp}.SerializationError"));
                 }
                 Feature::Char => {
-                    // The helper rejects a string that is not one scalar value.
+                    // The function rejects a string that is not one scalar value.
                     imports.push(format!("import {sp}.SerializationError"));
                 }
                 Feature::Tuple(len) => {
                     imports.push(format!("import {sp}.Tuple{len}"));
                 }
-                // Other features add helper *code* (via module_helpers),
-                // not imports.
+                // The other features add items (see `module_items`), not
+                // imports.
                 _ => {}
             }
         }
@@ -810,72 +921,17 @@ impl EmitterPlugin<Kotlin> for BincodePlugin {
         imports
     }
 
-    /// Bincode feature helper snippets for a Kotlin module.
-    ///
-    /// These are small Kotlin source fragments (extension functions on
-    /// `Serializer` / `Deserializer`) that teach the serde runtime how to
-    /// handle generic containers (`List<T>`, `Set<T>`, `Map<K,V>`,
-    /// `Optional<T>`), and how to write the `BigInteger` of a 128-bit
-    /// integer and the `String` of a `char`.  They are written into the
-    /// module header, after imports but before any type declarations.
-    fn module_helpers(
-        &self,
-        w: &mut dyn IndentWrite,
-        config: &CodeGeneratorConfig,
-    ) -> io::Result<()> {
-        // The code that reads a fixed-size array calls `buildList`, so its
-        // polyfill comes first.
-        if config.has_feature(Feature::TupleArray) {
-            write!(w, "{}", qualified(FEATURE_TUPLE_ARRAY, config))?;
-            writeln!(w)?;
-        }
-
-        for feature in config.features() {
-            match feature {
-                Feature::ListOfT => {
-                    write!(w, "{}", qualified(FEATURE_LIST_OF_T, config))?;
-                    writeln!(w)?;
-                }
-                Feature::OptionOfT => {
-                    write!(w, "{}", qualified(FEATURE_OPTION_OF_T, config))?;
-                    writeln!(w)?;
-                }
-                Feature::SetOfT => {
-                    write!(w, "{}", qualified(FEATURE_SET_OF_T, config))?;
-                    writeln!(w)?;
-                }
-                Feature::MapOfT => {
-                    write!(w, "{}", qualified(FEATURE_MAP_OF_T, config))?;
-                    writeln!(w)?;
-                }
-                Feature::Uuid => {
-                    write!(w, "{}", qualified(FEATURE_UUID, config))?;
-                    writeln!(w)?;
-                }
-                Feature::BigInt => {
-                    write!(w, "{}", qualified(FEATURE_BIG_INT, config))?;
-                    writeln!(w)?;
-                }
-                Feature::Char => {
-                    write!(w, "{}", qualified(FEATURE_CHAR, config))?;
-                    writeln!(w)?;
-                }
-                // Bytes adds an import (handled above); TupleArray is written
-                // first, above.
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// The `buildList` polyfill from [`module_helpers`](Self::module_helpers),
-    /// so that no import hides it.
-    fn module_declarations(&self, config: &CodeGeneratorConfig) -> Vec<String> {
-        if config.has_feature(Feature::TupleArray) {
-            vec!["buildList".to_string()]
-        } else {
-            vec![]
-        }
+    /// The functions that read and write the generic containers, the 128-bit
+    /// integers, the UUIDs and the `char`s of the module. Most of them extend
+    /// `Serializer`, `Deserializer` or the type that they write.
+    fn module_items(&self, module: &ModuleView) -> io::Result<Vec<Item>> {
+        let config = module.config();
+        Ok(config
+            .features()
+            .iter()
+            .flat_map(|feature| items_for(*feature))
+            .map(|fixed| fixed.item(|source| qualified(source, config)))
+            .collect())
     }
 
     /// Preamble for sealed interfaces: abstract `serialize` declaration and

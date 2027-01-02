@@ -73,21 +73,13 @@ impl ModulePlan<'_> {
     pub(crate) const fn registry(&self) -> &Registry {
         self.original
     }
-
-    /// The plugins that write into the module.
-    pub(crate) fn plugins(&self) -> &[Arc<dyn EmitterPlugin<CSharp>>] {
-        &self.plugins
-    }
 }
 
 impl Plan for ModulePlan<'_> {
     /// Fails if the module has a name that the generated code cannot use, an
     /// `Option<Option<T>>`, or two members that would get the same name. With
     /// the JSON plugin, it also fails if the module has a tuple of more than
-    /// twelve elements. It also fails if a type has the name of a class that a
-    /// plugin declares with
-    /// [`module_declarations`](EmitterPlugin::module_declarations) (see
-    /// [`check_plugin_declarations`](naming::check_plugin_declarations)).
+    /// twelve elements.
     ///
     /// The checks read the registry in registry spelling. The check for
     /// `Option<Option<T>>` also reads the formats that the plugins declare.
@@ -103,8 +95,7 @@ impl Plan for ModulePlan<'_> {
         )?;
         check_nested_options(self.original, &self.config)?;
         check_member_names(self.original)?;
-        check_json_tuple_sizes(self.original, &self.plugins)?;
-        naming::check_plugin_declarations(self.original, &self.config, &self.plugins)
+        check_json_tuple_sizes(self.original, &self.plugins)
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>> {
@@ -115,16 +106,9 @@ impl Plan for ModulePlan<'_> {
         )
     }
 
-    /// Fails if an item has the name of a type, of another item or of a module
-    /// declaration.
+    /// Fails if an item has the name of a type or of another item.
     fn check_items(&self, items: &[PluginItem]) -> Result<()> {
-        plugin_items::check_items(self.original, &naming::RULES, items)?;
-        plugin_items::check_items_with_declarations(
-            naming::RULES.language,
-            &self.plugins,
-            &self.config,
-            items,
-        )
+        plugin_items::check_items(self.original, &naming::RULES, items)
     }
 }
 
@@ -191,8 +175,7 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// declares, or, with the JSON plugin, if the registry has a tuple of more
     /// than twelve elements. A plugin that declares such an option or tuple
     /// with [`references`](EmitterPlugin::references) also
-    /// gets this error. It also returns such an error if a type has the
-    /// name of a class that a plugin declares in the namespace.
+    /// gets this error.
     ///
     /// Each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
@@ -293,8 +276,7 @@ impl<'a> CSharpCodeGenerator<'a> {
 
     /// Renders the files of the items that go in their own file (see
     /// [`Item::in_own_file`](plugin::Item::in_own_file)). Each file has the
-    /// header of the module without the module helpers, which the file of the
-    /// module declares.
+    /// header of the module.
     ///
     /// # Errors
     ///
