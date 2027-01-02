@@ -7,7 +7,7 @@
 
 use heck::ToLowerCamelCase as _;
 
-use super::{doc::write_doc, emitter::type_text, naming};
+use super::{doc::write_doc, emitter::type_expression, naming};
 use crate::{
     generation::{CodeGeneratorConfig, code::Code},
     reflection::format::Format,
@@ -108,8 +108,7 @@ pub fn string_literal(value: &str) -> Code {
 pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> Code {
     // Only the generator decides which types conform to `Hashable`, so each
     // named type counts as one that does.
-    let ty = type_text(format, config, &|_| true);
-    Code::raw(ty.expect("Swift type expression is not renderable"))
+    type_expression(format, config, &|_| true).expect("Swift type expression is not renderable")
 }
 
 /// Returns a Swift `///` doc comment that holds `lines`.
