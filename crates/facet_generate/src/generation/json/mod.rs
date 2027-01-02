@@ -8,6 +8,7 @@
 //!
 //! | Extension point | What it provides |
 //! |---|---|
+//! | `check` | an error for a tuple of more than twelve elements (C#) |
 //! | `imports` | `kotlinx.serialization.*` and runtime serializer imports (Kotlin), `import Serde` (Swift), `Facet.Runtime.Json` and `System.Text.Json` usings (C#), `import * as $json` (TypeScript) |
 //! | `type_annotations` | `@Serializable`, naming the type's own serializer where it has one (Kotlin); `[JsonConverter]` naming the type's converter (C#) |
 //! | `enum_variant_annotations` | `@SerialName("…")` with the variant's wire name (Kotlin) |

@@ -22,6 +22,7 @@
 //! |---|---|---|
 //! | `name` | When an error message refers to the plugin | `BincodePlugin` |
 //! | `module_of` | Before the hooks for a module and its types, to find out if the plugin belongs to that module | the type that the plugin writes code for |
+//! | `check` | Once per module, after the checks of every registry and before the items | an error for a type that the plugin cannot write |
 //! | `imports` | Module header | `import kotlinx.serialization.*` |
 //! | `type_annotations` | Before a type declaration | `@Serializable` |
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
@@ -32,7 +33,7 @@
 //! | `field_annotations` | Before a field declaration | `@SerialName("foo")` |
 //! | `enum_variant_annotations` | Before each variant of a Kotlin `enum class` | `@SerialName("Variant1")` |
 //! | `runtime_files` | During installation | serde/bincode runtime `.kt` files |
-//! | `runtime_declarations` | When the C# installer or generator checks its input, before it writes anything | the CLR names of the runtime types |
+//! | `runtime_declarations` | When the C# installer checks external namespace mappings, before it writes anything | the CLR names of the runtime types |
 //! | `manifest_dependencies` | When writing the build manifest | `kotlinx-serialization-json` |
 //! | `target_dependencies` | When writing the build manifest | `.product(name: "Shared", package: "Shared")` |
 //! | `references` | Once per module, before its header is written | a format or a type that the plugin's output uses, so the module declares its aliases and the functions that it needs, and imports its namespace |
@@ -387,12 +388,19 @@ pub struct VariantInfo<'a> {
 /// return [`Item`] values. Each one holds the `Code` of one declaration and its
 /// name.
 ///
-/// Only these two hooks can fail. They are called before anything is written, so
-/// an error from a plugin does not leave a part of the output. A plugin rejects
-/// its input with [`GenerationError::Invalid`].
-///
 /// No hook gets a writer. If you have code that needs one, call
 /// [`Code::from_writer`].
+///
+/// # Errors from a plugin
+///
+/// Only [`check`](Self::check), [`type_items`](Self::type_items) and
+/// [`module_items`](Self::module_items) can fail. They are called before
+/// anything is written, so an error from a plugin does not leave a part of the
+/// output. A plugin rejects its input with [`GenerationError::Invalid`].
+///
+/// Use `check` for a rule about the input, such as a type that the plugin does
+/// not support. Return an error from an item hook only for a fault that the
+/// plugin finds while it makes the items, such as a template that it cannot read.
 ///
 /// # Names and formats from outside `EmitContext`
 ///
@@ -446,7 +454,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// | Hooks | Called |
     /// |---|---|
-    /// | [`imports`](Self::imports), [`module_items`](Self::module_items), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
+    /// | [`check`](Self::check), [`imports`](Self::imports), [`module_items`](Self::module_items), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
     /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`type_items`](Self::type_items), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
     /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
     ///
@@ -504,6 +512,98 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 
     // ----- module-level hooks -----
 
+    /// Checks that this plugin can write code for the module.
+    ///
+    /// Use this hook for a rule about the input, such as a limit of the runtime
+    /// of the plugin. A hook that returns [`Code`] can't fail, so reject here the
+    /// input for which it cannot write code. An item hook
+    /// ([`type_items`](Self::type_items) or [`module_items`](Self::module_items))
+    /// can also return an error. Do that only for a fault that the plugin finds
+    /// while it makes the items.
+    ///
+    /// Called one time for each module, in the order in which the plugins were
+    /// added. To check the module of one type only, implement
+    /// [`module_of`](Self::module_of).
+    ///
+    /// The generator calls this hook only if the registry has no fault that it can
+    /// find without the items. For an installer, this applies to the registry of
+    /// every module. The plugins make their items only after every plugin accepted
+    /// every module.
+    ///
+    /// Each name in [`ModuleView::registry`], and in the formats of its types, is
+    /// in registry spelling. Requalify a name before you give it to a function
+    /// such as [`CodeGeneratorConfig::is_enum`](super::CodeGeneratorConfig::is_enum).
+    ///
+    /// # Examples
+    ///
+    /// The runtime of this plugin cannot write a 128-bit integer:
+    ///
+    /// **Rust**
+    /// ```
+    /// # #[cfg(feature = "kotlin")]
+    /// # {
+    /// use facet_generate::{
+    ///     generation::{
+    ///         GenerationError,
+    ///         kotlin::Kotlin,
+    ///         plugin::{EmitterPlugin, ModuleView},
+    ///     },
+    ///     reflection::format::{Format, FormatHolder as _},
+    /// };
+    ///
+    /// #[derive(Debug)]
+    /// struct CborPlugin;
+    ///
+    /// impl EmitterPlugin<Kotlin> for CborPlugin {
+    ///     fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+    ///         for (name, container) in module.registry() {
+    ///             let mut is_wide = false;
+    ///             container.visit(&mut |format| {
+    ///                 is_wide |= matches!(format, Format::I128 | Format::U128);
+    ///             });
+    ///             if is_wide {
+    ///                 return Err(GenerationError::Invalid(format!(
+    ///                     "CborPlugin: type `{}` holds a 128-bit integer, which the runtime cannot write",
+    ///                     name.name
+    ///                 )));
+    ///             }
+    ///         }
+    ///         Ok(())
+    ///     }
+    /// }
+    /// # use facet_generate::{
+    /// #     Registry,
+    /// #     generation::kotlin::Installer,
+    /// #     reflection::format::{ContainerFormat, Doc, QualifiedTypeName},
+    /// # };
+    /// # let registry = Registry::from([(
+    /// #     QualifiedTypeName::root("Balance".to_string()),
+    /// #     ContainerFormat::NewTypeStruct(Box::new(Format::U128), Doc::new()),
+    /// # )]);
+    /// # let error = Installer::new("com.example", "").plugin(CborPlugin).check(&registry).unwrap_err();
+    /// # assert_eq!(
+    /// #     error.to_string(),
+    /// #     "CborPlugin: type `Balance` holds a 128-bit integer, which the runtime cannot write"
+    /// # );
+    /// # }
+    /// ```
+    ///
+    /// **Error message**
+    /// ```text
+    /// CborPlugin: type `Balance` holds a 128-bit integer, which the runtime cannot write
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the plugin rejects the module. Return
+    /// [`GenerationError::Invalid`] with a message that says why. The generator
+    /// does not add the name of the plugin to the message. An installer returns the
+    /// same error, and does not write anything. The `output` of a generator does
+    /// the same.
+    fn check(&self, _module: &ModuleView) -> Result<(), GenerationError> {
+        Ok(())
+    }
+
     /// Extra import statements to include in the module header.
     ///
     /// Called once per module, before any types are emitted. The returned
@@ -546,9 +646,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// implement [`module_of`](Self::module_of).
     ///
     /// The generator calls this hook only if the registry has no fault that it can
-    /// find without the items. For an installer, this applies to the registry of
-    /// every module. The names of the items are checked after every plugin made its
-    /// items.
+    /// find without the items, and if [`check`](Self::check) of every plugin returned
+    /// `Ok`. For an installer, this applies to every module. The names of the items
+    /// are checked after every plugin made its items.
     ///
     /// The generator compares the name of each item with the names of the types,
     /// of the other items and of the imports. Clashes give an error before the
@@ -591,9 +691,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// # Errors
     ///
     /// Returns an error if the plugin cannot make its items. To reject the input,
-    /// return [`GenerationError::Invalid`] with a message that says why. An
-    /// installer returns the same error, and does not write anything. The `output`
-    /// of a generator does the same.
+    /// we recommend that you implement [`check`](Self::check). An installer returns
+    /// the same error, and does not write anything. The `output` of a generator does
+    /// the same.
     fn module_items(&self, _module: &ModuleView) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![])
     }
@@ -651,7 +751,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// `Code::default()`, as the default does.
     ///
     /// This hook can't fail. To reject a type, return an error from
-    /// [`type_items`](Self::type_items).
+    /// [`check`](Self::check).
     fn type_body_preamble(&self, _ctx: &EmitContext) -> Code {
         Code::default()
     }
@@ -687,8 +787,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// ignores.
     ///
     /// This hook can't fail. To reject a type, return an error from
-    /// [`type_items`](Self::type_items), which is called before anything is
-    /// written.
+    /// [`check`](Self::check), which is called before anything is written.
     ///
     /// # Examples
     ///
@@ -742,8 +841,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// [`Item::in_own_file`]).
     ///
     /// The generator calls this hook only if the registry has no fault that it can
-    /// find without the items. For an installer, this applies to the registry of
-    /// every module.
+    /// find without the items, and if [`check`](Self::check) of every plugin returned
+    /// `Ok`. For an installer, this applies to every module.
     ///
     /// # Names
     ///
@@ -790,10 +889,9 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Errors
     ///
-    /// Returns an error if the plugin cannot make its items, or if it rejects the
-    /// type. The errors are the same as for [`module_items`](Self::module_items).
-    /// For an example, see the guide section
-    /// [An error from a plugin](crate::guide::plugins#an-error-from-a-plugin).
+    /// Returns an error if the plugin cannot make its items. The errors are the same
+    /// as for [`module_items`](Self::module_items). To reject a type, we recommend
+    /// that you implement [`check`](Self::check).
     fn type_items(&self, _ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
         Ok(vec![])
     }
@@ -1456,6 +1554,24 @@ pub(crate) fn collect_references<L>(
         }
     }
     Ok(references)
+}
+
+/// Asks each of `plugins` to check the module of `view`, in order.
+///
+/// # Errors
+///
+/// Returns the error of the first plugin that rejects the module.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn check_module<L>(
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    view: &ModuleView,
+) -> Result<(), GenerationError> {
+    plugins.iter().try_for_each(|plugin| plugin.check(view))
 }
 
 /// The output of one hook of every plugin, in order, to insert in a

@@ -144,6 +144,11 @@ impl<L> EmitterPlugin<L> for Recorder {
         self.module_of.as_ref()
     }
 
+    fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+        self.record("check", Some(module.config()));
+        Ok(())
+    }
+
     fn imports(&self, config: &CodeGeneratorConfig) -> Vec<String> {
         self.record("imports", Some(config));
         vec![]
@@ -266,8 +271,28 @@ fn the_hooks_for_a_module_are_called_only_in_the_module_of_the_type() {
         assert!(one_package.contains(&"manifest_dependencies"), "{one_package:?}");
         seen.extend(one_package);
     });
+
+    // The C# installer calls `runtime_declarations` only if it has an external
+    // namespace mapping.
+    let recorder = Recorder {
+        module_of: Some(row()),
+        ..Recorder::default()
+    };
+    csharp::Installer::new("Example", "")
+        .external_packages(&[ExternalPackage {
+            for_namespace: "geometry".to_string(),
+            ..kit_package()
+        }])
+        .external_namespace("geometry", "Vendor.Geometry")
+        .plugin(recorder.clone())
+        .check(&registry)
+        .unwrap();
+    let (_, package) = recorder.calls();
+    assert_eq!(package, ["runtime_declarations"]);
+    seen.extend(package);
+
     // Together the languages call every hook of `Recorder` that records a call.
-    assert_eq!(seen.len(), 14, "{seen:?}");
+    assert_eq!(seen.len(), 15, "{seen:?}");
 }
 
 /// Adds the item `name`.
@@ -469,8 +494,8 @@ fn the_csharp_json_limit_applies_only_in_the_module_of_the_plugin() {
             Some(&self.0)
         }
 
-        fn runtime_declarations(&self) -> Vec<String> {
-            EmitterPlugin::<csharp::CSharp>::runtime_declarations(&JsonPlugin)
+        fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+            EmitterPlugin::<csharp::CSharp>::check(&JsonPlugin, module)
         }
     }
 

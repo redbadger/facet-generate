@@ -3,12 +3,16 @@
 //!
 //! 1. Every check that does not need the items of the plugins, for every module
 //!    ([`Plan::check`]).
-//! 2. The items of every module ([`Plan::collect_items`]).
-//! 3. Every check that reads the items, for every module
+//! 2. The checks of the plugins, for every module
+//!    ([`Plan::check_with_plugins`]).
+//! 3. The items of every module ([`Plan::collect_items`]).
+//! 4. Every check that reads the items, for every module
 //!    ([`Plan::check_items`]).
 //!
 //! So a plugin gets only a registry that the generator can use, and an error
-//! from a plugin does not hide an error of the registry.
+//! from a plugin does not hide an error of the registry. This is also true if
+//! the error of the registry is in another module. A plugin makes its items only
+//! after every plugin accepted every module.
 
 use std::{ops::Deref, sync::Arc};
 
@@ -20,12 +24,21 @@ use super::{GenerationError, plugin_items::PluginItem};
 ///
 /// Only [`CheckedPlan::of_modules`] calls these functions.
 pub(crate) trait Plan {
-    /// Runs every check of the module that does not need the items.
+    /// Runs every check of the generator that does not need the items.
     ///
     /// # Errors
     ///
     /// Returns [`GenerationError::Invalid`] that names the first fault.
     fn check(&self) -> Result<(), GenerationError>;
+
+    /// Asks the plugins to check the module, with
+    /// [`EmitterPlugin::check`](super::plugin::EmitterPlugin::check). It can read
+    /// all of the plan, because [`check`](Self::check) accepted it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the first plugin that rejects the module.
+    fn check_with_plugins(&self) -> Result<(), GenerationError>;
 
     /// Asks the plugins for their items. This function is the only source of the
     /// items of a module. It can read all of the plan, because
@@ -66,6 +79,9 @@ impl<P: Plan> CheckedPlan<P> {
         let plans: Vec<P> = plans.into_iter().collect();
         for plan in &plans {
             plan.check()?;
+        }
+        for plan in &plans {
+            plan.check_with_plugins()?;
         }
         let checked = plans
             .into_iter()

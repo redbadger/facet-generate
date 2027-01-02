@@ -1,7 +1,8 @@
 use super::CodeGeneratorConfig;
 use crate::Registry;
 
-/// A module, as a plugin sees it when it makes the
+/// A module, as a plugin sees it when it
+/// [checks](super::plugin::EmitterPlugin::check) the module, and when it makes the
 /// [items](super::plugin::EmitterPlugin::module_items) of the module.
 #[derive(Debug, Clone, Copy)]
 pub struct ModuleView<'a> {

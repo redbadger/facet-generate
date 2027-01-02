@@ -16,10 +16,7 @@ use crate::{
         checked_plan::{CheckedPlan, Plan},
         csharp::{
             CSharpConfig,
-            emitter::{
-                CSharp, check_json_tuple_sizes, check_member_names, check_nested_options,
-                write_module_header,
-            },
+            emitter::{CSharp, check_member_names, check_nested_options, write_module_header},
             naming,
         },
         indent::IndentedWriter,
@@ -77,16 +74,12 @@ impl ModulePlan<'_> {
 
 impl Plan for ModulePlan<'_> {
     /// Fails if the module has a name that the generated code cannot use, an
-    /// `Option<Option<T>>`, or two members that would get the same name. With
-    /// the JSON plugin, it also fails if the module has a tuple of more than
-    /// twelve elements.
+    /// `Option<Option<T>>`, or two members that would get the same name.
     ///
     /// The checks read the registry in registry spelling. The check for
     /// `Option<Option<T>>` also reads the formats that the plugins declare.
     /// The check for reserved names also gets these formats. They have no
-    /// effect there, because no C# reserved name is bound to a format. The
-    /// check of the tuples for the JSON plugin does not read them, because the
-    /// JSON plugin writes no converter for a declared format.
+    /// effect there, because no C# reserved name is bound to a format.
     fn check(&self) -> Result<(), GenerationError> {
         check_reserved_names(
             self.original,
@@ -94,8 +87,11 @@ impl Plan for ModulePlan<'_> {
             &naming::RULES,
         )?;
         check_nested_options(self.original, &self.config)?;
-        check_member_names(self.original)?;
-        check_json_tuple_sizes(self.original, &self.plugins)
+        check_member_names(self.original)
+    }
+
+    fn check_with_plugins(&self) -> Result<(), GenerationError> {
+        plugin::check_module(&self.plugins, &ModuleView::new(&self.config, self.original))
     }
 
     fn collect_items(&self) -> Result<Vec<PluginItem>, GenerationError> {
@@ -177,16 +173,15 @@ impl<'a> CSharpCodeGenerator<'a> {
     /// error if an external namespace mapping is not valid or maps a namespace
     /// that the registry declares, or, with the JSON plugin, if the registry
     /// has a tuple of more than twelve elements. A plugin that declares such an
-    /// option or tuple with [`references`](EmitterPlugin::references) also gets
-    /// this error.
+    /// option with [`references`](EmitterPlugin::references) also gets this error.
     ///
-    /// Each plugin makes its items, with
+    /// Each plugin checks the module, with [`check`](EmitterPlugin::check), only
+    /// after every check of the registry. Then each plugin makes its items, with
     /// [`type_items`](EmitterPlugin::type_items) and
-    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
-    /// registry. This function also returns an error, before it
-    /// writes anything, if a plugin cannot make its items, if an item has the
-    /// name of a type, or if an item goes in its own file. Only the
-    /// installer writes such a file.
+    /// [`module_items`](EmitterPlugin::module_items). This function also returns an
+    /// error, before it writes anything, if a plugin rejects the module or cannot
+    /// make its items, if an item has the name of a type, or if an item goes in its
+    /// own file. Only the installer writes such a file.
     pub fn output(&self, out: &mut impl Write, registry: &Registry) -> Result<(), GenerationError> {
         let plan = CheckedPlan::of_module(self.plan(registry)?)?;
         plugin_items::reject_item_files(

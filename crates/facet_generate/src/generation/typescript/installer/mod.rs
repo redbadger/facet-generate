@@ -214,13 +214,13 @@ impl Installer {
     /// a type (see [`module_of`](EmitterPlugin::module_of)) that is not in the
     /// registry, or that an external package supplies.
     ///
-    /// Each plugin makes its items, with
-    /// [`type_items`](EmitterPlugin::type_items) and
-    /// [`module_items`](EmitterPlugin::module_items), only after every check of the
-    /// registry, for every module. This method also fails before
-    /// writing anything when a plugin cannot make its items, when an item has the
-    /// same name as a type or another declaration, or when an item
-    /// goes in its own file.
+    /// Each plugin checks every module, with [`check`](EmitterPlugin::check), only
+    /// after every check of the registry, for every module. Then each plugin makes
+    /// its items, with [`type_items`](EmitterPlugin::type_items) and
+    /// [`module_items`](EmitterPlugin::module_items). This method also fails before
+    /// writing anything when a plugin rejects a module or cannot make its items,
+    /// when an item has the same name as a type or another declaration, or when an
+    /// item goes in its own file.
     ///
     /// A failed check is [`GenerationError::Invalid`], and its message says why. A failed file
     /// operation is [`GenerationError::Io`].

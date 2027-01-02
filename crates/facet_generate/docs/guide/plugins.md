@@ -71,7 +71,8 @@ To add a plugin that depends on a condition, pass an `Option` to `maybe_plugin`,
 If your program deletes the output of an earlier run, call the installer's `check` first, for
 example [`typescript::Installer::check`](crate::generation::typescript::Installer::check). It runs
 the checks that `generate` runs before it writes, and does not write anything. It asks each plugin
-for its [items](#items), so it finds each error of a plugin.
+to [check](#rejecting-the-input) each module and to make its [items](#items), so it finds each error
+of a plugin.
 
 To generate one module without an installer, pass the plugins to the generator's
 `with_plugins`, as the [worked example](#a-worked-example) does. The generator's `output` calls
@@ -89,6 +90,7 @@ return the same answer every time and must not have side effects.
 
 | Hook | Called | For | Swift | Kotlin | C# | TS |
 |---|---|---|:-:|:-:|:-:|:-:|
+| `check` | after the checks of the registry, before `type_items` | module | ✓ | ✓ | ✓ | ✓ |
 | `imports` | module header | module | ✓ | ✓ | ✓ | ✓ |
 | `runtime_declarations` | C# external mapping preflight | package | | | ✓ | |
 | `references` | once per module, before the header | module | ✓ | ✓ | ✓ | ✓ |
@@ -96,7 +98,7 @@ return the same answer every time and must not have side effects.
 | `type_conformances` | after the type name | type | ✓ | | ✓ | |
 | `type_body_preamble` | start of a sealed interface | type | | ✓ | | |
 | `type_body` | end of a type body | type | ✓ | ✓ | ✓ | ✓ |
-| `type_items` | after the checks of the registry, before anything is written; the items come directly after the type | type | ✓ | ✓ | ✓ | ✓ |
+| `type_items` | after `check` of every plugin, before anything is written; the items come directly after the type | type | ✓ | ✓ | ✓ | ✓ |
 | `module_items` | after `type_items`; the items come after every type and its items | module | ✓ | ✓ | ✓ | ✓ |
 | `field_annotations` | above a field | type | | ✓ | ✓ | |
 | `enum_variant_annotations` | before an `enum class` constant | type | | ✓ | | |
@@ -234,7 +236,7 @@ language:
   at the left margin. It does not change the rest of the line. This includes a line that has only
   spaces, because it can be in a multi-line string literal.
 
-These hooks can't fail. To reject a type, [return an error from `type_items`](#an-error-from-a-plugin).
+These hooks can't fail. To reject a type, [return an error from `check`](#rejecting-the-input).
 
 `type_items` and `module_items` return a `Result` with a `Vec` of [items](#items). An `Item` holds the
 `Code` of one declaration and its name.
@@ -273,6 +275,55 @@ both the runtime files and their local declarations.
 [`references`](crate::generation::plugin::EmitterPlugin::references) lists the
 [types](#declaring-the-types-you-reference) and the [formats](#declaring-the-formats-you-use) that
 your code uses and that no type of the module uses. Each of these has its own section.
+
+### Rejecting the input
+
+If your plugin can't generate code for the input, return
+[`GenerationError::Invalid`](crate::generation::GenerationError::Invalid) from
+[`check`](crate::generation::plugin::EmitterPlugin::check). Write in the message what is wrong,
+because the error does not add the name of your plugin. This plugin rejects an enum:
+
+**Rust**
+```rust
+# #[cfg(feature = "swift")]
+# {
+use facet_generate::{
+    generation::{
+        GenerationError,
+        plugin::{EmitterPlugin, ModuleView},
+        swift::Swift,
+    },
+    reflection::format::ContainerFormat,
+};
+
+/// Adds code to structs only.
+#[derive(Debug)]
+struct StructPlugin;
+
+impl EmitterPlugin<Swift> for StructPlugin {
+    fn check(&self, module: &ModuleView) -> Result<(), GenerationError> {
+        for (name, format) in module.registry() {
+            if matches!(format, ContainerFormat::Enum(_)) {
+                return Err(GenerationError::Invalid(format!(
+                    "StructPlugin: `{}` is an enum",
+                    name.name
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+# }
+```
+
+`check` is called one time for each module. An installer calls it only after the registry of every
+module passes the checks of the generator, so an error from your plugin does not hide an error of the
+registry. If your plugin has a [`module_of`](#choosing-the-module) type, it checks only the module of
+that type.
+
+Only `check` and the two hooks for [items](#items) can fail. They are called before anything is
+written, so the output directory stays as it was. An installer's `check` and `generate` return the
+same error, and so does the `output` of a generator.
 
 ### Items
 
@@ -323,10 +374,11 @@ The items are made before anything is written, in this order:
 
 1. The generator runs every check that does not need the items, for example the check for reserved
    names. An installer does this for every module.
-2. Each plugin makes its items, for every module.
-3. The generator checks the items.
+2. Each plugin [checks the module](#rejecting-the-input), for every module.
+3. Each plugin makes its items, for every module.
+4. The generator checks the items.
 
-So your hook gets only a registry that the generator accepts. The hook gets a
+So your hook gets only a registry that the generator and every plugin accept. The hook gets a
 [`ModuleView`](crate::generation::plugin::ModuleView), which has the config of the module and the
 types that the module generates.
 
@@ -409,47 +461,12 @@ If a user of your plugin chooses the name of an item, for example through the na
 [`origin`](crate::generation::plugin::Item::origin). The error then says where the name is from. An
 item from `type_items` doesn't need an origin. Without one, the error gives the type.
 
-#### An error from a plugin
+#### An error from an item hook
 
-If your plugin can't generate code for the input, return
-[`GenerationError::Invalid`](crate::generation::GenerationError::Invalid) from `type_items` or
-`module_items`. Write in the message what is wrong, because the error does not add the name of your
-plugin. This plugin rejects an enum:
-
-**Rust**
-```rust
-# #[cfg(feature = "swift")]
-# {
-use facet_generate::generation::{
-    GenerationError,
-    plugin::{EmitContext, EmitterPlugin, Item},
-    swift::Swift,
-};
-
-/// Adds code to structs only.
-#[derive(Debug)]
-struct StructPlugin;
-
-impl EmitterPlugin<Swift> for StructPlugin {
-    fn type_items(&self, ctx: &EmitContext) -> Result<Vec<Item>, GenerationError> {
-        if ctx.variants().is_some() {
-            return Err(GenerationError::Invalid(format!(
-                "StructPlugin: `{}` is an enum",
-                ctx.name()
-            )));
-        }
-        Ok(vec![])
-    }
-}
-# }
-```
-
-These two hooks are the only ones that can fail. They are called before anything is written, so the
-output directory stays as it was. An installer's `check` and `generate` return the same error, and so
-does the `output` of a generator.
-
-The `?` operator changes an `io::Error` into a `GenerationError`. So if a hook reads a file that is
-missing, the error is a [`GenerationError::Io`](crate::generation::GenerationError::Io).
+`type_items` and `module_items` can return an error too. Do this only if your plugin finds the fault
+while it makes the items, for example if it cannot read a template. The `?` operator changes an
+`io::Error` into a `GenerationError`. So if a hook reads a file that is missing, the error is a
+[`GenerationError::Io`](crate::generation::GenerationError::Io).
 
 #### An item in its own file
 
