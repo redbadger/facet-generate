@@ -672,7 +672,7 @@ fn unknown_index(name: &Code) -> Code {
 }
 
 /// The `BincodeSerialize` instance method, which wraps `Serialize`.
-fn bincode_serialize() -> Code {
+const fn bincode_serialize() -> Code {
     code! {
         public byte[] BincodeSerialize()
         {

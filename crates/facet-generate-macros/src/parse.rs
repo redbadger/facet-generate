@@ -95,6 +95,30 @@ pub fn layout(source: &str, holes: Vec<Hole>) -> Result<Vec<Line>, String> {
     Ok(lines.collect())
 }
 
+/// Returns the text of a block without a hole, or `None` if there is a hole.
+///
+/// The text must be the same as that of `Code::from_lines` for these lines. So a
+/// line that has only whitespace becomes empty.
+pub fn fixed_text(lines: &[Line]) -> Option<String> {
+    let lines: Vec<String> = lines
+        .iter()
+        .map(|line| {
+            let mut text = line.indent.clone();
+            for part in &line.parts {
+                match part {
+                    Part::Text(part) => text.push_str(part),
+                    Part::Hole { .. } => return None,
+                }
+            }
+            if text.trim().is_empty() {
+                text.clear();
+            }
+            Some(text)
+        })
+        .collect::<Option<_>>()?;
+    Some(lines.join("\n"))
+}
+
 /// Adds the number of the line that has the byte `offset` to `message`. Line 1
 /// is the first line after the opening newline.
 pub fn at_line(source: &str, offset: usize, message: &str) -> String {
@@ -262,6 +286,23 @@ mod tests {
         for source in ["", "\n", "\n    ", "   "] {
             assert_eq!(parse(source).unwrap(), [], "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_block_without_a_hole_has_a_fixed_text() {
+        for (source, expected) in [
+            ("", ""),
+            ("\n\n", ""),
+            ("a", "a"),
+            (" a ", " a "),
+            ("\n    a\n        b\n    ", "a\n    b"),
+            ("\n\n    a\n\n    b\n\n", "\na\n\nb\n"),
+            ("\n    a\n            \n    b\n", "a\n\nb"),
+        ] {
+            let lines = parse(source).unwrap();
+            assert_eq!(fixed_text(&lines).as_deref(), Some(expected), "{source:?}");
+        }
+        assert_eq!(fixed_text(&parse("a\n«b»").unwrap()), None);
     }
 
     #[test]

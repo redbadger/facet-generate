@@ -64,7 +64,8 @@ fn parse_string(
 /// The expansion of bare code that has no source text: an error in rustc.
 ///
 /// rust-analyzer never gives a macro the source text. There, the expansion is
-/// a `Code` that uses each hole, so that types and navigation work.
+/// a `Code` that uses each hole, so that types and navigation work. Without a
+/// hole, it can be a `const`, as in rustc.
 fn without_source(input: TokenStream) -> TokenStream {
     let holes = bare::paths(input).into_iter().map(|path| quote! { &#path });
     quote! {{
@@ -74,14 +75,19 @@ fn without_source(input: TokenStream) -> TokenStream {
              `macro_rules!` macro has a value in it. Write the block as a string: `code! {\"…\"}`"
         );
         #(let _ = #holes;)*
-        ::facet_generate::generation::code::Code::default()
+        ::facet_generate::generation::code::Code::from_static("")
     }}
 }
 
 /// Returns one expression without local variables, because a local variable
 /// could hide a variable that a hole names. `paths` has the tokens of each
 /// hole, in order.
+///
+/// Without a hole, the expression can be a `const`.
 fn expand(lines: &[Line], paths: Vec<TokenStream>) -> TokenStream {
+    if let Some(text) = parse::fixed_text(lines) {
+        return quote! { ::facet_generate::generation::code::Code::from_static(#text) };
+    }
     let mut paths = paths.into_iter();
     let lines = lines.iter().map(|Line { indent, parts }| {
         let parts = parts.iter().map(|part| match part {

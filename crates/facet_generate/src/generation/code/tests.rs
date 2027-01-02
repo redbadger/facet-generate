@@ -684,3 +684,86 @@ fn the_text_of_code_becomes_a_string() {
     assert_eq!(code.into_string(), "class A {\n    b\n}");
     assert_eq!(Code::default().into_string(), "");
 }
+
+/// The macro makes the text of a block without a hole. It must be the text that
+/// `from_lines` makes from the same lines.
+#[test]
+fn a_block_without_a_hole_has_the_text_of_its_lines() {
+    type Lines<'a> = &'a [(&'a str, &'a [Part<'a>])];
+
+    let text = Part::Text;
+    let cases: [(Code, Lines<'_>); 9] = [
+        (code!(""), &[]),
+        (code!("\n\n"), &[("", &[])]),
+        (code!("\n\n\n"), &[("", &[]), ("", &[])]),
+        (code! { serializer }, &[("", &[text("serializer")])]),
+        (code!(" a "), &[(" ", &[text("a ")])]),
+        (
+            code! {"
+
+                a
+
+                    b
+
+            "},
+            &[
+                ("", &[]),
+                ("", &[text("a")]),
+                ("", &[]),
+                ("    ", &[text("b")]),
+                ("", &[]),
+            ],
+        ),
+        (
+            code!("\n    a\n          \n    b\n"),
+            &[("", &[text("a")]), ("      ", &[]), ("", &[text("b")])],
+        ),
+        (
+            code!("\n    a\n    \u{a0}\n"),
+            &[("", &[text("a")]), ("", &[text("\u{a0}")])],
+        ),
+        (
+            code! {
+
+                a {
+                    b
+
+                }
+
+            },
+            &[
+                ("", &[]),
+                ("", &[text("a {")]),
+                ("    ", &[text("b")]),
+                ("", &[]),
+                ("", &[text("}")]),
+                ("", &[]),
+            ],
+        ),
+    ];
+    for (code, lines) in cases {
+        assert_eq!(code, Code::from_lines(lines));
+    }
+}
+
+#[test]
+fn a_block_without_a_hole_can_be_a_constant() {
+    const BARE: Code = code! { serializer };
+    const STRING: Code = code!("`serializer`");
+    const EMPTY: Code = code!("");
+    static BARE_STATIC: Code = code! {
+        f {
+            x
+        }
+    };
+    static STRING_STATIC: Code = code! {"
+        'a'
+    "};
+
+    assert_eq!(BARE.as_str(), "serializer");
+    assert_eq!(STRING.as_str(), "`serializer`");
+    assert_eq!(EMPTY, Code::default());
+    assert_eq!(BARE_STATIC.as_str(), "f {\n    x\n}");
+    assert_eq!(STRING_STATIC.as_str(), "'a'");
+    assert_eq!(code! { $BARE, $STRING_STATIC }.as_str(), "serializer, 'a'");
+}

@@ -583,7 +583,7 @@ impl<'a> Names<'a> {
 /// The `serialName` accessor of an all-unit `enum class`.
 ///
 /// It starts with a blank line, which comes after the constants.
-fn serial_name() -> Code {
+const fn serial_name() -> Code {
     code! {
 
         val serialName: String
