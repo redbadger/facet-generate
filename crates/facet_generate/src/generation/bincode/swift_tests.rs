@@ -1,6 +1,6 @@
 //! Unit tests for the Swift Bincode plugin. They cover the parts that the
 //! emitter snapshots do not show: the imports, the module helpers, the
-//! predicates and the public `write_serialize_value`.
+//! predicates and the public `serialize_value`.
 
 use super::*;
 use crate::generation::CodeGeneratorConfig;
@@ -98,41 +98,31 @@ fn module_helpers_emit_only_requested_features() {
 }
 
 // ---------------------------------------------------------------------------
-// write_serialize_value — public helper for plugin authors
+// serialize_value — public helper for plugin authors
 // ---------------------------------------------------------------------------
 
-fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
-    use crate::generation::indent::IndentConfig;
-    let mut buf = Vec::new();
-    {
-        let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
-        f(&mut w).unwrap();
-    }
-    String::from_utf8(buf).unwrap()
-}
-
 #[test]
-fn write_serialize_value_emits_a_primitive_call() {
+fn serialize_value_emits_a_primitive_call() {
     let cfg = make_config(&[]);
-    let out = render(|w| write_serialize_value(w, "output", &Format::Str, &cfg));
-    insta::assert_snapshot!(out, @"try serializer.serialize_str(value: output)");
+    let out = serialize_value(&code! { output }, &Format::Str, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"try serializer.serialize_str(value: output)");
 }
 
 #[test]
-fn write_serialize_value_emits_a_method_call_for_a_named_type() {
+fn serialize_value_emits_a_method_call_for_a_named_type() {
     use crate::reflection::format::QualifiedTypeName;
     let cfg = make_config(&[]);
     let format = Format::TypeName(QualifiedTypeName::root("HttpResult".to_string()));
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"try output.serialize(serializer: serializer)");
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"try output.serialize(serializer: serializer)");
 }
 
 #[test]
-fn write_serialize_value_emits_a_helper_call_for_a_container() {
+fn serialize_value_emits_a_helper_call_for_a_container() {
     let cfg = make_config(&[]);
     let format = Format::Seq(Box::new(Format::U8));
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"
     try serializeArray(value: output, serializer: serializer) { item, serializer in
         try serializer.serialize_u8(value: item)
     }

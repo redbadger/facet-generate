@@ -8,10 +8,7 @@
 //! generate the correct import statements are computed on-the-fly from the
 //! [`CodeGeneratorConfig`] passed to every [`EmitterPlugin`] method.
 
-use std::{
-    collections::BTreeMap,
-    io::{self, Result},
-};
+use std::{collections::BTreeMap, io};
 
 use super::{BincodePlugin, Leaf, leaf, wire_indexes};
 use crate::generation::{
@@ -289,39 +286,31 @@ fn bincode_deserialize(name: &Code, cfg: &CodeGeneratorConfig) -> Code {
     }
 }
 
-/// Write the bincode serialization statement(s) for `value_expr`, a Kotlin
-/// expression of the type described by `format`.
+/// Returns the bincode serialization statements for `value`, a Kotlin
+/// expression of the type that `format` describes.
 ///
-/// This is the same code the plugin emits for a `data class` property,
-/// exposed for plugins that need to serialize a value of a type they looked
-/// up with
+/// This is the same code that the plugin emits for a `data class` property.
+/// Use it in a plugin that serializes a value of a type from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of).
+/// Insert the result in a block with [`code!`](crate::generation::code::code).
 ///
 /// The type names in `format` must be in the emitter's spelling. A format from
-/// [`EmitContext`] already is, but one from `format_of` is in registry
-/// spelling, so requalify it with
-/// [`kotlin::requalify_format`](crate::generation::kotlin::requalify_format) first.
+/// [`EmitContext`] already is. A format from `format_of` is in registry
+/// spelling, so requalify it first with
+/// [`kotlin::requalify_format`](crate::generation::kotlin::requalify_format).
 ///
 /// # Preconditions
 ///
 /// A variable named `serializer`, of type `Serializer`, must be in scope at
-/// the point of the emitted code. Container depth is *not* managed here —
-/// that is the caller's job, exactly as it is for the generated `serialize`
-/// methods.
+/// the point of the emitted code.
 ///
-/// `config` is accepted for symmetry with the other languages; Kotlin's
+/// The code does not manage the container depth. The caller must do that, as
+/// the generated `serialize` methods do.
+///
+/// `config` is accepted for symmetry with the other languages. Kotlin's
 /// serialization does not vary with the configuration.
-///
-/// # Errors
-///
-/// Returns an error if writing to `w` fails.
-pub fn write_serialize_value(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
-    format: &Format,
-    _config: &CodeGeneratorConfig,
-) -> Result<()> {
-    serialize_statements(&Code::raw(value_expr), format, 0).write(w)
+pub fn serialize_value(value: &Code, format: &Format, _config: &CodeGeneratorConfig) -> Code {
+    serialize_statements(value, format, 0)
 }
 
 /// The name of the runtime method for the plain leaf `name`, where `prefix` is

@@ -368,8 +368,8 @@ impl Member {
 }
 
 impl<'a> Scope<'a> {
-    /// A scope with no members that could hide a type — what a plugin calling
-    /// [`write_serialize_value`] gets, since its members are its own.
+    /// A scope with no members that could hide a type. [`serialize_value`] uses
+    /// it, because the members of a plugin's own code are not known here.
     const fn new(cfg: &'a CodeGeneratorConfig) -> Self {
         Self {
             cfg,
@@ -463,14 +463,14 @@ fn class_bincode_methods(
     properties: &[String],
     scope: &Scope<'_>,
 ) -> io::Result<Code> {
-    let write_fields = Code::from_writer(|w| {
-        fields
-            .iter()
-            .zip(properties)
-            .try_for_each(|(field, property)| {
-                write_serialize_statement(w, property, &field.value, scope)
-            })
-    })?;
+    let write_fields: Vec<Code> = fields
+        .iter()
+        .zip(properties)
+        .flat_map(|(field, property)| {
+            let property = Code::raw(property);
+            serialize_statements(&property, &code! { serializer }, &field.value, scope)
+        })
+        .collect();
     let locals: Vec<Code> = fields.iter().map(|f| local_name(&f.name)).collect();
     let read_fields = Code::from_writer(|w| {
         fields.iter().zip(&locals).try_for_each(|(field, local)| {
@@ -607,11 +607,13 @@ fn variant_bincode_helpers(
             .iter()
             .map(|(name, format)| (name.clone(), Some(*format))),
     );
-    let write_properties = Code::from_writer(|w| {
-        properties.iter().try_for_each(|(name, format)| {
-            write_serialize_statement(w, name, format, &record_scope)
+    let write_properties: Vec<Code> = properties
+        .iter()
+        .flat_map(|(name, format)| {
+            let property = Code::raw(name);
+            serialize_statements(&property, &code! { serializer }, format, &record_scope)
         })
-    })?;
+        .collect();
 
     Ok(code! {
         private static $base Deserialize$record(IDeserializer deserializer)
@@ -729,64 +731,59 @@ fn local_name(name: &str) -> Code {
 }
 
 // ---------------------------------------------------------------------------
-// Serialize / deserialize expression writers
+// Serialize / deserialize expressions
 // ---------------------------------------------------------------------------
 
-/// Writes a bare serialize expression (no semicolons, no trailing newline).
+/// The expression that writes `value`, a value of `format`, to `serializer`. It
+/// doesn't have a semicolon.
 ///
 /// # Examples
 ///
-/// - `I32` with val=`"x"`, ser=`"serializer"` → `serializer.SerializeI32(x)`
-/// - `Seq(I32)` with val=`"items"` → `BincodeHelpers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
-/// - C-style enum field → `ColorBincode.Serialize(color, serializer)`
+/// - `I32` with value `x` and serializer `s` → `s.SerializeI32(x)`
+/// - `Seq(I32)` with value `items` → `BincodeHelpers.SerializeCollection(items, serializer, (item, s) => s.SerializeI32(item))`
+/// - C-style enum with value `color` → `ColorBincode.Serialize(color, serializer)`
 ///
-/// `Tuple` is not handled here — callers must expand tuples before calling this function.
-fn write_serialize_expr(
-    w: &mut dyn IndentWrite,
-    val: &str,
-    ser: &str,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
+/// A `Tuple` has one statement for each element, so it is not handled here. Use
+/// [`serialize_statements`] for it.
+fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scope<'_>) -> Code {
     let format = unwrap_single(format);
     if let Some(leaf) = leaf(format) {
-        return match leaf {
-            Leaf::Plain(name) => write!(w, "{ser}.Serialize{name}({val})"),
-            Leaf::Char => write!(w, "{}.Serialize({val}, {ser})", scope.char_serde()),
-            Leaf::Uuid => write!(w, "{}.Serialize({val}, {ser})", scope.uuid_serde()),
+        let serde = match leaf {
+            Leaf::Plain(name) => {
+                let name = Code::raw(name);
+                return code! { $serializer.Serialize$name($value) };
+            }
+            Leaf::Char => scope.char_serde(),
+            Leaf::Uuid => scope.uuid_serde(),
         };
+        let serde = Code::raw(serde);
+        return code! { $serde.Serialize($value, $serializer) };
     }
-    let helpers = scope.bincode_helpers();
+    let helpers = Code::raw(scope.bincode_helpers());
     match format {
         Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
-            let helper = scope.type_target(qtn, "Bincode");
-            write!(w, "{helper}.Serialize({val}, {ser})")
+            let helper = Code::raw(scope.type_target(qtn, "Bincode"));
+            code! { $helper.Serialize($value, $serializer) }
         }
-        Format::TypeName(_) => write!(w, "{val}.Serialize({ser})"),
-        Format::Option(inner) => {
-            let helper = option_serialize_helper(inner, scope.cfg);
-            write!(w, "{helpers}.{helper}({val}, {ser}, ")?;
-            write_serialize_lambda(w, inner, scope)?;
-            write!(w, ")")
+        Format::TypeName(_) => code! { $value.Serialize($serializer) },
+        Format::Option(inner)
+        | Format::Seq(inner)
+        | Format::Set(inner)
+        | Format::TupleArray { content: inner, .. } => {
+            let method = Code::raw(match format {
+                Format::Option(_) => option_serialize_helper(inner, scope.cfg),
+                Format::TupleArray { .. } => "SerializeArray",
+                _ => "SerializeCollection",
+            });
+            let write_item = serialize_lambda(inner, scope);
+            code! { $helpers.$method($value, $serializer, $write_item) }
         }
-        Format::Seq(inner) | Format::Set(inner) => {
-            write!(w, "{helpers}.SerializeCollection({val}, {ser}, ")?;
-            write_serialize_lambda(w, inner, scope)?;
-            write!(w, ")")
-        }
-        Format::Map { key, value } => {
-            write!(w, "{helpers}.SerializeMap({val}, {ser}, ")?;
-            write_serialize_lambda(w, key, scope)?;
-            write!(w, ", ")?;
-            write_serialize_lambda(w, value, scope)?;
-            write!(w, ")")
+        Format::Map { key, value: item } => {
+            let write_key = serialize_lambda(key, scope);
+            let write_value = serialize_lambda(item, scope);
+            code! { $helpers.SerializeMap($value, $serializer, $write_key, $write_value) }
         }
         Format::Tuple(_) => unreachable!("tuples are handled by callers"),
-        Format::TupleArray { content, .. } => {
-            write!(w, "{helpers}.SerializeArray({val}, {ser}, ")?;
-            write_serialize_lambda(w, content, scope)?;
-            write!(w, ")")
-        }
         _ => unreachable!("leaf formats are handled above"),
     }
 }
@@ -859,60 +856,60 @@ fn write_deserialize_expr(
     }
 }
 
-/// Write the bincode serialization statement(s) for `value_expr`, a C#
-/// expression of the type described by `format`.
+/// Returns the bincode serialization statements for `value`, a C#
+/// expression of the type that `format` describes.
 ///
-/// This is the same code the plugin emits for a property, exposed for plugins
-/// that need to serialize a value of a type they looked up with
+/// This is the same code that the plugin emits for a property. Use it in
+/// a plugin that serializes a value of a type from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of).
+/// Insert the result in a block with [`code!`](crate::generation::code::code).
 ///
 /// The type names in `format` must be in the emitter's spelling. A format from
-/// [`EmitContext`] already is, but one from `format_of` is in registry
-/// spelling, so requalify it with
-/// [`csharp::requalify_format`](crate::generation::csharp::requalify_format) first.
+/// [`EmitContext`] already is. A format from `format_of` is in registry
+/// spelling, so requalify it first with
+/// [`csharp::requalify_format`](crate::generation::csharp::requalify_format).
 ///
 /// # Preconditions
 ///
 /// A variable named `serializer`, of type `ISerializer`, must be in scope at
-/// the point of the emitted code. Container depth is *not* managed here —
-/// that is the caller's job, exactly as it is for the generated `Serialize`
-/// methods. `config` decides how a named type is serialized: C-style enums
-/// (all-unit-variant enums) become plain C# `enum`s and go through their
-/// static `{Enum}Bincode` helper, and the emitter recognises them through
-/// [`CodeGeneratorConfig::is_unit_enum`], so pass the config for the module
-/// being generated.
+/// the point of the emitted code.
 ///
-/// # Errors
+/// The code does not manage the container depth. The caller must do that, as
+/// the generated `Serialize` methods do.
 ///
-/// Returns an error if writing to `w` fails.
-pub fn write_serialize_value(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
-    format: &Format,
-    config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    write_serialize_statement(w, value_expr, format, &Scope::new(config))
+/// `config` must be the config of the module that is generated, because it
+/// decides how a named type is serialized. A C-style enum (an enum with only
+/// unit variants) is a plain C# `enum`, and goes through its static
+/// `{Enum}Bincode` helper. Every other type has a `Serialize` method.
+/// [`CodeGeneratorConfig::is_unit_enum`] tells the two apart.
+pub fn serialize_value(value: &Code, format: &Format, config: &CodeGeneratorConfig) -> Code {
+    let statements =
+        serialize_statements(value, &code! { serializer }, format, &Scope::new(config));
+    code! { $statements }
 }
 
-/// Writes a top-level serialize statement: `expr;\n`.
+/// The statements that write `value`, a value of `format`, to `serializer`.
 ///
-/// Tuples are expanded inline — each element becomes its own statement, accessing
-/// `.Item1`, `.Item2`, etc. on the value expression.
-fn write_serialize_statement(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
+/// A tuple has one statement for each element, which it reads with `.Item1`,
+/// `.Item2` and so on. This applies to a tuple in a tuple too.
+fn serialize_statements(
+    value: &Code,
+    serializer: &Code,
     format: &Format,
     scope: &Scope<'_>,
-) -> io::Result<()> {
+) -> Vec<Code> {
     let format = unwrap_single(format);
     if let Format::Tuple(formats) = format {
-        for (index, inner) in formats.iter().enumerate() {
-            write_serialize_statement(w, &format!("{value_expr}.Item{}", index + 1), inner, scope)?;
-        }
-        Ok(())
+        (1_usize..)
+            .zip(formats)
+            .flat_map(|(number, inner)| {
+                let element = code! { $value.Item$number };
+                serialize_statements(&element, serializer, inner, scope)
+            })
+            .collect()
     } else {
-        write_serialize_expr(w, value_expr, "serializer", format, scope)?;
-        writeln!(w, ";")
+        let write_value = serialize_expr(value, serializer, format, scope);
+        vec![code! { $write_value; }]
     }
 }
 
@@ -964,36 +961,25 @@ fn write_deserialize_locals(
     }
 }
 
-/// Writes a C# serialize lambda: `(item, s) => expr`.
+/// The lambda that writes an item of `format`: `(item, s) => expr`.
 ///
-/// For tuples, emits a statement lambda:
+/// For a tuple, it is a statement lambda:
 /// `(item, s) => { s.SerializeI32(item.Item1); s.SerializeBool(item.Item2); }`
-fn write_serialize_lambda(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
+fn serialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
     let format = unwrap_single(format);
+    let (item, serializer) = (code! { item }, code! { s });
     match format {
         Format::Tuple(formats) if formats.is_empty() => {
-            write!(w, "(item, s) => s.SerializeUnit(item)")
+            code! { (item, s) => s.SerializeUnit(item) }
         }
-        Format::Tuple(formats) => {
-            write!(w, "(item, s) => {{ ")?;
-            for (index, inner) in formats.iter().enumerate() {
-                write_serialize_tuple_stmts(
-                    w,
-                    &format!("item.Item{}", index + 1),
-                    "s",
-                    inner,
-                    scope,
-                )?;
-            }
-            write!(w, "}}")
+        Format::Tuple(_) => {
+            let statements = serialize_statements(&item, &serializer, format, scope);
+            let statements = code! { $(statements " ") }.with_suffix(" ");
+            code! { (item, s) => { $(statements)} }
         }
         _ => {
-            write!(w, "(item, s) => ")?;
-            write_serialize_expr(w, "item", "s", format, scope)
+            let write_item = serialize_expr(&item, &serializer, format, scope);
+            code! { (item, s) => $write_item }
         }
     }
 }
@@ -1054,30 +1040,6 @@ fn write_deserialize_lambda(
             write!(w, "d => ")?;
             write_deserialize_expr(w, "d", format, scope)
         }
-    }
-}
-
-/// Writes inline serialize statements for tuple elements inside a statement lambda,
-/// flattening nested tuples into their constituent parts.
-///
-/// Each non-tuple element becomes `expr; `. Nested tuples are recursively decomposed
-/// via `.ItemN` access.
-fn write_serialize_tuple_stmts(
-    w: &mut dyn IndentWrite,
-    val: &str,
-    ser: &str,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
-    let format = unwrap_single(format);
-    if let Format::Tuple(formats) = format {
-        for (index, inner) in formats.iter().enumerate() {
-            write_serialize_tuple_stmts(w, &format!("{val}.Item{}", index + 1), ser, inner, scope)?;
-        }
-        Ok(())
-    } else {
-        write_serialize_expr(w, val, ser, format, scope)?;
-        write!(w, "; ")
     }
 }
 

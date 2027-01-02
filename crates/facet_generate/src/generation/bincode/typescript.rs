@@ -668,37 +668,33 @@ fn deserialize_case(
 // Serialize helpers
 // ---------------------------------------------------------------------------
 
-/// Write the bincode serialization statement(s) for `value_expr`, a
-/// TypeScript expression of the type described by `format`.
+/// Returns the bincode serialization statements for `value`, a TypeScript
+/// expression of the type that `format` describes.
 ///
-/// This is the same code the plugin emits for a class property, exposed for
-/// plugins that need to serialize a value of a type they looked up with
+/// This is the same code that the plugin emits for a class property. Use it in
+/// a plugin that serializes a value of a type from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of).
+/// Insert the result in a block with [`code!`](crate::generation::code::code).
 ///
 /// The type names in `format` must be in the emitter's spelling. A format from
-/// [`EmitContext`] already is, but one from `format_of` is in registry
-/// spelling, so requalify it with
-/// [`typescript::requalify_format`](crate::generation::typescript::requalify_format) first.
+/// [`EmitContext`] already is. A format from `format_of` is in registry
+/// spelling, so requalify it first with
+/// [`typescript::requalify_format`](crate::generation::typescript::requalify_format).
 ///
 /// # Preconditions
 ///
 /// A variable named `serializer`, of type `Serializer`, must be in scope at
-/// the point of the emitted code. `config` decides how a named type is
-/// serialized: enums are unions with standalone `serialize{Name}` functions,
-/// everything else has a `serialize` method, and the emitter tells the two
-/// apart with [`CodeGeneratorConfig::is_enum`], so pass the config for the
-/// module being generated.
+/// the point of the emitted code.
 ///
-/// # Errors
+/// The code does not manage the container depth. The caller must do that, as
+/// the generated `serialize` methods do.
 ///
-/// Returns an error if writing to `w` fails.
-pub fn write_serialize_value(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
-    format: &Format,
-    config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    serialize_statements(&Code::raw(value_expr), format, config).write(w)
+/// `config` must be the config of the module that is generated, because it
+/// decides how a named type is serialized. An enum is a union, and goes through
+/// its standalone `serialize{Name}` function. Every other type has a
+/// `serialize` method. [`CodeGeneratorConfig::is_enum`] tells the two apart.
+pub fn serialize_value(value: &Code, format: &Format, config: &CodeGeneratorConfig) -> Code {
+    serialize_statements(value, format, config)
 }
 
 /// The statements that write `expr`, a value of `format`.

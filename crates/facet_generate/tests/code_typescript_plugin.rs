@@ -48,8 +48,7 @@ enum Shape {
 /// The value that resolves a request.
 struct Output {
     ty: Format,
-    /// Stands in for the output of `bincode::typescript::write_serialize_value`,
-    /// which a plugin gets with `Code::from_writer`.
+    /// Stands in for the output of `bincode::typescript::serialize_value`.
     serialize: Code,
 }
 

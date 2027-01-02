@@ -502,7 +502,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
 /// [`requalify_format`]) before it is passed to [`render_type`],
-/// [`write_serialize_value`](crate::generation::bincode::kotlin::write_serialize_value),
+/// [`serialize_value`](crate::generation::bincode::kotlin::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
 /// that expects the emitter's spelling.

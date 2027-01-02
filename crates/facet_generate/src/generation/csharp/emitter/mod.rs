@@ -776,12 +776,12 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
 /// [`requalify_format`]) before it is passed to [`render_type`],
-/// [`write_serialize_value`](crate::generation::bincode::csharp::write_serialize_value),
+/// [`serialize_value`](crate::generation::bincode::csharp::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
 /// that expects the emitter's spelling. Without it an enum lookup misses: for
 /// a property `Event` of the ROOT all-unit enum `Event` in `Example.Shared`,
-/// `write_serialize_value` writes `Event.Serialize(serializer);`, a method a
+/// `serialize_value` returns `Event.Serialize(serializer);`, a method a
 /// C# `enum` does not have, instead of
 /// `Example.Shared.EventBincode.Serialize(Event, serializer);`.
 ///

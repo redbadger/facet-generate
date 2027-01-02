@@ -535,7 +535,7 @@ impl RegistryBuilder {
     /// (for example
     /// [`csharp::requalify_format`](crate::generation::csharp::requalify_format))
     /// before passing it to the language's `render_type` or
-    /// `write_serialize_value`.
+    /// `serialize_value`.
     ///
     /// # Errors
     ///

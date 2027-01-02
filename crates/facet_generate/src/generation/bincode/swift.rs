@@ -558,39 +558,32 @@ fn bincode_deserialize(name: &Code, cfg: &CodeGeneratorConfig) -> Code {
 // Format serialisation helpers
 // ---------------------------------------------------------------------------
 
-/// Write the bincode serialization statement(s) for `value_expr`, a Swift
-/// expression of the type described by `format`.
+/// Returns the bincode serialization statements for `value`, a Swift
+/// expression of the type that `format` describes.
 ///
-/// This is the same code the plugin emits for a struct field, exposed for
-/// plugins that need to serialize a value of a type they looked up with
+/// This is the same code that the plugin emits for a struct field. Use it in
+/// a plugin that serializes a value of a type from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of).
+/// Insert the result in a block with [`code!`](crate::generation::code::code).
 ///
 /// The type names in `format` must be in the emitter's spelling. A format from
-/// [`EmitContext`] already is, but one from `format_of` is in registry
-/// spelling, so requalify it with
-/// [`swift::requalify_format`](crate::generation::swift::requalify_format) first.
+/// [`EmitContext`] already is. A format from `format_of` is in registry
+/// spelling, so requalify it first with
+/// [`swift::requalify_format`](crate::generation::swift::requalify_format).
 ///
 /// # Preconditions
 ///
-/// A variable named `serializer`, conforming to `Serializer`, must be in
-/// scope at the point of the emitted code, and the code must be inside a
-/// `throws` context (every statement is written with `try`). Container depth
-/// is *not* managed here — that is the caller's job, exactly as it is for the
-/// generated `serialize` methods.
+/// A variable named `serializer`, conforming to `Serializer`, must be in scope
+/// at the point of the emitted code. The code must also be inside a `throws`
+/// context, because every statement is written with `try`.
 ///
-/// `config` is accepted for symmetry with the other languages; Swift's
+/// The code does not manage the container depth. The caller must do that, as
+/// the generated `serialize` methods do.
+///
+/// `config` is accepted for symmetry with the other languages. Swift's
 /// serialization does not vary with the configuration.
-///
-/// # Errors
-///
-/// Returns an error if writing to `w` fails.
-pub fn write_serialize_value(
-    w: &mut dyn IndentWrite,
-    value_expr: &str,
-    format: &Format,
-    _config: &CodeGeneratorConfig,
-) -> io::Result<()> {
-    serialize_statements(&Code::raw(value_expr), format).write(w)
+pub fn serialize_value(value: &Code, format: &Format, _config: &CodeGeneratorConfig) -> Code {
+    serialize_statements(value, format)
 }
 
 /// The statements that write `expr`, a value of `format`.

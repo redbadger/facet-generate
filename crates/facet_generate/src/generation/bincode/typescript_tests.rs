@@ -1,6 +1,6 @@
 //! Unit tests for the TypeScript Bincode plugin. They cover the parts that
 //! the emitter snapshots do not show: the module helpers, the predicates and
-//! the public `write_serialize_value`.
+//! the public `serialize_value`.
 
 use super::*;
 use crate::generation::{
@@ -165,39 +165,39 @@ fn type_body_enum_emits_nothing() {
 }
 
 // ---------------------------------------------------------------------------
-// write_serialize_value — public helper for plugin authors
+// serialize_value — public helper for plugin authors
 // ---------------------------------------------------------------------------
 
 #[test]
-fn write_serialize_value_emits_a_primitive_call() {
+fn serialize_value_emits_a_primitive_call() {
     let cfg = make_config(&[]);
-    let out = render(|w| write_serialize_value(w, "output", &Format::Str, &cfg));
-    insta::assert_snapshot!(out, @"serializer.serializeStr(output);");
+    let out = serialize_value(&code! { output }, &Format::Str, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"serializer.serializeStr(output);");
 }
 
 #[test]
-fn write_serialize_value_emits_a_method_call_for_a_named_type() {
+fn serialize_value_emits_a_method_call_for_a_named_type() {
     let cfg = make_config(&[]);
     let format = Format::TypeName(QualifiedTypeName::root("HttpResult".to_string()));
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"output.serialize(serializer);");
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"output.serialize(serializer);");
 }
 
 #[test]
-fn write_serialize_value_routes_enums_through_the_standalone_function() {
+fn serialize_value_routes_enums_through_the_standalone_function() {
     let cfg = make_config(&[]).with_enum(QualifiedTypeName::root("HttpResult".to_string()));
     let format = Format::TypeName(QualifiedTypeName::root("HttpResult".to_string()));
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"serializeHttpResult(output, serializer);");
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"serializeHttpResult(output, serializer);");
 }
 
 #[test]
-fn write_serialize_value_reaches_an_enum_in_another_namespace_through_its_import() {
+fn serialize_value_reaches_an_enum_in_another_namespace_through_its_import() {
     let name = QualifiedTypeName::namespaced("kit".to_string(), "HttpResult".to_string());
     let cfg = make_config(&[]).with_enum(name.clone());
     let format = Format::TypeName(name);
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"Kit.serializeHttpResult(output, serializer);");
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"Kit.serializeHttpResult(output, serializer);");
 }
 
 #[test]
@@ -207,6 +207,6 @@ fn a_same_named_enum_in_another_namespace_does_not_make_a_struct_an_enum() {
         "HttpResult".to_string(),
     ));
     let format = Format::TypeName(QualifiedTypeName::root("HttpResult".to_string()));
-    let out = render(|w| write_serialize_value(w, "output", &format, &cfg));
-    insta::assert_snapshot!(out, @"output.serialize(serializer);");
+    let out = serialize_value(&code! { output }, &format, &cfg);
+    insta::assert_snapshot!(out.as_str(), @"output.serialize(serializer);");
 }

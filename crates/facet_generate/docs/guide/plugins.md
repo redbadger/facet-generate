@@ -524,7 +524,7 @@ plugin gets from anywhere else is in registry spelling. Examples are:
 Respell such a name with the language's `requalify`, and a whole format with
 `requalify_format`. Do this before the plugin writes the name or format as a type reference.
 Also do it before the plugin gives the name or format to a helper that expects the emitter's
-spelling, such as `render_type`, `is_enum`, `is_unit_enum` or a `write_serialize_value`
+spelling, such as `render_type`, `is_enum`, `is_unit_enum` or a `serialize_value`
 function. If the plugin does not respell it, the generated code can be wrong, and no error
 occurs.
 
@@ -654,7 +654,7 @@ that is not escaped. Make the `Code` with one of these:
 | For | Use |
 |---|---|
 | a name, a string literal, a type or a doc comment | the `code` module of the language: [`swift::code`](crate::generation::swift::code), [`kotlin::code`](crate::generation::kotlin::code), [`csharp::code`](crate::generation::csharp::code) or [`typescript::code`](crate::generation::typescript::code) |
-| the output of a function that needs a writer, such as `write_serialize_value` | [`Code::from_writer`](crate::generation::code::Code::from_writer) |
+| the output of a function that needs a writer | [`Code::from_writer`](crate::generation::code::Code::from_writer) |
 | text that you wrote, which is already valid code | [`Code::raw`](crate::generation::code::Code::raw) |
 
 ## Declaring the types you reference
@@ -793,7 +793,7 @@ module use:
 
 If your code uses a format that no type of the module uses, these items are missing. Then the
 code does not compile. For example, a plugin can serialize an `Option<u64>` with
-[`bincode::typescript::write_serialize_value`](crate::generation::bincode::typescript::write_serialize_value).
+[`bincode::typescript::serialize_value`](crate::generation::bincode::typescript::serialize_value).
 That code needs `Optional`, `uint64` and `serializeOption`. Return such formats from
 [`references`](crate::generation::plugin::EmitterPlugin::references). The
 generator then treats each format as if a type of the module had a field of that format.
@@ -871,9 +871,7 @@ impl EmitterPlugin<TypeScript> for WritesOutput {
         let mut format = output();
         typescript::requalify_format(config, &mut format);
         let ty = typescript::code::render_type(&format, config);
-        let serialize = Code::from_writer(|w| {
-            bincode::typescript::write_serialize_value(w, "value", &format, config)
-        })?;
+        let serialize = bincode::typescript::serialize_value(&code! { value }, &format, config);
         let function = code! {
             export function serializeOutput(value: $ty, serializer: Serializer): void {
                 $serialize
