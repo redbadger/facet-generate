@@ -50,12 +50,13 @@ fn module_items_emit_nothing() {
 fn map_keys_are_written_as_strings() {
     let config = make_config(&[]);
     let codec = Codec { config: &config };
-    assert_eq!(codec.write_key(&Format::Str, "k", 0), "k");
-    assert_eq!(codec.write_key(&Format::U128, "k", 0), "`${k}`");
-    assert_eq!(codec.write_key(&Format::Bool, "k", 0), "`${k}`");
+    let key = code! { k };
+    assert_eq!(codec.write_key(&Format::Str, &key, 0).as_str(), "k");
+    assert_eq!(codec.write_key(&Format::U128, &key, 0).as_str(), "`${k}`");
+    assert_eq!(codec.write_key(&Format::Bool, &key, 0).as_str(), "`${k}`");
     let name = Format::TypeName(QualifiedTypeName::root("Key".to_string()));
     assert_eq!(
-        codec.write_key(&name, "k", 0),
+        codec.write_key(&name, &key, 0).as_str(),
         "$json.writeKey(Key.toJson(k))"
     );
 }
@@ -64,20 +65,21 @@ fn map_keys_are_written_as_strings() {
 fn map_keys_are_read_from_strings() {
     let config = make_config(&[]);
     let codec = Codec { config: &config };
-    assert_eq!(codec.read_key(&Format::Str, "k", 0), "k");
+    let key = code! { k };
+    assert_eq!(codec.read_key(&Format::Str, &key, 0).as_str(), "k");
     assert_eq!(
-        codec.read_key(&Format::I64, "k", 0),
+        codec.read_key(&Format::I64, &key, 0).as_str(),
         "$json.readI64($json.keyLiteral(k))"
     );
     let name = Format::TypeName(QualifiedTypeName::root("Key".to_string()));
     assert_eq!(
-        codec.read_key(&name, "k", 0),
+        codec.read_key(&name, &key, 0).as_str(),
         "$json.readKey(k, Key.fromJson)"
     );
 }
 
 #[test]
 fn a_field_named_proto_is_an_own_property() {
-    assert_eq!(json_key("__proto__"), r#"["__proto__"]"#);
-    assert_eq!(json_key("with-dash"), r#""with-dash""#);
+    assert_eq!(json_key("__proto__").as_str(), r#"["__proto__"]"#);
+    assert_eq!(json_key("with-dash").as_str(), r#""with-dash""#);
 }

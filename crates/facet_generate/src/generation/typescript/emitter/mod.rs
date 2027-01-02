@@ -59,10 +59,7 @@ use std::{
 
 use heck::ToUpperCamelCase;
 
-use super::{
-    code,
-    naming::{self, builtin},
-};
+use super::{code, naming};
 use crate::{
     generation::{
         CodeGeneratorConfig, Container, Emitter,
@@ -271,83 +268,65 @@ impl Emitter<TypeScript> for Container<'_> {
 
 impl Emitter<TypeScript> for Format {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
-        write_type(w, self, &lang.config)
+        write!(w, "{}", type_expression(self, &lang.config).as_str())
     }
 }
 
-/// Writes `format` as a TypeScript type expression. The [`Emitter`] of a
+/// Returns `format` as a TypeScript type expression. The [`Emitter`] of a
 /// [`Format`] and [`code::render_type`] both use it.
-pub(crate) fn write_type<W: IndentWrite + ?Sized>(
-    w: &mut W,
-    format: &Format,
-    config: &CodeGeneratorConfig,
-) -> Result<()> {
+pub(crate) fn type_expression(format: &Format, config: &CodeGeneratorConfig) -> Code {
+    let builtin = |name| Code::raw(naming::builtin(name, config));
+    let render = |format: &Format| type_expression(format, config);
     match format {
-        Format::TypeName(type_) => {
-            write!(
-                w,
-                "{}",
-                type_.format(ToUpperCamelCase::to_upper_camel_case, ".")
-            )
+        Format::TypeName(name) => {
+            Code::raw(name.format(ToUpperCamelCase::to_upper_camel_case, "."))
         }
-        Format::Unit => write!(w, "unit"),
-        Format::Bool => write!(w, "bool"),
-        Format::I8 => write!(w, "int8"),
-        Format::I16 => write!(w, "int16"),
-        Format::I32 => write!(w, "int32"),
-        Format::I64 => write!(w, "int64"),
-        Format::I128 => write!(w, "int128"),
-        Format::U8 => write!(w, "uint8"),
-        Format::U16 => write!(w, "uint16"),
-        Format::U32 => write!(w, "uint32"),
-        Format::U64 => write!(w, "uint64"),
-        Format::U128 => write!(w, "uint128"),
-        Format::F32 => write!(w, "float32"),
-        Format::F64 => write!(w, "float64"),
-        Format::Char => write!(w, "char"),
-        Format::Str => write!(w, "str"),
-        Format::Bytes => write!(w, "bytes"),
-        Format::Uuid => write!(w, "Uuid"),
-
-        Format::Option(format) => {
-            write!(w, "Optional<")?;
-            write_type(w, format, config)?;
-            write!(w, ">")
+        Format::Unit => code! { unit },
+        Format::Bool => code! { bool },
+        Format::I8 => code! { int8 },
+        Format::I16 => code! { int16 },
+        Format::I32 => code! { int32 },
+        Format::I64 => code! { int64 },
+        Format::I128 => code! { int128 },
+        Format::U8 => code! { uint8 },
+        Format::U16 => code! { uint16 },
+        Format::U32 => code! { uint32 },
+        Format::U64 => code! { uint64 },
+        Format::U128 => code! { uint128 },
+        Format::F32 => code! { float32 },
+        Format::F64 => code! { float64 },
+        Format::Char => code! { char },
+        Format::Str => code! { str },
+        Format::Bytes => code! { bytes },
+        Format::Uuid => code! { Uuid },
+        Format::Option(inner) => {
+            let inner = render(inner);
+            code! { Optional<$inner> }
         }
-        Format::Seq(format) | Format::Set(format) => {
-            write!(w, "Seq<")?;
-            write_type(w, format, config)?;
-            write!(w, ">")
+        Format::Seq(inner) | Format::Set(inner) => {
+            let inner = render(inner);
+            code! { Seq<$inner> }
         }
         Format::Map { key, value } => {
-            write!(w, "{}<", builtin("Map", config))?;
-            write_type(w, key, config)?;
-            write!(w, ",")?;
-            write_type(w, value, config)?;
-            write!(w, ">")
+            let (map, key, value) = (builtin("Map"), render(key), render(value));
+            code! { $map<$key,$value> }
         }
         Format::Tuple(formats) => {
-            write!(w, "Tuple<[")?;
-            for (i, f) in formats.iter().enumerate() {
-                if i > 0 {
-                    write!(w, ", ")?;
-                }
-                write_type(w, f, config)?;
-            }
-            write!(w, "]>")
+            let types: Vec<Code> = formats.iter().map(render).collect();
+            code! { Tuple<[$(types ", ")]> }
         }
-        Format::TupleArray { content, .. } => {
-            write!(w, "ListTuple<[")?;
-            write_type(w, content, config)?;
-            write!(w, "]>")
+        Format::TupleArray { content, size: _ } => {
+            let content = render(content);
+            code! { ListTuple<[$content]> }
         }
     }
 }
 
 impl Emitter<TypeScript> for Named<Format> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &TypeScript) -> Result<()> {
-        write!(w, "public {}: ", naming::property_key(&self.name))?;
-        self.value.write(w, lang)
+        let key = code::property_key(&self.name);
+        let ty = type_expression(&self.value, &lang.config);
+        write!(w, "{}", code! { public $key: $ty }.as_str())
     }
 }
 
