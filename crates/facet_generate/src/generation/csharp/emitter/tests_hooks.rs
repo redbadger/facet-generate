@@ -11,6 +11,12 @@ struct Point {
 }
 
 #[derive(Facet)]
+struct Unit;
+
+#[derive(Facet)]
+struct Empty {}
+
+#[derive(Facet)]
 #[repr(C)]
 #[expect(dead_code, reason = "the payload only has to exist for reflection")]
 enum Shape {
@@ -82,15 +88,13 @@ fn the_output_of_each_plugin_is_separate() {
     assert_eq!(emit("\n\n", "a\n"), point(HookProbe::body("a\n")));
 }
 
-/// If one plugin returns `true` from `has_type_body`, the emitter calls
-/// `type_body` on every plugin, whatever the others return.
 #[test]
 fn a_class_body_has_the_output_of_every_plugin() {
     let actual = emit!(Point as CSharp with
-        HookProbe::denied_body("a"),
+        HookProbe::body("a"),
         HookProbe::body("b"),
-        HookProbe::denied_body(" \n\n"),
-        HookProbe::denied_body("c"),
+        HookProbe::body(" \n\n"),
+        HookProbe::body("c"),
     )
     .unwrap();
     insta::assert_snapshot!(actual, @"
@@ -108,30 +112,49 @@ fn a_class_body_has_the_output_of_every_plugin() {
     ");
 }
 
-/// The plugin that needs the body does not have to write in it.
+/// A plugin does not have to say that it returns a body (#239).
 #[test]
-fn a_class_body_has_the_output_of_a_plugin_that_did_not_ask_for_it() {
-    assert_eq!(
-        emit!(Point as CSharp with HookProbe::body(""), HookProbe::denied_body("a")).unwrap(),
-        point(HookProbe::body("a"))
+fn a_class_and_a_record_have_a_body_if_one_plugin_returns_one() {
+    insta::assert_snapshot!(
+        emit!(Point, Unit, Empty as CSharp with HookProbe::body("a")).unwrap(),
+        @"
+
+    public sealed record Empty {
+        a
+    }
+
+    public partial class Point : ObservableObject {
+        [ObservableProperty]
+        public required partial int X { get; set; }
+
+        a
+    }
+
+    public sealed record Unit {
+        a
+    }
+    "
     );
 }
 
+/// The emitter writes a body only if it is not empty.
 #[test]
-fn a_class_has_no_plugin_output_if_no_plugin_needs_a_body() {
-    assert_eq!(
-        point(HookProbe::denied_body("a")),
-        point(HookProbe::default())
-    );
+fn a_class_and_a_record_have_no_body_if_no_plugin_returns_one() {
+    for probe in HookProbe::BLANK {
+        assert_eq!(
+            emit!(Point, Shape, Unit, Empty as CSharp with probe, probe).unwrap(),
+            emit!(Point, Shape, Unit, Empty as CSharp).unwrap(),
+            "{probe:?}"
+        );
+    }
 }
 
-/// The emitter writes the blank line because there is output. It does not
-/// depend on `has_type_body`, which an `abstract record` does not need.
+/// A body that has only whitespace doesn't get a blank line.
 #[test]
 fn a_blank_line_comes_before_each_output_in_an_abstract_record() {
     let actual = emit!(Shape as CSharp with
-        HookProbe::denied_body("a"),
-        HookProbe::denied_body(" \n\n"),
+        HookProbe::body("a"),
+        HookProbe::body(" \n\n"),
         HookProbe::body("b"),
     )
     .unwrap();
@@ -205,4 +228,17 @@ fn an_empty_annotation_is_ignored() {
         public required partial int X { get; set; }
     }
     ");
+}
+
+#[test]
+fn an_empty_conformance_is_ignored() {
+    let emit = |conformances| {
+        point(HookProbe {
+            conformances,
+            ..HookProbe::default()
+        })
+    };
+    assert_eq!(emit(&[""]), emit(&[]));
+    assert_eq!(emit(&["", "A", "", "B"]), emit(&["A", "B"]));
+    assert!(emit(&["A", "B"]).contains(", A, B {\n"));
 }

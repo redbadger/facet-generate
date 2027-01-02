@@ -30,7 +30,7 @@ use facet_generate::{
         CodeGeneratorConfig, Container,
         bincode::BincodePlugin,
         csharp::{self, CSharp, CSharpCodeGenerator, CSharpConfig},
-        indent::{IndentConfig, IndentWrite, IndentedWriter},
+        indent::IndentWrite,
         kotlin::{self, Kotlin, KotlinCodeGenerator},
         module,
         plugin::{EmitContext, EmitterPlugin, Requalify},
@@ -196,7 +196,7 @@ fn unindented(text: &str) -> String {
 /// Checks each module of `generated` with the API of `L`:
 ///
 /// - `requalify_enums` gives the enum sets that the generator gives a plugin.
-/// - `type_body`, called on its own with a respelled context, writes what the
+/// - `type_body`, called on its own with a respelled context, returns what the
 ///   generator writes for the struct of the module.
 fn check<L: Requalify>(
     generated: &BTreeMap<String, Generated>,
@@ -222,16 +222,9 @@ fn check<L: Requalify>(
         let container = Container::from((&name, format));
         let ctx = EmitContext::top_level(&container, &config);
 
-        let mut buffer = Vec::new();
-        plugin
-            .type_body(
-                &mut IndentedWriter::new(&mut buffer, IndentConfig::Space(4)),
-                &ctx,
-            )
-            .unwrap();
-        let body = String::from_utf8(buffer).unwrap();
+        let body = plugin.type_body(&ctx).unwrap().into_string();
 
-        assert!(!body.trim().is_empty(), "type_body wrote nothing");
+        assert!(!body.trim().is_empty(), "type_body returned nothing");
         assert!(
             unindented(&module.output).contains(&unindented(&body)),
             "expected\n{body}\nin\n{}",

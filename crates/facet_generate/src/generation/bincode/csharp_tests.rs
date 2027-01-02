@@ -4,19 +4,9 @@
 
 use super::*;
 use crate::generation::{
-    CodeGeneratorConfig, Container,
-    bincode::BincodePlugin,
-    indent::{IndentConfig, IndentedWriter},
-    plugin::EmitContext,
+    CodeGeneratorConfig, Container, bincode::BincodePlugin, plugin::EmitContext,
 };
 use crate::reflection::format::{ContainerFormat, Doc, EnumFormat, EnumTagging, QualifiedTypeName};
-
-fn render(f: impl FnOnce(&mut dyn IndentWrite) -> io::Result<()>) -> String {
-    let mut buf = Vec::new();
-    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(4));
-    f(&mut w).unwrap();
-    String::from_utf8(buf).unwrap()
-}
 
 // ---------------------------------------------------------------------------
 // imports
@@ -48,7 +38,7 @@ fn type_conformances_struct() {
 
     assert_eq!(
         plugin.type_conformances(&ctx),
-        vec!["IBincodeSerializable", "IBincodeDeserializable<MyStruct>"]
+        ["IBincodeSerializable", "IBincodeDeserializable<MyStruct>"].map(Code::raw)
     );
 }
 
@@ -71,30 +61,15 @@ fn type_conformances_unit_enum_returns_empty() {
     };
     let ctx = EmitContext::top_level(&container, &config);
 
-    assert_eq!(plugin.type_conformances(&ctx), Vec::<String>::new());
+    assert_eq!(plugin.type_conformances(&ctx), []);
 }
 
 // ---------------------------------------------------------------------------
-// has_type_body
+// type_body
 // ---------------------------------------------------------------------------
 
 #[test]
-fn has_type_body_true_for_a_unit_struct() {
-    let plugin = &BincodePlugin as &dyn EmitterPlugin<CSharp>;
-    let config = CodeGeneratorConfig::new("test".to_string());
-    let name = QualifiedTypeName::root("Foo".to_string());
-    let format = ContainerFormat::UnitStruct(Doc::default());
-    let container = Container {
-        name: &name,
-        format: &format,
-    };
-    let ctx = EmitContext::top_level(&container, &config);
-
-    assert!(plugin.has_type_body(&ctx));
-}
-
-#[test]
-fn has_type_body_false_for_unit_enum() {
+fn type_body_is_empty_for_a_unit_enum() {
     let plugin = &BincodePlugin as &dyn EmitterPlugin<CSharp>;
     let config = CodeGeneratorConfig::new("test".to_string());
     let mut variants = std::collections::BTreeMap::new();
@@ -112,7 +87,7 @@ fn has_type_body_false_for_unit_enum() {
     };
     let ctx = EmitContext::top_level(&container, &config);
 
-    assert!(!plugin.has_type_body(&ctx));
+    assert_eq!(plugin.type_body(&ctx).unwrap(), Code::default());
 }
 
 // ---------------------------------------------------------------------------
@@ -175,8 +150,8 @@ fn a_property_named_like_a_root_type_qualifies_it_with_the_module() {
     let cfg = CodeGeneratorConfig::new("Example.Shared".to_string());
     let scope = Scope::new(&cfg).with_members([("Presence".to_string(), Some(&Format::U32))]);
     let format = Format::TypeName(QualifiedTypeName::root("Presence".to_string()));
-    let out = render(|w| write_deserialize_expr(w, "d", &format, &scope));
-    insta::assert_snapshot!(out, @"global::Example.Shared.Presence.Deserialize(d)");
+    let out = deserialize_expr(&code! { d }, &format, &scope);
+    insta::assert_snapshot!(out.as_str(), @"global::Example.Shared.Presence.Deserialize(d)");
 }
 
 #[test]
@@ -187,8 +162,8 @@ fn a_property_named_like_a_namespace_qualifies_the_type_from_global() {
         "Example.kit".to_string(),
         "Presence".to_string(),
     ));
-    let out = render(|w| write_deserialize_expr(w, "d", &format, &scope));
-    insta::assert_snapshot!(out, @"global::Example.Kit.Presence.Deserialize(d)");
+    let out = deserialize_expr(&code! { d }, &format, &scope);
+    insta::assert_snapshot!(out.as_str(), @"global::Example.Kit.Presence.Deserialize(d)");
 }
 
 #[test]
@@ -196,8 +171,8 @@ fn a_property_of_the_type_it_is_named_after_leaves_the_type_bare() {
     let cfg = CodeGeneratorConfig::new("Example".to_string());
     let format = Format::TypeName(QualifiedTypeName::root("Presence".to_string()));
     let scope = Scope::new(&cfg).with_members([("Presence".to_string(), Some(&format))]);
-    let out = render(|w| write_deserialize_expr(w, "d", &format, &scope));
-    insta::assert_snapshot!(out, @"Presence.Deserialize(d)");
+    let out = deserialize_expr(&code! { d }, &format, &scope);
+    insta::assert_snapshot!(out.as_str(), @"Presence.Deserialize(d)");
 }
 
 #[test]
@@ -205,6 +180,6 @@ fn a_nested_type_named_like_a_type_qualifies_it() {
     let cfg = CodeGeneratorConfig::new("Example".to_string());
     let format = Format::TypeName(QualifiedTypeName::root("Presence".to_string()));
     let scope = Scope::new(&cfg).with_members([("Presence".to_string(), None)]);
-    let out = render(|w| write_deserialize_expr(w, "d", &format, &scope));
-    insta::assert_snapshot!(out, @"global::Example.Presence.Deserialize(d)");
+    let out = deserialize_expr(&code! { d }, &format, &scope);
+    insta::assert_snapshot!(out.as_str(), @"global::Example.Presence.Deserialize(d)");
 }

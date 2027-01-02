@@ -265,8 +265,8 @@ impl Installer {
     /// does not find:
     ///
     /// - a file operation that fails
-    /// - an error that a plugin returns from a hook that writes into a type, after
-    ///   a type. This method does not call those hooks. It calls `module_helpers`,
+    /// - an error that a plugin returns from `type_body` or
+    ///   `after_type`. This method does not call those hooks. It calls `module_helpers`,
     ///   to read the names that the helpers declare, and `module_items`
     pub fn check(&self, registry: &Registry) -> Result<(), GenerationError> {
         let modules = module::split(&self.package_name, registry);

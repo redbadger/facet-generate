@@ -81,7 +81,6 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     io::Result,
-    slice,
     sync::Arc,
 };
 
@@ -97,7 +96,7 @@ use crate::{
         indent::IndentWrite,
         invalid,
         module::Module,
-        plugin::{self, EmitContext, EmitterPlugin, any_plugin, collect_from_plugins},
+        plugin::{self, EmitContext, EmitterPlugin, collect_code},
         shape::{Shape, container_doc},
     },
     reflection::format::{Doc, Format, FormatHolder, Named, QualifiedTypeName, VariantFormat},
@@ -260,7 +259,7 @@ impl Emitter<CSharp> for Named<Format> {
     /// This impl does not know the class of the field, so the property name
     /// is the field name in `UpperCamelCase`, with no trailing underscore.
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &CSharp) -> Result<()> {
-        property(self, &self.name.to_upper_camel_case(), vec![], lang).write(w)
+        property(self, &self.name.to_upper_camel_case(), &[], lang).write(w)
     }
 }
 
@@ -272,9 +271,8 @@ impl Emitter<CSharp> for Named<Format> {
 /// makes an instance must set each property that is not optional in an object
 /// initializer, and the compiler knows that the property is not `null`
 /// (redbadger/facet-generate#386).
-fn property(field: &Named<Format>, name: &str, annotations: Vec<String>, lang: &CSharp) -> Code {
+fn property(field: &Named<Format>, name: &str, annotations: &[Code], lang: &CSharp) -> Code {
     let doc = code::doc(field.doc.comments());
-    let annotations: Vec<Code> = annotations.into_iter().map(Code::raw).collect();
     let required = (!matches!(field.value, Format::Option(_))).then(|| Code::raw("required "));
     let ty = code::render_type(&field.value, &lang.config);
     let name = Code::raw(name);
@@ -305,10 +303,10 @@ fn sealed_record(name: &str, doc: &Doc, lang: &CSharp, ctx: &EmitContext) -> Res
         public sealed record $name$conformances
     };
 
-    if !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    if body.as_str().is_empty() {
         return Ok(code! { $declaration; });
     }
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
     Ok(code! {
         $declaration {
@@ -335,24 +333,18 @@ fn class(
         public partial class $class_name : ObservableObject$conformances
     };
 
-    let has_body = any_plugin(lang.plugins(), |p| p.has_type_body(ctx));
-    if fields.is_empty() && !has_body {
+    let bodies = type_bodies(lang, ctx, !fields.is_empty())?;
+    if fields.is_empty() && bodies.is_empty() {
         return Ok(code! { $declaration {} });
     }
     let properties: Vec<Code> = fields
         .iter()
         .map(|field| {
             let name = naming::property_name(ctx.name(), &field.name);
-            let annotations =
-                collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx));
-            property(field, &name, annotations, lang)
+            let annotations = collect_code(lang.plugins(), |p| p.field_annotations(field, ctx));
+            property(field, &name, &annotations, lang)
         })
         .collect();
-    let bodies = if has_body {
-        type_bodies(lang, ctx, !fields.is_empty())?
-    } else {
-        vec![]
-    };
 
     Ok(code! {
         $declaration {
@@ -594,30 +586,19 @@ fn deep_equality(
 
 /// The interfaces that the plugins add to a type, with `, ` between them.
 fn conformance_list(lang: &CSharp, ctx: &EmitContext) -> Code {
-    let conformances: Vec<Code> =
-        collect_from_plugins(lang.plugins(), |p| p.type_conformances(ctx))
-            .into_iter()
-            .map(Code::raw)
-            .collect();
+    let conformances = collect_code(lang.plugins(), |p| p.type_conformances(ctx));
     code! { $(conformances ", ") }
 }
 
-/// The `type_body` of every plugin. If `separate` is true, a blank line comes
-/// before each one that is not empty.
+/// Each `type_body` of the plugins that is not empty. If `separate` is true, a
+/// blank line comes before each one.
 fn type_bodies(lang: &CSharp, ctx: &EmitContext, separate: bool) -> Result<Vec<Code>> {
-    lang.plugins()
-        .iter()
-        .map(|plugin| {
-            let body = plugin::hook_output(slice::from_ref(plugin), |plugin, w| {
-                plugin.type_body(w, ctx)
-            })?;
-            Ok(if separate {
-                body.with_prefix("\n")
-            } else {
-                body
-            })
-        })
-        .collect()
+    let bodies = plugin::hook_outputs(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    Ok(if separate {
+        bodies.iter().map(|body| body.with_prefix("\n")).collect()
+    } else {
+        bodies
+    })
 }
 
 /// `name`, with more leading underscores until it is not one of `taken`.

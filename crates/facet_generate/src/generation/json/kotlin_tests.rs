@@ -3,7 +3,7 @@
 //! predicates, the literals and the serializers.
 
 use super::*;
-use crate::generation::CodeGeneratorConfig;
+use crate::generation::{CodeGeneratorConfig, kotlin::string_literal};
 
 fn make_config(features: &[Feature]) -> CodeGeneratorConfig {
     CodeGeneratorConfig::new("com.example".to_string()).with_features(features.iter().copied())
@@ -154,9 +154,10 @@ fn type_annotations_include_serializable_and_serial_name() {
     let plugin = &JsonPlugin as &dyn EmitterPlugin<Kotlin>;
     let annotations = plugin.type_annotations(&ctx);
 
-    assert_eq!(annotations.len(), 2);
-    assert_eq!(annotations[0], "@Serializable");
-    assert_eq!(annotations[1], r#"@SerialName("Foo")"#);
+    assert_eq!(
+        annotations,
+        ["@Serializable", r#"@SerialName("Foo")"#].map(Code::raw)
+    );
 }
 
 #[test]

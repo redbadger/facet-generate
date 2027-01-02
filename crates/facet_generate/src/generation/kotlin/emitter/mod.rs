@@ -61,7 +61,7 @@ use crate::{
         code::{Code, code},
         indent::IndentWrite,
         module::Module,
-        plugin::{self, EmitContext, EmitterPlugin, VariantInfo, any_plugin, collect_from_plugins},
+        plugin::{self, EmitContext, EmitterPlugin, VariantInfo, collect_code},
         plugin_items::{self, PluginItem},
         shape::{Shape, container_doc},
     },
@@ -300,12 +300,12 @@ impl Emitter<Kotlin> for Container<'_> {
 
 impl Emitter<Kotlin> for Named<Format> {
     fn write<W: IndentWrite>(&self, w: &mut W, lang: &Kotlin) -> Result<()> {
-        property(self, vec![], lang).write(w)
+        property(self, &[], lang).write(w)
     }
 }
 
 /// A `val` property declaration, preceded on its line by `annotations`.
-fn property(field: &Named<Format>, annotations: Vec<String>, lang: &Kotlin) -> Code {
+fn property(field: &Named<Format>, annotations: &[Code], lang: &Kotlin) -> Code {
     let doc = code::doc(field.doc.comments());
     let annotations = inline_annotations(annotations);
     let name = code::field_name(&field.name);
@@ -395,7 +395,7 @@ fn enum_constant(
     );
 
     let doc = code::doc(doc.comments());
-    let annotations = inline_annotations(collect_from_plugins(lang.plugins(), |p| {
+    let annotations = inline_annotations(&collect_code(lang.plugins(), |p| {
         p.enum_variant_annotations(&ctx)
     }));
     let name = Code::raw(identifier);
@@ -873,9 +873,8 @@ fn data_class(
         let properties: Vec<Code> = fields
             .iter()
             .map(|field| {
-                let annotations =
-                    collect_from_plugins(lang.plugins(), |p| p.field_annotations(field, ctx));
-                property(field, annotations, lang)
+                let annotations = collect_code(lang.plugins(), |p| p.field_annotations(field, ctx));
+                property(field, &annotations, lang)
             })
             .collect();
         let declaration = code! {
@@ -911,7 +910,7 @@ fn enum_class(
         .enumerate()
         .map(|(position, variant)| enum_constant(variant, container, position, lang))
         .collect();
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
 
     Ok(code! {
         $doc
@@ -940,15 +939,13 @@ fn sealed_interface(
 
     let doc = code::doc(doc.comments());
     let annotations = plugin::type_annotations(lang.plugins(), ctx);
-    let preamble = plugin::hook_output(lang.plugins(), |plugin, w| {
-        plugin.type_body_preamble(w, ctx)
-    })?;
+    let preamble = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body_preamble(ctx))?;
     let variants = variants
         .values()
         .enumerate()
         .map(|(index, variant)| sealed_variant(variant, container, index, lang))
         .collect::<Result<Vec<_>>>()?;
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
 
     Ok(code! {
         $doc
@@ -962,12 +959,12 @@ fn sealed_interface(
 }
 
 /// Adds a `{ }` block with the plugins' type bodies to `declaration`, if any
-/// plugin needs one.
+/// plugin returns one.
 fn with_plugin_body(declaration: Code, lang: &Kotlin, ctx: &EmitContext) -> Result<Code> {
-    if !any_plugin(lang.plugins(), |p| p.has_type_body(ctx)) {
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(ctx))?;
+    if body.as_str().is_empty() {
         return Ok(declaration);
     }
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, ctx))?;
 
     Ok(code! {
         $declaration {
@@ -976,14 +973,8 @@ fn with_plugin_body(declaration: Code, lang: &Kotlin, ctx: &EmitContext) -> Resu
     })
 }
 
-/// Annotations for the start of a line, with a space after each one. An empty
-/// annotation is not written.
-fn inline_annotations(annotations: Vec<String>) -> Code {
-    let annotations: Vec<Code> = annotations
-        .into_iter()
-        .filter(|annotation| !annotation.is_empty())
-        .map(Code::raw)
-        .collect();
+/// Annotations for the start of a line, with a space after each one.
+fn inline_annotations(annotations: &[Code]) -> Code {
     code! { $(annotations " ") }.with_suffix(" ")
 }
 

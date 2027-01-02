@@ -17,8 +17,7 @@
 //! |---|---|
 //! | `imports` | `using Facet.Runtime.Bincode;` |
 //! | `type_conformances` | `IBincodeSerializable`, `IBincodeDeserializable<T>` (non-unit enums/structs) |
-//! | `has_type_body` | `false` for all-unit enums, `true` for everything else |
-//! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods |
+//! | `type_body` | `Serialize`/`Deserialize`/`BincodeSerialize`/`BincodeDeserialize` methods (non-unit enums/structs) |
 //! | `after_type` | `{EnumName}Bincode` static helper class for all-unit enums |
 
 use std::collections::BTreeMap;
@@ -252,44 +251,38 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
     /// All-unit enums are plain C# `enum` types that cannot implement interfaces, so
     /// they return an empty list here; their bincode helpers are emitted in
     /// [`after_type`](Self::after_type) instead.
-    fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
         if Shape::of_container(ctx.container.format).all_unit() {
             vec![]
         } else {
-            let name = ctx.name().to_upper_camel_case();
+            let name = code::type_name(ctx.name());
             vec![
-                "IBincodeSerializable".to_string(),
-                format!("IBincodeDeserializable<{name}>"),
+                code! { IBincodeSerializable },
+                code! { IBincodeDeserializable<$name> },
             ]
         }
     }
 
-    /// Returns `false` for all-unit enums (their helpers live outside the type in
-    /// [`after_type`](Self::after_type)); `true` for everything else.
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        !Shape::of_container(ctx.container.format).all_unit()
-    }
-
-    /// Emits bincode methods inside the type body.
+    /// Returns the bincode methods for the type body.
     ///
     /// - All-unit enum → nothing (helpers go in `after_type`)
     /// - Non-unit enum → abstract `Serialize`, per-variant helpers, static `Deserialize`
     /// - Everything else → `Serialize`, `Deserialize`, `BincodeSerialize`, `BincodeDeserialize`
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
-        if let ContainerFormat::Enum(EnumFormat {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+        let body = if let ContainerFormat::Enum(EnumFormat {
             variants: variants_map,
             ..
         }) = ctx.container.format
         {
             if Shape::of_container(ctx.container.format).all_unit() {
-                return Ok(());
+                return Ok(Code::default());
             }
             let scope = Scope::new(ctx.config).with_members(
                 variants_map
                     .values()
                     .map(|v| (naming::variant_record_name(ctx.name(), &v.name), None)),
             );
-            record_bincode_helpers(ctx.name(), variants_map, &scope)?.write(w)
+            record_bincode_helpers(ctx.name(), variants_map, &scope)
         } else {
             let fields = ctx.fields();
             let properties = naming::struct_properties(ctx.name(), &fields);
@@ -299,9 +292,9 @@ impl EmitterPlugin<CSharp> for BincodePlugin {
                     .zip(&fields)
                     .map(|(property, f)| (property.clone(), Some(&f.value))),
             );
-            class_bincode_methods(&code::type_name(ctx.name()), &fields, &properties, &scope)?
-                .write(w)
-        }
+            class_bincode_methods(&code::type_name(ctx.name()), &fields, &properties, &scope)
+        };
+        Ok(body)
     }
 
     /// Emits the `{EnumName}Bincode` static helper class after all-unit enum declarations.
@@ -462,7 +455,7 @@ fn class_bincode_methods(
     fields: &[Named<Format>],
     properties: &[String],
     scope: &Scope<'_>,
-) -> io::Result<Code> {
+) -> Code {
     let write_fields: Vec<Code> = fields
         .iter()
         .zip(properties)
@@ -472,11 +465,13 @@ fn class_bincode_methods(
         })
         .collect();
     let locals: Vec<Code> = fields.iter().map(|f| local_name(&f.name)).collect();
-    let read_fields = Code::from_writer(|w| {
-        fields.iter().zip(&locals).try_for_each(|(field, local)| {
-            write_deserialize_binding(w, local.as_str(), &field.value, scope)
+    let read_fields: Vec<Code> = fields
+        .iter()
+        .zip(&locals)
+        .flat_map(|(field, local)| {
+            deserialize_statements(local, &code! { deserializer }, &field.value, scope)
         })
-    })?;
+        .collect();
     let return_value = if fields.is_empty() {
         code! { return new $class_name(); }
     } else {
@@ -497,7 +492,7 @@ fn class_bincode_methods(
     let bincode_serialize = bincode_serialize();
     let bincode_deserialize = bincode_deserialize(class_name);
 
-    Ok(code! {
+    code! {
         public void Serialize(ISerializer serializer)
         {
             serializer.IncreaseContainerDepth();
@@ -516,7 +511,7 @@ fn class_bincode_methods(
         $bincode_serialize
 
         $bincode_deserialize
-    })
+    }
 }
 
 /// The bincode helpers for an `abstract record` type hierarchy:
@@ -529,13 +524,13 @@ fn record_bincode_helpers(
     enum_name: &str,
     variants: &BTreeMap<u32, Named<VariantFormat>>,
     scope: &Scope<'_>,
-) -> io::Result<Code> {
+) -> Code {
     // The record is declared with this name. `enum_name` stays the Rust name,
     // because the `naming` functions take Rust names.
     let base = code::type_name(enum_name);
-    let variant_helpers = wire_indexes(variants)
+    let variant_helpers: Vec<Code> = wire_indexes(variants)
         .map(|(write, _, variant)| variant_bincode_helpers(&base, enum_name, variant, write, scope))
-        .collect::<io::Result<Vec<_>>>()?;
+        .collect();
     let arms: Vec<Code> = wire_indexes(variants)
         .map(|(_, read, variant)| {
             let record = code::variant_record_name(enum_name, &variant.name);
@@ -546,7 +541,7 @@ fn record_bincode_helpers(
     let bincode_serialize = bincode_serialize();
     let bincode_deserialize = bincode_deserialize(&base);
 
-    Ok(code! {
+    code! {
         public abstract void Serialize(ISerializer serializer);
 
         $(variant_helpers "\n\n")
@@ -567,7 +562,7 @@ fn record_bincode_helpers(
         $bincode_serialize
 
         $bincode_deserialize
-    })
+    }
 }
 
 /// The bincode helpers for one variant of the record `base`:
@@ -582,7 +577,7 @@ fn variant_bincode_helpers(
     variant: &Named<VariantFormat>,
     index: usize,
     scope: &Scope<'_>,
-) -> io::Result<Code> {
+) -> Code {
     let record = code::variant_record_name(enum_name, &variant.name);
 
     // Each member is read into a local with the lower camel case name of the
@@ -590,14 +585,13 @@ fn variant_bincode_helpers(
     let shape = Shape::of_variant(&variant.value);
     let members = shape.member_refs();
     let locals: Vec<Code> = members.iter().map(|(name, _)| local_name(name)).collect();
-    let read_members = Code::from_writer(|w| {
-        members
-            .iter()
-            .zip(&locals)
-            .try_for_each(|((_, format), local)| {
-                write_deserialize_binding(w, local.as_str(), format, scope)
-            })
-    })?;
+    let read_members: Vec<Code> = members
+        .iter()
+        .zip(&locals)
+        .flat_map(|((_, format), local)| {
+            deserialize_statements(local, &code! { deserializer }, format, scope)
+        })
+        .collect();
 
     let properties = naming::variant_properties(enum_name, variant);
     // Inside the record, its own properties are in scope too, on top of the
@@ -615,7 +609,7 @@ fn variant_bincode_helpers(
         })
         .collect();
 
-    Ok(code! {
+    code! {
         private static $base Deserialize$record(IDeserializer deserializer)
         {
             $read_members
@@ -632,7 +626,7 @@ fn variant_bincode_helpers(
                 serializer.DecreaseContainerDepth();
             }
         }
-    })
+    }
 }
 
 /// The static `{EnumName}Bincode` helper class for a C-style (all-unit-variant) enum.
@@ -788,70 +782,67 @@ fn serialize_expr(value: &Code, serializer: &Code, format: &Format, scope: &Scop
     }
 }
 
-/// Writes a bare deserialize expression (no semicolons, no trailing newline).
+/// The expression that reads a value of `format` from `deserializer`. It
+/// doesn't have a semicolon.
 ///
 /// # Examples
 ///
-/// - `I32` with de=`"deserializer"` → `deserializer.DeserializeI32()`
+/// - `I32` with deserializer `deserializer` → `deserializer.DeserializeI32()`
 /// - `Seq(I32)` → `BincodeHelpers.DeserializeList(deserializer, d => d.DeserializeI32())`
-/// - C-style enum field → `ColorBincode.Deserialize(deserializer)`
+/// - C-style enum → `ColorBincode.Deserialize(deserializer)`
 ///
-/// `Tuple` is not handled here — callers must expand tuples before calling this function.
-fn write_deserialize_expr(
-    w: &mut dyn IndentWrite,
-    de: &str,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
+/// A `Tuple` has one statement for each element, so it is not handled here. Use
+/// [`deserialize_statements`] for it.
+fn deserialize_expr(deserializer: &Code, format: &Format, scope: &Scope<'_>) -> Code {
     let format = unwrap_single(format);
     if let Some(leaf) = leaf(format) {
-        return match leaf {
-            Leaf::Plain(name) => write!(w, "{de}.Deserialize{name}()"),
-            Leaf::Char => write!(w, "{}.Deserialize({de})", scope.char_serde()),
-            Leaf::Uuid => write!(w, "{}.Deserialize({de})", scope.uuid_serde()),
+        let serde = match leaf {
+            Leaf::Plain(name) => {
+                let name = Code::raw(name);
+                return code! { $deserializer.Deserialize$name() };
+            }
+            Leaf::Char => scope.char_serde(),
+            Leaf::Uuid => scope.uuid_serde(),
         };
+        let serde = Code::raw(serde);
+        return code! { $serde.Deserialize($deserializer) };
     }
-    let helpers = scope.bincode_helpers();
+    let helpers = Code::raw(scope.bincode_helpers());
     match format {
-        Format::TypeName(qtn) if scope.cfg.is_unit_enum(qtn) => {
-            let helper = scope.type_target(qtn, "Bincode");
-            write!(w, "{helper}.Deserialize({de})")
-        }
         Format::TypeName(qtn) => {
-            let type_name = scope.type_target(qtn, "");
-            write!(w, "{type_name}.Deserialize({de})")
+            let suffix = if scope.cfg.is_unit_enum(qtn) {
+                "Bincode"
+            } else {
+                ""
+            };
+            let target = Code::raw(scope.type_target(qtn, suffix));
+            code! { $target.Deserialize($deserializer) }
         }
         Format::Option(inner) => {
-            let helper = option_deserialize_helper(inner, scope.cfg);
-            write!(w, "{helpers}.{helper}({de}, ")?;
-            write_deserialize_lambda(w, inner, scope)?;
-            write!(w, ")")
+            let method = Code::raw(option_deserialize_helper(inner, scope.cfg));
+            let read_item = deserialize_lambda(inner, scope);
+            code! { $helpers.$method($deserializer, $read_item) }
         }
         Format::Seq(inner) => {
-            write!(w, "{helpers}.DeserializeList({de}, ")?;
-            write_deserialize_lambda(w, inner, scope)?;
-            write!(w, ")")
+            let read_item = deserialize_lambda(inner, scope);
+            code! { $helpers.DeserializeList($deserializer, $read_item) }
         }
         Format::Set(inner) => {
-            write!(w, "{helpers}.DeserializeSet({de}, ")?;
-            write_deserialize_lambda(w, inner, scope)?;
-            write_key_comparer(w, inner, scope)?;
-            write!(w, ")")
+            let read_item = deserialize_lambda(inner, scope);
+            let comparer = key_comparer(inner, scope).with_prefix(", ");
+            code! { $helpers.DeserializeSet($deserializer, $read_item$comparer) }
         }
         Format::Map { key, value } => {
-            write!(w, "{helpers}.DeserializeMap({de}, ")?;
-            write_deserialize_lambda(w, key, scope)?;
-            write!(w, ", ")?;
-            write_deserialize_lambda(w, value, scope)?;
-            write_key_comparer(w, key, scope)?;
-            write!(w, ")")
+            let read_key = deserialize_lambda(key, scope);
+            let read_value = deserialize_lambda(value, scope);
+            let comparer = key_comparer(key, scope).with_prefix(", ");
+            code! { $helpers.DeserializeMap($deserializer, $read_key, $read_value$comparer) }
+        }
+        Format::TupleArray { content, size } => {
+            let read_item = deserialize_lambda(content, scope);
+            code! { $helpers.DeserializeArray($deserializer, $size, $read_item) }
         }
         Format::Tuple(_) => unreachable!("tuples are handled by callers"),
-        Format::TupleArray { content, size } => {
-            write!(w, "{helpers}.DeserializeArray({de}, {size}, ")?;
-            write_deserialize_lambda(w, content, scope)?;
-            write!(w, ")")
-        }
         _ => unreachable!("leaf formats are handled above"),
     }
 }
@@ -913,52 +904,37 @@ fn serialize_statements(
     }
 }
 
-/// Writes a top-level deserialize binding: `var {name} = expr;\n`.
+/// The statements that read a value of `format` from `deserializer` into the
+/// local `name`: `var {name} = expr;`.
 ///
-/// Tuples are expanded — each element is bound to `{name}_item1`, `{name}_item2`, etc.,
-/// then combined into a C# value tuple literal.
-fn write_deserialize_binding(
-    w: &mut dyn IndentWrite,
-    var_name: &str,
+/// A tuple has one local for each element, `{name}_item1`, `{name}_item2` and so
+/// on, and then `name` holds the tuple of them. This applies to a tuple in a
+/// tuple too, so each local has a unique name.
+fn deserialize_statements(
+    name: &Code,
+    deserializer: &Code,
     format: &Format,
     scope: &Scope<'_>,
-) -> io::Result<()> {
-    write_deserialize_locals(w, var_name, "deserializer", "\n", format, scope)
-}
-
-/// Writes `var {name} = expr;` followed by `end`, reading from `de`.
-///
-/// Tuples are expanded as in [`write_deserialize_binding`], at any depth, so a
-/// statement lambda can bind a tuple nested in its tuple under unique names.
-fn write_deserialize_locals(
-    w: &mut dyn IndentWrite,
-    var_name: &str,
-    de: &str,
-    end: &str,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
+) -> Vec<Code> {
     let format = unwrap_single(format);
-    if let Format::Tuple(formats) = format {
-        for (index, inner) in formats.iter().enumerate() {
-            let name = format!("{var_name}_item{}", index + 1);
-            write_deserialize_locals(w, &name, de, end, inner, scope)?;
-        }
-        if formats.is_empty() {
-            let unit = naming::builtin("Unit", scope.cfg);
-            write!(w, "var {var_name} = new {unit}();{end}")
-        } else {
-            let values = (0..formats.len())
-                .map(|i| format!("{var_name}_item{}", i + 1))
-                .collect::<Vec<_>>()
-                .join(", ");
-            write!(w, "var {var_name} = ({values});{end}")
-        }
-    } else {
-        write!(w, "var {var_name} = ")?;
-        write_deserialize_expr(w, de, format, scope)?;
-        write!(w, ";{end}")
+    let Format::Tuple(formats) = format else {
+        let read_value = deserialize_expr(deserializer, format, scope);
+        return vec![code! { var $name = $read_value; }];
+    };
+    if formats.is_empty() {
+        let unit = Code::raw(naming::builtin("Unit", scope.cfg));
+        return vec![code! { var $name = new $unit(); }];
     }
+    let elements: Vec<Code> = (1..=formats.len())
+        .map(|number| code! { $(name)_item$number })
+        .collect();
+    let mut statements: Vec<Code> = elements
+        .iter()
+        .zip(formats)
+        .flat_map(|(element, inner)| deserialize_statements(element, deserializer, inner, scope))
+        .collect();
+    statements.push(code! { var $name = ($(elements ", ")); });
+    statements
 }
 
 /// The lambda that writes an item of `format`: `(item, s) => expr`.
@@ -984,61 +960,51 @@ fn serialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
     }
 }
 
-/// Writes `, comparer` after the arguments of `DeserializeSet` or
-/// `DeserializeMap`, when an element or key of `format` needs a comparer to
-/// compare by content (redbadger/facet-generate#347). Without it, the set or
+/// The last argument of `DeserializeSet` or `DeserializeMap`: a comparer, when an
+/// element or key of `format` needs one to compare by content
+/// (redbadger/facet-generate#347), or an empty value. Without it, the set or
 /// dictionary finds a `byte[]` or collection key by reference.
 ///
 /// The expression makes the comparer each time the set or map is read. This
 /// is a small allocation beside the set or map itself.
-fn write_key_comparer(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
-    if needs_deep_equality(format) {
-        let hidden: Vec<String> = scope
-            .members
-            .iter()
-            .map(|member| member.name.clone())
-            .collect();
-        write!(w, ", {}", render_comparer(format, scope.cfg, &hidden))?;
+fn key_comparer(format: &Format, scope: &Scope<'_>) -> Code {
+    if !needs_deep_equality(format) {
+        return Code::default();
     }
-    Ok(())
+    let hidden: Vec<String> = scope
+        .members
+        .iter()
+        .map(|member| member.name.clone())
+        .collect();
+    Code::raw(render_comparer(format, scope.cfg, &hidden))
 }
 
-/// Writes a C# deserialize lambda: `d => expr`.
+/// The lambda that reads an item of `format`: `d => expr`.
 ///
-/// For tuples, emits a statement lambda:
+/// For a tuple, it is a statement lambda:
 /// `d => { var item1 = d.DeserializeI32(); var item2 = ...; return (item1, item2); }`
 ///
-/// A tuple nested in the tuple is bound element by element, as
-/// `var item2_item1 = ...; var item2 = (item2_item1, ...);`.
-fn write_deserialize_lambda(
-    w: &mut dyn IndentWrite,
-    format: &Format,
-    scope: &Scope<'_>,
-) -> io::Result<()> {
+/// A tuple in the tuple has one local for each of its elements, as in
+/// [`deserialize_statements`].
+fn deserialize_lambda(format: &Format, scope: &Scope<'_>) -> Code {
     let format = unwrap_single(format);
+    let deserializer = code! { d };
     match format {
-        Format::Tuple(formats) if formats.is_empty() => {
-            write!(w, "d => d.DeserializeUnit()")
-        }
+        Format::Tuple(formats) if formats.is_empty() => code! { d => d.DeserializeUnit() },
         Format::Tuple(formats) => {
-            write!(w, "d => {{ ")?;
-            for (index, inner) in formats.iter().enumerate() {
-                let name = format!("item{}", index + 1);
-                write_deserialize_locals(w, &name, "d", " ", inner, scope)?;
-            }
-            let values = (0..formats.len())
-                .map(|i| format!("item{}", i + 1))
-                .collect::<Vec<_>>()
-                .join(", ");
-            write!(w, "return ({values}); }}")
+            let items: Vec<Code> = (1..=formats.len())
+                .map(|number| code! { item$number })
+                .collect();
+            let statements: Vec<Code> = items
+                .iter()
+                .zip(formats)
+                .flat_map(|(item, inner)| deserialize_statements(item, &deserializer, inner, scope))
+                .collect();
+            code! { d => { $(statements " ") return ($(items ", ")); } }
         }
         _ => {
-            write!(w, "d => ")?;
-            write_deserialize_expr(w, "d", format, scope)
+            let read_item = deserialize_expr(&deserializer, format, scope);
+            code! { d => $read_item }
         }
     }
 }

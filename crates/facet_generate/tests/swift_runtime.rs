@@ -12,7 +12,7 @@ use common::{Choice, Test};
 use facet_generate::generation::{
     CodeGeneratorConfig,
     bincode::BincodePlugin,
-    indent::IndentWrite,
+    code::{Code, code},
     json::JsonPlugin,
     plugin::{EmitContext, EmitterPlugin},
     swift,
@@ -1748,45 +1748,47 @@ do {{
 struct CodablePlugin;
 
 impl EmitterPlugin<swift::Swift> for CodablePlugin {
-    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
-        vec!["Codable".to_string()]
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {
+        vec![code! { Codable }]
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         let fields = ctx.fields();
         if !fields.iter().any(|field| ctx.is_indirect(&field.name)) {
-            return Ok(());
+            return Ok(Code::default());
         }
-        let names: Vec<String> = fields.iter().map(|f| swift::field_name(&f.name)).collect();
+        let (mut names, mut decode, mut arguments, mut encode) = (vec![], vec![], vec![], vec![]);
+        for field in &fields {
+            let name = swift::code::field_name(&field.name);
+            let label = swift::code::argument_label(&field.name);
+            let ty = swift::code::render_type(&field.value, ctx.config);
+            decode.push(code! {
+                let $name = try container.decode($ty.self, forKey: .$name)
+            });
+            arguments.push(code! { $label: $name });
+            encode.push(code! {
+                try container.encode(self.$name, forKey: .$name)
+            });
+            names.push(name);
+        }
 
-        writeln!(w, "\nenum CodingKeys: String, CodingKey {{")?;
-        writeln!(w, "    case {}", names.join(", "))?;
-        writeln!(w, "}}\n\npublic init(from decoder: Decoder) throws {{")?;
-        writeln!(
-            w,
-            "    let container = try decoder.container(keyedBy: CodingKeys.self)"
-        )?;
-        for (name, field) in names.iter().zip(&fields) {
-            let ty = swift::render_type(&field.value, ctx.config);
-            writeln!(
-                w,
-                "    let {name} = try container.decode({ty}.self, forKey: .{name})"
-            )?;
-        }
-        let arguments: Vec<String> = names
-            .iter()
-            .map(|name| format!("{}: {name}", name.trim_matches('`')))
-            .collect();
-        writeln!(w, "    self.init({})", arguments.join(", "))?;
-        writeln!(w, "}}\n\npublic func encode(to encoder: Encoder) throws {{")?;
-        writeln!(
-            w,
-            "    var container = encoder.container(keyedBy: CodingKeys.self)"
-        )?;
-        for name in &names {
-            writeln!(w, "    try container.encode(self.{name}, forKey: .{name})")?;
-        }
-        writeln!(w, "}}")
+        Ok(code! {
+
+            enum CodingKeys: String, CodingKey {
+                case $(names ", ")
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                $decode
+                self.init($(arguments ", "))
+            }
+
+            public func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                $encode
+            }
+        })
     }
 }
 

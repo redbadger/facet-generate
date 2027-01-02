@@ -801,7 +801,7 @@ fn struct_(
             initialize(&field.name, ctx.is_indirect(&field.name), &name)
         })
         .collect();
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(&ctx))?;
     // A manual `==`, for when Swift can't synthesize one (because one or more
     // fields are native tuples) but each field can still be compared with
     // Swift's built-in tuple `==` operator.
@@ -883,7 +883,7 @@ fn enum_(
         .values()
         .map(|variant| enum_case(variant, lang))
         .collect::<Result<Vec<_>>>()?;
-    let body = plugin::hook_output(lang.plugins(), |plugin, w| plugin.type_body(w, &ctx))?;
+    let body = plugin::hook_output(lang.plugins(), |plugin| plugin.type_body(&ctx))?;
     // A manual `==`, for when Swift can't synthesize one.
     let equality =
         (!all_hashable && !all_equatable_auto && all_can_eq).then(|| enum_eq(&name, variants));
@@ -963,11 +963,9 @@ fn with_plugin_conformances<'a>(
     lang: &Swift,
 ) -> Vec<Cow<'a, str>> {
     let mut implements = implements;
-    for plugin in lang.plugins() {
-        for conformance in plugin.type_conformances(ctx) {
-            if !implements.iter().any(|c| *c == conformance) {
-                implements.push(Cow::Owned(conformance));
-            }
+    for conformance in plugin::collect_code(lang.plugins(), |p| p.type_conformances(ctx)) {
+        if !implements.iter().any(|c| *c == conformance.as_str()) {
+            implements.push(Cow::Owned(conformance.into_string()));
         }
     }
     implements

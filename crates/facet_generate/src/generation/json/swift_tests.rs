@@ -46,7 +46,7 @@ fn conforms_to_codable() {
         format: &format,
     };
     let ctx = EmitContext::top_level(&container, &config);
-    assert_eq!(plugin.type_conformances(&ctx), vec!["Codable"]);
+    assert_eq!(plugin.type_conformances(&ctx), [Code::raw("Codable")]);
 }
 
 #[test]

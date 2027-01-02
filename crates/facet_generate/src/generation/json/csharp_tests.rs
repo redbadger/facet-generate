@@ -2,7 +2,9 @@
 //! snapshots do not show: the literals, the imports and the predicates.
 
 use super::*;
-use crate::generation::{CodeGeneratorConfig, Container, plugin::EmitContext};
+use crate::generation::{
+    CodeGeneratorConfig, Container, csharp::string_literal, plugin::EmitContext,
+};
 use crate::reflection::format::{
     ContainerFormat, Doc, EnumFormat, EnumTagging, Format, Named, QualifiedTypeName,
 };
@@ -61,7 +63,7 @@ fn type_annotations_unit_enum() {
 
     assert_eq!(
         plugin.type_annotations(&ctx),
-        ["[JsonConverter(typeof(MyEnumJsonConverter))]"]
+        [Code::raw("[JsonConverter(typeof(MyEnumJsonConverter))]")]
     );
 }
 
@@ -100,7 +102,7 @@ fn type_annotations_data_enum_names_its_converter() {
 
     assert_eq!(
         plugin.type_annotations(&ctx),
-        ["[JsonConverter(typeof(ResultJsonConverter))]"]
+        [Code::raw("[JsonConverter(typeof(ResultJsonConverter))]")]
     );
 }
 
@@ -119,7 +121,7 @@ fn type_annotations_struct_names_its_converter() {
 
     assert_eq!(
         plugin.type_annotations(&ctx),
-        ["[JsonConverter(typeof(FooJsonConverter))]"]
+        [Code::raw("[JsonConverter(typeof(FooJsonConverter))]")]
     );
 }
 
@@ -143,7 +145,10 @@ fn field_annotations_returns_json_property_name() {
     let ctx = EmitContext::top_level(&container, &config);
 
     let annotations = plugin.field_annotations(&field, &ctx);
-    assert_eq!(annotations, ["[JsonPropertyName(\"firstName\")]"]);
+    assert_eq!(
+        annotations,
+        [Code::raw(r#"[JsonPropertyName("firstName")]"#)]
+    );
 }
 
 #[test]
@@ -162,31 +167,18 @@ fn field_annotations_keep_the_wire_name() {
     let ctx = EmitContext::top_level(&container, &config);
 
     let annotations = plugin.field_annotations(&field, &ctx);
-    assert_eq!(annotations, [r#"[JsonPropertyName("with-\"dash\"")]"#]);
+    assert_eq!(
+        annotations,
+        [Code::raw(r#"[JsonPropertyName("with-\"dash\"")]"#)]
+    );
 }
 
 // ---------------------------------------------------------------------------
-// has_type_body
+// type_body
 // ---------------------------------------------------------------------------
 
 #[test]
-fn has_type_body_true_for_struct() {
-    let plugin = &JsonPlugin as &dyn EmitterPlugin<CSharp>;
-
-    let name = QualifiedTypeName::root("Foo".to_string());
-    let format = ContainerFormat::Struct(vec![], Doc::default());
-    let container = Container {
-        name: &name,
-        format: &format,
-    };
-    let config = CodeGeneratorConfig::new("test".to_string());
-    let ctx = EmitContext::top_level(&container, &config);
-
-    assert!(plugin.has_type_body(&ctx));
-}
-
-#[test]
-fn has_type_body_false_for_unit_enum() {
+fn type_body_is_empty_for_a_unit_enum() {
     let plugin = &JsonPlugin as &dyn EmitterPlugin<CSharp>;
 
     let mut variants = std::collections::BTreeMap::new();
@@ -205,5 +197,5 @@ fn has_type_body_false_for_unit_enum() {
     let config = CodeGeneratorConfig::new("test".to_string());
     let ctx = EmitContext::top_level(&container, &config);
 
-    assert!(!plugin.has_type_body(&ctx));
+    assert_eq!(plugin.type_body(&ctx).unwrap(), Code::default());
 }

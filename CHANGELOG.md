@@ -47,8 +47,107 @@ All notable changes to this project will be documented in this file.
   ```
 
   As before, a type that is not in the registry is an error. The error now has the same text for a type and for a type in a format: "declares that module `shared` references `ROOT::Missing`". Before, the text for a format was "uses a format that references"
-- **C#: `has_type_body` has the same rule as in Kotlin.** If any plugin returns `true` for a type, the emitter now calls `type_body` on every plugin. Before, for a `partial class`, it called only the plugins that returned `true`. So if your `type_body` must not write into a type, check the type there too, and not only in `has_type_body`. In the `abstract record` of an enum with data, a blank line now comes before the output of every plugin. Before, it came only before the output of a plugin that returned `true`. If your plugin starts its output with a blank line for that reason, delete that line. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **Swift and TypeScript: `BincodePlugin` and `JsonPlugin` do not implement `has_type_body`.** The emitters of these languages do not call this hook. If you call it yourself on one of these plugins for Swift or TypeScript, it now returns `false`, which is the default. Call `type_body` without it [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **`type_body` and `type_body_preamble` of `EmitterPlugin` return a `Code`.** They do not get a writer any more. Return the code that you wrote before, for example from `code!`. If there is nothing to write, return `Code::default()`. If your code needs a writer, call `Code::from_writer`. The code that `BincodePlugin` and `JsonPlugin` generate does not change [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Rust (before)**
+  ```rust
+  fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+      if ctx.is_variant() {
+          return Ok(());
+      }
+      let name = kotlin::code::string_literal(ctx.name());
+      code! { fun typeName(): String = $name }.write(w)
+  }
+
+  fn type_body_preamble(&self, w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
+      writeln!(w, "fun typeName(): String")
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+      if ctx.is_variant() {
+          return Ok(Code::default());
+      }
+      let name = kotlin::code::string_literal(ctx.name());
+      Ok(code! { fun typeName(): String = $name })
+  }
+
+  fn type_body_preamble(&self, _ctx: &EmitContext) -> io::Result<Code> {
+      Ok(code! { fun typeName(): String })
+  }
+  ```
+
+- **`EmitterPlugin::has_type_body` is removed.** The emitter now calls `type_body` on every plugin, and reads what it returns. Delete your `has_type_body`. If it returned `false` for a type, and your `type_body` does not check that type, move the check into `type_body`. These things are different [#239](https://github.com/redbadger/facet-generate/issues/239) [#441](https://github.com/redbadger/facet-generate/issues/441):
+  - Kotlin and C#: if a plugin returns a body for a struct, the emitter writes it. Before, a `data class`, a `data object`, a `partial class` and a unit `sealed record` did not get the body if no plugin returned `true` from `has_type_body`.
+  - Kotlin and C#: if no plugin returns a body, the emitter does not write an empty `{ }` block for a `data class`, a `data object` or a unit `sealed record`. Before, it wrote one if a plugin returned `true` and wrote nothing.
+  - C#: in the `abstract record` of an enum with data, a blank line comes before the output of every plugin. Before, it came only before the output of a plugin that returned `true`. If your plugin starts its output with a blank line for that reason, delete that line.
+
+  **Rust (before)**
+  ```rust
+  fn has_type_body(&self, ctx: &EmitContext) -> bool {
+      !ctx.is_variant()
+  }
+
+  fn type_body(&self, w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
+      writeln!(w, "fun isGenerated(): Boolean = true")
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
+      if ctx.is_variant() {
+          return Ok(Code::default());
+      }
+      Ok(code! { fun isGenerated(): Boolean = true })
+  }
+  ```
+
+- **The hooks of `EmitterPlugin` for annotations and conformances return `Vec<Code>`.** These are `type_annotations`, `type_conformances`, `field_annotations` and `enum_variant_annotations`. Before, they returned `Vec<String>`. Make each value with `code!`, or change a `String` with `Code::raw`. An empty value is ignored, as before. This now applies to `type_conformances` too. Before, an empty string left an extra comma in the declaration [#441](https://github.com/redbadger/facet-generate/issues/441)
+
+  **Rust (before)**
+  ```rust
+  fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+      vec![format!("@SerialName(\"{}\")", ctx.name())]
+  }
+
+  fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
+      vec!["Codable".to_string()]
+  }
+
+  fn field_annotations(&self, field: &Named<Format>, _ctx: &EmitContext) -> Vec<String> {
+      vec![format!("@SerialName(\"{}\")", field.name)]
+  }
+
+  fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+      vec![format!("@SerialName(\"{}\")", ctx.name())]
+  }
+  ```
+
+  **Rust (after)**
+  ```rust
+  fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
+      let name = kotlin::code::string_literal(ctx.name());
+      vec![code! { @SerialName($name) }]
+  }
+
+  fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {
+      vec![code! { Codable }]
+  }
+
+  fn field_annotations(&self, field: &Named<Format>, _ctx: &EmitContext) -> Vec<Code> {
+      let name = kotlin::code::string_literal(&field.name);
+      vec![code! { @SerialName($name) }]
+  }
+
+  fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
+      let name = kotlin::code::string_literal(ctx.name());
+      vec![code! { @SerialName($name) }]
+  }
+  ```
+
 - **`EmitterPlugin` has a new method, `name`.** An error message now refers to a plugin by this name, and not by its `Debug` output, which can be long. The default is the last segment of the Rust type without its type arguments, so you do not have to implement it. For `BincodePlugin` and `JsonPlugin` the messages do not change. If a message must tell `Foo<A>` and `Foo<B>` apart, override `name`. If your code calls a method `name` of another trait on a plugin, the call can now be ambiguous. Write `OtherTrait::name(&plugin)` instead [#441](https://github.com/redbadger/facet-generate/issues/441)
 
   **Rust**
@@ -137,7 +236,7 @@ All notable changes to this project will be documented in this file.
   ```
 
 - **Swift and Kotlin: the manifest has each entry of the plugins one time.** If two plugins return the same entry from `manifest_dependencies`, `Package.swift` and `build.gradle.kts` now have it one time, as the C# project and `package.json` already do. So you can add the same kind of plugin for each of two modules [#441](https://github.com/redbadger/facet-generate/issues/441)
-- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook that writes code, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
+- **Each installer has `check`.** It runs every check that `generate` runs before it writes, and does not write anything. Call it before you delete the output of an earlier run, so that you still have that output if a check fails. It also asks each plugin for its items, so it finds an error from them. It does not find an error that a plugin returns from a hook for the code of a type or for the helpers, or a file operation that fails [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **Each installer has `maybe_plugin`.** It takes an `Option`, and adds the plugin if there is one. So a plugin that depends on a condition does not break the chain of calls [#441](https://github.com/redbadger/facet-generate/issues/441)
 - **A plugin can write its output with `code!`.** `generation::code` and the `code` module of each language are now in the docs, and they follow semver. The macro `code!` makes a `Code` value from bare code, so the source of a plugin looks like the code that it generates. A hole such as `$name` inserts only a `Code` or a number. Text that is not escaped is thus a compile error. The `code` modules make the names, string literals, types and doc comments of each language. Before, these modules were hidden, and any release could change them. If you already used them, note these changes [#481](https://github.com/redbadger/facet-generate/issues/481):
   - `Code::into_string` is new. It returns the text without a copy.
@@ -152,7 +251,6 @@ All notable changes to this project will be documented in this file.
           const val TYPE_NAME = $name
       }
   };
-  companion.write(w)?;
   ```
 
 ### 🐛 Bug Fixes

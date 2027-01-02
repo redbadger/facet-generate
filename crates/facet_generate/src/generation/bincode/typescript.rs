@@ -362,12 +362,12 @@ impl EmitterPlugin<TypeScript> for BincodePlugin {
         Ok(())
     }
 
-    fn type_body(&self, w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         if matches!(ctx.container.format, ContainerFormat::Enum(_)) {
             // Enums are union types; serialize/deserialize are emitted via after_type
-            return Ok(());
+            return Ok(Code::default());
         }
-        class_methods(ctx.name(), &ctx.fields(), ctx.config).write(w)
+        Ok(class_methods(ctx.name(), &ctx.fields(), ctx.config))
     }
 
     /// `serialize{Enum}` and `deserialize{Enum}` for each enum of the module,

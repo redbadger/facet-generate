@@ -170,29 +170,24 @@ impl<L> EmitterPlugin<L> for Recorder {
         vec![]
     }
 
-    fn type_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         self.record("type_annotations", Some(ctx.config));
         vec![]
     }
 
-    fn type_conformances(&self, ctx: &EmitContext) -> Vec<String> {
+    fn type_conformances(&self, ctx: &EmitContext) -> Vec<Code> {
         self.record("type_conformances", Some(ctx.config));
         vec![]
     }
 
-    fn has_type_body(&self, ctx: &EmitContext) -> bool {
-        self.record("has_type_body", Some(ctx.config));
-        false
-    }
-
-    fn type_body_preamble(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body_preamble(&self, ctx: &EmitContext) -> io::Result<Code> {
         self.record("type_body_preamble", Some(ctx.config));
-        Ok(())
+        Ok(Code::default())
     }
 
-    fn type_body(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
+    fn type_body(&self, ctx: &EmitContext) -> io::Result<Code> {
         self.record("type_body", Some(ctx.config));
-        Ok(())
+        Ok(Code::default())
     }
 
     fn after_type(&self, _w: &mut dyn IndentWrite, ctx: &EmitContext) -> io::Result<()> {
@@ -200,12 +195,12 @@ impl<L> EmitterPlugin<L> for Recorder {
         Ok(())
     }
 
-    fn field_annotations(&self, _field: &Named<Format>, ctx: &EmitContext) -> Vec<String> {
+    fn field_annotations(&self, _field: &Named<Format>, ctx: &EmitContext) -> Vec<Code> {
         self.record("field_annotations", Some(ctx.config));
         vec![]
     }
 
-    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         self.record("enum_variant_annotations", Some(ctx.config));
         vec![]
     }
@@ -288,7 +283,7 @@ fn the_hooks_for_a_module_are_called_only_in_the_module_of_the_type() {
         seen.extend(one_package);
     });
     // Together the languages call every hook of `Recorder` that records a call.
-    assert_eq!(seen.len(), 17, "{seen:?}");
+    assert_eq!(seen.len(), 16, "{seen:?}");
 }
 
 /// Adds the item `name`.

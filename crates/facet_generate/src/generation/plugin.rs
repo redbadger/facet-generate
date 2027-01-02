@@ -25,7 +25,6 @@
 //! | `imports` | Module header | `import kotlinx.serialization.*` |
 //! | `type_annotations` | Before a type declaration | `@Serializable` |
 //! | `type_conformances` | After the type name | `: KeyPathMutable<Foo>` |
-//! | `has_type_body` | Before deciding to open `{ }` (Kotlin and C#) | tell emitter a body is needed |
 //! | `type_body_preamble` | Start of type body, before variants | abstract method declarations |
 //! | `type_body` | Inside the type body, after fields | `fun patching(...)` |
 //! | `after_type` | After the closing brace of every top-level type | extension methods |
@@ -83,13 +82,14 @@ use std::sync::Arc;
 
 use std::collections::BTreeMap;
 
+use super::code::Code;
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
     feature = "kotlin",
     feature = "csharp"
 ))]
-use super::code::{Code, code};
+use super::code::code;
 #[cfg(any(
     feature = "swift",
     feature = "typescript",
@@ -376,13 +376,16 @@ pub struct VariantInfo<'a> {
 /// `Arc<dyn EmitterPlugin<L>>` so that heterogeneous plugins can coexist in
 /// the same list and the list is cheaply cloneable.
 ///
-/// The writer-accepting methods receive `&mut dyn IndentWrite` (a trait
-/// object) rather than a generic `W: IndentWrite`, which preserves object
-/// safety. Plugins can call
-/// [`indent()`](IndentWrite::indent) / [`unindent()`](IndentWrite::unindent)
-/// and all [`Write`](io::Write) methods on this object. To write a block of
-/// code, we recommend [`code!`](super::code::code) and
-/// [`Code::write`](super::code::Code::write). The functions in the
+/// # Generated code
+///
+/// The hooks for the body, the annotations and the conformances of a type
+/// return [`Code`]. We recommend that you make it with
+/// [`code!`](super::code::code). An empty `Code` means nothing, so the emitter
+/// ignores it.
+///
+/// [`module_helpers`](Self::module_helpers) and
+/// [`after_type`](Self::after_type) get a writer, `&mut dyn IndentWrite`. Write
+/// a block of code to it with [`Code::write`]. The functions in the
 /// [`indent`](super::indent) module, such as [`block`](super::indent::block),
 /// take a `dyn IndentWrite` too.
 ///
@@ -439,7 +442,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// | Hooks | Called |
     /// |---|---|
     /// | [`imports`](Self::imports), [`module_helpers`](Self::module_helpers), [`module_items`](Self::module_items), [`module_declarations`](Self::module_declarations), [`references`](Self::references), [`target_dependencies`](Self::target_dependencies) | in the module of the type |
-    /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`has_type_body`](Self::has_type_body), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`after_type`](Self::after_type), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
+    /// | [`type_annotations`](Self::type_annotations), [`type_conformances`](Self::type_conformances), [`type_body_preamble`](Self::type_body_preamble), [`type_body`](Self::type_body), [`after_type`](Self::after_type), [`field_annotations`](Self::field_annotations), [`enum_variant_annotations`](Self::enum_variant_annotations) | for each type in the module of the type |
     /// | [`runtime_files`](Self::runtime_files), [`runtime_declarations`](Self::runtime_declarations), [`manifest_dependencies`](Self::manifest_dependencies) | for the package, whatever this hook returns |
     ///
     /// The hook must return the same type each time.
@@ -639,17 +642,19 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
 
     /// Annotations to emit immediately before a type declaration.
     ///
-    /// Each string is written on its own line above the `data class` /
-    /// `struct` / `enum` / etc. An empty string is ignored.
+    /// Each value is written on its own line above the `data class` /
+    /// `struct` / `enum` / etc. An empty value is ignored.
     ///
     /// Only the Kotlin and C# emitters call this hook.
     ///
     /// # Examples
     ///
+    /// **Rust**
     /// ```text
-    /// vec!["@Serializable".into(), r#"@SerialName("Foo")"#.into()]
+    /// let name = kotlin::code::string_literal(ctx.name());
+    /// vec![code! { @Serializable }, code! { @SerialName($name) }]
     /// ```
-    fn type_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
+    fn type_annotations(&self, _ctx: &EmitContext) -> Vec<Code> {
         vec![]
     }
 
@@ -657,52 +662,20 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// The emitter joins these with `, ` and appends them after the type
     /// name (and any existing conformances). The separator and syntax
-    /// (`: ` vs ` : ` vs nothing) are handled by the language emitter.
+    /// (`: ` vs ` : ` vs nothing) are handled by the language emitter. An empty
+    /// value is ignored.
     ///
     /// Only the Swift and C# emitters call this hook.
     ///
     /// # Examples
     ///
+    /// **Rust**
     /// ```text
-    /// vec!["KeyPathMutable<Foo>".into(), "Serializable".into()]
+    /// let name = swift::code::type_name(ctx.name());
+    /// vec![code! { KeyPathMutable<$name> }, code! { Codable }]
     /// ```
-    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<String> {
+    fn type_conformances(&self, _ctx: &EmitContext) -> Vec<Code> {
         vec![]
-    }
-
-    /// Whether this plugin needs a type body block `{ … }` for the given
-    /// context.
-    ///
-    /// Only the Kotlin and C# emitters call this hook. For the declarations in
-    /// this table, if **any** plugin returns `true`, the emitter calls
-    /// [`type_body`](Self::type_body) on **every** plugin. If no plugin returns
-    /// `true`, the emitter doesn't call `type_body` at all:
-    ///
-    /// | Language | Declarations that ask `has_type_body` |
-    /// |---|---|
-    /// | Kotlin | `data class`, `data object` (also a sealed interface's variants) |
-    /// | C# | `partial class`, unit `sealed record` |
-    ///
-    /// So another plugin can cause a call to the `type_body` of a plugin that
-    /// returned `false`. If a plugin must not write into a type, its
-    /// `type_body` must check the type too.
-    ///
-    /// The other declarations always have a body. This applies to a Kotlin
-    /// `enum class` and `sealed interface`, and to the C# `abstract record`
-    /// of an enum with data. For these declarations, the emitter calls
-    /// `type_body` on every plugin and does not ask this hook. Swift and
-    /// TypeScript never call `has_type_body`. They call `type_body` for every
-    /// `struct` and `enum` (Swift) and every `class` (TypeScript).
-    ///
-    /// So a plugin that writes into a struct in Kotlin or C# must also
-    /// return `true` here for that struct. If it does not, and no other plugin
-    /// returns `true`, the emitter does not call its `type_body`. The
-    /// [plugin guide](crate::guide::plugins) has the full table
-    /// ([#239](https://github.com/redbadger/facet-generate/issues/239)).
-    ///
-    /// The default returns `false`.
-    fn has_type_body(&self, _ctx: &EmitContext) -> bool {
-        false
     }
 
     /// Code at the very start of the type body, before any fields or
@@ -713,15 +686,16 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// convenience wrappers (e.g. `bincodeSerialize()`) go.
     ///
     /// Only the Kotlin emitter calls this hook. It calls it for every
-    /// `sealed interface`, and does not ask
-    /// [`has_type_body`](Self::has_type_body) first. It treats the output as
-    /// it treats the output of [`type_body`](Self::type_body).
+    /// `sealed interface`. It treats the output as it treats the output of
+    /// [`type_body`](Self::type_body). To write nothing, return
+    /// `Code::default()`, as the default does.
     ///
     /// # Errors
     ///
-    /// Returns an error if writing the preamble code fails.
-    fn type_body_preamble(&self, _w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
-        Ok(())
+    /// Returns an error if the plugin can't make the code. The emitter returns
+    /// the same error, and does not write any part of the type.
+    fn type_body_preamble(&self, _ctx: &EmitContext) -> io::Result<Code> {
+        Ok(Code::default())
     }
 
     /// Extra code to emit inside the type body, after all fields / variants
@@ -729,31 +703,69 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// Use this for methods, companion objects, nested types, etc.
     ///
+    /// To write nothing into a type, return `Code::default()`, as the default
+    /// does. The emitter also ignores an output that has only whitespace.
+    ///
     /// Start at the left margin, because the emitter indents the output to the
-    /// correct level inside the type body. If the last line does not end with a
-    /// newline, the emitter adds one. If the output has only whitespace, the
-    /// emitter ignores it. The rest of each line does not change, also in a line
-    /// that has only spaces.
+    /// correct level inside the type body. The output of each plugin starts on a
+    /// new line. The rest of each line does not change, also in a line that has
+    /// only spaces.
+    ///
+    /// The emitter calls this hook on every plugin for these declarations:
+    ///
+    /// | Language | Declarations |
+    /// |---|---|
+    /// | Swift | every `struct` and `enum` |
+    /// | Kotlin | every `data class` and `data object` (also a sealed interface's variants), `enum class` and `sealed interface` |
+    /// | C# | every `partial class` and unit `sealed record`, and the `abstract record` of an enum with data |
+    /// | TypeScript | every `class` |
+    ///
+    /// A Kotlin `data class` or `data object` and a C# unit `sealed record` have a
+    /// `{ }` block only if a plugin returns a body for them.
     ///
     /// The C# emitter writes a blank line before the output of each plugin in a
     /// `partial class` that has properties, and in the `abstract record` of an
     /// enum that has variants. It does not write one for an output that it
     /// ignores.
     ///
-    /// The emitters do not call this hook the same way in each language. For
-    /// a Kotlin `data class` or `data object`, and for a C# `partial class` or
-    /// unit `sealed record`, the emitter calls it on every plugin if the
-    /// [`has_type_body`](Self::has_type_body) of any plugin returns `true`. Swift and
-    /// TypeScript call it for each type with a body, and do not ask
-    /// `has_type_body`. The [`has_type_body`](Self::has_type_body) docs give
-    /// the table.
-    ///
     /// # Errors
     ///
-    /// Returns an error if writing the body code fails. The emitter returns
+    /// Returns an error if the plugin can't make the code. The emitter returns
     /// the same error, and does not write any part of the type.
-    fn type_body(&self, _w: &mut dyn IndentWrite, _ctx: &EmitContext) -> io::Result<()> {
-        Ok(())
+    ///
+    /// # Examples
+    ///
+    /// **Rust**
+    /// ```
+    /// # #[cfg(feature = "kotlin")]
+    /// # {
+    /// use facet_generate::generation::{
+    ///     code::{Code, code},
+    ///     kotlin::{self, Kotlin},
+    ///     plugin::{EmitContext, EmitterPlugin},
+    /// };
+    ///
+    /// /// Gives each top-level type a constant that holds its name.
+    /// #[derive(Debug)]
+    /// struct TypeNamePlugin;
+    ///
+    /// impl EmitterPlugin<Kotlin> for TypeNamePlugin {
+    ///     fn type_body(&self, ctx: &EmitContext) -> std::io::Result<Code> {
+    ///         if ctx.is_variant() {
+    ///             return Ok(Code::default());
+    ///         }
+    ///         let name = kotlin::code::string_literal(ctx.name());
+    ///         Ok(code! {
+    ///             companion object {
+    ///                 const val TYPE_NAME = $name
+    ///             }
+    ///         })
+    ///     }
+    /// }
+    /// # }
+    /// ```
+    fn type_body(&self, _ctx: &EmitContext) -> io::Result<Code> {
+        Ok(Code::default())
     }
 
     /// Extra code to emit after the type's closing brace.
@@ -782,7 +794,7 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// Annotations to emit before an individual field declaration.
     ///
     /// Called once per field in a struct or data class. The `ctx`
-    /// parameter provides context about the enclosing type. An empty string
+    /// parameter provides context about the enclosing type. An empty value
     /// is ignored.
     ///
     /// Only the Kotlin and C# emitters call this hook. In C#, the emitter
@@ -791,10 +803,12 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Examples
     ///
+    /// **Rust**
     /// ```text
-    /// vec![r#"@SerialName("myField")"#.into()]
+    /// let name = kotlin::code::string_literal(&field.name);
+    /// vec![code! { @SerialName($name) }]
     /// ```
-    fn field_annotations(&self, _field: &Named<Format>, _ctx: &EmitContext) -> Vec<String> {
+    fn field_annotations(&self, _field: &Named<Format>, _ctx: &EmitContext) -> Vec<Code> {
         vec![]
     }
 
@@ -808,8 +822,8 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     /// @SerialName("Variant1") VARIANT1,
     /// ```
     ///
-    /// The returned strings are space-joined and written immediately before
-    /// the variant name, with a trailing space separator. An empty string is
+    /// The returned values are space-joined and written immediately before
+    /// the variant name, with a trailing space separator. An empty value is
     /// ignored.
     ///
     /// The `ctx` parameter is the context of the variant. Its
@@ -821,10 +835,13 @@ pub trait EmitterPlugin<L>: std::fmt::Debug {
     ///
     /// # Examples
     ///
+    /// **Rust**
     /// ```text
-    /// vec![r#"@SerialName("Variant1")"#.into()]
+    /// let variant = ctx.variant.as_ref().expect("a variant context");
+    /// let name = kotlin::code::string_literal(variant.name);
+    /// vec![code! { @SerialName($name) }]
     /// ```
-    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, _ctx: &EmitContext) -> Vec<Code> {
         vec![]
     }
 
@@ -1277,7 +1294,7 @@ impl RuntimeFile {
 /// the results into a single `Vec`.
 ///
 /// Avoids repetitive `iter().flat_map().collect()` at every call site.
-#[cfg(any(feature = "kotlin", feature = "typescript", feature = "csharp"))]
+#[cfg(feature = "typescript")]
 pub(crate) fn collect_from_plugins<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> Vec<String>
 where
     F: Fn(&dyn EmitterPlugin<L>) -> Vec<String>,
@@ -1435,18 +1452,9 @@ pub(crate) fn collect_references<L>(
     Ok(references)
 }
 
-/// Check whether *any* plugin in the list returns `true` for a predicate.
-#[cfg(any(feature = "kotlin", feature = "csharp"))]
-pub(crate) fn any_plugin<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], f: F) -> bool
-where
-    F: Fn(&dyn EmitterPlugin<L>) -> bool,
-{
-    plugins.iter().any(|p| f(p.as_ref()))
-}
-
 /// The output of one hook of every plugin, in order, to insert in a
 /// [`code!`](super::code::code) block. The output of each plugin starts on a new
-/// line. An output that has only whitespace is ignored.
+/// line. The value is empty if [`hook_outputs`] has no items.
 ///
 /// # Errors
 ///
@@ -1459,16 +1467,53 @@ where
 ))]
 pub(crate) fn hook_output<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> io::Result<Code>
 where
-    F: Fn(&dyn EmitterPlugin<L>, &mut dyn IndentWrite) -> io::Result<()>,
+    F: Fn(&dyn EmitterPlugin<L>) -> io::Result<Code>,
+{
+    let outputs = hook_outputs(plugins, hook)?;
+    Ok(code! { $outputs })
+}
+
+/// The output of one hook of each plugin, in order. An output that has only
+/// whitespace is ignored.
+///
+/// # Errors
+///
+/// Returns the first error of a hook.
+#[cfg(any(
+    feature = "swift",
+    feature = "typescript",
+    feature = "kotlin",
+    feature = "csharp"
+))]
+pub(crate) fn hook_outputs<L, F>(
+    plugins: &[Arc<dyn EmitterPlugin<L>>],
+    hook: F,
+) -> io::Result<Vec<Code>>
+where
+    F: Fn(&dyn EmitterPlugin<L>) -> io::Result<Code>,
 {
     let mut outputs = Vec::new();
     for plugin in plugins {
-        let output = Code::from_writer(|w| hook(plugin.as_ref(), w))?;
+        let output = hook(plugin.as_ref())?;
         if !output.as_str().trim().is_empty() {
             outputs.push(output);
         }
     }
-    Ok(code! { $outputs })
+    Ok(outputs)
+}
+
+/// The values that one hook of every plugin returns, in order, such as the
+/// annotations of a field. An empty value is ignored.
+#[cfg(any(feature = "swift", feature = "kotlin", feature = "csharp"))]
+pub(crate) fn collect_code<L, F>(plugins: &[Arc<dyn EmitterPlugin<L>>], hook: F) -> Vec<Code>
+where
+    F: Fn(&dyn EmitterPlugin<L>) -> Vec<Code>,
+{
+    plugins
+        .iter()
+        .flat_map(|plugin| hook(plugin.as_ref()))
+        .filter(|code| !code.as_str().is_empty())
+        .collect()
 }
 
 /// The [`type_annotations`](EmitterPlugin::type_annotations) of every plugin
@@ -1478,8 +1523,5 @@ pub(crate) fn type_annotations<L>(
     plugins: &[Arc<dyn EmitterPlugin<L>>],
     ctx: &EmitContext,
 ) -> Vec<Code> {
-    collect_from_plugins(plugins, |p| p.type_annotations(ctx))
-        .into_iter()
-        .map(Code::raw)
-        .collect()
+    collect_code(plugins, |p| p.type_annotations(ctx))
 }

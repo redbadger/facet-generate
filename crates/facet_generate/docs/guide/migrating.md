@@ -799,7 +799,8 @@ This part is for code that implements
 [`EmitterPlugin::enum_variant_annotations`](crate::generation::plugin::EmitterPlugin::enum_variant_annotations)
 now takes the `EmitContext` of the variant, not its name
 ([#313](https://github.com/redbadger/facet-generate/issues/313)). `ctx.variant` is always `Some`,
-and its `name` is the name that the hook got in 0.22. `ctx.container` is the enum.
+and its `name` is the name that the hook got in 0.22. `ctx.container` is the enum. In 0.23 the hook
+returns a `Vec<String>`. In 0.24 it returns a `Vec<Code>`, as in the second example.
 
 **Rust** (before)
 ```rust,ignore
@@ -813,7 +814,8 @@ fn enum_variant_annotations(&self, name: &str) -> Vec<String> {
 # #[cfg(feature = "kotlin")]
 # mod example {
 use facet_generate::generation::{
-    kotlin::Kotlin,
+    code::{Code, code},
+    kotlin::{self, Kotlin},
     plugin::{EmitContext, EmitterPlugin},
 };
 
@@ -821,11 +823,12 @@ use facet_generate::generation::{
 struct SerialNames;
 
 impl EmitterPlugin<Kotlin> for SerialNames {
-    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<String> {
+    fn enum_variant_annotations(&self, ctx: &EmitContext) -> Vec<Code> {
         let Some(variant) = &ctx.variant else {
             return vec![];
         };
-        vec![format!("@SerialName(\"{}\")", variant.name)]
+        let name = kotlin::code::string_literal(variant.name);
+        vec![code! { @SerialName($name) }]
     }
 }
 # }
