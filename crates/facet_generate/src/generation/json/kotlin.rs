@@ -52,7 +52,7 @@ use crate::generation::{
     CodeGeneratorConfig, Feature, PackageLocation, SERDE_NAMESPACE,
     code::{Code, code},
     item::FixedItem,
-    kotlin::{Kotlin, code, naming, render_type, serde_runtime_files},
+    kotlin::{Kotlin, code, naming, serde_runtime_files},
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
 };
@@ -512,7 +512,7 @@ impl<'a> Names<'a> {
     }
 
     fn render(&self, format: &Format) -> String {
-        render_type(format, self.config)
+        code::render_type(format, self.config).into_string()
     }
 
     /// A Kotlin expression for the serializer that writes a value of `format`
@@ -841,7 +841,7 @@ fn enumeration(
                 let constant = code::enum_constant_name(&variant.name);
                 (constant.clone(), constant)
             } else {
-                let class = code::nested_variant_class_name(name.as_str(), &variant.name);
+                let class = code::variant_class_name(name.as_str(), &variant.name);
                 let pattern = code! { is $class };
                 (class, pattern)
             };

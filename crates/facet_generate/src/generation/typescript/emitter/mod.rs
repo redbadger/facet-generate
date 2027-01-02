@@ -12,7 +12,7 @@
 //! | [`Container`] | `export class` for a struct; for an enum, an `export type` discriminated union on `kind` (or the `#[facet(tag)]` name) |
 //! | [`Named<Format>`](Named) | `public` property declaration |
 //! | [`Format`] | Inline type expression (`number`, `string`, `Array<T>`, …) |
-//! | [`Doc`] | `TSDoc` `/** ... */` comments, written by [`write_doc`](crate::generation::typescript::write_doc), with a variant's doc on the tag property of its union member and on its constructor function |
+//! | [`Doc`] | `TSDoc` `/** ... */` comments, made by [`code::doc`], with a variant's doc on the tag property of its union member and on its constructor function |
 //!
 //! # TypeScript type mapping
 //!
@@ -52,7 +52,6 @@
 //! - With no plugins, only plain type declarations are emitted.
 
 use std::{
-    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     io::Result,
     sync::Arc,
@@ -69,7 +68,7 @@ use crate::{
         CodeGeneratorConfig, Container, Emitter,
         code::{Code, code},
         doc_comment,
-        indent::{IndentConfig, IndentWrite, IndentedWriter},
+        indent::IndentWrite,
         module::Module,
         naming::{Owner, qualify_helper},
         plugin::{self, EmitContext, EmitterPlugin, collect_from_plugins},
@@ -240,7 +239,7 @@ pub(crate) fn module_scope(
 
 impl Emitter<TypeScript> for Doc {
     fn write<W: IndentWrite>(&self, w: &mut W, _lang: &TypeScript) -> Result<()> {
-        super::write_doc(w, self.comments())
+        super::doc::write_doc(w, self.comments())
     }
 }
 
@@ -277,8 +276,8 @@ impl Emitter<TypeScript> for Format {
 }
 
 /// Writes `format` as a TypeScript type expression. The [`Emitter`] of a
-/// [`Format`] and [`render_type`] both use it.
-fn write_type<W: IndentWrite>(
+/// [`Format`] and [`code::render_type`] both use it.
+pub(crate) fn write_type<W: IndentWrite + ?Sized>(
     w: &mut W,
     format: &Format,
     config: &CodeGeneratorConfig,
@@ -352,29 +351,6 @@ impl Emitter<TypeScript> for Named<Format> {
     }
 }
 
-/// Render `format` as the TypeScript type expression the emitter would use
-/// for a property of that type — for example `int32`, `Seq<str>`,
-/// `Optional<Foo>`, `Map<str,Bar>`, or `Other.Child` for a type in another
-/// namespace.
-///
-/// The type names in `format` must be in the emitter's spelling: a format
-/// from [`EmitContext`] already is, and a name a plugin knows from elsewhere
-/// goes through [`requalify`] first.
-///
-/// `config` supplies the set of type names the module declares, so a global a
-/// declaration shadows (`Map`, …) is reached through `globalThis`.
-#[must_use]
-#[expect(
-    clippy::missing_panics_doc,
-    reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
-)]
-pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    let mut buf = Vec::new();
-    let mut w = IndentedWriter::new(&mut buf, IndentConfig::Space(0));
-    write_type(&mut w, format, config).expect("writing to Vec should not fail");
-    String::from_utf8(buf).expect("type expression should be valid UTF-8")
-}
-
 /// The spelling the emitter gives a reference to `name`, a type name in
 /// registry spelling, from the module `config` describes.
 ///
@@ -395,7 +371,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
 /// the plugin built itself, or a type name inside a format from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
-/// [`requalify_format`]) before it is passed to [`render_type`],
+/// [`requalify_format`]) before it is passed to [`code::render_type`],
 /// [`serialize_value`](crate::generation::bincode::typescript::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
@@ -433,7 +409,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));
 /// typescript::requalify_format(&config, &mut format);
 ///
-/// assert_eq!(typescript::render_type(&format, &config), "Optional<Example.Event>");
+/// assert_eq!(typescript::code::render_type(&format, &config).as_str(), "Optional<Example.Event>");
 /// ```
 pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::TypeScriptCodeGenerator::requalify_type_names(config, format);
@@ -447,24 +423,6 @@ impl crate::generation::plugin::Requalify for TypeScript {
     fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
         requalify_format(config, format);
     }
-}
-
-/// The TypeScript binding name the emitter gives to a constructor parameter
-/// or a `const` local derived from `name`.
-///
-/// Reserved words are illegal as binding identifiers and cannot be quoted, so
-/// they are renamed with a trailing underscore (`default` → `default_`), and
-/// each character a name that is no identifier at all cannot hold becomes an
-/// underscore (`with-dash` → `with_dash`).
-/// Property and wire names are *not* renamed — they stay identical to the
-/// Rust names — so a renamed binding is paired with an explicit
-/// `this.name = name_;` assignment or a `name: name_` object entry.
-///
-/// Plugins that emit a parameter or a `const` declaration from a field name
-/// should route it through this so the result matches the emitter.
-#[must_use]
-pub fn param_name(name: &str) -> Cow<'_, str> {
-    naming::binding(name)
 }
 
 /// Returns `true` if `name` is a TypeScript reserved word, and therefore

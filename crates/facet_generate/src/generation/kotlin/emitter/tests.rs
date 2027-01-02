@@ -1179,42 +1179,58 @@ fn render_type_matches_the_emitter() {
 
     let config = CodeGeneratorConfig::new("com.example".to_string());
 
-    assert_eq!(render_type(&Format::I32, &config), "Int");
+    assert_eq!(code::render_type(&Format::I32, &config).as_str(), "Int");
     assert_eq!(
-        render_type(&Format::Seq(Box::new(Format::Str)), &config),
+        code::render_type(&Format::Seq(Box::new(Format::Str)), &config).as_str(),
         "List<String>"
     );
     assert_eq!(
-        render_type(&Format::Option(Box::new(Format::Bool)), &config),
+        code::render_type(&Format::Option(Box::new(Format::Bool)), &config).as_str(),
         "Boolean?"
     );
     assert_eq!(
-        render_type(
+        code::render_type(
             &Format::TypeName(QualifiedTypeName {
                 namespace: Namespace::Named("other".to_string()),
                 name: "Child".to_string(),
             }),
             &config
-        ),
+        )
+        .as_str(),
         "other.Child"
     );
 }
 
 #[test]
 fn variant_names_match_the_emitter() {
-    assert_eq!(variant_class_name("NotFound"), "NotFound");
-    assert_eq!(enum_constant_name("NotFound"), "NOTFOUND");
+    assert_eq!(
+        code::variant_class_name("Parent", "NotFound").as_str(),
+        "NotFound"
+    );
+    assert_eq!(code::enum_constant_name("NotFound").as_str(), "NOTFOUND");
 
     // A rename that is not an identifier is rewritten into one (#233).
-    assert_eq!(variant_class_name("on-hold"), "on_hold");
-    assert_eq!(enum_constant_name("on-hold"), "ON_HOLD");
-    assert_eq!(variant_class_name("with space"), "with_space");
-    assert_eq!(enum_constant_name("with space"), "WITH_SPACE");
-    assert_eq!(variant_class_name("2fa"), "_2fa");
-    assert_eq!(enum_constant_name("2fa"), "_2FA");
-    assert_eq!(variant_class_name("class"), "`class`");
-    assert_eq!(field_name("first-name"), "firstName");
-    assert_eq!(field_name("2nd"), "_2nd");
+    assert_eq!(
+        code::variant_class_name("Parent", "on-hold").as_str(),
+        "on_hold"
+    );
+    assert_eq!(code::enum_constant_name("on-hold").as_str(), "ON_HOLD");
+    assert_eq!(
+        code::variant_class_name("Parent", "with space").as_str(),
+        "with_space"
+    );
+    assert_eq!(
+        code::enum_constant_name("with space").as_str(),
+        "WITH_SPACE"
+    );
+    assert_eq!(code::variant_class_name("Parent", "2fa").as_str(), "_2fa");
+    assert_eq!(code::enum_constant_name("2fa").as_str(), "_2FA");
+    assert_eq!(
+        code::variant_class_name("Parent", "class").as_str(),
+        "`class`"
+    );
+    assert_eq!(code::field_name("first-name").as_str(), "firstName");
+    assert_eq!(code::field_name("2nd").as_str(), "_2nd");
 }
 
 /// A variant or field renamed to a name that is not a Kotlin identifier is

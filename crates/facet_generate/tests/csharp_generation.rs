@@ -1227,9 +1227,8 @@ fn test_that_a_project_reference_with_special_characters_builds() {
     dotnet_build_with(root.join("Orders"), &["-warnaserror:MSB9008"]);
 }
 
-/// A plugin that writes a doc with a separator through
-/// [`csharp::write_doc`], as a plugin hook can do. If `fenced` is true, the
-/// doc is a fenced code block.
+/// A plugin that makes a doc with a separator through [`csharp::code::doc`].
+/// If `fenced` is true, the doc is a fenced code block.
 #[derive(Debug)]
 struct SeparatorDocPlugin {
     separator: &'static str,
@@ -1243,10 +1242,11 @@ impl fg::generation::plugin::EmitterPlugin<csharp::CSharp> for SeparatorDocPlugi
             format!("{separator}A doc that a plugin writes,"),
             format!("with a separator{separator}in it."),
         ];
-        let code = Code::from_writer(|w| {
-            csharp::write_doc(w, &fence(lines, self.fenced))?;
-            writeln!(w, "public static class PluginDoc {{ }}")
-        })?;
+        let doc = csharp::code::doc(&fence(lines, self.fenced));
+        let code = code! {
+            $doc
+            public static class PluginDoc { }
+        };
         Ok(vec![Item::class("PluginDoc", code)])
     }
 }

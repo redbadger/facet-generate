@@ -276,7 +276,7 @@ A type named like a global the generated code writes (`Map`, `Error`,
 the global through `globalThis`, such as `globalThis.Map<K, V>`.
 
 [Plugins](crate::guide::plugins) that write TypeScript should name bindings the same way, through
-[`typescript::param_name`](crate::generation::typescript::param_name) and
+[`typescript::code::param_name`](crate::generation::typescript::code::param_name) and
 [`typescript::is_reserved_word`](crate::generation::typescript::is_reserved_word).
 
 ## Language-specific behaviour

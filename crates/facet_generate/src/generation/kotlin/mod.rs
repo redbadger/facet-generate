@@ -32,11 +32,7 @@ pub(crate) mod naming;
 
 use crate::generation::plugin::RuntimeFile;
 
-pub use doc::write_doc;
-pub use emitter::{
-    Kotlin, enum_constant_name, escape_identifier, field_name, nested_variant_class_name,
-    render_type, requalify, requalify_format, variant_class_name,
-};
+pub use emitter::{Kotlin, requalify, requalify_format};
 pub use generator::KotlinCodeGenerator;
 pub use installer::Installer;
 

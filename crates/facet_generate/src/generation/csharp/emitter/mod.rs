@@ -12,7 +12,7 @@
 //! | [`Container`] | `sealed record`, `partial class : ObservableObject`, `public enum`, or `abstract record` + `sealed record` variant hierarchy (a variant record with a bytes, collection or tuple field compares it by content, see [Equality](#equality)) |
 //! | [`Named<Format>`](Named) | `[ObservableProperty]` partial property, `required` unless the field is an `Option` (+ `[JsonPropertyName]` for JSON) |
 //! | [`Format`] | Inline type expression (`int`, `string`, `ObservableCollection<T>`, …) |
-//! | [`Doc`] | `///` XML doc comments with a `<summary>` element, written by [`write_doc`](crate::generation::csharp::write_doc), and a `<param>` element for each field of a struct variant |
+//! | [`Doc`] | `///` XML doc comments with a `<summary>` element, made by [`code::doc`], and a `<param>` element for each field of a struct variant |
 //!
 //! # C# type mapping
 //!
@@ -78,7 +78,6 @@ use super::{
     },
 };
 use std::{
-    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     io::Result,
     sync::Arc,
@@ -447,7 +446,7 @@ fn variant_record(
     let properties: Vec<Property> = variant_properties(enum_name, variant)
         .into_iter()
         .map(|(name, format)| Property {
-            ty: Code::raw(csharp_type_in(format, &lang.config, nested)),
+            ty: Code::raw(render_type_hiding(format, &lang.config, nested)),
             name: Code::raw(name),
             format,
         })
@@ -653,7 +652,7 @@ pub(crate) fn render_comparer(
     if !needs_deep_equality(format) {
         return format!(
             "global::System.Collections.Generic.EqualityComparer<{}>.Default",
-            csharp_type_in(format, config, hidden)
+            render_type_hiding(format, config, hidden)
         );
     }
     let structural = if hidden.iter().any(|name| name == "StructuralEquality") {
@@ -705,25 +704,6 @@ fn tuple_comparer(structural: &str, comparers: &[String]) -> String {
 // Public helpers for plugin authors
 // ---------------------------------------------------------------------------
 
-/// Render `format` as the C# type expression the emitter would use for a
-/// property of that type — for example `int`, `ObservableCollection<string>`,
-/// `Foo?`, `Dictionary<string, Bar>`, or `Example.Other.Child` for a type in
-/// namespace `other` of root package `Example`.
-///
-/// The type names in `format` must be in the emitter's spelling, which roots
-/// every other namespace at the root package: a format from [`EmitContext`]
-/// already is, and a name a plugin knows from elsewhere goes through
-/// [`requalify`] first. A registry-spelled `Named("other")/Child` would
-/// render as a bare `Other.Child`.
-///
-/// `config` supplies the set of type names the module declares, so a builtin
-/// a declaration shadows (`HashSet`, `Dictionary`, …) is written with its
-/// `global::` qualified name.
-#[must_use]
-pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    csharp_type(format, config)
-}
-
 /// The spelling the emitter gives a reference to `name`, a type name in
 /// registry spelling, from the module `config` describes.
 ///
@@ -749,7 +729,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
 /// the plugin built itself, or a type name inside a format from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
-/// [`requalify_format`]) before it is passed to [`render_type`],
+/// [`requalify_format`]) before it is passed to [`code::render_type`],
 /// [`serialize_value`](crate::generation::bincode::csharp::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
@@ -793,7 +773,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));
 /// csharp::requalify_format(&config, &mut format);
 ///
-/// assert_eq!(csharp::render_type(&format, &config), "Example.Shared.Event?");
+/// assert_eq!(csharp::code::render_type(&format, &config).as_str(), "Example.Shared.Event?");
 /// ```
 pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::CSharpCodeGenerator::requalify_type_names(config, format);
@@ -819,34 +799,6 @@ impl crate::generation::plugin::Requalify for CSharp {
     fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
         requalify_format(config, format);
     }
-}
-
-/// Escapes an identifier when it is a reserved C# keyword.
-///
-/// C# verbatim identifiers preserve the identifier's spelling while allowing a
-/// keyword to be used in declaration and reference positions. Contextual
-/// keywords are intentionally omitted because the generated identifiers are
-/// method locals, where those words are valid without escaping.
-///
-/// Plugins that generate parameter or local names from field or variant names
-/// should route them through this so the result matches the emitter.
-#[must_use]
-pub fn escape_identifier(identifier: &str) -> Cow<'_, str> {
-    super::naming::RULES.escape(identifier)
-}
-
-fn csharp_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    csharp_type_in(format, config, &[])
-}
-
-/// [`render_type`] inside a type whose members named `hidden` would hide a
-/// type of the same name: such a type is written through its `global::` name.
-pub(crate) fn render_type_hiding(
-    format: &Format,
-    config: &CodeGeneratorConfig,
-    hidden: &[String],
-) -> String {
-    csharp_type_in(format, config, hidden)
 }
 
 /// The element of a one-element tuple, which C# declares as the element
@@ -1028,16 +980,20 @@ pub(crate) fn is_value_type(format: &Format, config: &CodeGeneratorConfig) -> bo
     ) || matches!(format, Format::TypeName(name) if config.is_unit_enum(name))
 }
 
-/// [`csharp_type`] inside a type whose nested types are named `nested`: a type
-/// whose first name segment is one of them is written through its `global::`
-/// name, which they can't hide.
-fn csharp_type_in(format: &Format, config: &CodeGeneratorConfig, nested: &[String]) -> String {
-    let render = |format: &Format| csharp_type_in(format, config, nested);
+/// [`code::render_type`] inside a type whose members named `hidden` would hide a
+/// type of the same name: a type whose first name segment is one of them is
+/// written through its `global::` name, which they can't hide.
+pub(crate) fn render_type_hiding(
+    format: &Format,
+    config: &CodeGeneratorConfig,
+    hidden: &[String],
+) -> String {
+    let render = |format: &Format| render_type_hiding(format, config, hidden);
     match format {
         Format::TypeName(qualified_type_name) => {
             let name = format_qualified_type_name(qualified_type_name);
             let first = name.split('.').next().unwrap_or(&name);
-            if nested.iter().any(|nested| nested == first) {
+            if hidden.iter().any(|hidden| hidden == first) {
                 global_name(&name, &qualified_type_name.namespace, config)
             } else {
                 name

@@ -11,7 +11,7 @@
 //! | [`Module`] | `import` statements |
 //! | [`Container`] | `public struct` or `indirect public enum` |
 //! | [`Format`] | Inline type expression (`Int32`, `[String]`, `Set<T>`, …) |
-//! | [`Doc`] | `///` doc comments, written by [`write_doc`](crate::generation::swift::write_doc); the docs of a struct variant's fields go in a `- Parameters:` list on its case |
+//! | [`Doc`] | `///` doc comments, made by [`code::doc`]; the docs of a struct variant's fields go in a `- Parameters:` list on its case |
 //!
 //! # Swift type mapping
 //!
@@ -319,31 +319,7 @@ impl Emitter<Swift> for Container<'_> {
 // Public helpers for plugin authors
 // ---------------------------------------------------------------------------
 
-/// Render `format` as the Swift type expression the emitter would use for a
-/// property of that type — for example `Int32`, `[String]`, `Foo?`,
-/// `[String: Bar]`, or `Other.Child` for a type in another namespace.
-///
-/// The type names in `format` must be in the emitter's spelling: a format
-/// from [`EmitContext`] already is, and a name a plugin knows from elsewhere
-/// goes through [`requalify`] first.
-///
-/// `config` supplies the current module name, which decides whether a
-/// namespaced type is qualified.
-///
-/// # Panics
-///
-/// Panics if `format` is one Swift cannot express: a `Set` whose element type,
-/// or a `Map` whose key type, does not conform to `Hashable`, such as a native
-/// tuple or `()`. The installer and the generator reject the same formats with
-/// an error, so such a registry never reaches code generation.
-#[must_use]
-pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    // Only the generator decides which types conform to `Hashable`, so each
-    // named type counts as one that does.
-    type_text(format, config, &|_| true).expect("Swift type expression is not renderable")
-}
-
-/// As [`render_type`], but an error if `format` needs a type to be `Hashable`
+/// As [`code::render_type`], but an error if `format` needs a type to be `Hashable`
 /// and `lang` knows that it is not.
 ///
 /// # Errors
@@ -354,7 +330,7 @@ fn type_expression(format: &Format, lang: &Swift) -> Result<String> {
 }
 
 /// The text that [`write_type`] writes.
-fn type_text(
+pub(crate) fn type_text(
     format: &Format,
     config: &CodeGeneratorConfig,
     is_hashable_type: conformance::Conforms,
@@ -380,7 +356,7 @@ fn type_text(
 /// under root package `SharedTypes`). Only when the config knows the root
 /// package ([`CodeGeneratorConfig::parent`], which the installer sets);
 /// otherwise, and in the root module itself, and for every namespaced type,
-/// the name is unchanged — [`render_type`] decides how a namespaced type is
+/// the name is unchanged — [`code::render_type`] decides how a namespaced type is
 /// written (bare in its own module, `Other.Child` elsewhere).
 ///
 /// # Registry spelling and emitter spelling
@@ -391,7 +367,7 @@ fn type_text(
 /// the plugin built itself, or a type name inside a format from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
-/// [`requalify_format`]) before it is passed to [`render_type`],
+/// [`requalify_format`]) before it is passed to [`code::render_type`],
 /// [`serialize_value`](crate::generation::bincode::swift::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
@@ -429,7 +405,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));
 /// swift::requalify_format(&config, &mut format);
 ///
-/// assert_eq!(swift::render_type(&format, &config), "SharedTypes.Event?");
+/// assert_eq!(swift::code::render_type(&format, &config).as_str(), "SharedTypes.Event?");
 /// ```
 pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::SwiftCodeGenerator::requalify_type_names(config, format);
@@ -445,16 +421,6 @@ impl crate::generation::plugin::Requalify for Swift {
     }
 }
 
-/// The Swift `case` name the emitter gives to an enum variant.
-///
-/// Variant names are lower-camel-cased (`NotFound` → `notFound`) and Swift
-/// keywords are escaped with backticks (`Default` → `` `default` ``),
-/// matching the emitter.
-#[must_use]
-pub fn case_name(variant_name: &str) -> String {
-    super::naming::case_identifier(variant_name)
-}
-
 /// The format that the Swift case of a variant declares. A tuple or struct
 /// variant with no members is a case without associated values, as a unit
 /// variant is, because Swift rejects a case with an empty list of associated
@@ -465,31 +431,6 @@ pub(crate) fn case_format(format: &VariantFormat) -> &VariantFormat {
     } else {
         format
     }
-}
-
-/// The Swift property name the emitter gives to a struct field, a
-/// struct-variant field, or a tuple/newtype member.
-///
-/// Field names are lower-camel-cased (`not_found` → `notFound`) and Swift
-/// keywords are escaped with backticks (`default` → `` `default` ``).
-///
-/// Plugins that emit a property access, a parameter label, or a binding
-/// derived from a field name should route it through this so the result
-/// matches the emitter.
-#[must_use]
-pub fn field_name(name: &str) -> String {
-    super::naming::field_identifier(name)
-}
-
-/// Escapes an identifier when it is a Swift keyword, by wrapping it in
-/// backticks.
-///
-/// Backticks are pure quoting: the identifier's spelling is unchanged, so an
-/// escaped name is interchangeable with the bare one everywhere except the
-/// source text. Already-escaped identifiers are returned unchanged.
-#[must_use]
-pub fn escape_identifier(identifier: &str) -> Cow<'_, str> {
-    super::naming::RULES.escape(identifier)
 }
 
 // ---------------------------------------------------------------------------
@@ -514,7 +455,7 @@ impl Emitter<Swift> for Format {
 }
 
 /// Writes `format` as a Swift type expression. The [`Emitter`] of a [`Format`]
-/// and [`render_type`] both use it.
+/// and [`code::render_type`] both use it.
 ///
 /// `is_hashable_type` says whether a type, in the emitter's spelling, conforms
 /// to `Hashable`. A `Set` element or a `Map` key that does not is an error.

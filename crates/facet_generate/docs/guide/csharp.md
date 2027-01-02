@@ -461,7 +461,7 @@ builtin through its `global::` name, such as
 `string`) cannot be shadowed.
 
 [Plugins](crate::guide::plugins) that write C# should escape names the same way, through
-[`csharp::escape_identifier`](crate::generation::csharp::escape_identifier).
+[`csharp::code::escape_identifier`](crate::generation::csharp::code::escape_identifier).
 
 ## Language-specific behaviour
 

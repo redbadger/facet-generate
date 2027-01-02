@@ -939,31 +939,32 @@ fn render_type_matches_the_emitter() {
 
     let config = CodeGeneratorConfig::new("Test".to_string());
 
-    assert_eq!(render_type(&Format::I32, &config), "int");
+    assert_eq!(code::render_type(&Format::I32, &config).as_str(), "int");
     assert_eq!(
-        render_type(&Format::Seq(Box::new(Format::Str)), &config),
+        code::render_type(&Format::Seq(Box::new(Format::Str)), &config).as_str(),
         "ObservableCollection<string>"
     );
     assert_eq!(
-        render_type(&Format::Option(Box::new(Format::Bool)), &config),
+        code::render_type(&Format::Option(Box::new(Format::Bool)), &config).as_str(),
         "bool?"
     );
     assert_eq!(
-        render_type(
+        code::render_type(
             &Format::TypeName(QualifiedTypeName {
                 namespace: Namespace::Named("other".to_string()),
                 name: "Child".to_string(),
             }),
             &config
-        ),
+        )
+        .as_str(),
         "Other.Child"
     );
 }
 
 #[test]
 fn escape_identifier_prefixes_reserved_keywords() {
-    assert_eq!(escape_identifier("class"), "@class");
-    assert_eq!(escape_identifier("value"), "value");
+    assert_eq!(code::escape_identifier("class").as_str(), "@class");
+    assert_eq!(code::escape_identifier("value").as_str(), "value");
 }
 
 /// A declaration named `Dictionary` shadows the `using`-imported
@@ -1492,7 +1493,7 @@ fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
     let option = |format: Format| Format::Option(Box::new(format));
 
     let bytes = option(Format::Tuple(vec![Format::Bytes]));
-    assert_eq!(render_type(&bytes, &config), "byte[]?");
+    assert_eq!(code::render_type(&bytes, &config).as_str(), "byte[]?");
     assert_eq!(
         render_comparer(&bytes, &config, &[]),
         "StructuralEquality.NullableRef(StructuralEquality.Bytes)"
@@ -1502,7 +1503,10 @@ fn option_of_a_one_element_tuple_takes_the_comparer_of_its_element() {
         Format::Bytes,
         Format::U32,
     ])]));
-    assert_eq!(render_type(&pair, &config), "(byte[], uint)?");
+    assert_eq!(
+        code::render_type(&pair, &config).as_str(),
+        "(byte[], uint)?"
+    );
     assert_eq!(
         render_comparer(&pair, &config, &[]),
         "StructuralEquality.Nullable(StructuralEquality.Tuple(StructuralEquality.Bytes, \

@@ -12,7 +12,7 @@
 //! | [`Container`] | `data class`, `data object`, `sealed interface`, or `enum class` |
 //! | [`Named<Format>`](Named) | A single `val` property declaration |
 //! | [`Format`] | An inline type expression (`Int`, `List<String>`, `Pair<A, B>`, …) |
-//! | [`Doc`] | `KDoc` `/** ... */` comments, written by [`write_doc`](crate::generation::kotlin::write_doc) |
+//! | [`Doc`] | `KDoc` `/** ... */` comments, made by [`code::doc`] |
 //! | `(Named<VariantFormat>, VariantContext)` | An enum/sealed-interface variant |
 //!
 //! # Kotlin type mapping
@@ -48,7 +48,7 @@
 //! [`EmitterPlugin::module_items`], and the generator writes them at the end of
 //! the module.
 
-use std::{borrow::Cow, collections::BTreeMap, io::Result, string::ToString, sync::Arc};
+use std::{collections::BTreeMap, io::Result, string::ToString, sync::Arc};
 
 use super::{
     code,
@@ -306,7 +306,7 @@ fn property(field: &Named<Format>, annotations: &[Code], lang: &Kotlin) -> Code 
 
 impl Emitter<Kotlin> for Doc {
     fn write<W: IndentWrite>(&self, w: &mut W, _lang: &Kotlin) -> Result<()> {
-        crate::generation::kotlin::write_doc(w, self.comments())
+        super::doc::write_doc(w, self.comments())
     }
 }
 
@@ -365,7 +365,7 @@ fn enum_constant(
         matches!(format, VariantFormat::Unit),
         "an enum class has only unit variants"
     );
-    let identifier = &enum_constant_name(name);
+    let identifier = &naming::constant_identifier(name);
     let ctx = EmitContext::for_variant(
         container,
         &lang.config,
@@ -403,7 +403,7 @@ fn sealed_variant(
         doc,
         value: format,
     } = variant;
-    let identifier = &code::nested_variant_class_name(&container.name.name, name);
+    let identifier = &code::variant_class_name(&container.name.name, name);
     let site = Site::Variant {
         container,
         name,
@@ -425,35 +425,6 @@ fn sealed_variant(
 // ---------------------------------------------------------------------------
 // Public helpers for plugin authors
 // ---------------------------------------------------------------------------
-
-/// Render `format` as the Kotlin type expression the emitter would use for a
-/// property of that type — for example `Int`, `List<String>`, `Foo?`,
-/// `Map<String, Bar>`, or `com.example.other.Child` for a type in namespace
-/// `other` of root package `com.example`.
-///
-/// The type names in `format` must be in the emitter's spelling, a full
-/// package path: a format from [`EmitContext`] already is, and a name a plugin
-/// knows from elsewhere goes through [`requalify`] first. A registry-spelled
-/// `Named("other")/Child` would render as a bare `other.Child`.
-///
-/// `config` is accepted for symmetry with the other languages and to keep the
-/// helper stable if Kotlin's type rendering becomes configuration-dependent.
-#[must_use]
-#[expect(
-    clippy::missing_panics_doc,
-    reason = "the emitter fails only on I/O, and writing to a Vec cannot fail"
-)]
-pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
-    let mut buf = Vec::new();
-    {
-        let mut w = crate::generation::indent::IndentedWriter::new(
-            &mut buf,
-            crate::generation::indent::IndentConfig::Space(0),
-        );
-        write_type(&mut w, format, config).expect("writing to a Vec cannot fail");
-    }
-    String::from_utf8(buf).expect("type expression should be valid UTF-8")
-}
 
 /// The spelling the emitter gives a reference to `name`, a type name in
 /// registry spelling, from the module `config` describes.
@@ -486,7 +457,7 @@ pub fn render_type(format: &Format, config: &CodeGeneratorConfig) -> String {
 /// the plugin built itself, or a type name inside a format from
 /// [`RegistryBuilder::format_of`](crate::reflection::RegistryBuilder::format_of) —
 /// and must go through `requalify` (a whole format through
-/// [`requalify_format`]) before it is passed to [`render_type`],
+/// [`requalify_format`]) before it is passed to [`code::render_type`],
 /// [`serialize_value`](crate::generation::bincode::kotlin::serialize_value),
 /// [`CodeGeneratorConfig::is_enum`] /
 /// [`is_unit_enum`](CodeGeneratorConfig::is_unit_enum), or any other function
@@ -522,7 +493,7 @@ pub fn requalify(config: &CodeGeneratorConfig, name: &QualifiedTypeName) -> Qual
 /// let mut format = Format::Option(Box::new(Format::TypeName(event)));
 /// kotlin::requalify_format(&config, &mut format);
 ///
-/// assert_eq!(kotlin::render_type(&format, &config), "com.example.Event?");
+/// assert_eq!(kotlin::code::render_type(&format, &config).as_str(), "com.example.Event?");
 /// ```
 pub fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
     super::generator::KotlinCodeGenerator::requalify_type_names(config, format);
@@ -536,75 +507,6 @@ impl crate::generation::plugin::Requalify for Kotlin {
     fn requalify_format(config: &CodeGeneratorConfig, format: &mut Format) {
         requalify_format(config, format);
     }
-}
-
-/// The name of the nested `data class` / `data object` the emitter generates
-/// for a variant of a `sealed interface` (an enum with at least one variant
-/// that carries data).
-///
-/// The variant name is used as it is, so from outside the interface the class
-/// is referred to as `Parent.Variant`, except that a character an identifier
-/// cannot hold becomes `_`, a leading digit gets a `_` in front, and a Kotlin
-/// hard keyword is escaped with backticks: a variant renamed `"on-hold"` is
-/// the class `on_hold`, while its wire name stays `on-hold`.
-///
-/// This function does not know the enum, so it does not add the underscore that
-/// a variant named like its enum gets. Use [`nested_variant_class_name`] if the
-/// variant can have the name of its enum.
-#[must_use]
-pub fn variant_class_name(variant_name: &str) -> String {
-    naming::class_identifier(variant_name)
-}
-
-/// The name of the nested `data class` / `data object` for the variant
-/// `variant_name` of the `sealed interface` `enum_name`, where both are the
-/// names in the registry.
-///
-/// It is [`variant_class_name`] of the variant, except that a variant named like
-/// its enum gets a trailing underscore: `enum Effect { Effect(u32) }` declares
-/// the class `Effect.Effect_`. The wire name does not change.
-#[must_use]
-pub fn nested_variant_class_name(enum_name: &str, variant_name: &str) -> String {
-    naming::nested_class_identifier(enum_name, variant_name)
-}
-
-/// The name of the constant the emitter generates for a variant of an
-/// `enum class` (an enum whose variants are all unit variants).
-///
-/// The variant name is uppercased, with a character an identifier cannot hold
-/// replaced by `_` and a `_` in front of a leading digit: a variant renamed
-/// `"on-hold"` is the constant `ON_HOLD`, while its wire name stays `on-hold`.
-#[must_use]
-pub fn enum_constant_name(variant_name: &str) -> String {
-    naming::constant_identifier(variant_name)
-}
-
-/// The Kotlin property name the emitter gives to a struct field, a
-/// struct-variant field, or a tuple/newtype member.
-///
-/// Field names are lower-camel-cased (`not_found` → `notFound`) and Kotlin
-/// hard keywords are escaped with backticks (`in` → `` `in` ``). Soft
-/// keywords — including the synthetic member names `value` and `field0` — are
-/// left alone. A name renamed to one that starts with a digit gets a `_` in
-/// front (`2nd` → `_2nd`).
-///
-/// Plugins that emit a property access, a local binding, or a constructor
-/// argument derived from a field name should route it through this so the
-/// result matches the emitter.
-#[must_use]
-pub fn field_name(name: &str) -> String {
-    naming::field_identifier(name)
-}
-
-/// Escapes an identifier when it is a Kotlin hard keyword, by wrapping it in
-/// backticks.
-///
-/// Backticks are pure quoting: the identifier's spelling is unchanged, so the
-/// name a serialization format sees (a `@SerialName`, a JSON key) is the bare
-/// one. Already-escaped identifiers are returned unchanged.
-#[must_use]
-pub fn escape_identifier(identifier: &str) -> Cow<'_, str> {
-    super::naming::RULES.escape(identifier)
 }
 
 /// The most elements a tuple the generated code holds can have: the serde
@@ -659,8 +561,8 @@ impl Emitter<Kotlin> for Format {
 }
 
 /// Writes `format` as a Kotlin type expression. The [`Emitter`] of a
-/// [`Format`] and [`render_type`] both use it.
-fn write_type<W: IndentWrite>(
+/// [`Format`] and [`code::render_type`] both use it.
+pub(crate) fn write_type<W: IndentWrite + ?Sized>(
     w: &mut W,
     format: &Format,
     config: &CodeGeneratorConfig,

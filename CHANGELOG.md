@@ -210,9 +210,10 @@ All notable changes to this project will be documented in this file.
   **Rust (after)**
   ```rust
   fn type_items(&self, ctx: &EmitContext) -> io::Result<Vec<Item>> {
-      let name = format!("{}Codec", csharp::type_name(ctx.name()));
-      let code = Code::raw(format!("public static class {name} {{ }}"));
-      Ok(vec![Item::class(name, code)])
+      let ty = csharp::code::type_name(ctx.name());
+      let codec = code! { $(ty)Codec };
+      let code = code! { public static class $codec { } };
+      Ok(vec![Item::class(codec.as_str(), code)])
   }
   ```
 
@@ -310,6 +311,58 @@ All notable changes to this project will be documented in this file.
   **Rust (after)**
   ```rust
   let serialize = bincode::typescript::serialize_value(&code! { value }, &format, config);
+  ```
+
+- **Each helper for names, types and doc comments is one function, in the `code` module of its language.** Before, most of them existed two times: one that returned a `String` or a `Cow<str>`, and one in the `code` module that returned a `Code`. The first one is removed. The `code` functions return the same text, and the generated code does not change. To get the text of a `Code`, call `as_str()` or `into_string()` [#481](https://github.com/redbadger/facet-generate/issues/481)
+
+  | Language | Before | After |
+  |---|---|---|
+  | Swift | `swift::case_name` | `swift::code::case_name` |
+  | Swift | `swift::escape_identifier` | `swift::code::escape_identifier` |
+  | Swift | `swift::field_name` | `swift::code::field_name` |
+  | Swift | `swift::render_type` | `swift::code::render_type` |
+  | Swift | `swift::write_doc` | `swift::code::doc` |
+  | Kotlin | `kotlin::enum_constant_name` | `kotlin::code::enum_constant_name` |
+  | Kotlin | `kotlin::escape_identifier` | `kotlin::code::escape_identifier` |
+  | Kotlin | `kotlin::field_name` | `kotlin::code::field_name` |
+  | Kotlin | `kotlin::nested_variant_class_name` | `kotlin::code::variant_class_name` |
+  | Kotlin | `kotlin::variant_class_name` | `kotlin::code::variant_class_name` |
+  | Kotlin | `kotlin::render_type` | `kotlin::code::render_type` |
+  | Kotlin | `kotlin::write_doc` | `kotlin::code::doc` |
+  | C# | `csharp::type_name` | `csharp::code::type_name` |
+  | C# | `csharp::namespace_name` | `csharp::code::namespace_name` |
+  | C# | `csharp::variant_record_name` | `csharp::code::variant_record_name` |
+  | C# | `csharp::variant_property_name` | `csharp::code::variant_property_name` |
+  | C# | `csharp::escape_identifier` | `csharp::code::escape_identifier` |
+  | C# | `csharp::render_type` | `csharp::code::render_type` |
+  | C# | `csharp::write_doc` | `csharp::code::doc` |
+  | TypeScript | `typescript::param_name` | `typescript::code::param_name` |
+  | TypeScript | `typescript::render_type` | `typescript::code::render_type` |
+  | TypeScript | `typescript::write_doc` | `typescript::code::doc` |
+
+  Two functions have a different signature:
+  - `doc` does not get a writer. It returns the comment, and a hole of `code!` inserts it. If the doc has no text, the result is empty.
+  - `kotlin::code::variant_class_name` gets the name of the enum and the name of the variant, as `kotlin::nested_variant_class_name` did. So if a variant has the name of its enum, the class name gets the underscore that the generated code has. The old `kotlin::variant_class_name` did not add it.
+
+  **Rust (before)**
+  ```rust
+  let name = kotlin::field_name(&field.name);
+  let ty = kotlin::render_type(&field.value, config);
+  let code = Code::from_writer(|w| {
+      kotlin::write_doc(w, field.doc.comments())?;
+      writeln!(w, "val {name}: {ty}")
+  })?;
+  ```
+
+  **Rust (after)**
+  ```rust
+  let doc = kotlin::code::doc(field.doc.comments());
+  let name = kotlin::code::field_name(&field.name);
+  let ty = kotlin::code::render_type(&field.value, config);
+  let code = code! {
+      $doc
+      val $name: $ty
+  };
   ```
 
 ### 🚀 Features

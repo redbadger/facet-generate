@@ -10,7 +10,7 @@ use facet::Facet;
 use facet_generate::generation::{
     CodeGeneratorConfig,
     bincode::BincodePlugin,
-    code::{Code, code},
+    code::code,
     json::JsonPlugin,
     plugin::{EmitterPlugin, Item, ModuleView},
     typescript,
@@ -415,9 +415,8 @@ impl EmitterPlugin<typescript::TypeScript> for NamesFormatsPlugin {
             .enumerate()
             .map(|(index, mut format)| {
                 typescript::requalify_format(config, &mut format);
-                let ty = typescript::render_type(&format, config);
-                let code =
-                    Code::from_writer(|w| writeln!(w, "export type Declared{index} = {ty};"))?;
+                let ty = typescript::code::render_type(&format, config);
+                let code = code! { export type Declared$index = $ty; };
                 Ok(Item::type_alias(format!("Declared{index}"), code))
             })
             .collect()

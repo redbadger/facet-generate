@@ -33,11 +33,8 @@ mod installer;
 pub(crate) mod naming;
 mod package;
 
-pub use doc::write_doc;
 pub(crate) use emitter::case_format;
-pub use emitter::{
-    Swift, case_name, escape_identifier, field_name, render_type, requalify, requalify_format,
-};
+pub use emitter::{Swift, requalify, requalify_format};
 pub use generator::SwiftCodeGenerator;
 pub use installer::Installer;
 

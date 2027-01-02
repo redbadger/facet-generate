@@ -936,56 +936,76 @@ fn naming_registry() -> Registry {
 /// also compared with a literal, so the two cannot drift.
 #[test]
 fn public_naming_functions_give_the_names_in_the_output() {
-    use crate::generation::csharp::{
+    use crate::generation::csharp::code::{
         namespace_name, type_name, variant_property_name, variant_record_name,
     };
 
     let config = CodeGeneratorConfig::new("example.shared".to_string());
     let output = render_output(&config, vec![], &naming_registry());
 
-    assert_eq!(namespace_name("example.shared"), "Example.Shared");
+    assert_eq!(namespace_name("example.shared").as_str(), "Example.Shared");
     assert!(
-        output.contains(&format!("namespace {};", namespace_name("example.shared"))),
+        output.contains(&format!(
+            "namespace {};",
+            namespace_name("example.shared").as_str()
+        )),
         "{output}"
     );
 
-    assert_eq!(type_name("my_type"), "MyType");
+    assert_eq!(type_name("my_type").as_str(), "MyType");
     assert!(
-        output.contains(&format!("public partial class {} :", type_name("my_type"))),
+        output.contains(&format!(
+            "public partial class {} :",
+            type_name("my_type").as_str()
+        )),
         "{output}"
     );
-    assert_eq!(type_name("my_unit"), "MyUnit");
+    assert_eq!(type_name("my_unit").as_str(), "MyUnit");
     assert!(
-        output.contains(&format!("public sealed record {};", type_name("my_unit"))),
+        output.contains(&format!(
+            "public sealed record {};",
+            type_name("my_unit").as_str()
+        )),
         "{output}"
     );
-    assert_eq!(type_name("my_color"), "MyColor");
+    assert_eq!(type_name("my_color").as_str(), "MyColor");
     assert!(
-        output.contains(&format!("public enum {} ", type_name("my_color"))),
+        output.contains(&format!("public enum {} ", type_name("my_color").as_str())),
         "{output}"
     );
-    assert_eq!(type_name("my_event"), "MyEvent");
+    assert_eq!(type_name("my_event").as_str(), "MyEvent");
     assert!(
-        output.contains(&format!("abstract record {}", type_name("my_event"))),
+        output.contains(&format!(
+            "abstract record {}",
+            type_name("my_event").as_str()
+        )),
         "{output}"
     );
 
     let record = |enum_name: &str, variant: &str, members: &[&str]| {
         let properties = members
             .iter()
-            .map(|member| format!("uint {}", variant_property_name(enum_name, variant, member)))
+            .map(|member| {
+                format!(
+                    "uint {}",
+                    variant_property_name(enum_name, variant, member).as_str()
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ");
         format!(
             "public sealed record {}({properties}) : {}",
-            variant_record_name(enum_name, variant),
-            type_name(enum_name),
+            variant_record_name(enum_name, variant).as_str(),
+            type_name(enum_name).as_str(),
         )
     };
 
-    assert_eq!(variant_record_name("my_event", "MyEvent"), "MyEvent_");
     assert_eq!(
-        variant_property_name("my_event", "MyEvent", "value"),
+        variant_record_name("my_event", "MyEvent").as_str(),
+        "MyEvent_"
+    );
+    assert_eq!(
+        variant_property_name("my_event", "MyEvent", "value").as_str(),
         "Value"
     );
     assert!(
@@ -993,9 +1013,9 @@ fn public_naming_functions_give_the_names_in_the_output() {
         "{output}"
     );
 
-    assert_eq!(variant_record_name("my_event", "Value"), "Value");
+    assert_eq!(variant_record_name("my_event", "Value").as_str(), "Value");
     assert_eq!(
-        variant_property_name("my_event", "Value", "value"),
+        variant_property_name("my_event", "Value", "value").as_str(),
         "Value_"
     );
     assert!(
@@ -1003,9 +1023,9 @@ fn public_naming_functions_give_the_names_in_the_output() {
         "{output}"
     );
 
-    assert_eq!(variant_record_name("my_event", "moved"), "Moved");
+    assert_eq!(variant_record_name("my_event", "moved").as_str(), "Moved");
     assert_eq!(
-        variant_property_name("my_event", "moved", "field1"),
+        variant_property_name("my_event", "moved", "field1").as_str(),
         "Field1"
     );
     assert!(
@@ -1013,9 +1033,9 @@ fn public_naming_functions_give_the_names_in_the_output() {
         "{output}"
     );
 
-    assert_eq!(variant_record_name("Holder", "Holder"), "Holder_");
+    assert_eq!(variant_record_name("Holder", "Holder").as_str(), "Holder_");
     assert_eq!(
-        variant_property_name("Holder", "Holder", "holder"),
+        variant_property_name("Holder", "Holder", "holder").as_str(),
         "Holder"
     );
     assert!(

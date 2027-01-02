@@ -30,7 +30,7 @@ use crate::generation::{
     naming::qualify_helper,
     plugin::{EmitContext, EmitterPlugin, Item, ModuleView, RuntimeFile},
     shape::Shape,
-    typescript::{TypeScript, code, naming, param_name, tag_field_name},
+    typescript::{TypeScript, code, naming, tag_field_name},
 };
 use crate::reflection::format::{
     ContainerFormat, EnumFormat, EnumTagging, Format, Named, VariantFormat,
@@ -480,11 +480,11 @@ fn class_methods(name: &str, fields: &[Named<Format>], config: &CodeGeneratorCon
             serialize_statements(&property, &field.value, config)
         })
         .collect();
-    let mut locals = Locals::new(fields.iter().map(|f| param_name(&f.name).into_owned()));
+    let mut locals = Locals::new(fields.iter().map(|f| naming::binding(&f.name).into_owned()));
     let read_fields: Vec<Code> = fields
         .iter()
         .map(|field| {
-            let local = param_name(&field.name);
+            let local = naming::binding(&field.name);
             deserialize_statements(Some(&local), &field.value, &mut locals, config)
         })
         .collect();
@@ -670,7 +670,7 @@ fn deserialize_case(
         VariantFormat::Tuple(formats) => (0..).map(|i| format!("field{i}")).zip(formats).collect(),
         VariantFormat::Struct(fields) => fields
             .iter()
-            .map(|f| (param_name(&f.name).into_owned(), &f.value))
+            .map(|f| (naming::binding(&f.name).into_owned(), &f.value))
             .collect(),
     };
     // Each `case` block is a scope of its own.
